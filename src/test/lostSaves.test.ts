@@ -12,6 +12,7 @@ import { ReconcileSheet } from "~/features/budget/sheets/reconcile-sheet";
 import { RuleEditor } from "~/features/budget/sheets/rule-editor";
 import { WelcomeBackSheet } from "~/features/budget/sheets/welcome-back-sheet";
 import { GuestAddSheet } from "~/features/project/shared/guest-add-sheet";
+import { NewProjectSheet } from "~/features/projects/new-project-sheet";
 import { SettleSheet } from "~/features/settle/settle-sheet";
 import { UpdateBalanceSheet } from "~/features/wealth/sheets/update-balance-sheet";
 import { useAccountActions } from "~/features/wealth/use-account-actions";
@@ -36,6 +37,8 @@ const m = vi.hoisted(() => ({
 	choose: (_value: string) => {},
 	title: (_text: string) => {},
 	toasts: [] as string[],
+	/** Where the page went. */
+	went: [] as string[],
 	/** How often everything on the page was read again. */
 	rereads: 0,
 	settle: {} as Record<string, unknown>,
@@ -54,7 +57,12 @@ const m = vi.hoisted(() => ({
 	undo: undefined as (() => Promise<unknown>) | undefined,
 }));
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {} }) }));
+vi.mock("next/navigation", () => ({
+	useRouter: () => ({
+		refresh() {},
+		push: (path: string) => m.went.push(path),
+	}),
+}));
 vi.mock("next-intl", () => {
 	const t = (key: string, values: Record<string, unknown> = {}) =>
 		[key, ...Object.values(values).filter((v) => typeof v === "string")].join(
@@ -242,6 +250,7 @@ const save = (ms = 0) =>
 beforeEach(() => {
 	vi.useFakeTimers();
 	m.toasts = [];
+	m.went = [];
 	m.rereads = 0;
 	m.keyed = keyedServer();
 	m.data = {};
@@ -1021,4 +1030,49 @@ it("a budget sheet that saves as ever says what the server answered, and sends i
 	expect(m.toasts[0]).toMatch(/^toastMonth food .*500/);
 	expect([m.keyed.presses, m.keyed.asked]).toEqual([1, 0]);
 	expect(m.rereads).toBe(0);
+});
+
+describe("New project: its answer is lost", () => {
+	const onOpenChange = vi.fn();
+	/** Every project that was made, under a key or without one. */
+	const made = () =>
+		m.keyed.stored.map(
+			({ input }: { input: { id: string; name: string } }) => input,
+		);
+	beforeEach(async () => {
+		onOpenChange.mockClear();
+		m.write = async (path, input) => {
+			m.keyed.stored.push({ path, input });
+			throw noAnswer();
+		};
+		await show(createElement(NewProjectSheet, { onOpenChange }));
+		await act(async () => m.title("Trip"));
+		await type("500");
+	});
+
+	it("one that is there is found, and its Undo deletes it", async () => {
+		await choose("others");
+		m.keyed.next = "lost";
+		await save();
+		expect(made()).toMatchObject([{ name: "Trip", budgetAmount: 500 }]);
+		const [project] = made();
+		expect(project?.id).toEqual(expect.any(String));
+		expect(m.toasts).toEqual(["created Trip"]);
+		expect(onOpenChange.mock.calls).toEqual([[false]]);
+		expect(m.went).toEqual([`/projects/${project?.id}?add=person`]);
+		m.write = async () => ({});
+		expect(await undone()).toEqual(["project.delete", { id: project?.id }]);
+	});
+
+	it("one that lands late is found by the next press, whose new name makes no second one", async () => {
+		m.keyed.next = "late";
+		await save(8_000);
+		await act(async () => m.title("Journey"));
+		m.keyed.late[0]?.();
+		await save();
+		expect(made()).toMatchObject([{ name: "Trip" }]);
+		expect(m.toasts).toEqual(["failed", "earlier created Trip"]);
+		expect(onOpenChange.mock.calls).toEqual([[false]]);
+		expect(m.went).toEqual([]);
+	});
 });

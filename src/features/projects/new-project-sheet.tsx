@@ -13,14 +13,18 @@ import { Segmented } from "~/components/ui/segmented";
 import { Sheet } from "~/components/ui/sheet";
 import { Textarea } from "~/components/ui/textarea";
 import { useToast } from "~/components/ui/toast";
+import { Unsure } from "~/features/entry/moved";
 import { inOurWords } from "~/features/project/errors";
+import { generateId } from "~/lib/id";
+import { useSentWrite } from "~/lib/use-sent-write";
 import { api } from "~/trpc/react";
 
 /**
  * New project: name, an optional note, the currency with an optional budget
  * (one MoneyInput: its currency chip is the project's currency), and who it
  * is for. "With others" opens the new project on Add person. The save ends
- * with an Undo toast that deletes the project again.
+ * with an Undo toast that deletes the project again. One opening makes one
+ * project: it has one id, and is sent under the key of the opening.
  *
  * Kind, dates and cover from the mockup need fields the project does not
  * have yet (GAPS, "Projects: kind, dates and cover").
@@ -38,7 +42,6 @@ export function NewProjectSheet({
 	const toast = useToast();
 	const utils = api.useUtils();
 	const settings = api.settings.getGeneral.useQuery();
-	const create = api.project.create.useMutation();
 	const remove = api.project.delete.useMutation();
 	const [name, setName] = useState("");
 	const [note, setNote] = useState("");
@@ -50,10 +53,26 @@ export function NewProjectSheet({
 	const parsed = parseMoneyInput(budget, locale, code);
 	const budgetBad = budget.trim() !== "" && !parsed.ok;
 
+	const [id] = useState(generateId);
+	const addPeople = () => {
+		if (who === "others") router.push(`/projects/${id}?add=person`);
+	};
+	const sent = useSentWrite({
+		typed: [name.trim(), note.trim(), currency, budget],
+		onStored: ({ words, undo }) => {
+			toast.saved(words, { undo });
+			onOpenChange(false);
+			addPeople();
+		},
+	});
+	const create = api.project.create.useMutation(sent.options);
+
 	const submit = async () => {
+		if (sent.isAsking()) return false;
 		setTried(true);
 		if (!name.trim() || budgetBad) return false;
-		const project = await create.mutateAsync({
+		const input = {
+			id,
 			name: name.trim(),
 			description: note.trim() || undefined,
 			primaryCurrency: code,
@@ -66,15 +85,16 @@ export function NewProjectSheet({
 						budgetCurrency: code,
 					}
 				: {}),
-		});
+		};
+		const words = tt("created", { name: input.name });
+		const undo = async () => {
+			await remove.mutateAsync({ id });
+			await utils.project.invalidate();
+		};
+		if (!(await sent.send(create, input, { words, undo }))) return false;
 		await utils.project.invalidate();
-		toast.saved(tt("created", { name: project.name }), {
-			undo: async () => {
-				await remove.mutateAsync({ id: project.id });
-				await utils.project.invalidate();
-			},
-		});
-		if (who === "others") router.push(`/projects/${project.id}?add=person`);
+		toast.saved(words, { undo });
+		addPeople();
 	};
 
 	return (
@@ -83,10 +103,12 @@ export function NewProjectSheet({
 			onOpenChange={onOpenChange}
 			onSubmit={() => inOurWords(submit, te("failed"))}
 			open
+			submitDisabled={sent.unsure === "checking"}
 			submitLabel={t("submit")}
 			title={t("title")}
 		>
 			<div className="flex flex-col gap-4">
+				{sent.unsure ? <Unsure state={sent.unsure} /> : null}
 				<div className="flex flex-col gap-1">
 					<Label htmlFor="np-name">{t("name")}</Label>
 					<Input

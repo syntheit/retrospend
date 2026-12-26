@@ -24,6 +24,7 @@ const KEYED = [
 	"budget/sheets/rule-editor.tsx envelope.createRule",
 	"budget/sheets/welcome-back-sheet.tsx envelope.welcomeBack",
 	"corrections/correct-sheet.tsx corrections.correct.save",
+	"projects/new-project-sheet.tsx project.create",
 	"settle/settle-sheet.tsx settlement.paymentRecord",
 ];
 
