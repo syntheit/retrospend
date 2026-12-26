@@ -1,6 +1,8 @@
+import { rebaseEdit } from "@retrospend/domain/edit-rebase";
+import { settleSave } from "@retrospend/domain/save-outcome";
 import { describe, expect, it } from "vitest";
 import type { ExpenseDraft } from "./draft";
-import { rebaseDraft, settleDraft } from "./rebase-draft";
+import { EXPENSE } from "./rebase-draft";
 
 const you = { participantType: "user" as const, participantId: "me" };
 const person = (participantId: string) => ({
@@ -48,7 +50,7 @@ const rebase = (
 	theirs: Partial<ExpenseDraft>,
 	from: Partial<ExpenseDraft> = {},
 ) =>
-	rebaseDraft({
+	rebaseEdit(EXPENSE, {
 		opened: { ...opened, ...from },
 		mine: { ...opened, ...from, ...mine },
 		now: { ...opened, ...from, ...LATER, ...theirs },
@@ -128,7 +130,8 @@ describe("the expense read after a save nobody can tell of", () => {
 		theirs: Partial<ExpenseDraft>,
 		from: Partial<ExpenseDraft> = {},
 	) =>
-		settleDraft(
+		settleSave(
+			EXPENSE,
 			{
 				opened: { ...opened, ...from },
 				mine: { ...opened, ...from, ...mine },
@@ -166,8 +169,24 @@ describe("the expense read after a save nobody can tell of", () => {
 		expect(settle(both, first)).toMatchObject({
 			kind: "moved",
 			draft: both,
-			both: [],
+			both: ["title"],
 		});
+	});
+
+	it("a new split saved is known, though it keeps no location and no exclusion", () => {
+		const blank = { editing: null, title: "", minor: null, others: [] };
+		const typed = { title: "Asado", minor: 1000, others: [person("ana")] };
+		const extra = { location: "Tortoni", exclude: true, spread: "3" } as const;
+		expect(settle({ ...typed, ...extra }, typed, blank).kind).toBe("saved");
+	});
+
+	it("a person taken off a new split after it was sent stays off, and that is named", () => {
+		const blank = { editing: null, title: "", minor: null, others: [] };
+		const typed = { title: "Asado", minor: 1000 };
+		const sent = { ...typed, others: [person("ana"), person("bruno")] };
+		expect(
+			settle({ ...typed, others: [person("ana")] }, sent, blank),
+		).toMatchObject({ draft: { others: [person("ana")] }, both: ["split"] });
 	});
 
 	it("a new one saved for yourself takes no people typed since, and says so", () => {

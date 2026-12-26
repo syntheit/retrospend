@@ -105,7 +105,8 @@ export function formProblem(
 	return null;
 }
 
-function fields(form: AccountForm, balanceMinor: number) {
+/** What of the form is stored, whatever else it holds. */
+export function fields(form: AccountForm, balanceMinor: number) {
 	const debt = isLiability(form.type);
 	const apr = form.apr.trim().replace(/%$/, "").replace(",", ".");
 	const day = dueDayOf(form.dueDay);

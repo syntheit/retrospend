@@ -122,7 +122,7 @@ export function ExpenseForm(p: {
 		if (submitting.current) return false;
 		// Nothing else is sent until it is known how the last save ended.
 		if (row.unsure) {
-			if (row.unsure === "waiting") setFailed(!(await row.check()));
+			if (row.unsure === "waiting") row.check();
 			return false;
 		}
 		if (!valid || isUnseen) return false;

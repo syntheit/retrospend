@@ -5,7 +5,7 @@ import { useMoneyLocale } from "~/components/money/use-money-locale";
 import type { SplitRef } from "~/lib/shared-split-input";
 import { useSavedRow } from "~/lib/use-saved-row";
 import type { ExpenseDraft } from "./draft";
-import { FIELDS, rebaseDraft, settleDraft } from "./rebase-draft";
+import { EXPENSE } from "./rebase-draft";
 import {
 	type LoadedDraft,
 	useReadExpense,
@@ -28,9 +28,7 @@ export function useExpenseRow(o: {
 		draftOf: (r) => (r ?? opened).draft,
 		draft,
 		setDraft,
-		fields: FIELDS,
-		rebase: rebaseDraft,
-		settle: settleDraft,
+		merge: EXPENSE,
 		stampOf: (r) => r.draft.editing?.updatedAt,
 		read: async () => {
 			const now = await read(draft);

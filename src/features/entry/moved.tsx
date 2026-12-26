@@ -1,8 +1,8 @@
 "use client";
 
+import type { Unsure as UnsureState } from "@retrospend/domain/save-outcome";
 import { useFormatter, useTranslations } from "next-intl";
 import { Notice } from "~/components/ui/notice";
-import type { Unsure as UnsureState } from "~/lib/use-saved-row";
 
 /**
  * A row changed elsewhere while it was edited, also by someone it is shared

@@ -112,8 +112,7 @@ export function AccountSheet({
 	const submit = async () => {
 		// Nothing else is sent until it is known how the last save ended.
 		if (row.unsure) {
-			if (row.unsure === "waiting" && !(await row.check()))
-				throw new Error("Not saved");
+			if (row.unsure === "waiting") row.check();
 			return false;
 		}
 		setTried(true);
@@ -146,7 +145,7 @@ export function AccountSheet({
 			onOpenChange={onOpenChange}
 			onSubmit={submit}
 			open
-			submitDisabled={!rated}
+			submitDisabled={!rated || row.unsure === "checking"}
 			submitLabel={base ? t("account.save") : t("account.add")}
 			title={base ? t("account.editTitle") : t("account.addTitle")}
 		>

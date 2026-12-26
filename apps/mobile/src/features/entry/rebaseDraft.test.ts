@@ -1,5 +1,7 @@
+import { rebaseEdit } from "@retrospend/domain/edit-rebase";
+import { settleSave } from "@retrospend/domain/save-outcome";
 import { type ExpenseDraft, expenseFromEntry, sharedFromDetail } from "./draft";
-import { differs, rebaseDraft } from "./rebaseDraft";
+import { differs, expenseMerge } from "./rebaseDraft";
 
 const LOCALE = "en-US";
 const entry = (over: object = {}) =>
@@ -20,6 +22,11 @@ const entry = (over: object = {}) =>
 		},
 		LOCALE,
 	);
+type Forms = Record<"opened" | "mine" | "now", ExpenseDraft>;
+const rebaseDraft = (forms: Forms) => rebaseEdit(expenseMerge(LOCALE), forms);
+/** After a save nobody can tell of, on a row whose stamp moved. */
+const settleDraft = (forms: Forms) =>
+	settleSave(expenseMerge(LOCALE), forms, false);
 const LATER = "2026-11-10T12:05:00.000Z";
 const rebased = (mine: Partial<ExpenseDraft>, theirs: object) => {
 	const opened = entry();
@@ -27,7 +34,6 @@ const rebased = (mine: Partial<ExpenseDraft>, theirs: object) => {
 		opened,
 		mine: { ...opened, ...mine },
 		now: entry({ updatedAt: LATER, ...theirs }),
-		locale: LOCALE,
 	});
 };
 
@@ -62,7 +68,7 @@ it("each field that was not touched is the newer one's, each that was is the per
 it("an edit with nothing typed becomes the newer expense itself", () => {
 	const now = entry({ updatedAt: LATER, title: "Dinner" });
 	const opened = entry();
-	const { draft } = rebaseDraft({ opened, mine: opened, now, locale: LOCALE });
+	const { draft } = rebaseDraft({ opened, mine: opened, now });
 	expect(draft).toBe(now);
 });
 
@@ -87,6 +93,36 @@ it("an amount typed in one currency never lands in another", () => {
 		amountText: "7",
 		currency: "USD",
 		rateType: null,
+	});
+});
+
+describe("a saved rate is known", () => {
+	const opened = entry({ rateType: null });
+	it("a custom one by its number, whichever way it was typed", () => {
+		const mine: ExpenseDraft = {
+			...opened,
+			custom: true,
+			customEdited: true,
+			customText: "1,400",
+		};
+		const at = (rate: string) =>
+			settleDraft({
+				opened,
+				mine,
+				now: entry({ updatedAt: LATER, rateType: "custom", rate }),
+			});
+		expect(at("1400").kind).toBe("saved");
+		expect(at("1500")).toMatchObject({ kind: "moved", both: ["rate"] });
+	});
+
+	it("one left to the server after a new currency is whatever it booked", () => {
+		const mine = { ...opened, currency: "USD", amountText: "7" };
+		const now = entry({
+			updatedAt: LATER,
+			amount: { minor: 700, currency: "USD" },
+			rateType: "blue",
+		});
+		expect(settleDraft({ opened, mine, now }).kind).toBe("saved");
 	});
 });
 
@@ -124,7 +160,7 @@ describe("a split", () => {
 
 	it("the person's parts stay over the same people, and are named as a clash", () => {
 		const now = detail(2000, ["me1", "lucia1"], [1000, 1000]);
-		const out = rebaseDraft({ opened, mine, now, locale: LOCALE });
+		const out = rebaseDraft({ opened, mine, now });
 		expect(out.draft).toMatchObject({
 			amountText: "20",
 			parts: mine.parts,
@@ -138,7 +174,7 @@ describe("a split", () => {
 			...detail(1000, ["me1", "lucia1"], [500, 500]),
 			currency: "USD",
 		};
-		const { draft, both } = rebaseDraft({ opened, mine, now, locale: LOCALE });
+		const { draft, both } = rebaseDraft({ opened, mine, now });
 		expect(draft).toMatchObject({
 			amountText: "10",
 			currency: "ARS",
@@ -154,7 +190,6 @@ describe("a split", () => {
 			opened,
 			mine: { ...opened, currency: "USD", amountText: "7" },
 			now,
-			locale: LOCALE,
 		});
 		expect(draft).toMatchObject({
 			currency: "USD",
@@ -162,6 +197,22 @@ describe("a split", () => {
 			parts: now.parts,
 		});
 		expect(both).toEqual([]);
+	});
+
+	it("a saved one is known: parts the server scaled, and parts written another way", () => {
+		// Only the amount was changed, 10 to 30: the server scales 5 and 5 to 15 and 15.
+		const scaled = settleDraft({
+			opened,
+			mine: { ...opened, amountText: "30" },
+			now: detail(3000, ["me1", "lucia1"], [1500, 1500]),
+		});
+		expect(scaled.kind).toBe("saved");
+		const typed = settleDraft({
+			opened,
+			mine: { ...mine, parts: { "user:me1": "2.0", "user:lucia1": "8.00" } },
+			now: detail(1000, ["me1", "lucia1"], [200, 800]),
+		});
+		expect(typed.kind).toBe("saved");
 	});
 
 	it("percents mean the same in any currency, and follow it", () => {
@@ -180,7 +231,6 @@ describe("a split", () => {
 				splitTouched: true,
 			},
 			now: by(700, "USD"),
-			locale: LOCALE,
 		});
 		expect(draft).toMatchObject({
 			currency: "USD",
@@ -192,7 +242,7 @@ describe("a split", () => {
 
 	it("parts for people who are not the ones on it any more are not kept, and that is said", () => {
 		const now = detail(1000, ["me1", "ana1"], [500, 500]);
-		const out = rebaseDraft({ opened, mine, now, locale: LOCALE });
+		const out = rebaseDraft({ opened, mine, now });
 		expect(out.draft).toBe(now);
 		expect(out.dropped).toEqual(["split"]);
 	});

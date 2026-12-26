@@ -13,8 +13,6 @@ export type EditOutcome =
 	| { status: "saved"; undo: UndoRef }
 	/** Nobody can tell: it may be saved, so the expense is read again. */
 	| { status: "unsure" }
-	/** The session ended; nothing was stored, and it can be sent again after signing in. */
-	| { status: "offline" }
 	/** The server read it and said no (a split, or money that moved in an account). */
 	| { status: "refused" }
 	/** The expense is a newer one than the edit was made on. Nothing was written. */
@@ -59,8 +57,6 @@ export async function saveExpenseEdit(
 		};
 	} catch (error) {
 		if (isUnheard(error)) return { status: "unsure" };
-		if ((error as { status?: number }).status === 401)
-			return { status: "offline" };
 		if (isStale(error)) return { status: "changed" };
 		return { status: failureOf(error) === "busy" ? "busy" : "refused" };
 	} finally {

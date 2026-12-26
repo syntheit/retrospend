@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { deviceWrites } from "@/data/deviceWrites";
@@ -10,7 +10,7 @@ import { useToast } from "@/ui/Toast";
 import { type PendingWrite, sentBody } from "./draft";
 import { saveExpenseEdit } from "./edit";
 import { announceEntryChange } from "./events";
-import type { Reread } from "./hooks";
+import type { useReread } from "./hooks";
 import {
 	queueExpenseChange,
 	replaceEntry,
@@ -35,7 +35,7 @@ export function useEntrySave({
 	write,
 	blocked,
 	replaceId,
-	reread = async () => "same",
+	saved,
 	setPaused = () => {},
 	onDone,
 }: {
@@ -44,8 +44,8 @@ export function useEntrySave({
 	blocked: boolean;
 	/** A waiting entry this add replaces (its client id). */
 	replaceId?: string;
-	/** Reads the open expense again: it changed since, or nobody can tell whether it was saved. */
-	reread?: (isUnsure?: boolean) => Promise<Reread>;
+	/** The open expense, read again: it changed since, or nobody can tell whether it was saved. */
+	saved?: ReturnType<typeof useReread>;
 	/** No dry run while an edit is on its way, or nobody can tell whether it was saved. */
 	setPaused?: (paused: boolean) => void;
 	onDone: () => void;
@@ -123,20 +123,41 @@ export function useEntrySave({
 		return true;
 	}
 
-	const unsure = useUnsure(async (isOpen) => {
-		const end = await reread(true);
-		if (!isOpen()) return true;
-		if (end === "offline") return false;
-		if (end === "saved") {
+	const unsure = useUnsure({
+		read: async () => (await saved?.read()) ?? null,
+		settle: (row) => {
+			const end = saved?.take(row, true);
+			if (end !== "saved") return end === "moved";
 			announceEntryChange();
 			toast.show({ message: t("toast.edited", { title: form.expense.title }) });
 			onDone();
-		} else {
-			setPaused(false);
-			if (end === "same") showFailed();
-		}
-		return true;
+			return true;
+		},
 	});
+	const isPaused = form.editing && (busy || unsure.state !== null);
+	useEffect(() => setPaused(isPaused), [isPaused, setPaused]);
+
+	/** Sends the edit, and settles what the server refused; the answer of one it took. */
+	async function sendEdit(sent: PendingWrite, body: string) {
+		if (!api) return null;
+		const outcome = await saveExpenseEdit(api, sent, keyFor(body));
+		if (outcome.status === "saved") return outcome;
+		// A replay that failed says nothing of the edit before it.
+		if (outcome.status === "unsure" || unsure.state) {
+			void unsure.run();
+			return null;
+		}
+		const end = outcome.status === "changed" ? await saved?.reread() : null;
+		// The composer says so, and shows what Save would change now.
+		if (end === "moved") return null;
+		toast.show({
+			message:
+				end === "offline"
+					? t("toast.editOffline")
+					: say(outcome.status === "busy" && "busy", t("toast.editRefused")),
+		});
+		return null;
+	}
 
 	async function saveEdit() {
 		if (!api || busy || blocked) return;
@@ -144,25 +165,8 @@ export function useEntrySave({
 		if (unsure.state && body !== editKey.current.body) return unsure.run();
 		if (!write || !body || (!unsure.state && (await queueEdit()))) return;
 		setBusy(true);
-		setPaused(true);
-		const outcome = await saveExpenseEdit(api, write, keyFor(body)).finally(
-			() => setBusy(false),
-		);
-		if (outcome.status !== "saved") {
-			// A replay that failed says nothing of the edit before it.
-			if (outcome.status === "unsure" || unsure.state) return unsure.run();
-			const end = outcome.status === "changed" ? await reread() : null;
-			setPaused(false);
-			// The composer says so, and shows what Save would change now.
-			if (end === "moved") return;
-			toast.show({
-				message:
-					outcome.status === "offline" || end === "offline"
-						? t("toast.editOffline")
-						: say(outcome.status === "busy" && "busy", t("toast.editRefused")),
-			});
-			return;
-		}
+		const outcome = await sendEdit(write, body).finally(() => setBusy(false));
+		if (!outcome) return;
 		announceEntryChange();
 		const { undo } = outcome;
 		toast.show({

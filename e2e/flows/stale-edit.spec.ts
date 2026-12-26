@@ -163,13 +163,15 @@ test("Expense: a title saved from an open edit leaves the amount another device 
 	await expect(page.getByRole("button", { name: "Undo" })).toBeHidden();
 	await page.unroute(SAVE);
 
-	// It is as it was: nothing was saved, and the form goes on.
+	// It is as it was: the form goes on.
 	await open("Kiosk again");
 	await previewed(page, () => amount.fill("45"));
 	await lose(false);
 	await save.click();
 	await page.unroute(SAVE);
-	await expect(edit.getByRole("status")).toBeHidden();
+	// An old row may only be early: it is read three times, over 7 seconds.
+	await expect(edit.getByRole("status")).toContainText("Couldn't tell");
+	await expect(edit.getByRole("status")).toBeHidden({ timeout: 20_000 });
 	await untilSaved(page, "entry.expense.update.save", () => save.click());
 	expect(await api(page, "GET", path)).toMatchObject({
 		title: "Kiosk again",

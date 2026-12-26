@@ -415,12 +415,84 @@ describe("a save nobody can tell of", () => {
 		},
 	);
 
-	it("nothing was saved: the form goes on, and the next save writes once", async () => {
+	/** Past the reads of a row that stays the old one. */
+	const pastReads = async () => {
+		for (const ms of [2_000, 5_000]) {
+			await act(async () => {
+				jest.advanceTimersByTime(ms);
+			});
+			await flush();
+		}
+		await settle();
+	};
+
+	it("an old row is no proof: it is read again, and a save that lands late is seen", async () => {
+		const other = server("expenses");
+		const { tree, onDone } = await openEdit();
+		type(tree, "Title", "Team lunch");
+		await settle();
+		// The server is still at it, and says so.
+		await lose(tree, other, {
+			error: problem(409, "idempotency_in_progress"),
+			isStored: false,
+		});
+		expect(words(tree)).toContain(UNSURE);
+		expect(toasts()).toEqual([]);
+		other.elsewhere({ title: "Team lunch" });
+		await pastReads();
+		expect(onDone).toHaveBeenCalledTimes(1);
+		expect(toasts()).toEqual([{ message: "Saved Team lunch" }]);
+		expect(other.written()).toHaveLength(1);
+	});
+
+	it("a read that hangs ends, and Save looks again", async () => {
+		const other = server("expenses");
+		const { tree, onDone } = await openEdit();
+		type(tree, "Title", "Team lunch");
+		await settle();
+		const hangs = jest
+			.spyOn(world.api?.expenses as never, "get" as never)
+			.mockImplementation((() => new Promise(() => {})) as never);
+		await lose(tree, other);
+		expect(words(tree)).toContain(`${UNSURE}, checking now`);
+		await act(async () => {
+			jest.advanceTimersByTime(10_000);
+		});
+		await flush();
+		expect(words(tree)).toContain(`${UNSURE}, and checking needs`);
+		hangs.mockRestore();
+		type(tree, "Title", "Team dinner");
+		await save(tree);
+		expect(words(tree)).toContain("Saving replaces");
+		expect(onDone).not.toHaveBeenCalled();
+		act(() => tree.unmount());
+	});
+
+	it("20 typed again after a lost 30 stays 20, and the 30 is named", async () => {
+		const other = server("expenses");
+		other.elsewhere({ amount: ars(2000) });
+		const { tree } = await openEdit();
+		await typeAmount(tree, "30");
+		await lose(tree, other, { isOffline: true });
+		await typeAmount(tree, "20");
+		await reconnect(tree, other);
+		expect(words(tree)).toContain(
+			"Saving replaces what changed since you opened it: ARS 30.00.",
+		);
+		await save(tree);
+		expect(other.state.row.amount).toEqual(ars(2000));
+		act(() => tree.unmount());
+	});
+
+	it("a row that stays old: the form goes on without a word that it failed, and the next save writes once", async () => {
 		const other = server("expenses");
 		const { tree, onDone } = await openEdit();
 		type(tree, "Title", "Team lunch");
 		await settle();
 		await lose(tree, other, { isStored: false });
+		expect(words(tree)).toContain(UNSURE);
+		await pastReads();
+		expect(toasts()).toEqual([]);
 		expect(onDone).not.toHaveBeenCalled();
 		expect(words(tree)).not.toContain(UNSURE);
 		expect(words(tree)).not.toContain("changed since");
@@ -495,6 +567,7 @@ describe("a save nobody can tell of", () => {
 		const { tree, onDone } = await openEdit();
 		await typeAmount(tree, "30");
 		await lose(tree, other, { isStored: false });
+		await pastReads();
 		type(tree, "Title", "Team lunch");
 		await settle();
 		await lose(tree, other);

@@ -1,18 +1,20 @@
 "use client";
 
 import {
-	type EditFields,
-	type Rebased,
+	type Merge,
+	rebaseEdit,
 	savesDifferently,
 } from "@retrospend/domain/edit-rebase";
-import { isUnheard, type Settled } from "@retrospend/domain/save-outcome";
+import {
+	isUnheard,
+	readUntilKnown,
+	settleSave,
+	type Unsure,
+} from "@retrospend/domain/save-outcome";
 import { useEffect, useRef, useState } from "react";
 import { isIdTaken, isStale } from "~/lib/stale";
 
-/** Nobody can tell whether the save went through: its row is being read, or cannot be read yet. */
-export type Unsure = "checking" | "waiting" | null;
-
-type Forms<D> = Record<"opened" | "mine" | "now", D>;
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 /**
  * The saved row an open form is made on. When it moved, the newer one goes
@@ -26,9 +28,7 @@ export function useSavedRow<R, D extends object, F extends string>(o: {
 	draftOf: (row: R | null) => D;
 	draft: D;
 	setDraft: (draft: D) => void;
-	fields: EditFields<D, F>;
-	rebase: (forms: Forms<D>) => Rebased<D, F>;
-	settle: (forms: Forms<D>, isSameRow: boolean) => Settled<D, F>;
+	merge: Merge<D, F>;
 	/** What moves with every save. */
 	stampOf: (row: R) => unknown;
 	/** The row as it is now, by its id also for a new one; null when there is none. Throws while it cannot be read. */
@@ -49,29 +49,27 @@ export function useSavedRow<R, D extends object, F extends string>(o: {
 	const latest = useRef({ ...o, base });
 	latest.current = { ...o, base };
 
-	/** False when only the failure is left to say: nothing was saved, or the row could not be read. */
-	const reread = async (isUnsure: boolean): Promise<boolean> => {
-		if (isUnsure) setUnsure("checking");
-		let row: R | null;
-		try {
-			row = await latest.current.read();
-		} catch {
-			if (isOpen.current && isUnsure) setUnsure("waiting");
-			return isUnsure;
-		}
-		if (!isOpen.current) return true;
-		const { base, draft: mine, draftOf, stampOf, ...on } = latest.current;
-		setUnsure(null);
-		setReads((n) => n + 1);
-		// Not there: nothing was saved.
+	/** Puts the row under the form, or ends the form on it. False while it is still the old one. */
+	const settle = (row: R | null, isUnsure: boolean): boolean => {
 		if (row === null) return false;
+		const {
+			base,
+			draft: mine,
+			draftOf,
+			stampOf,
+			merge,
+			...on
+		} = latest.current;
 		const now = draftOf(row);
 		const forms = { opened: base.draft, mine, now };
-		const isSameRow = base.row !== null && stampOf(row) === stampOf(base.row);
 		const end = isUnsure
-			? on.settle(forms, isSameRow)
-			: ({ kind: "moved", ...on.rebase(forms) } as const);
-		if (end.kind === "unsaved") return false;
+			? settleSave(
+					merge,
+					forms,
+					base.row !== null && stampOf(row) === stampOf(base.row),
+				)
+			: { kind: "moved" as const, ...rebaseEdit(merge, forms) };
+		if (end.kind === "old") return false;
 		if (end.kind === "saved") {
 			on.onSaved();
 			return true;
@@ -83,6 +81,25 @@ export function useSavedRow<R, D extends object, F extends string>(o: {
 		if (isUnsure || end.kept.length + end.dropped.length > 0)
 			setBoth((m) => [...new Set([...(m ?? []), ...end.both])]);
 		return true;
+	};
+	/** False when the row was not taken in, and nothing says so. */
+	const reread = async (isUnsure: boolean): Promise<boolean> => {
+		if (isUnsure) setUnsure("checking");
+		let isSettled = false;
+		const end = await readUntilKnown({
+			read: () => latest.current.read(),
+			settle: (row) => {
+				isSettled = settle(row, isUnsure);
+				return isSettled;
+			},
+			isOpen: () => isOpen.current,
+			wait,
+			once: !isUnsure,
+		});
+		if (!isOpen.current) return true;
+		if (isUnsure) setUnsure(end);
+		if (end === null) setReads((n) => n + 1);
+		return isUnsure || isSettled;
 	};
 	const run = useRef(reread);
 	run.current = reread;
@@ -106,19 +123,23 @@ export function useSavedRow<R, D extends object, F extends string>(o: {
 		saved: base.draft,
 		/** Null until it moved; a field put back to the saved value is not among them. */
 		moved:
-			both?.filter((f) => savesDifferently(o.fields[f], o.draft, base.draft)) ??
-			null,
+			both?.filter((f) =>
+				savesDifferently(o.merge.fields[f], o.draft, base.draft),
+			) ?? null,
 		/** Changed here, and not kept as the row was last read: it does not fit it. */
 		dropped,
 		unsure,
 		reads,
-		/** Reads the row again after a save nobody can tell of: nothing else may be sent until then. False when nothing was saved. */
-		check: () => run.current(true),
+		/** Reads the row again after a save nobody can tell of: nothing else may be sent until then. */
+		check: () => void run.current(true),
 		/** What a failed save or dry run asks for; false when there is only the failure to say. */
 		failed: async (error: unknown): Promise<boolean> => {
 			const isLate = base.row === null && isIdTaken(error);
 			if (!isUnheard(error) && !isStale(error) && !isLate) return false;
-			return run.current(!isStale(error));
+			if (isStale(error)) return run.current(false);
+			// Not waited for: a sheet cannot be closed while its save is pending.
+			void run.current(true);
+			return true;
 		},
 	};
 }

@@ -1,6 +1,8 @@
 import { fromMinor, money } from "@retrospend/domain/money-minor";
 import { decimalSeparator } from "@retrospend/domain/parse";
 import { dayKey } from "@retrospend/domain/time-zone";
+import { rebaseEdit } from "@retrospend/domain/edit-rebase";
+import { settleSave } from "@retrospend/domain/save-outcome";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Keyboard } from "react-native";
 import { useTranslations } from "use-intl";
@@ -32,8 +34,7 @@ import type { RestoredDraft } from "./pendingDraft";
 import {
 	type DraftField,
 	differs,
-	rebaseDraft,
-	settleDraft,
+	expenseMerge,
 } from "./rebaseDraft";
 import type { EntryMode } from "./types";
 import { type EntryCatalog, type EntryPerson, personKey } from "./types";
@@ -208,15 +209,16 @@ export function useEntryForm({
 	/** Puts a newer saved expense under the edit: what the person changed stays, the rest is the new one's. `isUnsure`: it was read after a save nobody can tell of, and may be that very save. */
 	const rebaseOn = (next: SavedEntry, isUnsure: boolean) => {
 		const now = draftOf(next);
-		const drafts = {
+		const forms = {
 			opened: opened.current.expense,
 			mine: latest.current.expense,
 			now,
-			locale,
 		};
-		const end = isUnsure ? settleDraft(drafts) : rebaseDraft(drafts);
-		if (end === "saved") return "saved";
-		const { draft, kept, both, dropped } = end;
+		const merge = expenseMerge(locale);
+		// The stamp moved, or this would not be called.
+		const end = isUnsure ? settleSave(merge, forms, false) : null;
+		if (end && end.kind !== "moved") return "saved";
+		const { draft, kept, both, dropped } = end ?? rebaseEdit(merge, forms);
 		const base = { ...latest.current, expense: now };
 		opened.current = base;
 		setSaved(next);

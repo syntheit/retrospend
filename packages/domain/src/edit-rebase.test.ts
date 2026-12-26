@@ -40,13 +40,10 @@ const rebase = (
 	now: Partial<Draft>,
 	together: Field[][] = [],
 ) =>
-	rebaseEdit({
-		fields: FIELDS,
-		opened,
-		mine: { ...opened, ...mine },
-		now: { ...opened, ...now },
-		together,
-	});
+	rebaseEdit(
+		{ fields: FIELDS, together: () => together },
+		{ opened, mine: { ...opened, ...mine }, now: { ...opened, ...now } },
+	);
 
 describe("an edit on a newer row", () => {
 	it("keeps what the person changed, and the rest is the newer row's", () => {
@@ -68,7 +65,8 @@ describe("an edit on a newer row", () => {
 	it("is the newer row itself when nothing was changed", () => {
 		const now = { ...opened, title: "Dinner" };
 		expect(
-			rebaseEdit({ fields: FIELDS, opened, mine: { ...opened }, now }).draft,
+			rebaseEdit({ fields: FIELDS }, { opened, mine: { ...opened }, now })
+				.draft,
 		).toBe(now);
 	});
 

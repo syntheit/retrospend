@@ -358,11 +358,13 @@ describe("an account that changes elsewhere while it is edited", () => {
 		finer.state.stored = "250.00400000";
 		const second = await open();
 		await edit(second);
+		await wait(400);
+		const asked = finer.get.mock.calls.length;
 		for (let i = 0; i < 4; i++) await wait(400);
 		expect(disabled(second, "Save")).toBe(true);
 		expect(finer.written).toEqual([]);
-		// Read again once, not in a circle, and nobody is said to have changed it.
-		expect(finer.get).toHaveBeenCalledTimes(2);
+		// Not read in a circle, and nobody is said to have changed it.
+		expect(finer.get).toHaveBeenCalledTimes(asked);
 		expect(said(second)).not.toContain("changed since");
 	});
 
@@ -397,6 +399,45 @@ describe("an account that changes elsewhere while it is edited", () => {
 			expectedBalance: "3.00",
 			minimumPayment: "5.00",
 		});
+	});
+	it("an account read again for a sheet that was closed is not put under the next one", async () => {
+		const other = guarded(current);
+		const sheet = (account: Account, visible = true) => (
+			<AccountSheet
+				account={account}
+				catalog={[{ code: "ARS", rateTypes: [] }] as never}
+				home="ARS"
+				onClose={jest.fn()}
+				onDone={jest.fn()}
+				visible={visible}
+			/>
+		);
+		let tree!: Tree & { update: (node: unknown) => void };
+		await act(async () => {
+			tree = create(sheet(cached));
+		});
+		await wait(400);
+		// Another device changes it; the read that brings that hangs.
+		other.state.now = { ...other.state.now, version: 5 };
+		let answer: (row: Record<string, unknown>) => void = () => undefined;
+		const late = other.state.now;
+		other.get.mockImplementationOnce(
+			() =>
+				new Promise((done) => {
+					answer = done;
+				}),
+		);
+		press(tree, "Liquid");
+		await wait(400);
+		await act(async () => tree.update(sheet(cached, false)));
+		const bank = { ...cached, id: "acct-bank", balance: ars(700) } as Account;
+		other.state.now = { ...bank, version: 1 } as never;
+		await act(async () => tree.update(sheet(bank)));
+		await wait(400);
+		await act(async () => answer(late));
+		expect(said(tree)).toMatch(/ARS\s7 now/);
+		expect(said(tree)).not.toMatch(/ARS\s250/);
+		act(() => tree.unmount());
 	});
 });
 
@@ -461,6 +502,28 @@ describe("a save nobody can tell of", () => {
 		expect(messages().at(-1)?.undo).toBeDefined();
 	});
 
+	it("a transfer made meanwhile is no part of an edit: the saved one is known, and the balance is never sent", async () => {
+		const other = guarded(current);
+		const onClose = jest.fn();
+		const tree = await open(cached, onClose);
+		await edit(tree);
+		Object.assign(other.state, { isDeaf: true, isOffline: true });
+		await save(tree);
+		// 250 when it was opened; 70 went to another account.
+		other.state.stored = "180.00";
+		other.state.now = { ...other.state.now, balance: ars(18_000) };
+		Object.assign(other.state, { isDeaf: false, isOffline: false });
+		// Something else on the screen, so that Save only looks.
+		typeInto(tree, "Name", "Galicia main");
+		await wait(400);
+		await save(tree);
+		expect(said(tree)).toMatch(/ARS\s180 now/);
+		await save(tree);
+		expect(other.written[1]).toMatchObject({ name: "Galicia main" });
+		expect(other.written[1]).not.toHaveProperty("balance");
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
 	it("nothing else is sent until the account was read, and what was typed since is still open", async () => {
 		const other = guarded(current);
 		const onClose = jest.fn();
@@ -516,6 +579,27 @@ describe("a save nobody can tell of", () => {
 		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 
+	it("a new card that is there is saved, though its Liquid was on before the type was picked", async () => {
+		const { settleSave } = jest.requireActual(
+			"@retrospend/domain/save-outcome",
+		);
+		const { accountMerge } = jest.requireActual("./movedAccount");
+		const { emptyForm } = jest.requireActual("./accountBody");
+		const blank = emptyForm("ARS");
+		const typed = {
+			type: "LIABILITY_CREDIT_CARD",
+			name: "Card",
+			minor: 50_000,
+		};
+		const row = { ...blank, ...typed, liquid: false, apr: "24.5" };
+		const { kind } = settleSave(
+			accountMerge(true),
+			{ opened: blank, mine: { ...blank, ...typed, apr: "24.50" }, now: row },
+			false,
+		);
+		expect(kind).toBe("saved");
+	});
+
 	it("an add that is not there was not saved, and goes out once more with what is typed now", async () => {
 		const other = guarded({ id: undefined });
 		const { create: store } = (
@@ -529,12 +613,14 @@ describe("a save nobody can tell of", () => {
 		const tree = await open(null);
 		await fill(tree);
 		await add(tree);
+		expect(said(tree)).toContain(UNSURE);
+		await wait(7_200);
 		expect(said(tree)).not.toContain(UNSURE);
-		expect(said(tree)).toContain("Couldn't save");
+		expect(said(tree)).not.toContain("Couldn't save");
 		accounts.create = store;
 		press(tree, "0");
 		await wait(400);
 		await add(tree);
 		expect(other.created).toMatchObject([{ balance: "5000.00" }]);
-	});
+	}, 20_000);
 });

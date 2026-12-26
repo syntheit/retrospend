@@ -1,10 +1,9 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { type EditFields, rebaseEdit } from "@retrospend/domain/edit-rebase";
+import type { Merge } from "@retrospend/domain/edit-rebase";
 import { toMinor } from "@retrospend/domain/money-minor";
 import { draftFromMinor } from "@retrospend/domain/parse";
-import { settleSave } from "@retrospend/domain/save-outcome";
 import { dayKey } from "@retrospend/domain/time-zone";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
@@ -47,8 +46,9 @@ const FIELDS = {
 	},
 	paymentSource: field("paymentSource"),
 	autoPay: field("autoPay"),
-} satisfies EditFields<Draft, string>;
+} satisfies Merge<Draft, string>["fields"];
 export type RecurringField = keyof typeof FIELDS;
+export const RECURRING: Merge<Draft, RecurringField> = { fields: FIELDS };
 
 const stampOf = (template: Template) =>
 	new Date(template.updatedAt).toISOString();
@@ -68,13 +68,6 @@ const templateDraft = (template: Template, locale: string): Draft => ({
 		template.currency,
 	),
 });
-
-type Drafts = Record<"opened" | "mine" | "now", Draft>;
-/** `opened`: the template as the form read it. `mine`: what the person made of it. `now`: as it is saved now. */
-export const rebaseTemplate = (drafts: Drafts) =>
-	rebaseEdit<Draft, RecurringField>({ ...drafts, fields: FIELDS });
-const settleTemplate = (drafts: Drafts, isSameRow: boolean) =>
-	settleSave<Draft, RecurringField>({ ...drafts, fields: FIELDS, isSameRow });
 
 /** The recurring form, over the template it was opened with (lib/use-saved-row.ts). */
 export function useRecurringForm({
@@ -117,9 +110,7 @@ export function useRecurringForm({
 			form.reset(values);
 			setText(shown);
 		},
-		fields: FIELDS as EditFields<Draft, RecurringField>,
-		rebase: rebaseTemplate,
-		settle: settleTemplate,
+		merge: RECURRING,
 		stampOf,
 		read,
 		onSaved,

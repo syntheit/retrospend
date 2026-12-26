@@ -1,9 +1,7 @@
+import { rebaseEdit } from "@retrospend/domain/edit-rebase";
+import { settleSave } from "@retrospend/domain/save-outcome";
 import { expect, it } from "vitest";
-import {
-	type AccountForm,
-	rebaseAccountForm,
-	settleAccountForm,
-} from "./use-account-form";
+import { type AccountForm, accountMerge } from "./use-account-form";
 
 const opened: AccountForm = {
 	name: "Cash",
@@ -17,11 +15,16 @@ const opened: AccountForm = {
 	due: "",
 	icon: { icon: null, file: null },
 };
-const rebase = (mine: Partial<AccountForm>, now: Partial<AccountForm>) =>
-	rebaseAccountForm(
-		{ opened, mine: { ...opened, ...mine }, now: { ...opened, ...now } },
-		"en-US",
-	);
+const rebase = (
+	mine: Partial<AccountForm>,
+	now: Partial<AccountForm>,
+	{ from = {}, isNew = false }: { from?: object; isNew?: boolean } = {},
+) =>
+	rebaseEdit(accountMerge("en-US", isNew), {
+		opened: { ...opened, ...from },
+		mine: { ...opened, ...from, ...mine },
+		now: { ...opened, ...from, ...now },
+	});
 
 it("a new name goes beside the balance a transfer left and an icon picked elsewhere", () => {
 	const icon = {
@@ -63,12 +66,18 @@ it("a new debt that is there after all: what was corrected since is open over it
 		text: "500",
 		minimum: "50",
 		rateType: "blue",
+		liquid: false,
 	};
 	const settle = (mine: Partial<AccountForm>) =>
-		settleAccountForm(
-			{ opened: blank, mine: { ...card, rateType: null, ...mine }, now: card },
+		settleSave(
+			accountMerge("en-US", true),
+			// Liquid was on before the type was picked; a debt stores it off.
+			{
+				opened: blank,
+				mine: { ...card, liquid: true, rateType: null, ...mine },
+				now: card,
+			},
 			false,
-			"en-US",
 		);
 	expect(settle({ text: "500.00" }).kind).toBe("saved");
 	expect(settle({ text: "5000" })).toMatchObject({
@@ -81,15 +90,13 @@ it("a new debt that is there after all: what was corrected since is open over it
 	});
 });
 
-it("a minimum payment typed in pesos stays in pesos, with the balance", () => {
-	const { draft, both } = rebase(
-		{ minimum: "50" },
-		{ currency: "USD", text: "3", minimum: "1" },
-	);
-	expect(draft).toMatchObject({
-		minimum: "50",
-		text: "1000",
-		currency: "ARS",
-	});
-	expect([...both].sort()).toEqual(["balance", "minimum"]);
+it("a minimum payment stays in pesos on a new debt; an edit does not send one, so it names none", () => {
+	const from = { type: "LIABILITY_CREDIT_CARD" as const, minimum: "50,000" };
+	const now = { currency: "USD", text: "3", minimum: "35" };
+	const added = rebase({ minimum: "60,000" }, now, { from, isNew: true });
+	expect(added.draft).toMatchObject({ minimum: "60,000", currency: "ARS" });
+	expect([...added.both].sort()).toEqual(["balance", "minimum"]);
+	const edited = rebase({ text: "1200" }, now, { from });
+	expect(edited.draft).toMatchObject({ text: "1200", currency: "ARS" });
+	expect(edited.both).toEqual(["balance"]);
 });

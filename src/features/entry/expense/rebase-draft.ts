@@ -2,10 +2,9 @@ import {
 	currencyMoved,
 	type EditFields,
 	isEntered,
-	rebaseEdit,
+	type Merge,
 	savesDifferently,
 } from "@retrospend/domain/edit-rebase";
-import { settleSave } from "@retrospend/domain/save-outcome";
 import { splitKey } from "~/lib/shared-split-input";
 import { type ExpenseDraft, isShared } from "./draft";
 
@@ -42,7 +41,7 @@ const splitOf = (d: ExpenseDraft) => [
 const fits = (mine: ExpenseDraft, now: ExpenseDraft) =>
 	now.editing?.source !== "personal" || !isShared(mine);
 
-export const FIELDS: EditFields<ExpenseDraft, DraftField> = {
+const FIELDS: EditFields<ExpenseDraft, DraftField> = {
 	amount: {
 		names: ["amountText", "minor", "currency"],
 		saved: (d) => [d.minor ?? d.amountText, d.currency],
@@ -80,39 +79,37 @@ export const FIELDS: EditFields<ExpenseDraft, DraftField> = {
 		fits,
 	},
 	note: { names: ["note"], saved: (d) => d.note.trim() },
-	location: { names: ["location"], saved: (d) => d.location.trim() },
-	spread: { names: ["spread"], saved: (d) => d.spread },
+	// A shared expense keeps no location, spread or exclusion.
+	location: {
+		names: ["location"],
+		saved: (d) => (isShared(d) ? "" : d.location.trim()),
+	},
+	spread: { names: ["spread"], saved: (d) => (isShared(d) ? "one" : d.spread) },
 	exclude: {
 		names: ["exclude", "excludeTouched", "excludeAuto"],
-		saved: (d) => d.exclude,
+		saved: (d) => !isShared(d) && d.exclude,
 	},
 };
 
 const differs = (f: DraftField, a: ExpenseDraft, b: ExpenseDraft) =>
 	savesDifferently(FIELDS[f], a, b);
 
-type Drafts = Record<"opened" | "mine" | "now", ExpenseDraft>;
-
-function mergeOf(drafts: Drafts) {
-	const { opened, mine, now } = drafts;
-	const together: DraftField[][] = [];
-	// Set amounts add up to the total, in its currency: with a split of the
-	// person's own they stay together. One they left alone follows the expense.
-	if (currencyMoved(drafts))
-		together.push(
-			isByAmount(mine) && isEntered(FIELDS.split, opened, mine)
-				? ["amount", "rate", "split"]
-				: ["amount", "rate"],
-		);
-	// The people of a split are the project's.
-	if (differs("project", opened, mine) || differs("project", opened, now))
-		together.push(["project", "split"]);
-	return { ...drafts, fields: FIELDS, together };
-}
-
-/** `opened`: the expense as the sheet read it. `mine`: what the person made of it. `now`: as it is saved now. */
-export const rebaseDraft = (drafts: Drafts) => rebaseEdit(mergeOf(drafts));
-
-/** After a save nobody can tell of: what the expense read since says. */
-export const settleDraft = (drafts: Drafts, isSameRow: boolean) =>
-	settleSave({ ...mergeOf(drafts), isSameRow });
+export const EXPENSE: Merge<ExpenseDraft, DraftField> = {
+	fields: FIELDS,
+	together: (forms) => {
+		const { opened, mine, now } = forms;
+		const groups: DraftField[][] = [];
+		// Set amounts add up to the total, in its currency: with a split of the
+		// person's own they stay together. One they left alone follows the expense.
+		if (currencyMoved(forms))
+			groups.push(
+				isByAmount(mine) && isEntered(FIELDS.split, opened, mine)
+					? ["amount", "rate", "split"]
+					: ["amount", "rate"],
+			);
+		// The people of a split are the project's.
+		if (differs("project", opened, mine) || differs("project", opened, now))
+			groups.push(["project", "split"]);
+		return groups;
+	},
+};

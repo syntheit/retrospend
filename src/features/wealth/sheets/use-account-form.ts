@@ -1,17 +1,18 @@
 "use client";
 
+import { isLiability } from "@retrospend/domain/accounts/places";
 import {
 	currencyMoved,
 	type EditFields,
-	rebaseEdit,
+	type Merge,
 } from "@retrospend/domain/edit-rebase";
-import { draftFromMinor, parseMoneyInput } from "@retrospend/domain/parse";
-import { settleSave } from "@retrospend/domain/save-outcome";
+import { draftFromMinor } from "@retrospend/domain/parse";
 import { useState } from "react";
 import { useSavedRow } from "~/lib/use-saved-row";
 import type { AssetTypeKey, WealthAccount } from "../types";
 import { balanceStartText, readBalance } from "./balance";
 import type { IconDraft } from "./icon-field";
+import { aprInvalid, readLiability } from "./liability-fields";
 
 /** What the sheet holds of an account while it is edited. */
 export interface AccountForm {
@@ -40,37 +41,47 @@ export type AccountField =
 	| "due"
 	| "icon";
 
-const fieldsIn = (locale: string): EditFields<AccountForm, AccountField> => ({
-	name: { names: ["name"], saved: (f) => f.name.trim() },
-	type: { names: ["type"], saved: (f) => f.type },
-	balance: {
-		names: ["text", "currency"],
-		saved: (f) => [
-			readBalance(f.text, locale, f.currency, f.type) ?? f.text,
-			f.currency,
-		],
-	},
-	liquid: { names: ["liquid"], saved: (f) => f.liquid },
-	rateType: {
-		names: ["rateType"],
-		saved: (f) => f.rateType,
-		isOpen: (f) => f.rateType === null,
-	},
-	apr: { names: ["apr"], saved: (f) => f.apr.trim() },
-	minimum: {
-		names: ["minimum"],
-		saved: (f) => {
-			const read = parseMoneyInput(f.minimum, locale, f.currency);
-			return read.ok ? read.minor : f.minimum.trim();
+/** What each field stores. The version of an account moves for neither its name nor its balance. */
+function fieldsIn(
+	locale: string,
+	isNew: boolean,
+): EditFields<AccountForm, AccountField> {
+	const terms = (f: AccountForm) =>
+		readLiability(f, isLiability(f.type), f.currency, locale, isNew);
+	return {
+		name: { names: ["name"], saved: (f) => f.name.trim() },
+		type: { names: ["type"], saved: (f) => f.type },
+		balance: {
+			names: ["text", "currency"],
+			saved: (f) => [
+				readBalance(f.text, locale, f.currency, f.type, isNew) ?? f.text,
+				f.currency,
+			],
 		},
-	},
-	due: { names: ["due"], saved: (f) => f.due.trim() },
-	icon: {
-		names: ["icon"],
-		saved: ({ icon: { icon, file } }) =>
-			file ? "a new picture" : icon && [icon.kind, icon.value],
-	},
-});
+		liquid: {
+			names: ["liquid"],
+			saved: (f) => !isLiability(f.type) && f.liquid,
+		},
+		rateType: {
+			names: ["rateType"],
+			saved: (f) => f.rateType,
+			isOpen: (f) => f.rateType === null,
+		},
+		apr: {
+			names: ["apr"],
+			saved: (f) =>
+				isLiability(f.type) && aprInvalid(f) ? f.apr : terms(f).apr,
+		},
+		// An edit does not send these: `terms` has none.
+		minimum: { names: ["minimum"], saved: (f) => terms(f).minimumPayment },
+		due: { names: ["due"], saved: (f) => terms(f).dueDay },
+		icon: {
+			names: ["icon"],
+			saved: ({ icon: { icon, file } }) =>
+				file ? "a new picture" : icon && [icon.kind, icon.value],
+		},
+	};
+}
 
 export function startOf(
 	account: WealthAccount | null,
@@ -96,30 +107,15 @@ export function startOf(
 	};
 }
 
-type Forms = Record<"opened" | "mine" | "now", AccountForm>;
-const mergeOf = (forms: Forms, locale: string) => ({
-	...forms,
-	fields: fieldsIn(locale),
-	// Each of these is in the account's currency.
-	together: currencyMoved(forms)
-		? ([["balance", "rateType", "minimum"]] satisfies AccountField[][])
-		: [],
-});
-
-/** `opened`: the account as the sheet read it. `mine`: what the person made of it. `now`: as it is saved now. */
-export const rebaseAccountForm = (forms: Forms, locale: string) =>
-	rebaseEdit<AccountForm, AccountField>(mergeOf(forms, locale));
-
-/** After a save nobody can tell of: what the account read since says. */
-export const settleAccountForm = (
-	forms: Forms,
-	isSameRow: boolean,
+export const accountMerge = (
 	locale: string,
-) =>
-	settleSave<AccountForm, AccountField>({
-		...mergeOf(forms, locale),
-		isSameRow,
-	});
+	isNew: boolean,
+): Merge<AccountForm, AccountField> => ({
+	fields: fieldsIn(locale, isNew),
+	// Each of these is in the account's currency.
+	together: (forms) =>
+		currencyMoved(forms) ? [["balance", "rateType", "minimum"]] : [],
+});
 
 /** The state of Add and Edit account, over the account it was opened with (lib/use-saved-row.ts). */
 export function useAccountForm({
@@ -142,9 +138,7 @@ export function useAccountForm({
 		draftOf: (a) => startOf(a, { locale, home }),
 		draft: form,
 		setDraft: setForm,
-		fields: fieldsIn(locale),
-		rebase: (forms) => rebaseAccountForm(forms, locale),
-		settle: (forms, isSameRow) => settleAccountForm(forms, isSameRow, locale),
+		merge: accountMerge(locale, account === null),
 		// The version moves for a setting, not for the balance.
 		stampOf: (a) => `${a.stored?.version}:${a.stored?.balance}`,
 		read,

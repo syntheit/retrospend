@@ -1,4 +1,6 @@
+import { rebaseEdit } from "@retrospend/domain/edit-rebase";
 import { draftFromMinor } from "@retrospend/domain/parse";
+import { settleSave } from "@retrospend/domain/save-outcome";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
@@ -38,9 +40,8 @@ import { isLiability } from "./accounts";
 import {
 	type AccountField,
 	accountDiffers,
+	accountMerge,
 	MovedAccountNote,
-	rebaseAccount,
-	settleAccount,
 } from "./movedAccount";
 import { RateTypeChips } from "./RateTypeChips";
 import { rateTypesOf } from "./rateType";
@@ -104,15 +105,16 @@ export function AccountSheet({
 	const money = useMoneyText();
 	const locale = useAmountLocale();
 	const { space } = useTheme();
-	/** The account read after a save nobody could tell of, in place of what was read before it. */
-	const [found, setFound] = useState<{
+	/** The account as it was read again since the sheet opened. */
+	const [newer, setNewer] = useState<{
 		account: Account;
-		over: Account | null;
+		isUnsure: boolean;
 	} | null>(null);
-	const account = listed ?? found?.account ?? null;
+	const account = newer?.account ?? listed;
 	const editing = account !== null;
 	const isAdd = listed === null;
 	const edits = useAccountEdits(visible && editing);
+	const merge = accountMerge(isAdd);
 	const choices = useCurrencyChoices(home);
 	const [form, setForm] = useState<AccountForm>(emptyForm(home));
 	const [draft, setDraft] = useState("");
@@ -130,21 +132,21 @@ export function AccountSheet({
 	// The account on the list can be older than the book: the form starts from a
 	// fresh read, and Save stays off until that read is in.
 	const read = useSheetRead(
-		visible && editing,
-		(client) => client.accounts.get({ id: account?.id ?? "" }),
-		account?.id ?? "",
+		visible && !isAdd,
+		(client) => client.accounts.get({ id: listed?.id ?? "" }),
+		listed?.id ?? "",
 	);
 	// Offline with the device, the screen's own copy stands in for the read: the
 	// write is checked against its version and balance at send.
-	const data: Account | null = read.status === "ready" ? read.data : null;
 	const source: Account | null =
-		(data !== found?.over ? data : null) ??
-		found?.account ??
-		(device && read.status === "error" ? listed : null);
+		newer?.account ??
+		(read.status === "ready"
+			? read.data
+			: device && read.status === "error"
+				? listed
+				: null);
 	const { shown, opened } = useOpenedAccount(device, source, visible);
 	const loaded = !editing || shown !== null;
-	/** The account as it was when the server said that it had changed. */
-	const [refused, setRefused] = useState("");
 	const base = shown
 		? `${shown.id}:${shown.version}:${shown.balance.minor}:${shown.name}`
 		: "";
@@ -154,22 +156,22 @@ export function AccountSheet({
 		if (!visible) {
 			setMade(null);
 			setMoved(null);
-			setRefused("");
-			setFound(null);
-			setNotSaved(false);
+			setNewer(null);
 			return;
 		}
 		// Read again and still the same: what was typed stands.
 		if (!loaded || made?.base === base) return;
 		const now = shown ? formOf(shown) : emptyForm(home);
-		const next = made
-			? rebaseAccount({ opened: made.form, mine: current, now })
-			: null;
+		const forms = made && { opened: made.form, mine: current, now };
+		const end =
+			forms && newer?.isUnsure ? settleSave(merge, forms, false) : null;
+		const next =
+			end?.kind === "moved" ? end : forms && rebaseEdit(merge, forms);
 		accountId.current = shown ? shown.id : newClientId();
 		setMade({ base, form: now });
 		setForm(next?.draft ?? now);
 		// Before anything was changed here, the newer one is simply the account.
-		if (next && (found || next.kept.length > 0))
+		if (next && (newer?.isUnsure || next.kept.length > 0))
 			setMoved((m) => [...new Set([...(m ?? []), ...next.both])]);
 		const typed = (money: { minor: number; currency: string } | null) =>
 			money ? draftFromMinor(money.minor, locale, money.currency) : "";
@@ -208,40 +210,39 @@ export function AccountSheet({
 	const { idFor, reset } = useWriteIds(
 		body ? JSON.stringify([body, online]) : null,
 	);
-	/** The account was read after a save nobody could tell of, and does not have it. */
-	const [isNotSaved, setNotSaved] = useState(false);
-	const latest = useRef({ made, current });
-	latest.current = { made, current };
-	const unsure = useUnsure(async (isOpen) => {
-		if (!api) return false;
-		const now = await api.accounts
+	const readNow = async () => {
+		if (!api) throw new Error("No session");
+		return api.accounts
 			.get({ id: accountId.current })
-			.catch((error: unknown) => (isGone(error) ? null : undefined));
-		if (now === undefined) return false;
-		const { made: opened, current: mine } = latest.current;
-		if (!isOpen() || !opened) return true;
-		if (now === null) {
-			setNotSaved(true);
+			.catch((error: unknown) => {
+				if (isGone(error)) return null;
+				throw error;
+			});
+	};
+	const unsure = useUnsure({
+		visible,
+		read: readNow,
+		settle: (row) => {
+			if (!row || !made) return false;
+			const forms = { opened: made.form, mine: current, now: formOf(row) };
+			const { kind } = settleSave(merge, forms, row.version === shown?.version);
+			if (kind === "old") return false;
+			if (kind === "moved") {
+				setNewer({ account: row, isUnsure: true });
+				return true;
+			}
+			saved({ undo: null });
+			onClose();
 			return true;
-		}
-		const end = settleAccount(
-			{ opened: opened.form, mine, now: formOf(now) },
-			now.version === shown?.version,
-		);
-		if (end === "unsaved") setNotSaved(true);
-		if (end === "moved") setFound({ account: now, over: data });
-		if (end !== "saved") return true;
-		saved({ undo: null });
-		onClose();
-		return true;
-	}, visible);
+		},
+	});
 	const unsureText = useUnsureText(unsure.state);
-	/** The account changed since: it is read again, once, and goes under the form. */
-	const orReread = (error: unknown): never => {
-		if (isStale(error) && refused !== base) {
-			setRefused(base);
-			read.reload();
-		}
+	/** The account changed since: it is read again, and goes under the form. */
+	const orReread = async (error: unknown): Promise<never> => {
+		if (isStale(error))
+			await unsure.reread(
+				(row) => row && setNewer({ account: row, isUnsure: false }),
+			);
 		// An add that arrived after it was looked for.
 		if (!editing && isTaken(error)) void unsure.run();
 		throw error;
@@ -289,7 +290,6 @@ export function AccountSheet({
 		});
 	}
 	async function submit() {
-		setNotSaved(false);
 		// After a save nobody can tell of only that very one may go again.
 		if (unsure.state && !flow.isSent) return unsure.run();
 		const out = await flow.commit();
@@ -337,7 +337,7 @@ export function AccountSheet({
 							</Note>
 						)
 					}
-					failed={flow.commitFailed || (isNotSaved && "error")}
+					failed={flow.commitFailed}
 					onSubmit={submit}
 					ready={
 						flow.status === "ready" ||

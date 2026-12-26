@@ -47,25 +47,29 @@ export interface Rebased<D, F extends string> {
 	readonly dropped: readonly F[];
 }
 
-export function rebaseEdit<D extends object, F extends string>(input: {
-	fields: EditFields<D, F>;
-	/** The row as the form read it. */
-	opened: D;
-	/** What the person made of it. */
-	mine: D;
-	/** The row as it is saved now. */
-	now: D;
+/** The row as the form read it, what the person made of it, and the row as it is saved now. */
+export type Forms<D> = Readonly<Record<"opened" | "mine" | "now", D>>;
+
+/** How a form's drafts are merged. */
+export interface Merge<D, F extends string> {
+	readonly fields: EditFields<D, F>;
 	/** Groups of fields that mean nothing apart here: each is kept or followed as one. */
-	together?: readonly (readonly F[])[];
-}): Rebased<D, F> {
-	const { fields, opened, mine, now, together = [] } = input;
-	const names = Object.keys(fields) as F[];
-	const changed = names.filter((f) => isEntered(fields[f], opened, mine));
+	readonly together?: (forms: Forms<D>) => readonly (readonly F[])[];
+}
+
+/** `now` with the person's `changed` fields over it, those that fit. */
+export function layOver<D extends object, F extends string>(
+	{ fields, together = () => [] }: Merge<D, F>,
+	forms: Forms<D>,
+	changed: readonly F[],
+): Omit<Rebased<D, F>, "both"> {
+	const { mine, now } = forms;
+	const groups = together(forms);
 	const isDropped = (f: F) => fields[f].fits?.(mine, now) === false;
 	const kept = new Set(changed.filter((f) => !isDropped(f)));
 	// Once for each group, as one may pull in the next.
-	for (const _ of together)
-		for (const group of together)
+	for (const _ of groups)
+		for (const group of groups)
 			if (group.some((f) => kept.has(f)))
 				for (const f of group) if (!isDropped(f)) kept.add(f);
 
@@ -75,12 +79,29 @@ export function rebaseEdit<D extends object, F extends string>(input: {
 	return {
 		draft: kept.size > 0 ? draft : now,
 		kept: [...kept],
-		both: [...kept].filter(
+		dropped: changed.filter(isDropped),
+	};
+}
+
+export function rebaseEdit<D extends object, F extends string>(
+	merge: Merge<D, F>,
+	forms: Forms<D>,
+): Rebased<D, F> {
+	const { fields } = merge;
+	const { opened, mine, now } = forms;
+	const names = Object.keys(fields) as F[];
+	const laid = layOver(
+		merge,
+		forms,
+		names.filter((f) => isEntered(fields[f], opened, mine)),
+	);
+	return {
+		...laid,
+		both: laid.kept.filter(
 			(f) =>
 				savesDifferently(fields[f], opened, now) &&
 				savesDifferently(fields[f], mine, now),
 		),
-		dropped: changed.filter(isDropped),
 	};
 }
 
@@ -88,10 +109,9 @@ export function rebaseEdit<D extends object, F extends string>(input: {
  * Whether either side changed the currency. An amount, a rate and the set
  * amounts of a split mean nothing in another one, so they then go `together`.
  */
-export const currencyMoved = <D extends { readonly currency: string }>(input: {
-	opened: D;
-	mine: D;
-	now: D;
-}): boolean =>
-	input.mine.currency !== input.opened.currency ||
-	input.now.currency !== input.opened.currency;
+export const currencyMoved = <D extends { readonly currency: string }>({
+	opened,
+	mine,
+	now,
+}: Forms<D>): boolean =>
+	mine.currency !== opened.currency || now.currency !== opened.currency;

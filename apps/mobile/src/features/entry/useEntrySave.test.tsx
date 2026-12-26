@@ -629,8 +629,8 @@ describe("Save an edit", () => {
 			editing: true,
 		});
 		await a.add();
-		// Read again, and it is the expense the form was opened with.
-		expect(lastToast().message).toBe("Couldn't save. Try again.");
+		// The expense is read again: nobody says that it failed.
+		expect(world.toast.show).not.toHaveBeenCalled();
 		expect(a.onDone).not.toHaveBeenCalled();
 
 		const locked = fakeApi({ "expenses.update": refused(409) });
@@ -660,7 +660,9 @@ describe("Save an edit", () => {
 	});
 
 	it("retries the same edit under the same key, and a changed edit under a new one", async () => {
-		const { api, calls } = fakeApi({ "expenses.update": NO_ANSWER });
+		const { api, calls } = fakeApi({
+			"expenses.update": Object.assign(refused(503), { code: "busy" }),
+		});
 		const { add, rerender } = await setup(editOf("JPY", "1,500"), {
 			api,
 			editing: true,

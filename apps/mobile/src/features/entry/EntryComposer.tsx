@@ -191,15 +191,15 @@ function Form({
 		restored,
 		onDirtyChange,
 	});
-	const reread = useReread(form);
+	const saved = useReread(form);
 	const [paused, setPaused] = useState(false);
-	const pv = useComposerPreview(form, reread, paused);
+	const pv = useComposerPreview(form, saved.reread, paused);
 	const { add, busy, unsure } = useEntrySave({
 		form,
 		write: pv.write,
 		blocked: pv.blocked,
 		replaceId: pendingId,
-		reread,
+		saved,
 		setPaused,
 		onDone,
 	});

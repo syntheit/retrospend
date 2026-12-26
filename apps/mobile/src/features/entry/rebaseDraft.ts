@@ -2,13 +2,12 @@ import {
 	currencyMoved,
 	type EditFields,
 	isEntered,
-	type Rebased,
-	rebaseEdit,
+	type Merge,
 	savesDifferently,
 } from "@retrospend/domain/edit-rebase";
-import { settleSave } from "@retrospend/domain/save-outcome";
-import { amountMinor, type RateChoice, rateFields } from "./draftAmount";
+import { amountMinor, customRateOf, type RateChoice } from "./draftAmount";
 import type { ExpenseDraft } from "./draftExpense";
+import { shareFields } from "./splitParts";
 
 // An edit whose expense changed since the composer opened: which of its fields
 // are one thing to a person, for the domain's merge.
@@ -37,14 +36,33 @@ const RATE = [
 
 const people = (d: ExpenseDraft) => [...d.withKeys].sort().join();
 
-const splitOf = (d: ExpenseDraft) => [
-	d.paidByKey,
-	d.splitMode,
-	d.splitMode === "EQUAL"
-		? []
-		: Object.entries(d.parts).sort(([a], [b]) => (a < b ? -1 : 1)),
-	people(d),
-];
+const splitOf = (d: ExpenseDraft, locale: string) => {
+	const { splitMode: mode } = d;
+	/** A part as it is sent: "2.0" and "2" are one. */
+	const part = (text: string) => {
+		const sent =
+			mode === "EQUAL" ? null : shareFields(mode, text, locale, d.currency);
+		return sent && "sharePercentage" in sent
+			? Number(sent.sharePercentage)
+			: (sent ?? text);
+	};
+	return [
+		d.paidByKey,
+		mode,
+		mode === "EQUAL"
+			? []
+			: Object.entries(d.parts)
+					.map(([key, text]) => [key, part(text)] as const)
+					.sort(([a], [b]) => (a < b ? -1 : 1)),
+		people(d),
+	];
+};
+
+/** The rate as it is booked: a custom one is its number, typed or saved. */
+const rateOf = (d: ExpenseDraft, locale: string) =>
+	d.custom || d.rateType === "custom"
+		? ["custom", customRateOf(d, locale)]
+		: [d.rateType];
 
 const fieldsIn = (locale: string): EditFields<ExpenseDraft, DraftField> => ({
 	amount: {
@@ -54,7 +72,11 @@ const fieldsIn = (locale: string): EditFields<ExpenseDraft, DraftField> => ({
 			d.currency,
 		],
 	},
-	rate: { names: RATE, saved: (d) => [rateFields(d, locale), d.savedRate] },
+	rate: {
+		names: RATE,
+		saved: (d) => rateOf(d, locale),
+		isOpen: (d) => !d.custom && d.rateType === null,
+	},
 	title: { names: ["title"], saved: (d) => d.title.trim() },
 	category: { names: ["categoryId"], saved: (d) => d.categoryId },
 	date: { names: ["date"], saved: (d) => d.date },
@@ -67,11 +89,16 @@ const fieldsIn = (locale: string): EditFields<ExpenseDraft, DraftField> => ({
 	},
 	split: {
 		names: ["paidByKey", "splitMode", "parts", "splitTouched"],
-		entered: splitOf,
+		entered: (d) => splitOf(d, locale),
 		// A set amount is in the expense's currency.
-		saved: (d) => [...splitOf(d), d.splitMode === "EXACT" ? d.currency : null],
+		saved: (d) => [
+			...splitOf(d, locale),
+			d.splitMode === "EXACT" ? d.currency : null,
+		],
 		// The phone can't change who is on it: parts for other people say nothing.
 		fits: (mine, now) => people(mine) === people(now),
+		// One nobody touched is not sent: the server scales it to the amount.
+		isOpen: (d) => !d.splitTouched,
 	},
 });
 
@@ -83,42 +110,20 @@ export const differs = (
 	locale: string,
 ): boolean => savesDifferently(fieldsIn(locale)[field], a, b);
 
-interface Drafts {
-	/** The expense as the composer read it. */
-	opened: ExpenseDraft;
-	/** What the person made of it. */
-	mine: ExpenseDraft;
-	/** As it is saved now. */
-	now: ExpenseDraft;
-	locale: string;
-}
-
-const mergeOf = ({ locale, ...drafts }: Drafts) => {
+export const expenseMerge = (
+	locale: string,
+): Merge<ExpenseDraft, DraftField> => {
 	const fields = fieldsIn(locale);
-	const { opened, mine, now } = drafts;
-	// Set amounts add up to the total, in its currency: with a split of the
-	// person's own they stay together. One they left alone follows the expense.
-	const isSetAmounts =
-		mine.splitMode === "EXACT" && isEntered(fields.split, opened, mine);
 	return {
-		opened,
-		mine,
-		now,
 		fields,
-		together: currencyMoved(drafts)
-			? [["amount", "rate", ...(isSetAmounts ? (["split"] as const) : [])]]
-			: [],
-	} satisfies Parameters<typeof rebaseEdit<ExpenseDraft, DraftField>>[0];
+		together: (forms) => {
+			const { opened, mine } = forms;
+			if (!currencyMoved(forms)) return [];
+			// Set amounts add up to the total, in its currency: with a split of the
+			// person's own they stay together. One they left alone follows the expense.
+			return mine.splitMode === "EXACT" && isEntered(fields.split, opened, mine)
+				? [["amount", "rate", "split"]]
+				: [["amount", "rate"]];
+		},
+	};
 };
-
-export const rebaseDraft = (
-	drafts: Drafts,
-): Rebased<ExpenseDraft, DraftField> => rebaseEdit(mergeOf(drafts));
-
-/** After a save nobody can tell of: `now` is its own doing, or the new base of the edit. */
-export function settleDraft(
-	drafts: Drafts,
-): "saved" | Rebased<ExpenseDraft, DraftField> {
-	const end = settleSave({ ...mergeOf(drafts), isSameRow: false });
-	return end.kind === "moved" ? end : "saved";
-}

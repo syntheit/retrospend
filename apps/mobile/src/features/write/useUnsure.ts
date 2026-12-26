@@ -1,26 +1,30 @@
+import { readUntilKnown, type Unsure } from "@retrospend/domain/save-outcome";
 import { useNetworkState } from "expo-network";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 
-/** Nobody can tell whether the save went through: its row is being read, or cannot be read yet. */
-export type Unsure = "checking" | "waiting" | null;
+export const wait = (ms: number) =>
+	new Promise<void>((done) => setTimeout(done, ms));
 
 /**
- * After a save nobody can tell of (@retrospend/domain/save-outcome). `check`
- * reads the row and settles the form on it, or answers false while the row
- * cannot be read; it is then asked again once the network returns, and by the
- * next press of Save. `isOpen`: whether the form it began on is still there, for
- * a `check` to ask once it has read.
+ * After a save nobody can tell of (@retrospend/domain/save-outcome): `read`
+ * asks for the row, `settle` puts it under the form or ends the form on it, and
+ * answers false while it is still the old one. A row that cannot be read is
+ * asked for again once the network returns, and by the next press of Save.
  */
-export function useUnsure(
-	check: (isOpen: () => boolean) => Promise<boolean>,
-	/** The sheet is open; one that is not mounted while closed leaves it out. */
+export function useUnsure<R>({
 	visible = true,
-) {
+	...reads
+}: {
+	read: () => Promise<R>;
+	settle: (row: R) => boolean;
+	/** The sheet is open; one that is not mounted while closed leaves it out. */
+	visible?: boolean;
+}) {
 	const online = useNetworkState().isInternetReachable !== false;
 	const [state, setState] = useState<Unsure>(null);
-	const latest = useRef({ check, state });
-	latest.current = { check, state };
+	const latest = useRef({ ...reads, state });
+	latest.current = { ...reads, state };
 	/** Which opening of the sheet this is; 0 while it is closed. */
 	const opening = useRef({ now: 0, last: 0 });
 	useEffect(() => {
@@ -31,17 +35,35 @@ export function useUnsure(
 			setState(null);
 		};
 	}, [visible]);
+	/** Reads for the opening of the sheet it was asked in; a later one gets nothing of it. */
+	const look = useCallback(
+		async (settle: (row: R) => boolean, once: boolean) => {
+			const mine = opening.current.now;
+			const isOpen = () => mine !== 0 && opening.current.now === mine;
+			const read = () => latest.current.read();
+			const end = await readUntilKnown({ read, settle, isOpen, wait, once });
+			return isOpen() ? { end } : null;
+		},
+		[],
+	);
 	const run = useCallback(async () => {
-		const mine = opening.current.now;
-		const isOpen = () => mine !== 0 && opening.current.now === mine;
 		setState("checking");
-		const isKnown = await latest.current.check(isOpen);
-		if (isOpen()) setState(isKnown ? null : "waiting");
-	}, []);
+		const seen = await look((row) => latest.current.settle(row), false);
+		if (seen) setState(seen.end);
+	}, [look]);
 	useEffect(() => {
 		if (online && latest.current.state === "waiting") void run();
 	}, [online, run]);
-	return { state, run };
+	return {
+		state,
+		run,
+		/** One read, for a save or a dry run that was refused because the row changed. */
+		reread: (take: (row: R) => void) =>
+			look((row) => {
+				take(row);
+				return true;
+			}, true),
+	};
 }
 
 export function useUnsureText(state: Unsure): string | null {

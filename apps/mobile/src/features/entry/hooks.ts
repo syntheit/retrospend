@@ -1,10 +1,12 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import { readUntilKnown } from "@retrospend/domain/save-outcome";
 import { useNetworkState } from "expo-network";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "@/auth/session";
 import { onReadsInvalidated } from "@/features/read/readLedger";
 import { useDeviceView } from "@/features/settings/categories/deviceView";
 import { useCategoryDevice } from "@/features/settings/categories/useCategoryDevice";
+import { wait } from "@/features/write/useUnsure";
 import { isGone } from "@/lib/failure";
 import {
 	type CatalogState,
@@ -14,7 +16,7 @@ import {
 } from "./catalog";
 import { type PendingWrite, sentBody } from "./draft";
 import { subscribeEntryChanges } from "./events";
-import { fetchPreview, isOfflineError, type PreviewState } from "./preview";
+import { fetchPreview, type PreviewState } from "./preview";
 import type { EntryForm } from "./useEntryForm";
 
 /**
@@ -110,8 +112,8 @@ export function useEntryCatalog(): CatalogState {
 
 const PREVIEW_DELAY_MS = 350;
 
-/** What reading the open expense again came to: `moved` when it was a newer one, now under the edit; `saved` when it holds what is on the screen. */
-export type Reread = "moved" | "saved" | "same" | "offline";
+/** What reading the open expense again came to: `moved` when it was a newer one, now under the edit. */
+export type Reread = "moved" | "same" | "offline";
 
 /**
  * The server's dry run of `write`, asked 350 ms after the last change so
@@ -231,32 +233,42 @@ export const readSaved = (
 				.then((entry) => ({ kind: "shared", entry }))
 		: api.expenses.get({ id }).then((entry) => ({ kind: "expense", entry }));
 
-/** Reads the open expense again, and puts it under the edit when it is a newer one. `isUnsure`: after a save nobody can tell of, which it then settles. */
-export function useReread(
-	form: Pick<EntryForm, "expense" | "rebaseOn">,
-): (isUnsure?: boolean) => Promise<Reread> {
+/** The open expense read again: `read` asks for it (null once it was deleted), `take` puts a newer one under the edit. */
+export function useReread(form: Pick<EntryForm, "expense" | "rebaseOn">) {
 	const { api } = useSession();
 	const latest = useRef(form);
 	latest.current = form;
-	return useCallback(
-		async (isUnsure = false) => {
-			const { id, editing } = latest.current.expense;
-			if (!api || !editing) return "same";
-			try {
-				const saved = await readSaved(api, id, editing.source === "shared");
-				// Someone else's answer to the same question may have come first.
-				const now = latest.current.expense.editing?.updatedAt;
-				if (saved.entry.updatedAt === now)
-					return now === editing.updatedAt ? "same" : "moved";
-				return latest.current.rebaseOn(saved, isUnsure);
-			} catch (error) {
-				// Deleted elsewhere: nothing was saved, and the dry run says the rest.
-				if (isUnsure) return isGone(error) ? "same" : "offline";
-				return isOfflineError(error) ? "offline" : "same";
-			}
-		},
-		[api],
-	);
+	const read = useCallback(async (): Promise<SavedEntry | null> => {
+		const { id, editing } = latest.current.expense;
+		if (!api || !editing) return null;
+		return readSaved(api, id, editing.source === "shared").catch((error) => {
+			if (isGone(error)) return null;
+			throw error;
+		});
+	}, [api]);
+	/** `isUnsure`: it was read after a save nobody can tell of, and may be that very save. */
+	const take = useCallback((row: SavedEntry | null, isUnsure = false) => {
+		const { editing } = latest.current.expense;
+		if (!row || row.entry.updatedAt === editing?.updatedAt) return "same";
+		return latest.current.rebaseOn(row, isUnsure);
+	}, []);
+	/** For a save or a dry run that was refused because the expense changed. */
+	const reread = useCallback(async (): Promise<Reread> => {
+		const before = latest.current.expense.editing?.updatedAt;
+		const end = await readUntilKnown({
+			read,
+			settle: (row) => take(row) !== "same",
+			isOpen: () => true,
+			wait,
+			once: true,
+		});
+		if (end === "waiting") return "offline";
+		// Someone else's answer to the same question may have come first.
+		return latest.current.expense.editing?.updatedAt === before
+			? "same"
+			: "moved";
+	}, [read, take]);
+	return { read, take, reread };
 }
 
 /**

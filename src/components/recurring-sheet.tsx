@@ -107,15 +107,10 @@ export function RecurringSheet({
 		sayDone(!saved);
 	};
 
-	const sayFailed = () =>
-		toast.failed(
-			t(saved ? "subscriptionUpdateFailed" : "subscriptionCreateFailed"),
-		);
-
 	// The sheet closes itself after a good save; an invalid form keeps it open.
 	const submitSheet = async () => {
 		if (row.unsure) {
-			if (row.unsure === "waiting" && !(await row.check())) sayFailed();
+			if (row.unsure === "waiting") row.check();
 			return false;
 		}
 		let isSaved = false;
@@ -125,7 +120,10 @@ export function RecurringSheet({
 				isSaved = true;
 			})();
 		} catch (error) {
-			if (!(await row.failed(error))) sayFailed();
+			if (!(await row.failed(error)))
+				toast.failed(
+					t(saved ? "subscriptionUpdateFailed" : "subscriptionCreateFailed"),
+				);
 		}
 		return isSaved;
 	};
@@ -140,6 +138,7 @@ export function RecurringSheet({
 			onOpenChange={(next) => !next && onClose()}
 			onSubmit={submitSheet}
 			open={open}
+			submitDisabled={row.unsure === "checking"}
 			submitLabel={saved ? t("updateSubscription") : t("createSubscription")}
 			title={saved ? t("editSubscription") : t("newSubscription")}
 		>
