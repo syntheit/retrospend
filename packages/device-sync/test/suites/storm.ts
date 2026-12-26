@@ -352,6 +352,7 @@ const DRAFTS: Record<string, (r: Round, phone: Phone) => Draft | null> = {
 				target: one,
 				told: () => {
 					by.back = action.key;
+					r.watch.wantsBack(one.id);
 				},
 			};
 		}
