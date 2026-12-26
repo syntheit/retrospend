@@ -1,8 +1,9 @@
 import { Directory, File, Paths } from "expo-file-system";
+import { Platform } from "react-native";
 
 // Exported files, pictures of a screen and picked pictures are personal data,
 // so the phone keeps none of them: each one lives in the cache only until the
-// share sheet closes or it is sent, and both folders are swept at launch, when
+// share sheet closes or it is sent, and all of them are swept at launch, when
 // a session ends, when an account leaves (auth/outside.ts) and when protection
 // comes on, in case the app stopped in between.
 
@@ -12,6 +13,16 @@ const FOLDER = "exports";
  * on Android the crop it was made from, which it names to nobody.
  */
 const PICKER_FOLDER = "ImagePicker";
+/**
+ * iOS itself puts the original of a photo that is cropped, whole and with its
+ * metadata, into the app's tmp folder, one for each pick, and never takes it
+ * away. Other things are in there too: React Native's folder, open downloads,
+ * SQLite's own files. Only a picture right in tmp named by a UUID is one of
+ * these. The one library that would write such a name is expo-font, for an icon
+ * font drawn as a picture, which this app does not use.
+ */
+const IOS_ORIGINAL =
+	/^[\dA-F]{8}(-[\dA-F]{4}){3}-[\dA-F]{12}\.(jpe?g|png|hei[cf]|gif|webp|tiff?|bmp|dng)$/i;
 
 /** How many pictures are being picked, cropped, read or sent right now. */
 let picking = 0;
@@ -57,11 +68,18 @@ export function sweepExports({ evenInUse = false } = {}): void {
 	if (evenInUse || picking === 0) sweepPicked();
 }
 
-/** The files only: a crop on screen writes into the folder when it is done. */
 function sweepPicked(): void {
+	removeIn([PICKER_FOLDER], /./);
+	// Beside Library/Caches in the app's own folder; expo-file-system has no name for it.
+	if (Platform.OS === "ios") removeIn(["..", "..", "tmp"], IOS_ORIGINAL);
+}
+
+/** The files only: a crop on screen writes into the folder when it is done. */
+function removeIn(fromCache: string[], named: RegExp): void {
 	try {
-		const dir = new Directory(Paths.cache, PICKER_FOLDER);
-		if (dir.exists) for (const left of dir.list()) removeFile(left);
+		const dir = new Directory(Paths.cache, ...fromCache);
+		if (!dir.exists) return;
+		for (const left of dir.list()) if (named.test(left.name)) removeFile(left);
 	} catch {
 		// The next sweep removes them.
 	}
