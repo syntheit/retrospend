@@ -244,6 +244,10 @@ export async function keepRows(
 		try {
 			const input = { rows: left, parents, ...(isUndo && { isUndo }) };
 			const kept = await keepOnce(db, input, at, checks);
+			if (kept.outcome.ok && takesMore(db.changesSince(tx), left)) {
+				tx.rollback();
+				return refused("changed_since");
+			}
 			tx.commit();
 			return kept;
 		} catch (error) {
@@ -261,6 +265,25 @@ export async function keepRows(
 			left = fewer;
 		}
 	}
+}
+
+/**
+ * Whether the database deleted rows along with one that went out, which the
+ * choice does not name: a budget comes back alone when only its own record was
+ * lost, and taken out again it would take every envelope with it.
+ */
+function takesMore(
+	changes: readonly RowChange[],
+	rows: readonly SetAsideRow[],
+): boolean {
+	const named = new Set(rows.map((r) => `${r.table}:${r.rowId}`));
+	return changes.some(
+		({ table, before, after }) =>
+			before !== null &&
+			!after &&
+			isRecordModel(table) &&
+			!named.has(`${table}:${rowIdOf(table, before as WireRow)}`),
+	);
 }
 
 async function keepOnce(

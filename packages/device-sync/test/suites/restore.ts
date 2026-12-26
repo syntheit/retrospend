@@ -655,6 +655,33 @@ export function restoreSuite(newWorld: NewWorld) {
 		]);
 	});
 
+	it("a budget that was given up and kept again cannot be taken out with the envelopes it did not bring", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		await w.restore(backup);
+		const book = recordId(p, w.keys, "BudgetBook", w.id.book);
+		await w.backend.damage(book);
+		const other = await w.fresh();
+		await other.discard(book);
+		await other.sync();
+		await a.sync();
+		const [choice] = await choices(a);
+		expect(tablesOf(choice as Choice)).toEqual(["BudgetBook"]);
+		const { undo } = ok<{ undo: string }>(await a.retry(choice?.id as string));
+		await a.sync();
+		expect(await a.do("sync.undo", { token: undo })).toMatchObject({
+			error: { code: "changed_since" },
+		});
+		await a.sync();
+		const rows = Object.values(await (await w.fresh()).rows());
+		const count = (table: string) =>
+			rows.filter((r) => r.table === table).length;
+		expect(["BudgetBook", "Envelope", "BudgetMovement"].map(count)).toEqual([
+			1, 2, 1,
+		]);
+	});
+
 	it("a choice kept offline that the newer rows refuse is listed again", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
