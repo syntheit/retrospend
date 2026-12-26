@@ -299,6 +299,8 @@ class RetrospendAppCoverModule : Module() {
     main?.let(::tokenOf)?.let { ourToken = it }
     val token = ourToken ?: return listOfNotNull(main)
     val all = windows()
+    // The list could not be read: better its own window than none.
+    if (all.isEmpty()) return listOfNotNull(main)
     val own = all.filter { window -> tokenOf(window).let { it == null || it == token } }
     // A menu names the window it hangs on.
     val held = own.mapNotNull { it.windowToken }
