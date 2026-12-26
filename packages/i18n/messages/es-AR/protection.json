@@ -160,7 +160,8 @@
 		"key": "Sin tu contraseña, la clave de recuperación es la única forma de volver a entrar.",
 		"confirm": "Activar",
 		"running": "Protegiendo tus datos",
-		"done": "La protección avanzada está activada"
+		"done": "La protección avanzada está activada",
+		"named": "Un registro de otra persona usa una de tus categorías, cuentas o sobres."
 	},
 	"turnOff": {
 		"title": "Desactivar la protección avanzada",
@@ -246,6 +247,7 @@
 		"syncing": "Sincronizando",
 		"offline": "Sin conexión",
 		"locked": "Bloqueado",
+		"full": "Tu cuenta está llena, así que los cambios nuevos quedan en este teléfono.",
 		"issues": "Problemas de sincronización",
 		"export": "Exportar tus datos",
 		"exportFailed": "No se pudo exportar.",
@@ -307,6 +309,7 @@
 			"changed_since": "Esto cambió desde entonces, así que queda como está ahora.",
 			"cannot_keep": "Esto no se puede conservar.",
 			"cannot_retry": "Acá no hay nada que reintentar.",
+			"record_unreadable": "Ahora este teléfono no puede leer algo que esto necesita.",
 			"not_listed": "Otro teléfono ya lo resolvió.",
 			"undo_not_valid": "Esto ya no se puede deshacer.",
 			"discard": "Esto no se puede descartar en este momento."

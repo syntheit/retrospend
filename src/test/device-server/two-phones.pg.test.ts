@@ -21,10 +21,13 @@ import { protectedClient } from "../../../packages/device-server/src";
 import {
 	type Action,
 	type Host,
+	type Keys,
+	memoryStore,
 	openProtectedStore,
 	type ProtectedStore,
 } from "../../../packages/device-sync/src";
 import { LEASE_MS } from "../../../packages/device-sync/src/lease";
+import { recordId } from "../../../packages/device-sync/src/records";
 import { adminDb, openTransactionsEnded } from "../pg-harness";
 import { endsWithProtectionOff } from "../protected-accounts";
 import { NOV_10, protectedPerson, rate } from "./due-person";
@@ -60,6 +63,21 @@ beforeEach(async () => {
 	vi.setSystemTime(NOV_10);
 	await rate("1400");
 });
+
+/** A phone's cache that asks for the whole feed at the next sync: a byte lost on the server's disk moves nothing in it. */
+async function staleFeed(cache: Host["cache"]) {
+	const copy = memoryStore();
+	await copy.commit(
+		(await cache.entries("")).map(([key, value]) => [
+			key,
+			key === "feed"
+				? JSON.stringify({ ...JSON.parse(value), fromStart: true })
+				: value,
+		]),
+		0,
+	);
+	return copy;
+}
 
 /** A minute passes, so no two things happen at once. */
 const tick = () => vi.setSystemTime(Date.now() + 60_000);
@@ -328,6 +346,127 @@ describe("two phones over the real handlers", () => {
 			b.api.accounts.update({ ...rename, name: "Purse" }),
 		).rejects.toMatchObject({ code: "account_changed", status: 409 });
 		expect(await balances(b)).toMatchObject({ Wallet: 69_975 });
+	});
+
+	it("a rate somebody named on an expense without one is listed when a third phone names another, whatever filled one in before or after", async () => {
+		const { w, a, b } = await twoPhones();
+		const c = await phoneOf(w);
+		const [lunch] = await expenses(a);
+		const id = lunch?.entityId as string;
+		expect((await a.api.expenses.get({ id })).rateType).toBeNull();
+		const form = {
+			id,
+			title: "Lunch",
+			amount: "10",
+			currency: "USD",
+			date: "2026-11-10",
+			excludeFromAnalytics: false,
+		};
+		await b.api.expenses.update({ ...form, rateType: "official" });
+		tick();
+		// This save fills in blue, and reaches the server first.
+		await a.api.expenses.update({ ...form, title: "Dinner" });
+		tick();
+		await c.api.expenses.update({ ...form, customRate: "1500" });
+		await a.sync();
+		await b.sync();
+		await a.sync();
+		expect((await a.api.expenses.get({ id })).rateType).toBe("official");
+		// One more save that leaves the money alone, over the rate that was named.
+		tick();
+		await a.api.expenses.update({
+			...form,
+			title: "Supper",
+			rateType: "official",
+		});
+		await a.sync();
+		await c.sync();
+		expect(await c.store.issues()).toMatchObject([
+			{
+				kind: "overwritten",
+				clashes: [
+					{
+						kept: "mine",
+						mine: { customRate: "1500" },
+						theirs: { rateType: "official" },
+					},
+				],
+			},
+		]);
+		await agree(w, a, b, c);
+		const now = await b.api.expenses.get({ id });
+		expect(now).toMatchObject({ title: "Supper", rateType: "custom" });
+		for (const { store } of [a, b]) expect(await store.issues()).toEqual([]);
+	});
+
+	it("P48: an unsent undo, edit, delete or bulk delete of an expense nobody here can read is listed, and works once it is back", async () => {
+		for (const what of ["undo", "edit", "delete", "bulk"]) {
+			const { w, a, b } = await twoPhones();
+			const taxi = {
+				title: "Taxi",
+				amount: "100",
+				currency: "ARS",
+				date: "2026-11-10",
+			};
+			const made = await a.store.write(action("expenses.create", taxi));
+			if (!made.ok) throw new Error(made.error.code);
+			const { expense, undo } = made.value as {
+				expense: { id: string };
+				undo: string;
+			};
+			await a.sync();
+			await b.sync();
+			const { id } = expense;
+			const lunch = (await expenses(a)).find(({ title }) => title === "Lunch")
+				?.entityId as string;
+			const unsent = {
+				undo: action("expenses.undo", { token: undo }),
+				edit: action("expenses.update", {
+					...taxi,
+					id,
+					title: "Bus",
+					excludeFromAnalytics: false,
+				}),
+				delete: action("expenses.delete", { params: { id }, query: {} }),
+				// The one it can still read does not make it done.
+				bulk: action("expenses.bulkDelete", { ids: [id, lunch] }),
+			}[what] as Action;
+			tick();
+			expect(await a.store.write(unsent)).toMatchObject({ ok: true });
+			// The disk of the server loses a byte, and the phone its cache.
+			const keys = a.host.keys() as Keys;
+			const record = recordId(a.host.crypto, keys, "Expense", id);
+			const hurt = await adminDb.$executeRaw`
+				UPDATE "vault_record" SET "ciphertext" = set_byte("ciphertext",
+					length("ciphertext") - 1,
+					255 - get_byte("ciphertext", length("ciphertext") - 1))
+				WHERE "userId" = ${w.userId} AND "id" = ${record}`;
+			expect(hurt).toBe(1);
+			const host = { ...a.host, cache: memoryStore() };
+			const store = await openProtectedStore(host);
+			await synced(store);
+			const refused = async () =>
+				(await store.issues()).filter((i) => i.kind === "refused");
+			const listed = [{ id: unsent.key, action: { route: unsent.route } }];
+			expect(await refused(), what).toMatchObject(listed);
+			// The other phone looks at everything, and puts its copy back.
+			const other = await openProtectedStore({
+				...b.host,
+				cache: await staleFeed(b.host.cache),
+			});
+			for (const phone of [other, store, other, store]) await synced(phone);
+			expect(await refused(), what).toMatchObject(listed);
+			expect(await store.retry(unsent.key, "refused"), what).toMatchObject({
+				ok: true,
+			});
+			await synced(store);
+			expect(await store.issues(), what).toEqual([]);
+			const fresh = await phoneOf(w);
+			expect(
+				(await expenses(fresh)).map(({ title }) => title).sort(),
+				what,
+			).toEqual({ edit: ["Bus", "Lunch"], bulk: [] }[what] ?? ["Lunch"]);
+		}
 	});
 
 	it("P16: two phones moving money on one account end with the right balance", async () => {

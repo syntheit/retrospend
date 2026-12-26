@@ -1,5 +1,6 @@
 "use client";
 
+import { shortPersonName } from "@retrospend/domain/person-name";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { Money } from "~/components/money/money";
@@ -56,7 +57,7 @@ export function ForgiveSheet({
 	);
 	const [envelopeId, setEnvelopeId] = useState<string>(POOL);
 	const [id] = useState(newId);
-	const first = (person?.name ?? "").split(" ")[0] ?? "";
+	const first = shortPersonName(person?.name ?? "");
 
 	const places = useMemo<Place[]>(
 		() => [

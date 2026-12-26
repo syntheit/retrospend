@@ -61,7 +61,7 @@ const printOf = ({ row, times, deleted, id }: Payload) =>
 
 /** A leg a phone had, and let go of as the expense or transfer it is part of was deleted: only that says whose balance it moved. */
 const wentWithWhole = (payload: Payload) =>
-	payload.deleted === true && payload.accountId !== undefined;
+	payload.deleted === true && payload.check === true;
 
 /** Which contents each version of each record was made from. */
 export function createLineage() {

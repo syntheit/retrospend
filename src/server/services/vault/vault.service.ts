@@ -18,6 +18,7 @@ import { Prisma } from "~prisma";
 import { decodeCursor, encodeCursor } from "../api-v1/cursor";
 import { SyncResetRequiredError, syncCursorSchema } from "../sync/changes";
 import { VaultError } from "./errors";
+import { requireRoom } from "./room";
 import { type VaultWrite, validateVaultWrites } from "./validate";
 
 export { VaultError } from "./errors";
@@ -132,7 +133,8 @@ async function standings(
  * client sealed it for (the AAD binds it). A write whose base is stale, or
  * whose id is already taken, is a `conflict`; every conflicting id is listed
  * in one error. A write already applied (same version, same bytes) returns its
- * result again instead of conflicting, so a retried batch is safe. A fixed
+ * result again instead of conflicting, so a retried batch is safe. A batch that
+ * would take the account past what it may hold in all is `full`. A fixed
  * number of statements, whatever the batch holds. Returns `{ id, version }`
  * per write, in the order given.
  */
@@ -151,6 +153,7 @@ export async function applyVaultWrites(
 	refuse(now, writes);
 	const due = writes.filter((_, i) => now[i] !== "replay");
 	if (due.length > 0) {
+		await requireRoom(tx, userId, due);
 		// All or nothing without relying on the caller: one that catches the
 		// error inside its own transaction and commits must not keep the writes
 		// beside a conflict.

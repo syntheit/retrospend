@@ -160,7 +160,8 @@
 		"key": "Without your password, your recovery key is the only way back.",
 		"confirm": "Turn on",
 		"running": "Protecting your data",
-		"done": "Advanced protection is on"
+		"done": "Advanced protection is on",
+		"named": "Someone else's entry uses one of your categories, accounts or envelopes."
 	},
 	"turnOff": {
 		"title": "Turn off Advanced protection",
@@ -246,6 +247,7 @@
 		"syncing": "Syncing",
 		"offline": "Offline",
 		"locked": "Locked",
+		"full": "Your account is full, so new changes stay on this phone.",
 		"issues": "Sync issues",
 		"export": "Export your data",
 		"exportFailed": "Couldn't export.",
@@ -307,6 +309,7 @@
 			"changed_since": "This was changed since, so it stays as it is now.",
 			"cannot_keep": "This can't be kept.",
 			"cannot_retry": "There is nothing to try again here.",
+			"record_unreadable": "This phone can't read something this needs right now.",
 			"not_listed": "Another phone already settled this.",
 			"undo_not_valid": "This can't be undone anymore.",
 			"discard": "This can't be discarded right now."

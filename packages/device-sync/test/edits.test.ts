@@ -10,6 +10,7 @@ import {
 	rebase,
 	timesAfter,
 } from "../src/edits";
+import { PASSES_OVER } from "../src/runner";
 import type { RowChange } from "../src/types";
 import { newDeviceDb, wholeRow } from "./fake-db";
 
@@ -54,6 +55,28 @@ describe("the edit routes", () => {
 		const open = updates.filter((r) => !EDITS[r] && !EXCUSED[r]);
 		expect(open).toEqual([]);
 		expect(Object.keys(EXCUSED).filter((r) => !all.has(r))).toEqual([]);
+	});
+
+	it("every write that is given a list of rows says whether it passes over one it does not find", () => {
+		const others = [
+			// Refused unless it names every one there is.
+			"budget.reorderRules",
+			// Shared: runs on the server.
+			"shared-expenses.bulkAccept",
+		];
+		const given = [...all].flatMap(([name, { "~orpc": def }]) =>
+			def.route.method !== "GET" &&
+			!name.split(".")[1]?.startsWith("preview") &&
+			"ids" in (def.inputSchema?.shape ?? {})
+				? [name]
+				: [],
+		);
+		expect(given.sort()).toEqual(
+			[
+				...Object.keys(PASSES_OVER).filter((name) => all.has(name)),
+				...others,
+			].sort(),
+		);
 	});
 
 	it.each(Object.entries(EDITS))(
@@ -285,6 +308,43 @@ describe("an edit on newer rows", () => {
 		};
 		expect(clashesOn(mine.amount, both)).toMatchObject([
 			{ mine: { amount: "20" }, theirs: { amount: "99" } },
+		]);
+	});
+
+	it("a rate somebody chose over one the app had filled in is their edit, though it was made before that save", () => {
+		const { rateType: _r, customRate: _c, ...unpriced } = taxi;
+		const saw = { ...taxi, rateType: null };
+		const seen = { rateType: null, homeRate: null };
+		const save = (
+			input: object,
+			[before, after]: [object, object],
+			madeAt: string,
+			known: Record<string, string>,
+		) =>
+			timesAfter(
+				{ table: "Expense", id: "x", before, after } as RowChange,
+				known,
+				madeAt,
+				leftAloneBy(["expenses", "update"], input, saw),
+			);
+		const mep = { rateType: "mep", homeRate: "1500" };
+		const official = { rateType: "official", homeRate: "1000" };
+		// The title was saved later, and reached the server first.
+		const filled = save({ ...unpriced, title: "Cab" }, [seen, mep], LATE, {});
+		const chosen = save(
+			{ ...unpriced, rateType: "official" },
+			[mep, official],
+			EARLY,
+			filled,
+		);
+		const third = { ...unpriced, rateType: "blue" };
+		const now = { fields: { ...saw, ...official }, times: chosen };
+		expect(merge("expenses.update", third, saw, now).clashes).toMatchObject([
+			{
+				kept: "mine",
+				mine: { rateType: "blue" },
+				theirs: { rateType: "official" },
+			},
 		]);
 	});
 

@@ -166,6 +166,7 @@ describe("the budget holds work of its own", () => {
 		const w = await started();
 		const preview = await forUser(w.s.user.id).preview(undoSetupEnvelopeBook, {
 			token: w.token,
+			timeZone: null,
 		});
 		expect(preview.value.bookId).toBe(w.bookId);
 		await forUser(w.s.user.id).apply(assignEnvelopes, {
@@ -271,22 +272,39 @@ describe("something elsewhere points at the budget", () => {
 });
 
 describe("the old limits are still waiting to move in", () => {
-	it("refuses while they would come back behind a no-budget answer", async () => {
-		const w = await started();
-		await adminDb.budget.create({
+	const oldLimit = (w: World, monthsAgo: number) =>
+		adminDb.budget.create({
 			data: {
 				userId: w.s.user.id,
 				categoryId: w.s.dining,
 				amount: "10",
 				currency: "USD",
 				type: "FIXED",
-				period: new Date(Date.UTC(2026, 10, 1)),
+				period: new Date(
+					Math.floor(current / 100),
+					(current % 100) - 1 - monthsAgo,
+					1,
+				),
 			},
 		});
+
+	it("refuses while they would come back behind a no-budget answer", async () => {
+		const w = await started();
+		await oldLimit(w, 0);
 		await refuses(w, "old limits");
 		await expect(
 			adminDb.budget.count({ where: { userId: w.s.user.id } }),
 		).resolves.toBe(1);
+	});
+
+	it("takes the setup back when the old limits are from another month, and no read brings them back", async () => {
+		const w = await started();
+		await oldLimit(w, 1);
+		await undoWith(w.s.user.id, w.token);
+		expect((await counts(w.bookId)).budget_book).toBe(0);
+		expect(
+			await getMonth(w.s.user.id, undefined, new Date(), "UTC"),
+		).toBeNull();
 	});
 });
 
@@ -475,7 +493,7 @@ describe("a read that meets the undo", () => {
 		});
 		// The undo's transaction holds the deleted book open.
 		const undo = userTransaction(adminDb, w.s.user.id, async (tx) => {
-			await undoSetup(tx, w.s.user.id, { token: w.token });
+			await undoSetup(tx, w.s.user.id, { token: w.token, timeZone: null });
 			deleted();
 			await gate;
 		});

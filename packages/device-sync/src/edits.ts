@@ -210,8 +210,8 @@ export function aloneColumns(table: string): string[] {
  * the first field's name, and by any other column, under its own. `deleted`:
  * when the row was deleted, if it came back since. `filled`: when a save
  * changed what the person had left alone, as a rate the row did not have yet:
- * that is nobody's edit. Sealed beside the row: the row's own stamp says only
- * that something changed.
+ * that is nobody's edit, until somebody changes the money themselves. Sealed
+ * beside the row: the row's own stamp says only that something changed.
  */
 export type Times = Record<string, string>;
 export const ROW = "row";
@@ -226,6 +226,13 @@ function timeNameOf(table: string, column: string): string {
 		edit && groupsOf(edit).find((g) => columnsOf(edit, g).includes(column));
 	return group?.[0] ?? column;
 }
+/** The name of the fields a rate goes with. */
+const rateNameOf = (table: string): string | undefined => {
+	const edit = editing(table);
+	const group =
+		edit && groupsOf(edit).find((g) => g.some((f) => edit.fields[f]?.fits));
+	return group?.[0];
+};
 /** When a column was last changed; "" when nobody noted it. */
 export const timeOf = (table: string, column: string, times: Times = {}) =>
 	times[timeNameOf(table, column)] ?? "";
@@ -256,6 +263,8 @@ export function timesAfter(
 		const isFilled = leftAlone.includes(column);
 		const name = isFilled ? FILLED : timeNameOf(table, column);
 		times[name] = later(name);
+		// Dated before the save that filled a rate in, it would pass for that one.
+		if (name === rateNameOf(table)) delete times[FILLED];
 	}
 	return times;
 }

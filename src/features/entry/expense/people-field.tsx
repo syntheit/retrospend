@@ -1,5 +1,6 @@
 "use client";
 
+import { shortPersonName } from "@retrospend/domain/person-name";
 import { Check, Search, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
@@ -91,7 +92,7 @@ export function WithField(p: {
 			onClick={onClick}
 			selected={on}
 		>
-			{label ?? person.name.split(" ")[0]}
+			{label ?? shortPersonName(person.name)}
 			{on ? <Check aria-hidden="true" /> : null}
 		</FilterChip>
 	);

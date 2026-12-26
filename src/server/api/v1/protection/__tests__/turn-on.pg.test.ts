@@ -70,6 +70,8 @@ import {
 	openVault,
 	type Phone,
 	protect,
+	stage,
+	turnOff,
 	turnOn,
 	upload,
 } from "./switch-phone";
@@ -899,6 +901,77 @@ describe("P38: a write in flight", () => {
 		expect(await stateOf(s.userId)).toBe("ON");
 	});
 
+	/** An expense of somebody else, and the statement that files it under a category of the account's. */
+	async function theirExpense(categoryId: string) {
+		const { user } = await createTestUser();
+		const { id } = await fixtureDb.expense.create({
+			data: {
+				userId: user.id,
+				title: "Theirs",
+				amount: 1,
+				currency: "USD",
+				exchangeRate: 1,
+				amountInUSD: 1,
+				date: new Date(),
+				pricingSource: "MANUAL",
+			},
+			select: { id: true },
+		});
+		return {
+			file: () =>
+				writer.query(`UPDATE "expense" SET "categoryId" = $1 WHERE "id" = $2`, [
+					categoryId,
+					id,
+				]),
+			categoryId: async () =>
+				(await adminDb.expense.findUniqueOrThrow({ where: { id } })).categoryId,
+		};
+	}
+
+	it("waits for somebody else's row that is just coming to name one of the account's, then sees it and refuses", async () => {
+		const s = await small();
+		const theirs = await theirExpense(s.category.id);
+		await writer.query("BEGIN");
+		await theirs.file();
+		const answer = turnOn(s.phone, s.sealed);
+		await waiting(1);
+		await writer.query("COMMIT");
+		await expectProblem(await answer, 400, "bad_request");
+		await untouched(s.userId);
+		expect(await theirs.categoryId()).toBe(s.category.id);
+	});
+
+	it("lets nobody's row come to name one of the account's between the question and the delete", async () => {
+		const s = await small();
+		const theirs = await theirExpense(s.category.id);
+		// Holds the commit after the question, before it deletes.
+		await adminDb.protectionSharedLink.create({
+			data: { userId: s.userId, entity: "SharedTransaction", rowId: "x" },
+		});
+		const gate = new Client({ connectionString: process.env.DATABASE_URL });
+		await gate.connect();
+		try {
+			await gate.query("BEGIN");
+			await gate.query(
+				`SELECT 1 FROM "protection_shared_link" WHERE "userId" = $1 FOR UPDATE`,
+				[s.userId],
+			);
+			const answer = turnOn(s.phone, s.sealed);
+			await waiting(1);
+			const late = theirs.file().then(
+				() => "stored",
+				(error: Error) => error.message,
+			);
+			await waiting(2);
+			await gate.query("COMMIT");
+			expect((await answer).status).toBe(200);
+			expect(await late).toMatch(/violates foreign key constraint/);
+			expect(await theirs.categoryId()).toBeNull();
+		} finally {
+			await gate.end();
+		}
+	});
+
 	it("P25: a write that arrives during the commit waits for it and is then refused, whatever its snapshot", async () => {
 		const s = await small();
 		const job = await fixtureDb.exportJob.create({
@@ -1042,6 +1115,91 @@ describe("P38: a write in flight", () => {
 			await gate.end();
 		}
 	}, 30_000);
+});
+
+describe("a row that names two rows which go in one delete", () => {
+	/** From the inventory and the catalog: the columns a delete of one table empties, where a row has two of them. */
+	async function emptiedTogether() {
+		const found = await adminDb.$queryRaw<{ table: string; column: string }[]>`
+			SELECT f.relname::text AS "table", a.attname::text AS "column"
+			FROM pg_constraint c JOIN pg_class f ON f.oid = c.conrelid
+			JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+			WHERE c.contype = 'f' AND c.confdeltype = 'n' AND c.connamespace = 'public'::regnamespace`;
+		const emptied = new Set(found.map((r) => `${r.table}.${r.column}`));
+		return SEALED_MODELS.flatMap((model) => {
+			const { table: name, refs }: SealedTable = SEALED_TABLES[model];
+			const columns = Object.keys(refs).filter((c) =>
+				emptied.has(`${name}.${c}`),
+			);
+			return [...new Set(Object.values(refs))]
+				.map((target) => columns.filter((c) => refs[c] === target))
+				.filter((together) => together.length > 1)
+				.map((together) => `${model} ${together.join(" ")}`);
+		});
+	}
+
+	it("turns on, and turning off brings every link back", async () => {
+		const { userId, phone } = await small();
+		const account = (name: string, type: "LIABILITY_LOAN" | "CASH") =>
+			fixtureDb.assetAccount.create({
+				data: { userId, name, type, currency: "ARS", balance: 1 },
+				select: { id: true },
+			});
+		const loan = await account("Loan", "LIABILITY_LOAN");
+		const cash = await account("Cash", "CASH");
+		const book = await adminDb.budgetBook.create({
+			data: {
+				currency: "ARS",
+				startDate: new Date("2026-01-01T00:00:00Z"),
+				startMonth: 202601,
+				createdById: userId,
+				members: { create: { userId } },
+			},
+			select: { id: true },
+		});
+		await fixtureDb.envelope.create({
+			data: {
+				bookId: book.id,
+				name: "Pay it off",
+				sortOrder: 1,
+				targetLiabilityId: loan.id,
+				wealthAccountId: cash.id,
+			},
+		});
+		await adminDb.transfer.create({
+			data: {
+				userId,
+				fromAccountId: cash.id,
+				toAccountId: loan.id,
+				fromAmount: 1,
+				fromCurrency: "ARS",
+				toAmount: 1,
+				toCurrency: "ARS",
+				kind: "DEBT_PAYMENT",
+				date: new Date("2026-12-01T12:00:00Z"),
+			},
+		});
+		expect(await emptiedTogether()).toEqual([
+			"Transfer fromAccountId toAccountId",
+			"Envelope targetLiabilityId wealthAccountId",
+		]);
+
+		const rows = await protect(phone);
+		expect(await stateOf(userId)).toBe("ON");
+		await stage(phone, rows);
+		await expectBody(await turnOff(phone, rows), contract.protection.turnOff);
+		const back = await exportAll(phone);
+		const row = (table: string) => back.find((r) => r.table === table)?.row;
+		expect(row("Envelope")).toMatchObject({
+			targetLiabilityId: loan.id,
+			wealthAccountId: cash.id,
+		});
+		expect(row("Transfer")).toMatchObject({
+			fromAccountId: cash.id,
+			toAccountId: loan.id,
+		});
+		expect(await digest(back)).toBe(await digest(rows));
+	});
 });
 
 describe("a budget with someone else in it", () => {

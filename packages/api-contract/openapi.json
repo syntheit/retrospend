@@ -71,6 +71,7 @@
 							"account_changed",
 							"category_changed",
 							"protection_keys_missing",
+							"vault_full",
 							"protection_rows_changed",
 							"payload_too_large",
 							"idempotency_in_progress",
@@ -140,7 +141,7 @@
 						"type": "string"
 					},
 					"reason": {
-						"description": "On a refused budget write: the stable reason to match on (budget_month_closed, budget_over_cap, budget_id_reused, ...). `code` stays bad_request, not_found or conflict, with the same status. On a refused turn-on, turn-off or upload of rows for Advanced protection: recovery_missing, shared_budget, wrong_state, stale, nothing_staged, rows_invalid, receipt_mismatch or receipts_full. `conflict` alone does not say whether protection is in that state already (wrong_state), a budget with someone else stops it (shared_budget) or it was turned off too many times (receipts_full).",
+						"description": "On a refused budget write: the stable reason to match on (budget_month_closed, budget_over_cap, budget_id_reused, ...). `code` stays bad_request, not_found or conflict, with the same status. On a refused turn-on, turn-off or upload of rows for Advanced protection: recovery_missing, shared_budget, wrong_state, stale, nothing_staged, rows_invalid, receipt_mismatch, receipts_full or rows_full. `conflict` alone does not say whether protection is in that state already (wrong_state), a budget with someone else stops it (shared_budget) or it was turned off too many times (receipts_full).",
 						"enum": [
 							"budget_no_book",
 							"budget_book_exists",
@@ -162,7 +163,8 @@
 							"nothing_staged",
 							"rows_invalid",
 							"receipt_mismatch",
-							"receipts_full"
+							"receipts_full",
+							"rows_full"
 						],
 						"type": "string"
 					},
@@ -88235,7 +88237,7 @@
 		},
 		"/me/protection/off": {
 			"post": {
-				"description": "Send it once every row is staged. In one step it checks the vault's head and the digest of the staged rows, writes the rows into their tables exactly as they were, stores your account pictures again (re-encoded, under new paths), links your shared costs to your categories and envelopes again (where they were linked when protection turned on, or where you could file them today, and they still exist), deletes the vault's records, stores the receipt for your other devices, signs out every other session and turns protection off. Your keys and sign-in stay as they are. Needs the current sign-in secret (5 tries per session and 20 per account in 15 minutes, shared with every password check, then 429; a right one gives its try back; a wrong one is 400 wrong_password; 404 when you have no keys). 409 protection_rows_changed when the vault moved or the staged rows are not the ones you digested, 400 when a row names something that is not among the rows, or another person's row inside a JSON column (`rows` says which of yours, 20 at most), or cannot be stored as sent, or when only the settings row was sent back while the vault holds records and `nothingToRestore` is not set, or when the receipt names another head, 409 conflict when protection is off already (`reason` wrong_state) or was turned off 50 times (`reason` receipts_full): nothing changed in any of them. These refusals carry a `reason`. At most 20 turn-ons and turn-offs with a right secret in 15 minutes, then 429. 501 when the server does not offer Advanced protection.",
+				"description": "Send it once every row is staged. In one step it checks the vault's head and the digest of the staged rows, writes the rows into their tables exactly as they were, stores your account pictures again (re-encoded, under new paths), links your shared costs to your categories and envelopes again (where they were linked on a row you could see when protection turned on, or where you could file them today, and they still exist), deletes the vault's records, stores the receipt for your other devices, signs out every other session and turns protection off. Your keys and sign-in stay as they are. Needs the current sign-in secret (5 tries per session and 20 per account in 15 minutes, shared with every password check, then 429; a right one gives its try back; a wrong one is 400 wrong_password; 404 when you have no keys). 409 protection_rows_changed when the vault moved or the staged rows are not the ones you digested, 400 when a row names something that is not among the rows, or another person's row inside a JSON column (`rows` says which of yours, 20 at most), or cannot be stored as sent, or when only the settings row was sent back while the vault holds records and `nothingToRestore` is not set, or when the receipt names another head, 409 conflict when protection is off already (`reason` wrong_state) or was turned off 50 times (`reason` receipts_full): nothing changed in any of them. These refusals carry a `reason`. At most 20 turn-ons and turn-offs with a right secret in 15 minutes, then 429. 501 when the server does not offer Advanced protection.",
 				"operationId": "turnProtectionOff",
 				"parameters": [
 					{
@@ -88536,7 +88538,7 @@
 				"x-required-scope": "vault"
 			},
 			"post": {
-				"description": "1 to 500 opened rows, in the form GET /me/protection/rows gave them, pictures included, each of at most 5 MB. An account row that names a picture's path is refused. They wait, readable by the server, until you turn protection off, take them back (DELETE /me/protection/off/rows) or a day passes. A row sent again replaces the earlier one, so a retry is safe. 400 for a row that does not fit the inventory, 409 conflict when protection is off, 501 when the server does not offer Advanced protection.",
+				"description": "1 to 500 opened rows, in the form GET /me/protection/rows gave them, pictures included, each of at most 5 MB. An account row that names a picture's path is refused. They wait, readable by the server, until you turn protection off, take them back (DELETE /me/protection/off/rows) or a day passes. A row sent again replaces the earlier one, so a retry is safe. 400 for a row that does not fit the inventory or holds more JSON values than its length allows (one per 8 bytes), 409 conflict when protection is off or more rows would wait than any vault holds (`reason` rows_full), 501 when the server does not offer Advanced protection.",
 				"operationId": "stageProtectionRows",
 				"parameters": [
 					{
@@ -88696,7 +88698,7 @@
 		},
 		"/me/protection/on": {
 			"post": {
-				"description": "Send it once every row of GET /me/protection/rows is sealed, uploaded and read back. In one step it checks that the vault's head and the digest of your rows are still what you sealed, deletes the plain rows, uploaded account pictures, imports, exports, stored answers, events and queued deliveries, signs out every other session and turns protection on. Shared costs, and every expense in a project even when nobody else is in it, stay readable by the server, without your own categories and envelopes. Needs the current sign-in secret (5 tries per session and 20 per account in 15 minutes, shared with every password check, then 429; a right one gives its try back; a wrong one is 400 wrong_password; 404 when you have no keys). 409 protection_rows_changed when anything changed since you sealed: nothing was deleted, read the rows again. 409 recovery_unavailable without a recovery key, 409 conflict when protection is on already (`reason` wrong_state) or you are in a budget with someone else (`reason` shared_budget) or protection was turned off 50 times already (`reason` receipts_full), 400 (`reason` rows_invalid) when a row of yours names another person's row, so it could not come back later: `rows` says which, 20 at most. These refusals carry a `reason`. At most 20 turn-ons and turn-offs with a right secret in 15 minutes, then 429. 501 when the server does not offer Advanced protection.",
+				"description": "Send it once every row of GET /me/protection/rows is sealed, uploaded and read back. In one step it checks that the vault's head and the digest of your rows are still what you sealed, deletes the plain rows, uploaded account pictures, imports, exports, stored answers, events and queued deliveries, signs out every other session and turns protection on. Shared costs, and every expense in a project even when nobody else is in it, stay readable by the server, without your own categories and envelopes. Needs the current sign-in secret (5 tries per session and 20 per account in 15 minutes, shared with every password check, then 429; a right one gives its try back; a wrong one is 400 wrong_password; 404 when you have no keys). 409 protection_rows_changed when anything changed since you sealed: nothing was deleted, read the rows again. 409 recovery_unavailable without a recovery key, 409 conflict when protection is on already (`reason` wrong_state) or you are in a budget with someone else (`reason` shared_budget) or protection was turned off 50 times already (`reason` receipts_full), 400 (`reason` rows_invalid) when a row of yours names another person's row, so it could not come back later: `rows` says which, 20 at most. The same 400 without `rows` when another person's row names one of yours, which deleting yours would take from them. These refusals carry a `reason`. At most 20 turn-ons and turn-offs with a right secret in 15 minutes, then 429. 501 when the server does not offer Advanced protection.",
 				"operationId": "turnProtectionOn",
 				"parameters": [
 					{
@@ -142339,7 +142341,7 @@
 		},
 		"/vault/writes": {
 			"post": {
-				"description": "1 to 10,000 writes, at most 24 MiB of ciphertext in all, all or nothing. A stale base version or a taken id is 409 conflict with `conflictIds` and nothing stored. A write that is already stored exactly (same version and bytes) answers as applied, so a retry is safe. An account without protection keys is 409 protection_keys_missing. A body over about 36.1 MB is 413. A caller who may not write, or is over a limit, is refused before the body is read. Limited to 30 batches a minute per account. The event vault.changed carries record ids only.",
+				"description": "1 to 10,000 writes, at most 24 MiB of ciphertext in all, all or nothing. A stale base version or a taken id is 409 conflict with `conflictIds` and nothing stored. A write that is already stored exactly (same version and bytes) answers as applied, so a retry is safe. An account without protection keys is 409 protection_keys_missing. An account may hold 96 MiB of ciphertext and 400,000 records, deleted ones included: a batch that would go past either is 409 vault_full with nothing stored, and one that adds to neither still goes through. A body over about 36.1 MB is 413. A caller who may not write, or is over a limit, is refused before the body is read. Limited to 30 batches a minute per account. The event vault.changed carries record ids only.",
 				"operationId": "writeVaultRecords",
 				"parameters": [
 					{

@@ -1,12 +1,13 @@
 /**
  * The lazy entry point of the move from the old budget (budget build plan 02
- * §6): the first budget read of a person with old limits and no book moves
- * them in. It never runs inside a read's own transaction (a 5 s clock a big
+ * §6): the first budget read of a person with old limits for this month (the
+ * rule is legacy-month.ts's) and no book moves them in. It never runs inside a read's own transaction (a 5 s clock a big
  * history could outrun) and never fails the read: the move gets a
  * transaction of its own with a 60 s timeout, an error is caught and kept,
  * and the read goes on as "Just track". People it did not move are tried
  * again after a pause, not on every read; the script (or a later read) does
- * the rest.
+ * the rest, but only within the same month: the limits that waited are last
+ * month's once it turns, and those do not move.
  */
 import { randomUUID } from "node:crypto";
 import { userTransaction } from "~/server/db-tx";
@@ -33,7 +34,7 @@ export function forgetLegacyAttempts() {
 }
 
 /**
- * Moves the person in when they have old budgets and no book. Returns null
+ * Moves the person in when they have old limits for this month and no book. Returns null
  * when there is nothing to do or it is too soon to try again, the report
  * otherwise. MIGRATED and HAS_BOOK (a read at the same moment moved them
  * first) mean the caller should read again.

@@ -1,7 +1,7 @@
 import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
 import en from "../../../packages/i18n/messages/en/activity.json";
-import { movedMessage } from "./bulk-categorize-message";
+import { movedMessage, previewFailure } from "./bulk-categorize-message";
 
 const t = createTranslator({
 	locale: "en",
@@ -24,5 +24,14 @@ describe("movedMessage", () => {
 		expect(movedMessage(t, { updated: 1, skipped: [] }, "Groceries")).toBe(
 			"Moved 1 expense to Groceries",
 		);
+	});
+});
+
+describe("previewFailure", () => {
+	it("tells a busy server by either of its codes", () => {
+		for (const problem of ["busy", "preview_busy"])
+			expect(previewFailure({ data: { problem } }), problem).toBe("moveBusy");
+		expect(previewFailure({ data: { problem: "invalid" } })).toBe("moveFailed");
+		expect(previewFailure(null)).toBe("moveFailed");
 	});
 });

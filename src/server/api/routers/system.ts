@@ -5,6 +5,7 @@ import {
 	protectedProcedure,
 	publicProcedure,
 } from "~/server/api/trpc";
+import { errorCode } from "~/server/error-code";
 import { autoPostEnabled } from "~/server/services/recurring-auto-post";
 import { readAutoPostStatus } from "~/server/services/recurring-auto-post-status";
 import { getAppSettings } from "~/server/services/settings";
@@ -84,7 +85,7 @@ export const systemRouter = createTRPCRouter({
 			sidecarCache = { data: result, expiry: Date.now() + SIDECAR_CACHE_TTL_MS };
 			return result;
 		} catch (error) {
-			console.error("Sidecar health check failed:", error);
+			console.error("Sidecar health check failed:", errorCode(error));
 			const result: SidecarStatus = { online: false, importerAvailable: false };
 			sidecarCache = { data: result, expiry: Date.now() + SIDECAR_ERROR_TTL_MS };
 			return result;

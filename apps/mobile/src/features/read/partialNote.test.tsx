@@ -110,14 +110,19 @@ it.each([
 	["Categories", () => <CategoriesScreen />],
 	["Wealth", () => <WealthView />],
 	["one account", () => <AccountView id="a" />],
-	["an entry that is gone", () => <EntryDetail id="e" placeholder={null} />],
+	[
+		"an entry that is gone",
+		() => <EntryDetail id="e" placeholder={null} titled />,
+	],
 ])("%s", async (_, Shown) => {
 	expect(await said(<Shown />)).toContain(LINE);
 });
 
 it("an entry that could not be read", async () => {
 	mockRow = "error";
-	expect(await said(<EntryDetail id="e" placeholder={null} />)).toContain(LINE);
+	expect(
+		await said(<EntryDetail id="e" placeholder={null} titled />),
+	).toContain(LINE);
 });
 
 it.each([
@@ -125,9 +130,31 @@ it.each([
 	["Categories", () => <CategoriesScreen />],
 	[
 		"an entry",
-		() => <EntryView item={{ id: "e", kind: "expense" } as never} />,
+		() => <EntryView item={{ id: "e", kind: "expense" } as never} titled />,
 	],
 ])("%s, with its figures there", async (_, Shown) => {
 	mockReady = true;
 	expect(await said(<Shown />)).toContain(LINE);
+});
+
+const expense = { id: "e", kind: "expense", source: "personal" } as never;
+const split = { id: "e", kind: "expense", source: "shared" } as never;
+it.each([
+	[
+		"a shared expense, read from the server",
+		() => <EntryView item={split} titled />,
+	],
+	["an entry in a pane, beside the list", () => <EntryView item={expense} />],
+	["a gone entry in a pane", () => <EntryDetail id="e" placeholder={null} />],
+])("%s says nothing", async (_, Shown) => {
+	mockReady = true;
+	mockRow = "missing";
+	expect(await said(<Shown />)).not.toContain(LINE);
+});
+
+it("an unread entry in a pane says nothing", async () => {
+	mockRow = "error";
+	expect(await said(<EntryDetail id="e" placeholder={null} />)).not.toContain(
+		LINE,
+	);
 });

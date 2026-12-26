@@ -149,7 +149,8 @@ export const WRONG_PASSWORD_MESSAGE = "Current password is incorrect";
 
 /**
  * Changes the password after checking the current one, then signs out every
- * other session of the user (the one making the change stays). The tries are
+ * other session of the user (the one making the change stays) and drops the
+ * pending reset links. The tries are
  * counted before the check (TRIES). Neither password is logged or returned.
  * An account with Advanced protection keys is refused (`protected_password`):
  * its keys are wrapped under the password. The check runs before a try is
@@ -207,6 +208,8 @@ export async function changeOwnPassword(input: {
 			checked,
 			hashed,
 			sessions: { keep: input.keepSessionId },
+			// A link asked for earlier would set another password around this one.
+			dropResetLinks: true,
 		}),
 	);
 	if (swapped.ok) return { signedOut: swapped.signedOut };

@@ -1,7 +1,7 @@
 import { os } from "@orpc/server";
 import type { ResponseHeadersPluginContext } from "@orpc/server/plugins";
 import type { ApiMeta } from "@retrospend/api-contract/common";
-import { getClientIp } from "~/server/lib/rate-limiter";
+import { clientBucket } from "~/server/lib/rate-limiter";
 import type { Principal } from "~/server/services/api-v1/principal.service";
 import {
 	consumeRateLimit,
@@ -57,7 +57,7 @@ export async function refuseOverLimit(
 	if (!decision.allowed) refuse(decision.retryAfterSeconds, resHeaders);
 }
 
-export const ipKey = (headers: Headers) => `ip:${getClientIp(headers)}`;
+export const ipKey = (headers: Headers) => `ip:${clientBucket(headers)}`;
 export const tokenKey = ({ kind, tokenId }: Principal) =>
 	`tok:${kind}:${tokenId}`;
 

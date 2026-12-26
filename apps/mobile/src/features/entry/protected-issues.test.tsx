@@ -749,6 +749,10 @@ it.each([
 	["a_code_of_tomorrow", GENERAL],
 	["toString", GENERAL],
 	["cannot_retry", "There is nothing to try again here."],
+	[
+		"record_unreadable",
+		"This phone can't read something this needs right now.",
+	],
 	["not_listed", "Another phone already settled this."],
 	[undefined, GENERAL],
 ])("a Keep refused with %s says why", async (detail, words) => {

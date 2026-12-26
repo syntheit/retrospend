@@ -11,7 +11,7 @@ import type {
 } from "./types";
 
 /** How the page names someone in a sentence: "Lucía" for "Lucía Fernández". */
-export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
+export { shortPersonName as firstName } from "@retrospend/domain/person-name";
 
 /** Lowercase without accents, so "lucia" finds Lucía. */
 export const fold = (s: string) =>

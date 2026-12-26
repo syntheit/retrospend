@@ -160,7 +160,8 @@
 		"key": "Ohne dein Passwort ist der Wiederherstellungsschlüssel der einzige Weg zurück.",
 		"confirm": "Einschalten",
 		"running": "Deine Daten werden geschützt",
-		"done": "Der erweiterte Schutz ist eingeschaltet"
+		"done": "Der erweiterte Schutz ist eingeschaltet",
+		"named": "Ein Eintrag einer anderen Person nutzt eine deiner Kategorien, eines deiner Konten oder einen deiner Umschläge."
 	},
 	"turnOff": {
 		"title": "Erweiterten Schutz ausschalten",
@@ -246,6 +247,7 @@
 		"syncing": "Wird synchronisiert",
 		"offline": "Offline",
 		"locked": "Gesperrt",
+		"full": "Dein Konto ist voll, neue Änderungen bleiben daher auf diesem Telefon.",
 		"issues": "Synchronisierungsprobleme",
 		"export": "Daten exportieren",
 		"exportFailed": "Export fehlgeschlagen.",
@@ -307,6 +309,7 @@
 			"changed_since": "Das wurde seitdem geändert und bleibt, wie es jetzt ist.",
 			"cannot_keep": "Das kann nicht behalten werden.",
 			"cannot_retry": "Hier gibt es nichts erneut zu versuchen.",
+			"record_unreadable": "Dieses Telefon kann etwas, das dafür nötig ist, gerade nicht lesen.",
 			"not_listed": "Ein anderes Telefon hat das bereits erledigt.",
 			"undo_not_valid": "Das lässt sich nicht mehr rückgängig machen.",
 			"discard": "Das kann gerade nicht verworfen werden."

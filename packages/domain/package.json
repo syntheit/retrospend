@@ -44,6 +44,7 @@
 		"./money-minor": "./src/money-minor.ts",
 		"./month-key": "./src/month-key.ts",
 		"./parse": "./src/parse.ts",
+		"./person-name": "./src/person-name.ts",
 		"./picker-match": "./src/picker-match.ts",
 		"./precise-decimal": "./src/precise-decimal.ts",
 		"./project-roles": "./src/project-roles.ts",

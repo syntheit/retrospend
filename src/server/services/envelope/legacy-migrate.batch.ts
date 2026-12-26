@@ -200,7 +200,10 @@ async function changesSince(client: Client, b: BookRow): Promise<string[]> {
  * rows were never touched, and the hidden expenses the review answered are
  * hidden again, so the person is back where the old budget left them.
  *
- * The next budget read moves a person with old budgets in again. A book the
+ * The next budget read, or the next run, moves a person in again only while
+ * they have old limits for the month it happens in (legacy-month.ts). Roll back
+ * and run again within the same month: from the next one on, the person has no
+ * budget and nothing brings the limits back. A book the
  * person changed since stays unless `force`, and the report lists what force
  * would lose. A protected account's book stays, `force` or not.
  */
