@@ -630,6 +630,31 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await choices(a)).toHaveLength(1);
 	});
 
+	it("the undo of a Keep that had nothing left to do by the time it is sent lists the choice again", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		// The same figure typed again only records the balance of the day.
+		const typed = { id: w.id.cash, balance: "1000" };
+		await make(b, "accounts.updateBalance", typed);
+		await make(a, "accounts.updateBalance", typed);
+		await a.sync();
+		await w.restore(backup);
+		await b.sync();
+		await a.sync();
+		const [choice] = await choices(a);
+		expect(tablesOf(choice as Choice)).toEqual(["AssetSnapshot"]);
+		const { undo } = ok<{ undo: string }>(await a.retry(choice?.id as string));
+		ok(await a.do("sync.undo", { token: undo }));
+		// Meanwhile the day gets a newer one, so the kept one does not go in.
+		await make(b, "accounts.updateBalance", typed);
+		await b.sync();
+		await a.sync();
+		expect(await a.issues()).toMatchObject([
+			{ kind: "set_aside", rows: choice?.rows },
+		]);
+	});
+
 	it("a choice kept offline that the newer rows refuse is listed again", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);

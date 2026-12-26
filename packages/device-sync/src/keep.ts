@@ -95,7 +95,7 @@ export function keepInputOf(
 		if (Array.isArray(rows) && Array.isArray(parents))
 			return { rows, parents, isUndo: true };
 	} catch {
-		// Refused below.
+		// No Keep gave it, and the runner refuses such an undo before it gets here.
 	}
 	return { rows: [], parents: [] };
 }
@@ -283,7 +283,6 @@ async function keepOnce(
 	const having = (change: SetAsideRow["change"]) =>
 		sorted.filter((r) => r.change === change && !recorded.includes(r));
 	try {
-		if (rows.length === 0) throw new CannotKeep("undo_not_valid");
 		// Money moved in with no income behind it counted units on the account
 		// itself, and its row does not say how many.
 		const isBlind = ({ table, mine, was }: SetAsideRow) => {
