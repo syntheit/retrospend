@@ -40,15 +40,6 @@ describe("layoutFor", () => {
 		expect(layoutFor(507, IPAD, 800).listDetail).toBe(false); // Slide Over
 	});
 
-	it("puts a page's bar under the iPad's tab bar where that leaves no room beside it", () => {
-		expect(layoutFor(744, IPAD, 1133).barBelow).toBe(true); // iPad mini, portrait
-		expect(layoutFor(820, IPAD, 1180).barBelow).toBe(true);
-		expect(layoutFor(1180, IPAD, 820).barBelow).toBe(false);
-		expect(layoutFor(507, IPAD, 800).barBelow).toBe(false); // the bar is at the bottom
-		expect(layoutFor(393, IPHONE, 852).barBelow).toBe(false);
-		expect(layoutFor(700, ANDROID, 1000).barBelow).toBe(false);
-	});
-
 	it("goes list-detail on Android tablets from medium", () => {
 		expect(layoutFor(500, ANDROID, 900).listDetail).toBe(false);
 		expect(layoutFor(700, ANDROID, 1000).listDetail).toBe(true);

@@ -12,7 +12,6 @@ import { useReloadOnEntryChange } from "@/features/read/useReloadOnEntryChange";
 import { useLayoutClass } from "@/layout/useLayoutClass";
 import { GALLERY_ENABLED } from "@/lib/flags";
 import { EmptyState } from "@/ui/EmptyState";
-import { TabPage } from "@/ui/ListDetail";
 import { Screen } from "@/ui/Screen";
 import { SkeletonRows } from "@/ui/Skeleton";
 import { BudgetBody } from "./BudgetBody";
@@ -97,94 +96,88 @@ export function BudgetView() {
 			? setInspectedId(next.id)
 			: setSheet(next);
 
-	const bar = (
-		<AccountTopBar
-			overflow={overflow}
-			overflowLabel={t("manage.title")}
-			title={t("title")}
-		/>
-	);
 	return (
 		<>
-			<TabPage bar={bar}>
-				<View
-					onLayout={(event) => setPaneWidth(event.nativeEvent.layout.width)}
-					style={{ flex: 1, flexDirection: "row" }}
-				>
-					<View style={{ flex: 1 }}>
-						<Screen
-							flush
-							onRefresh={() => {
-								setRefreshing(true);
-								void reload().finally(() => setRefreshing(false));
-							}}
-							refreshing={refreshing}
-						>
-							{state.status === "loading" ? (
-								<SkeletonRows count={6} />
-							) : state.status === "error" ? (
-								<>
-									<SyncIssues padded />
-									<EmptyState
-										actionLabel={common("retry")}
-										detail={t("errorDetail")}
-										onAction={() => void reload()}
-										title={t("error")}
-									/>
-								</>
-							) : !data || !info ? (
-								<>
-									{/* The budget may be the record that cannot be read. */}
-									<SyncIssues padded />
-									<EmptyState
-										actionLabel={t("setup.open")}
-										detail={t("noBudgetDetail")}
-										onAction={() => setSetupOpen(true)}
-										title={t("noBudget")}
-									/>
-								</>
-							) : data.book.paused ? (
+			<View
+				onLayout={(event) => setPaneWidth(event.nativeEvent.layout.width)}
+				style={{ flex: 1, flexDirection: "row" }}
+			>
+				<View style={{ flex: 1 }}>
+					<Screen
+						flush
+						onRefresh={() => {
+							setRefreshing(true);
+							void reload().finally(() => setRefreshing(false));
+						}}
+						refreshing={refreshing}
+					>
+						{state.status === "loading" ? (
+							<SkeletonRows count={6} />
+						) : state.status === "error" ? (
+							<>
+								<SyncIssues padded />
 								<EmptyState
-									actionLabel={t("resume")}
-									detail={t("pausedDetail")}
-									onAction={() =>
-										void api?.budget
-											.resume(
-												{},
-												{ context: { idempotencyKey: newClientId() } },
-											)
-											.then(() => reload())
-											.catch(() => undefined)
-									}
-									title={t("paused")}
+									actionLabel={common("retry")}
+									detail={t("errorDetail")}
+									onAction={() => void reload()}
+									title={t("error")}
 								/>
-							) : (
-								<BudgetBody
-									bounds={info.bounds}
-									data={data}
-									kind={info.kind}
-									onOpen={open}
-									onSelectMonth={setSelected}
-									payoff={state.data.payoff}
-									stale={state.staleSince}
-									wide={widthClass !== "compact"}
+							</>
+						) : !data || !info ? (
+							<>
+								{/* The budget may be the record that cannot be read. */}
+								<SyncIssues padded />
+								<EmptyState
+									actionLabel={t("setup.open")}
+									detail={t("noBudgetDetail")}
+									onAction={() => setSetupOpen(true)}
+									title={t("noBudget")}
 								/>
-							)}
-						</Screen>
-					</View>
-					{inspect && data && info && !data.book.paused ? (
-						<EnvelopeInspector
-							data={data}
-							envelope={inspected}
-							kind={info.kind}
-							onMode={(mode) =>
-								inspected &&
-								setSheet({ kind: "envelope", id: inspected.id, mode })
-							}
-						/>
-					) : null}
+							</>
+						) : data.book.paused ? (
+							<EmptyState
+								actionLabel={t("resume")}
+								detail={t("pausedDetail")}
+								onAction={() =>
+									void api?.budget
+										.resume({}, { context: { idempotencyKey: newClientId() } })
+										.then(() => reload())
+										.catch(() => undefined)
+								}
+								title={t("paused")}
+							/>
+						) : (
+							<BudgetBody
+								bounds={info.bounds}
+								data={data}
+								kind={info.kind}
+								onOpen={open}
+								onSelectMonth={setSelected}
+								payoff={state.data.payoff}
+								stale={state.staleSince}
+								wide={widthClass !== "compact"}
+							/>
+						)}
+					</Screen>
 				</View>
-			</TabPage>
+				{inspect && data && info && !data.book.paused ? (
+					<EnvelopeInspector
+						data={data}
+						envelope={inspected}
+						kind={info.kind}
+						onMode={(mode) =>
+							inspected &&
+							setSheet({ kind: "envelope", id: inspected.id, mode })
+						}
+					/>
+				) : null}
+			</View>
+			{/* After the scroll view: see ListDetail. */}
+			<AccountTopBar
+				overflow={overflow}
+				overflowLabel={t("manage.title")}
+				title={t("title")}
+			/>
 			<SetupSheet
 				onClose={() => setSetupOpen(false)}
 				onDone={() => void reload()}
