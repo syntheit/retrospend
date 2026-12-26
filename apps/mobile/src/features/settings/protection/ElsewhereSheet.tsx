@@ -68,6 +68,7 @@ export function ElsewhereSheet({
 	onConfirm: () => void;
 }) {
 	const t = useTranslations("protection");
+	const ta = useTranslations("mobile.account");
 	const { choice } = useProtectionRun();
 	const unsent = useTurnedOffElsewhere();
 	const way = useWayOut() ?? "confirm";
@@ -144,7 +145,8 @@ export function ElsewhereSheet({
 					/>
 				) : null}
 				<TextAction
-					label={t("elsewhere.signOut")}
+					// Nothing waiting, nothing to say it discards (useSignOut).
+					label={unsent === 0 ? ta("signOut") : t("elsewhere.signOut")}
 					onPress={() => void signOut()}
 					tone="danger"
 				/>

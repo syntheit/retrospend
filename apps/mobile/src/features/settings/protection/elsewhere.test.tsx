@@ -375,9 +375,11 @@ describe("a turn-off that left records out", () => {
 		);
 		expect(has(tree, "Export your data")).toBe(true);
 		expect(has(tree, "Turn off here")).toBe(false);
-		await act(async () => press(tree, "Sign out and discard"));
+		expect(has(tree, "Sign out and discard")).toBe(false);
+		await act(async () => press(tree, "Sign out"));
 		await flush();
 		expect(mockAlert).toHaveBeenCalledTimes(1);
+		expect(world.signOut).not.toHaveBeenCalled();
 	});
 });
 
@@ -535,6 +537,26 @@ it("signs out through the app's sign-out, with its warning", async () => {
 	);
 	expect(world.signOut).not.toHaveBeenCalled();
 	expect(sendOn).not.toHaveBeenCalled();
+});
+
+it("says Sign out with nothing waiting, and signs out at once as elsewhere in the app", async () => {
+	pending = { unsent: 0, way: "confirm" };
+	const tree = await opened();
+	expect(words(tree)).not.toContain("Sign out and discard");
+	await act(async () => press(tree, "Sign out"));
+	expect(mockAlert).not.toHaveBeenCalled();
+	expect(world.signOut).toHaveBeenCalledWith({ discardUnsynced: 0 });
+});
+
+it("says that it discards as soon as a change waits, and asks", async () => {
+	pending = { unsent: 0, way: "confirm" };
+	const tree = await opened();
+	world.unsynced = 1;
+	await change({ unsent: 1, way: "confirm" });
+	expect(() => press(tree, "Sign out")).toThrow();
+	await act(async () => press(tree, "Sign out and discard"));
+	expect(mockAlert).toHaveBeenCalledTimes(1);
+	expect(world.signOut).not.toHaveBeenCalled();
 });
 
 describe("waits to open", () => {
