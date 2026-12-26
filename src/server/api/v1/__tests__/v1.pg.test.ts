@@ -503,6 +503,7 @@ describe("/api/v1 on Postgres", () => {
 				categoryWrites: true,
 				budgetMoves: true,
 				envelopeEdits: true,
+				accountEdits: true,
 			});
 		});
 	});
