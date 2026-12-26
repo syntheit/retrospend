@@ -8,7 +8,10 @@
 // open-account.ts, which is read when there is a store to open.
 import type { PreviewResult } from "@retrospend/api-contract";
 import type { Outcome, ProtectedStore } from "@retrospend/device-sync/types";
-import { exportFile } from "@/features/settings/security/exportFiles";
+import {
+	exportFile,
+	removeFile,
+} from "@/features/settings/security/exportFiles";
 import {
 	type Account,
 	type AccountSession,
@@ -43,9 +46,15 @@ async function exportFrom(store: ProtectedStore | null, records?: string) {
 		base64?: string;
 	};
 	const file = exportFile(filename ?? "records.json");
-	file.create({ overwrite: true });
-	if (base64) file.write(base64, { encoding: "base64" });
-	else file.write(records ?? "");
+	try {
+		file.create({ overwrite: true });
+		if (base64) await file.write(base64, { encoding: "base64" });
+		else await file.write(records ?? "");
+	} catch (error) {
+		// Nobody is given its address, and what was written is readable.
+		removeFile(file);
+		throw error;
+	}
 	return { uri: file.uri };
 }
 

@@ -21,6 +21,7 @@ import type * as ReadReader from "@/features/read/reader";
 import type * as PollAccount from "@/push/pollAccount";
 import { memoryBackend } from "../../../../packages/device-sync/test/memory-vault";
 import { cipherFake } from "../../test/cipherFake";
+import { disk } from "../../test/fileSystem";
 import { removeDir, tempDir } from "../../test/nodeSqlite";
 import { fileOf } from "../../test/storeDisk";
 import type * as EndProtection from "./endProtection";
@@ -100,6 +101,7 @@ jest.mock("@/data/engine-db/expo-driver", () => ({
 	deleteExpoFile: (n: string) => mockPhone.deps.deleteFile(n),
 	listExpoFiles: () => mockPhone.deps.listFiles(),
 }));
+jest.mock("expo-file-system", () => require("../../test/fileSystem"));
 jest.mock("expo-crypto", () => {
 	const { randomBytes, randomUUID } =
 		jest.requireActual<typeof import("node:crypto")>("node:crypto");
@@ -828,6 +830,27 @@ describe("what closes the store", () => {
 		await until(() => isOpen(app));
 		return { app, detach };
 	};
+
+	it("the readable export is in its file when its address is answered", async () => {
+		const { app } = await opened();
+		const { uri } = await app.protectedAccount.lifecycle.exportData();
+		expect(disk.get(uri)).toBeTruthy();
+	});
+
+	it("an export that could not be written whole leaves no file", async () => {
+		const { app } = await opened();
+		disk.clear();
+		const { File } = require("expo-file-system");
+		const full = jest
+			.spyOn(File.prototype, "write")
+			.mockRejectedValueOnce(new Error("disk full"));
+		await expect(app.protectedAccount.lifecycle.exportData()).rejects.toThrow(
+			"disk full",
+		);
+		expect(full).toHaveBeenCalled();
+		expect([...disk.keys()]).toEqual([]);
+		full.mockRestore();
+	});
 
 	it("wiped keys: nothing is answered any more, and unlocking opens it again", async () => {
 		const { app } = await opened();
