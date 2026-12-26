@@ -7,6 +7,8 @@ import { randomUUID } from "node:crypto";
 import { callOn, clientOver } from "@retrospend/api-client";
 import { describe, expect, it, vi } from "vitest";
 import { GENERAL_SETTINGS_SELECT } from "~/server/services/general-settings.service";
+import { commitImport } from "~/server/services/import/commit.mutation";
+import { forUser } from "~/server/services/preview";
 import type { AssetType, Prisma } from "~prisma";
 import schema from "../../../packages/device-db/src/model-schema.json";
 import {
@@ -313,6 +315,116 @@ describe("turning on", () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	}, 240_000);
+
+	/** Somebody in Buenos Aires with a Limits budget, one lunch and nothing else. */
+	async function withLimits() {
+		const w = await world({
+			bare: true,
+			before: (userId) =>
+				adminDb.user.update({
+					where: { id: userId },
+					data: {
+						homeCurrency: "ARS",
+						timeZone: "America/Argentina/Buenos_Aires",
+						defaultRateTypes: { ARS: "blue" },
+					},
+				}),
+		});
+		const { api } = w.input;
+		await api.budget.setup({
+			style: "LIMITS",
+			groups: [],
+			envelopes: [
+				{
+					key: "rest",
+					name: "Everything else",
+					groupKey: null,
+					kind: "MONTHLY",
+					isDefault: true,
+				},
+			],
+		});
+		await api.expenses.create({
+			title: "Lunch",
+			amount: "1500",
+			currency: "ARS",
+			date: "2026-11-20",
+		});
+		return w;
+	}
+	const newestFirst = (userId: string) =>
+		fixtureDb.expense.findMany({
+			where: { userId },
+			orderBy: { date: "desc" },
+		});
+
+	it("an account that said how much it has right now turns on, though the newest row is that answer and has no title", async () => {
+		const w = await withLimits();
+		await w.input.api.budget.setStyle({
+			id: randomUUID(),
+			style: "EVERY_DOLLAR",
+			haveNow: "3000000",
+		});
+		expect((await newestFirst(w.userId))[0]).toMatchObject({
+			title: "",
+			direction: "IN",
+			entryKind: "ADJUSTMENT",
+		});
+		expect(await w.on()).toEqual({ ok: true });
+		expect(await stateOf(w.userId)).toBe("ON");
+	}, 240_000);
+
+	it("an account whose newest rows have a title too long to ask about, or none, turns on", async () => {
+		const w = await withLimits();
+		const { userId } = w;
+		// Each part's title ends in its number: longer than any the form takes.
+		await w.input.api.expenses.create({
+			title: "x".repeat(500),
+			amount: "3000",
+			currency: "ARS",
+			date: "2026-12-01",
+			amortizeOver: 12,
+		});
+		// A file's titles have no limit, and one of only control characters is empty.
+		const { id: jobId } = await fixtureDb.importJob.create({
+			data: {
+				userId,
+				status: "READY_FOR_REVIEW",
+				type: "CSV",
+				fileName: "bank.csv",
+				fileSize: 3,
+				fileType: "csv",
+				transactions: [
+					["\u0002", "2098-01-02"],
+					["y".repeat(600), "2098-01-03"],
+					["\u{1F355}", "0026-12-01"],
+				].map(([title, date]) => ({
+					title,
+					amount: 10,
+					currency: "ARS",
+					date,
+					exchangeRate: 1500,
+					location: "",
+					description: "",
+					pricingSource: "IMPORT",
+					category: "",
+				})) as Prisma.InputJsonValue,
+			},
+		});
+		await forUser(userId).apply(commitImport, {
+			jobId,
+			rows: [0, 1, 2].map((index) => ({
+				index,
+				keep: true,
+				categoryId: null,
+				kind: "expense" as const,
+			})),
+		});
+		const titles = (await newestFirst(userId)).map((e) => e.title.length);
+		expect(titles).toHaveLength(17);
+		expect(titles.slice(0, 3)).toEqual([600, 0, 508]);
+		expect(await w.on()).toEqual({ ok: true });
 	}, 240_000);
 
 	it("the phone is in its period from the commit on, though the server gives it no head, and goes on in it", async () => {

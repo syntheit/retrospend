@@ -2,7 +2,8 @@ import { contract } from "@retrospend/api-contract";
 import { listContractRoutes } from "@retrospend/api-contract/common";
 import { placeOf } from "@retrospend/api-contract/protection-places";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
+import schema from "../../device-db/src/model-schema.json";
 import { NOT_COMPARED, personalReads } from "./reads";
 
 const NOW = Date.parse("2026-01-15T02:00:00.000Z");
@@ -21,6 +22,7 @@ const rows: WireRecord[] = [
 	row("Expense", {
 		...LISTED,
 		title: "Lunch",
+		amount: "12.5",
 		date: "2026-01-02",
 		currency: "ARS",
 	}),
@@ -238,4 +240,137 @@ it("asks for the interest of open debts only: a closed one has none", () => {
 		reads.filter((r) => r.route === route).map((r) => r.input);
 	expect(of("budget.interestEstimate")).toEqual([{ liabilityId: "open" }]);
 	expect(of("accounts.get")).toEqual([{ id: "open" }, { id: "paid" }]);
+});
+
+describe("each input is one its route accepts", () => {
+	const inputs = new Map(
+		listContractRoutes(contract).map((r) => [
+			r.key.join("."),
+			r.procedure["~orpc"].inputSchema as
+				| { safeParse(input: unknown): { success: boolean } }
+				| undefined,
+		]),
+	);
+	const refusedOf = (records: WireRecord[], zone = "UTC") =>
+		personalReads(records, NOW, zone).filter(({ route, input }) => {
+			if (!inputs.has(route)) throw new Error(`${route} is no route`);
+			const accepts = inputs.get(route);
+			return accepts ? !accepts.safeParse(input).success : input !== undefined;
+		});
+	const askedOf = (records: WireRecord[], route: string) =>
+		personalReads(records, NOW, "UTC")
+			.filter((r) => r.route === route)
+			.map((r) => r.input);
+
+	/** A row for every value of every enum and switch its table has. */
+	const everyKind = (table: keyof typeof schema): WireRecord[] =>
+		Object.entries(
+			schema[table].fields as Record<
+				string,
+				{ type: string; values?: string[] }
+			>,
+		).flatMap(([column, { type, values = [] }]) =>
+			(type === "Boolean" ? [true, false] : values).map((value) =>
+				row(table, {
+					...PLAIN[table],
+					id: `${column}-${value}`,
+					[column]: value,
+				}),
+			),
+		);
+	const PLAIN: Partial<Record<keyof typeof schema, object>> = {
+		Expense: {
+			...LISTED,
+			title: "Lunch",
+			amount: "12.5",
+			date: "2026-01-02T03:00:00.000Z",
+			currency: "ARS",
+		},
+		AssetAccount: { type: "CASH", closedAt: null },
+		BudgetBook: { startMonth: 202506 },
+	};
+	const expense = (columns: object) =>
+		row("Expense", { ...PLAIN.Expense, ...columns });
+
+	it.each([
+		"Expense",
+		"AssetAccount",
+		"BudgetBook",
+		"BudgetDraft",
+		"Category",
+		"Envelope",
+		"RecurringTemplate",
+	] as const)("for every kind of %s", (table) => {
+		const kinds = everyKind(table);
+		expect(kinds.length).toBeGreaterThan(1);
+		for (const kind of kinds) expect(refusedOf([kind])).toEqual([]);
+		expect(refusedOf([...rows, ...kinds])).toEqual([]);
+	});
+
+	it.each<[string, object]>([
+		[
+			"the answer to how much there is right now",
+			{ title: "", direction: "IN", entryKind: "ADJUSTMENT" },
+		],
+		[
+			"a budget's starting money",
+			{ title: "", direction: "IN", entryKind: "STARTING_BALANCE" },
+		],
+		["a title only a file has", { title: "x".repeat(600) }],
+		[
+			"a part of an installment with the longest title",
+			{ title: `${"x".repeat(500)} (12/12)`, isAmortizedChild: true },
+		],
+		["a control character in an old title", { title: "\u0002Lunch" }],
+	])("asks the row before %s", (_what, columns) => {
+		const newest = expense({
+			...columns,
+			id: "newest",
+			date: "2026-01-04T03:00:00.000Z",
+		});
+		// More of them than the few rows that lists and lookups are asked for.
+		const more = Array.from({ length: 5 }, (_, i) =>
+			expense({ ...columns, id: `e${i}`, date: "2026-01-03T03:00:00.000Z" }),
+		);
+		const reads = [newest, ...more, expense({ title: "Tea" })];
+		expect(refusedOf(reads)).toEqual([]);
+		expect(askedOf(reads, "expenses.duplicates")).toEqual([
+			{ title: "Tea", amount: "12.5", currency: "ARS", date: "2026-01-02" },
+		]);
+		// The row itself is still read.
+		expect(askedOf(reads, "expenses.get")).toContainEqual({ id: "newest" });
+		// With no other row there is nothing to ask.
+		expect(refusedOf([newest])).toEqual([]);
+		expect(askedOf([newest], "expenses.duplicates")).toEqual([]);
+	});
+
+	it.each<[string, object]>([
+		["the longest title", { title: "x".repeat(500) }],
+		["a title of spaces", { title: "  " }],
+		["a title of emoji", { title: "\u{1F355}".repeat(250) }],
+		["a title of lines", { title: "\n\tLunch\r\n" }],
+		["the smallest amount", { amount: "0.00000001" }],
+		["the largest amount", { amount: "99999999999.99999999" }],
+		["a crypto currency", { currency: "USDT" }],
+		["a mistyped year", { date: "0026-12-01T12:00:00.000Z" }],
+		["the last day there is", { date: "9999-12-31T12:00:00.000Z" }],
+		["a leap day", { date: "2024-02-29T12:00:00.000Z" }],
+	])("asks about an expense with %s", (_what, columns) => {
+		const only = expense(columns);
+		for (const zone of ["UTC", "America/Argentina/Buenos_Aires", "Asia/Tokyo"])
+			expect(refusedOf([only], zone)).toEqual([]);
+		expect(askedOf([only], "expenses.duplicates")).toHaveLength(1);
+	});
+
+	it("searches for the newest title there is", () => {
+		const reads = [
+			...["a", "b", "c", "d"].map((id) =>
+				expense({ id, title: "", date: "2026-01-04T03:00:00.000Z" }),
+			),
+			expense({ title: "\u0002Lunch", date: "2026-01-03T03:00:00.000Z" }),
+			expense({ title: "Tea time" }),
+		];
+		for (const route of ["search.search", "expenses.titleSuggestions"])
+			expect(askedOf(reads, route)).toEqual([{ q: "Tea" }]);
+	});
 });
