@@ -80,3 +80,16 @@ it("a new debt that is there after all: what was corrected since is open over it
 		draft: { text: "500", minimum: "80" },
 	});
 });
+
+it("a minimum payment typed in pesos stays in pesos, with the balance", () => {
+	const { draft, both } = rebase(
+		{ minimum: "50" },
+		{ currency: "USD", text: "3", minimum: "1" },
+	);
+	expect(draft).toMatchObject({
+		minimum: "50",
+		text: "1000",
+		currency: "ARS",
+	});
+	expect([...both].sort()).toEqual(["balance", "minimum"]);
+});
