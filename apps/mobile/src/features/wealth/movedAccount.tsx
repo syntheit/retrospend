@@ -1,3 +1,8 @@
+import {
+	type EditFields,
+	rebaseEdit,
+	savesDifferently,
+} from "@retrospend/domain/edit-rebase";
 import { useTranslations } from "use-intl";
 import { Note } from "@/features/write/parts";
 import { useList } from "@/lib/list";
@@ -6,46 +11,43 @@ import type { AccountForm } from "./accountBody";
 
 // An account that changed elsewhere while its sheet was open: the newer one is
 // taken in under the form, as the composer does with an expense
-// (features/entry/rebaseDraft.ts).
+// (features/entry/rebaseDraft.ts), by the domain's merge.
 
+const field = (name: keyof AccountForm) => ({
+	names: [name],
+	saved: (form: AccountForm) => {
+		const value = form[name];
+		return typeof value === "string" ? value.trim() : value;
+	},
+});
 /** What a person changes on Edit account. The balance and the currency are only shown there, and follow the account. */
-const FIELDS = [
-	"name",
-	"type",
-	"rateType",
-	"liquid",
-	"apr",
-	"minimumMinor",
-	"dueDay",
-] as const satisfies readonly (keyof AccountForm)[];
-export type AccountField = (typeof FIELDS)[number];
+const FIELDS = {
+	name: field("name"),
+	type: field("type"),
+	rateType: field("rateType"),
+	liquid: field("liquid"),
+	apr: field("apr"),
+	minimumMinor: {
+		names: ["minimumMinor"],
+		saved: (form) => [form.minimumMinor, form.minimumInvalid === true],
+	},
+	dueDay: field("dueDay"),
+} satisfies EditFields<AccountForm, string>;
+export type AccountField = keyof typeof FIELDS;
 
-const savedAs = (form: AccountForm, field: AccountField) => {
-	const value = form[field];
-	return typeof value === "string" ? value.trim() : value;
-};
 export const accountDiffers = (
-	field: AccountField,
+	name: AccountField,
 	a: AccountForm,
 	b: AccountForm,
-) =>
-	savedAs(a, field) !== savedAs(b, field) ||
-	(field === "minimumMinor" && a.minimumInvalid === true);
+) => savesDifferently(FIELDS[name], a, b);
 
 /** `opened`: the account as the sheet read it. `mine`: what the person made of it. `now`: as it is saved now. */
-export function rebaseAccount(
+export const rebaseAccount = (
 	opened: AccountForm,
 	mine: AccountForm,
 	now: AccountForm,
-): { form: AccountForm; kept: AccountField[]; both: AccountField[] } {
-	const kept = FIELDS.filter((f) => accountDiffers(f, mine, opened));
-	const form = { ...now };
-	for (const field of kept) Object.assign(form, { [field]: mine[field] });
-	const both = kept.filter(
-		(f) => accountDiffers(f, opened, now) && accountDiffers(f, mine, now),
-	);
-	return { form, kept, both };
-}
+) =>
+	rebaseEdit<AccountForm, AccountField>({ fields: FIELDS, opened, mine, now });
 
 /** What Save would replace of the change made elsewhere, or that the rest of the form is the newer account's. */
 export function MovedAccountNote({
@@ -57,7 +59,7 @@ export function MovedAccountNote({
 }) {
 	const t = useTranslations("mobile.wealth.account");
 	const tw = useTranslations("mobile.wealth");
-	const tm = useTranslations("mobile.moved");
+	const tm = useTranslations("moved");
 	const rateName = useRateTypeLabel();
 	const list = useList();
 	const words: Record<AccountField, () => string> = {

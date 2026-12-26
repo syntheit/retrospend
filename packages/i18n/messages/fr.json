@@ -408,6 +408,13 @@
     "deleted": "Code d'invitation {code} a été supprimé",
     "deleteFailed": "Impossible de supprimer le code d'invitation"
   },
+  "moved": {
+    "expense": "Cette dépense a changé ailleurs, ses détails ont donc été mis à jour.",
+    "account": "Ce compte a changé ailleurs, ses détails ont donc été mis à jour.",
+    "recurring": "Cette dépense récurrente a changé ailleurs, ses détails ont donc été mis à jour.",
+    "replaces": "Enregistrer remplace ce qui a changé ailleurs : {what}.",
+    "split": "Les personnes ont changé ailleurs, ta répartition n'a donc pas été conservée."
+  },
   "errors": {
     "busy": "Le serveur est occupé. Réessaie dans un instant.",
     "somethingWentWrong": "Une erreur s’est produite",

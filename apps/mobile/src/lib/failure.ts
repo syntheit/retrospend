@@ -1,4 +1,4 @@
-import { isBusyCode, type ProblemCode } from "@retrospend/api-contract/errors";
+import { isBusyCode, isStaleCode } from "@retrospend/api-contract/errors";
 import { useTranslations } from "use-intl";
 
 /**
@@ -14,13 +14,9 @@ export type Failed = Failure | false;
 export const failureOf = (error: unknown): Failure =>
 	isBusyCode((error as { code?: unknown } | null)?.code) ? "busy" : "error";
 
-const STALE = [
-	"expense_changed",
-	"account_changed",
-] satisfies ProblemCode[] as string[];
-/** The row was changed since the phone read it, by whoever: nothing was written, and the newer one has to be read first. */
+/** The row was changed since the phone read it. */
 export const isStale = (error: unknown): boolean =>
-	STALE.includes(String((error as { code?: unknown } | null)?.code));
+	isStaleCode((error as { code?: unknown } | null)?.code);
 
 /** For a write whose caller only says how it went, such as an undo. */
 export const outcomeOf = (write: Promise<unknown>): Promise<Failed> =>

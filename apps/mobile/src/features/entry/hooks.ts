@@ -11,7 +11,7 @@ import {
 	fetchEntryCategories,
 	loadEntryCatalog,
 } from "./catalog";
-import { type PendingWrite, sentBody } from "./draft";
+import { type ExpenseDraft, type PendingWrite, sentBody } from "./draft";
 import { subscribeEntryChanges } from "./events";
 import { fetchPreview, isOfflineError, type PreviewState } from "./preview";
 import type { EntryForm } from "./useEntryForm";
@@ -121,10 +121,13 @@ export type Reread = "moved" | "same" | "offline";
  * `retry` asks again on request (after a refusal too). An answer is also asked
  * again once a write or a pull may have moved what it was about. `reread`: for
  * a dry run that was refused because the expense changed since it was read.
+ * `paused`: an edit is on its way or was not answered, so the saved expense may
+ * be that very edit: nothing is asked, and nothing read, until it is known.
  */
 export function useEntryPreview(
 	write: PendingWrite | null,
 	reread: () => Promise<Reread> = async () => "same",
+	paused = false,
 ): {
 	state: PreviewState;
 	retry: () => void;
@@ -171,7 +174,7 @@ export function useEntryPreview(
 	latest.current = reread;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `write` is read through `signature`; `attempt` asks again
 	useEffect(() => {
-		if (!api || !write) return;
+		if (!api || !write || paused) return;
 		let cancelled = false;
 		const timer = setTimeout(() => {
 			void (async () => {
@@ -190,7 +193,7 @@ export function useEntryPreview(
 			cancelled = true;
 			clearTimeout(timer);
 		};
-	}, [api, signature, attempt]);
+	}, [api, signature, attempt, paused]);
 
 	return { state, retry };
 }
@@ -222,28 +225,31 @@ export const readSaved = (
 				.then((entry) => ({ kind: "shared", entry }))
 		: api.expenses.get({ id }).then((entry) => ({ kind: "expense", entry }));
 
-/** Reads the open expense again, and puts it under the edit when it is a newer one. */
+/** Reads the open expense again, and puts it under the edit when it is a newer one. `sent`: what of the edit is saved by now. */
 export function useReread(
 	form: Pick<EntryForm, "expense" | "rebaseOn">,
-): () => Promise<Reread> {
+): (sent?: ExpenseDraft) => Promise<Reread> {
 	const { api } = useSession();
 	const latest = useRef(form);
 	latest.current = form;
-	return useCallback(async () => {
-		const { id, editing } = latest.current.expense;
-		if (!api || !editing) return "same";
-		try {
-			const saved = await readSaved(api, id, editing.source === "shared");
-			// Someone else's answer to the same question may have come first.
-			const now = latest.current.expense.editing?.updatedAt;
-			if (saved.entry.updatedAt === now)
-				return now === editing.updatedAt ? "same" : "moved";
-			latest.current.rebaseOn(saved);
-			return "moved";
-		} catch (error) {
-			return isOfflineError(error) ? "offline" : "same";
-		}
-	}, [api]);
+	return useCallback(
+		async (sent) => {
+			const { id, editing } = latest.current.expense;
+			if (!api || !editing) return "same";
+			try {
+				const saved = await readSaved(api, id, editing.source === "shared");
+				// Someone else's answer to the same question may have come first.
+				const now = latest.current.expense.editing?.updatedAt;
+				if (saved.entry.updatedAt === now)
+					return now === editing.updatedAt ? "same" : "moved";
+				latest.current.rebaseOn(saved, sent);
+				return "moved";
+			} catch (error) {
+				return isOfflineError(error) ? "offline" : "same";
+			}
+		},
+		[api],
+	);
 }
 
 /**

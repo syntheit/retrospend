@@ -4,6 +4,7 @@ import {
 	press,
 	session,
 	type Tree,
+	toast,
 	typeInto,
 	wait,
 } from "../budget/harness";
@@ -15,7 +16,13 @@ import type { Account } from "./source";
 const renderer = require("react-test-renderer");
 const { act, create } = renderer;
 
-jest.mock("@/auth/session", () => require("../budget/harness").sessionMock);
+jest.mock("@/auth/session", () => ({
+	useSession: () => ({
+		api: require("../budget/harness").session.api,
+		local: mockLocal,
+	}),
+}));
+const mockLocal = { cache: { read: async () => null, write: async () => {} } };
 jest.mock("@/data/ids", () => require("../budget/harness").idsMock);
 jest.mock("@/ui/Toast", () => require("../budget/harness").toastMock);
 jest.mock("@/ui/Button", () => require("../budget/harness").buttonMock);
@@ -157,119 +164,197 @@ describe("Edit account", () => {
 	});
 });
 
-/** A server that refuses a stale version or balance, as the real one does. */
-function guarded(start: Record<string, unknown>) {
-	const state = { now: { ...start, version: 4 } as Record<string, unknown> };
+/**
+ * A server that refuses a stale version or balance, as the real one does. Its
+ * version moves for a setting, never for a balance or a name. `isOld`: before
+ * contract 1.24.0 it wants every field.
+ */
+function guarded(start: Record<string, unknown>, isOld = false) {
+	const state = {
+		now: { ...start, version: 4 } as Record<string, unknown>,
+		/** Every digit, where the phone is shown two. */
+		stored: "250.00",
+		/** A write is stored, and its answer is lost. */
+		isDeaf: false,
+	};
 	const written: Record<string, unknown>[] = [];
-	const text = () =>
-		((state.now.balance as { minor: number }).minor / 100).toFixed(2);
-	/** More digits than the phone is shown. */
-	const stored = { balance: null as string | null };
+	const answers = new Map<string, object>();
 	const check = (body: Record<string, unknown>) => {
-		const isStale =
-			(body.expectedVersion !== undefined &&
-				body.expectedVersion !== state.now.version) ||
+		if (isOld && (body.name === undefined || body.balance === undefined))
+			throw Object.assign(new Error("fields"), { status: 400 });
+		if (
+			(body.expectedVersion ?? state.now.version) !== state.now.version ||
 			(body.expectedBalance !== undefined &&
-				body.expectedBalance !== (stored.balance ?? text()));
-		if (isStale)
+				Number(body.expectedBalance) !== Number(state.stored))
+		)
 			throw Object.assign(new Error("stale"), {
 				status: 409,
 				code: "account_changed",
 			});
 	};
 	const get = jest.fn(async () => state.now);
+	const preview = jest.fn(async (body: Record<string, unknown>) => {
+		check(body);
+		return {
+			changes: [],
+			unchanged: [],
+			unavailable: [],
+			detail: { kind: "account.update", result: {} },
+		};
+	});
+	const undo = jest.fn(async () => ({}));
 	session.api = {
+		platform: {
+			serverInfo: async () => ({ features: { accountEdits: !isOld } }),
+		},
 		accounts: {
 			get,
-			previewUpdate: async (body: Record<string, unknown>) => {
-				check(body);
-				return {
-					changes: [],
-					unchanged: [],
-					unavailable: [],
-					detail: { kind: "account.update", result: {} },
-				};
-			},
-			update: async (body: Record<string, unknown>) => {
+			undo,
+			previewUpdate: preview,
+			update: async (
+				body: Record<string, unknown>,
+				{ context }: { context: { idempotencyKey: string } },
+			) => {
+				const before = answers.get(context.idempotencyKey);
+				if (before) return before;
 				check(body);
 				written.push(body);
-				return { result: {}, undo: "undo-1" };
+				const { name, isLiquid } = body;
+				state.now = {
+					...state.now,
+					...(name !== undefined && { name }),
+					isLiquid,
+					version:
+						(state.now.version as number) +
+						(isLiquid === state.now.isLiquid ? 0 : 1),
+				};
+				const answer = { result: {}, undo: `undo-${written.length}` };
+				answers.set(context.idempotencyKey, answer);
+				if (state.isDeaf) throw new TypeError("Network request failed");
+				return answer;
 			},
 		},
 	};
-	return { state, stored, written, get };
+	return { state, written, get, preview, undo };
 }
 const said = (tree: Tree) =>
 	tree.root
 		.findAll((n) => n.type === "Text")
 		.flatMap((n) => n.props.children)
 		.join(" ");
+async function edit(tree: Tree) {
+	await wait(400);
+	press(tree, "Liquid");
+	await wait(400);
+}
+/** A press, its answer, the read after it and the next dry run. */
+async function save(tree: Tree) {
+	press(tree, "Save");
+	await wait(400);
+	await wait(400);
+}
 
 describe("an account that changes elsewhere while it is edited", () => {
-	it("a new name leaves the balance another device moved", async () => {
+	it("a setting is saved without the balance and the name, so a transfer and a rename made elsewhere stay", async () => {
 		const other = guarded(current);
+		other.state.stored = "250.00400000";
 		const tree = await open();
-		await wait(400);
-		typeInto(tree, "Name", "Galicia main");
-		await wait(400);
-		// ARS 250 when it was opened, and a transfer took 70 since. Money that
-		// moves leaves the version as it is.
-		other.state.now = { ...other.state.now, balance: ars(18_000) };
-		press(tree, "Save");
-		await wait(400);
-		expect(other.written).toEqual([]);
-		expect(said(tree)).toContain(
-			"This account changed elsewhere, so its details were updated.",
-		);
-		await wait(400);
-		press(tree, "Save");
-		await wait(100);
-		expect(other.written).toMatchObject([
-			{ name: "Galicia main", balance: "180.00", isLiquid: true },
-		]);
-	});
-
-	it("says what Save would replace when both changed one thing", async () => {
-		const other = guarded(current);
-		const tree = await open();
-		await wait(400);
-		typeInto(tree, "Name", "Galicia main");
-		await wait(400);
+		await edit(tree);
+		// ARS 250.004 when it was opened. A transfer of 70 and a new name since:
+		// the version moves for neither.
+		other.state.stored = "180.00400000";
 		other.state.now = {
 			...other.state.now,
+			balance: ars(18_000),
 			name: "Galicia pesos",
-			isLiquid: false,
-			version: 5,
 		};
-		press(tree, "Save");
+		await save(tree);
+		expect(other.written).toHaveLength(1);
+		expect(other.written[0]).toMatchObject({
+			isLiquid: false,
+			expectedVersion: 4,
+		});
+		for (const field of ["balance", "name", "expectedBalance"])
+			expect(other.written[0]).not.toHaveProperty(field);
+		expect(other.state.now.name).toBe("Galicia pesos");
+	});
+
+	it("a name that was typed is sent, alone of the two", async () => {
+		const other = guarded(current);
+		const tree = await open();
 		await wait(400);
+		typeInto(tree, "Name", "Galicia main");
+		await wait(400);
+		await save(tree);
+		expect(other.written).toMatchObject([{ name: "Galicia main" }]);
+		expect(other.written[0]).not.toHaveProperty("balance");
+	});
+
+	it("a setting both changed is named before anything is written", async () => {
+		const other = guarded({ ...current, dueDay: null });
+		const tree = await open();
+		await wait(400);
+		typeInto(tree, "Name", "Galicia main");
+		press(tree, "Liquid");
+		await wait(400);
+		other.state.now = { ...other.state.now, name: "Galicia pesos", version: 5 };
+		await save(tree);
 		expect(other.written).toEqual([]);
 		expect(said(tree)).toContain(
 			"Saving replaces what changed elsewhere: Galicia pesos.",
 		);
-		await wait(400);
-		press(tree, "Save");
-		await wait(100);
+		await save(tree);
 		expect(other.written).toMatchObject([
-			{ name: "Galicia main", isLiquid: false },
+			{ name: "Galicia main", isLiquid: false, expectedVersion: 5 },
 		]);
 	});
 
-	it("a stored balance with more digits than the phone is shown can still be edited, and is not asked for in a circle", async () => {
-		const other = guarded(current);
-		other.stored.balance = "250.00400000";
+	it("an older server gets every field with the balance it was read with, and a finer one it stores is refused, never rounded away", async () => {
+		const other = guarded(current, true);
 		const tree = await open();
-		await wait(400);
-		typeInto(tree, "Name", "Galicia main");
-		await wait(1200);
-		expect(disabled(tree, "Save")).toBe(false);
-		press(tree, "Save");
-		await wait(100);
+		await edit(tree);
+		await save(tree);
 		expect(other.written).toMatchObject([
-			{ name: "Galicia main", expectedVersion: 4 },
+			{ name: "Galicia", balance: "250.00", expectedBalance: "250.00" },
 		]);
-		expect(other.get.mock.calls.length).toBeLessThan(4);
-		// Nothing changed elsewhere, so nothing says it did.
+
+		act(() => tree.unmount());
+		const finer = guarded(current, true);
+		finer.state.stored = "250.00400000";
+		const second = await open();
+		await edit(second);
+		for (let i = 0; i < 4; i++) await wait(400);
+		expect(disabled(second, "Save")).toBe(true);
+		expect(finer.written).toEqual([]);
+		// Read again once, not in a circle, and nobody is said to have changed it.
+		expect(finer.get).toHaveBeenCalledTimes(2);
+		expect(said(second)).not.toContain("changed elsewhere");
+	});
+
+	it("a save whose answer is lost is sent again as it was, also after more was typed", async () => {
+		const other = guarded(current);
+		const tree = await open();
+		await edit(tree);
+		other.state.isDeaf = true;
+		await save(tree);
+		other.state.isDeaf = false;
+		const asked = other.preview.mock.calls.length;
+		typeInto(tree, "Name", "Galicia main");
+		await wait(400);
+		expect(other.preview).toHaveBeenCalledTimes(asked);
+		await save(tree);
+		// The first one, with its Undo.
+		expect(other.written).toHaveLength(1);
+		const { undo } = toast.show.mock.calls.at(-1)?.[0] ?? {};
+		await undo.onUndo();
+		expect(other.undo).toHaveBeenCalledWith(
+			{ token: "undo-1" },
+			expect.anything(),
+		);
 		expect(said(tree)).not.toContain("changed elsewhere");
+		await save(tree);
+		expect(other.written.slice(1)).toMatchObject([
+			{ name: "Galicia main", isLiquid: false, expectedVersion: 5 },
+		]);
 	});
 });

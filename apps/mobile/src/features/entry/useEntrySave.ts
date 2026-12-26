@@ -6,8 +6,8 @@ import { newClientId } from "@/data/ids";
 import { transportFor } from "@/data/transport";
 import { outcomeOf, useFailureText } from "@/lib/failure";
 import { useToast } from "@/ui/Toast";
-import { type PendingWrite, sentBody } from "./draft";
-import { saveExpenseEdit } from "./edit";
+import { type ExpenseDraft, type PendingWrite, sentBody } from "./draft";
+import { type HeldEdit, saveExpenseEdit } from "./edit";
 import { announceEntryChange } from "./events";
 import type { Reread } from "./hooks";
 import {
@@ -34,6 +34,8 @@ export function useEntrySave({
 	blocked,
 	replaceId,
 	reread = async () => "same",
+	held = false,
+	setHeld = () => {},
 	onDone,
 }: {
 	form: EntryForm;
@@ -42,7 +44,10 @@ export function useEntrySave({
 	/** A waiting entry this add replaces (its client id). */
 	replaceId?: string;
 	/** Reads the open expense again, for an edit that was refused because it changed. */
-	reread?: () => Promise<Reread>;
+	reread?: (sent?: ExpenseDraft) => Promise<Reread>;
+	/** The edit that waits for its answer; `true` while one is on its way. */
+	held?: HeldEdit | boolean;
+	setHeld?: (held: HeldEdit | boolean) => void;
 	onDone: () => void;
 }) {
 	const t = useTranslations("mobile.composer");
@@ -118,16 +123,23 @@ export function useEntrySave({
 		return true;
 	}
 
+	/** Sends the edit, or the one nobody answered once more, as it was. */
 	async function saveEdit() {
-		if (!write || !api || busy || blocked) return;
-		if (await queueEdit()) return;
+		if (!api || busy || blocked) return;
+		const waiting = typeof held === "object" ? held : null;
+		if (!waiting && (!write || (await queueEdit()))) return;
+		const going = waiting ?? {
+			write: write as PendingWrite,
+			key: keyFor(JSON.stringify(sentBody(write as PendingWrite))),
+			draft: form.expense,
+		};
 		setBusy(true);
-		const outcome = await saveExpenseEdit(
-			api,
-			write,
-			keyFor(JSON.stringify(sentBody(write))),
-		)
+		setHeld(waiting ?? true);
+		const outcome = await saveExpenseEdit(api, going.write, going.key)
 			.then(async (outcome) => {
+				const isOpen =
+					outcome.status === "offline" || outcome.status === "underWay";
+				setHeld(isOpen && going);
 				if (outcome.status !== "changed") return outcome;
 				const end = await reread();
 				// The composer says so, and shows what Save would change now.
@@ -137,18 +149,19 @@ export function useEntrySave({
 			.finally(() => setBusy(false));
 		if (!outcome) return;
 		if (outcome.status !== "saved") {
+			const isBusy = outcome.status === "busy" || outcome.status === "underWay";
 			toast.show({
 				message:
 					outcome.status === "offline"
 						? t("toast.editOffline")
-						: say(outcome.status === "busy" && "busy", t("toast.editRefused")),
+						: say(isBusy && "busy", t("toast.editRefused")),
 			});
 			return;
 		}
 		announceEntryChange();
 		const { undo } = outcome;
 		toast.show({
-			message: t("toast.edited", { title: write.label }),
+			message: t("toast.edited", { title: going.write.label }),
 			undo: {
 				label: t("undo"),
 				onUndo: async () => {
@@ -159,12 +172,18 @@ export function useEntrySave({
 					toast.show({
 						message: failed
 							? say(failed, t("toast.undoFailed"))
-							: t("toast.restored", { title: write.label }),
+							: t("toast.restored", { title: going.write.label }),
 					});
 				},
 			},
 		});
-		onDone();
+		// What was typed since it was sent is still to be saved.
+		const isAll =
+			!waiting ||
+			(write !== null &&
+				JSON.stringify(write.body) === JSON.stringify(waiting.write.body));
+		if (isAll) onDone();
+		else await reread(waiting.draft);
 	}
 
 	function showSaved(outcome: SaveOutcome, title: string, onUndo: () => void) {

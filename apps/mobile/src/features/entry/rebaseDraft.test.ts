@@ -130,14 +130,55 @@ describe("a split", () => {
 			parts: mine.parts,
 			splitTouched: true,
 		});
-		expect(out).toMatchObject({ both: ["split"], splitDropped: false });
+		expect(out).toMatchObject({ both: ["split"], dropped: [] });
+	});
+
+	it("amounts typed in one currency stay in it, with the total they add up to", () => {
+		const now = {
+			...detail(1000, ["me1", "lucia1"], [500, 500]),
+			currency: "USD",
+		};
+		const { draft, both } = rebaseDraft({ opened, mine, now, locale: LOCALE });
+		expect(draft).toMatchObject({
+			amountText: "10",
+			currency: "ARS",
+			parts: mine.parts,
+		});
+		// "5" is 5 pesos there and 5 dollars here: Save would replace both.
+		expect(both.toSorted()).toEqual(["amount", "split"]);
+	});
+
+	it("percents mean the same in any currency, and follow it", () => {
+		const by = (minor: number, currency: string) => ({
+			...opened,
+			amountText: String(minor / 100),
+			currency,
+			splitMode: "PERCENTAGE" as const,
+			parts: { "user:me1": "50", "user:lucia1": "50" },
+		});
+		const { draft, both } = rebaseDraft({
+			opened: by(1000, "ARS"),
+			mine: {
+				...by(1000, "ARS"),
+				parts: { "user:me1": "20", "user:lucia1": "80" },
+				splitTouched: true,
+			},
+			now: by(700, "USD"),
+			locale: LOCALE,
+		});
+		expect(draft).toMatchObject({
+			currency: "USD",
+			amountText: "7",
+			parts: { "user:me1": "20", "user:lucia1": "80" },
+		});
+		expect(both).toEqual([]);
 	});
 
 	it("parts for people who are not the ones on it any more are not kept, and that is said", () => {
 		const now = detail(1000, ["me1", "ana1"], [500, 500]);
 		const out = rebaseDraft({ opened, mine, now, locale: LOCALE });
 		expect(out.draft).toBe(now);
-		expect(out.splitDropped).toBe(true);
+		expect(out.dropped).toEqual(["split"]);
 	});
 
 	it("differs by what is saved, not by how it was typed", () => {

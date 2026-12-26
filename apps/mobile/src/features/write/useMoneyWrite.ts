@@ -21,6 +21,15 @@ function isRefusal(error: unknown): boolean {
 	return typeof status === "number" && status >= 400 && status < 500;
 }
 
+/** Whether the server said how a write went; one still under way is not known either. */
+function isAnswered(error: unknown): boolean {
+	if (error instanceof WriteKept) return true;
+	const { status, code } = (error ?? {}) as { status?: number; code?: string };
+	return (
+		status !== undefined && status !== 408 && code !== "idempotency_in_progress"
+	);
+}
+
 /**
  * Thrown by a `write` that made no write and said why itself, in the sheet
  * (the device answered busy, blocked or refused). The sheet stays open with
@@ -40,6 +49,10 @@ export interface MoneyWrite<P, W> {
 	commitFailed: Failed;
 	/** Sends the write; null when it did not go through (the sheet stays open). */
 	commit: () => Promise<W | null>;
+	/** A write was sent and not answered: `commit` sends that one again. Only with `onHeld`. */
+	isHeld: boolean;
+	/** The sheet closed: the next opening is about something else. */
+	release: () => void;
 }
 
 const PREVIEW_DEBOUNCE_MS = 250;
@@ -75,6 +88,14 @@ export function useMoneyWrite<I, P, W>(options: {
 	 * answer of the old one is not this one's.
 	 */
 	previewKey?: string;
+	/**
+	 * For an edit that names the row it was made on. One that nobody answered may
+	 * be saved, and a dry run would then be refused because of it: it waits as it
+	 * was sent, under its key, and nothing else is asked until it is known. Called
+	 * when it was saved after the form had changed again, with the body it was;
+	 * `commit` is then null, as the rest is still to be saved.
+	 */
+	onHeld?: (answer: W, input: I) => void;
 }): MoneyWrite<P, W> {
 	const { input, debounceMs = PREVIEW_DEBOUNCE_MS, previewKey = "" } = options;
 	const latest = useRef(options);
@@ -88,10 +109,17 @@ export function useMoneyWrite<I, P, W>(options: {
 	const [committing, setCommitting] = useState(false);
 	const [commitFailed, setCommitFailed] = useState<Failed>(false);
 	const busy = useRef(false);
+	const [held, setHeld] = useState<{ body: I; key: string } | null>(null);
+	const heldNow = useRef(held);
+	heldNow.current = held;
+	const isHeld = held !== null;
+	// Also while it is on its way: it may be stored before it is answered.
+	const isPaused = isHeld || (committing && options.onHeld !== undefined);
 	const bodyKey =
 		input === null ? null : `${JSON.stringify(input)}|${previewKey}`;
 
 	useEffect(() => {
+		if (isPaused) return;
 		setPreview(null);
 		setCommitFailed(false);
 		const body = latest.current.input;
@@ -126,20 +154,28 @@ export function useMoneyWrite<I, P, W>(options: {
 			cancelled = true;
 			clearTimeout(timer);
 		};
-	}, [bodyKey, debounceMs]);
+	}, [bodyKey, debounceMs, isPaused]);
 
 	const commit = useCallback(async (): Promise<W | null> => {
-		const { input: body, idempotencyKey, write } = latest.current;
-		if (body === null || idempotencyKey === null || busy.current) return null;
+		const { input, idempotencyKey, write, onHeld } = latest.current;
+		const waiting = heldNow.current;
+		const body = waiting?.body ?? input;
+		const key = waiting?.key ?? idempotencyKey;
+		if (body === null || key === null || busy.current) return null;
 		busy.current = true;
 		setCommitting(true);
 		setCommitFailed(false);
 		try {
-			const answer = await write(body, idempotencyKey);
+			const answer = await write(body, key);
 			// The write is done: its key must never be sent for another one.
-			spentKeys.add(idempotencyKey);
-			return answer;
+			spentKeys.add(key);
+			setHeld(null);
+			if (!waiting || JSON.stringify(input) === JSON.stringify(body))
+				return answer;
+			onHeld?.(answer, body);
+			return null;
 		} catch (error) {
+			if (onHeld) setHeld(isAnswered(error) ? null : { body, key });
 			if (!(error instanceof WriteKept)) setCommitFailed(failureOf(error));
 			return null;
 		} finally {
@@ -155,6 +191,8 @@ export function useMoneyWrite<I, P, W>(options: {
 		committing,
 		commitFailed,
 		commit,
+		isHeld,
+		release: useCallback(() => setHeld(null), []),
 	};
 }
 

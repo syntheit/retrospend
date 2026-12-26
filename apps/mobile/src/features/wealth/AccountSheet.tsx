@@ -26,8 +26,10 @@ import {
 	aprInvalid,
 	createBody,
 	dueDayOptions,
+	editBody,
 	emptyForm,
 	formOf,
+	type NamedUpdateBody,
 	updateBody,
 } from "./accountBody";
 import { previewAccountForm, writeAccountForm } from "./accountDeviceWrites";
@@ -42,6 +44,7 @@ import { RateTypeChips } from "./RateTypeChips";
 import { rateTypesOf } from "./rateType";
 import type { Account, CurrencyInfo } from "./source";
 import {
+	useAccountEdits,
 	useOpenedAccount,
 	useWealthDevice,
 	useWealthEnd,
@@ -93,6 +96,7 @@ export function AccountSheet({
 	const tw = useTranslations("mobile.wealth");
 	const api = useApi();
 	const device = useWealthDevice(visible);
+	const edits = useAccountEdits(visible && listed !== null);
 	const { offline, track } = useOfflineDryRun();
 	const end = useWealthEnd("accounts");
 	const money = useMoneyText();
@@ -113,9 +117,8 @@ export function AccountSheet({
 	);
 	/** Changed here and elsewhere since the sheet opened; null while it did not change. */
 	const [moved, setMoved] = useState<AccountField[] | null>(null);
-	// The account on the list can be older than the book: an edit also writes a
-	// balance checkpoint from its form, so the form starts from a fresh read and
-	// Save stays off until that read is in.
+	// The account on the list can be older than the book: the form starts from a
+	// fresh read, and Save stays off until that read is in.
 	const read = useSheetRead(
 		visible && editing,
 		(client) => client.accounts.get({ id: listed?.id ?? "" }),
@@ -131,10 +134,12 @@ export function AccountSheet({
 				: null;
 	const { shown, opened } = useOpenedAccount(device, source, visible);
 	const loaded = !editing || shown !== null;
+	/** The form of a save that went through while the sheet stayed open. */
+	const own = useRef<AccountForm | null>(null);
 	/** The account as it was when the server said that it had changed. */
 	const [refused, setRefused] = useState("");
 	const base = shown
-		? `${shown.id}:${shown.version}:${shown.balance.minor}`
+		? `${shown.id}:${shown.version}:${shown.balance.minor}:${shown.name}`
 		: "";
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: each opening starts from the account (or empty) with a fresh id; `base` says the account moved, and then only what the person changed stays
@@ -142,16 +147,22 @@ export function AccountSheet({
 		if (!visible) {
 			setMade(null);
 			setMoved(null);
+			setRefused("");
+			own.current = null;
+			flow.release();
 			return;
 		}
 		// Read again and still the same: what was typed stands.
 		if (!loaded || made?.base === base) return;
 		const now = shown ? formOf(shown) : emptyForm(home);
-		const next = made ? rebaseAccount(made.form, current, now) : null;
+		const mine = own.current;
+		own.current = null;
+		const next = made ? rebaseAccount(mine ?? made.form, current, now) : null;
 		accountId.current = shown ? shown.id : newClientId();
 		setMade({ base, form: now });
-		setForm(next?.form ?? now);
-		if (next) setMoved((m) => [...new Set([...(m ?? []), ...next.both])]);
+		setForm(next?.draft ?? now);
+		if (next && (!mine || next.both.length > 0))
+			setMoved((m) => [...new Set([...(m ?? []), ...next.both])]);
 		setDraft("");
 		if (!next?.kept.includes("minimumMinor"))
 			setMinimumDraft(
@@ -165,10 +176,6 @@ export function AccountSheet({
 			);
 		reset();
 	}, [visible, base]);
-
-	// Read again and still the same: the stored balance has more digits than the
-	// one shown, so it can't be named, and the version stands guard alone.
-	const isInexact = refused !== "" && refused === base;
 
 	const entered = readAmount(draft, locale, form.currency);
 	const typedMinor = minorOf(entered, true);
@@ -191,21 +198,21 @@ export function AccountSheet({
 				? updateBody(current, accountId.current)
 				: createBody(current, accountId.current)
 			: null;
-	// The body sends the balance back too, so it names the one it was read with: a
-	// transfer made elsewhere since is never undone by a new name. The device's
-	// own writes are checked when they are sent.
-	const guard =
-		editing && !device && opened
-			? {
-					expectedVersion: opened.version,
-					...(isInexact ? {} : { expectedBalance: opened.balance }),
-				}
+	// The device's own writes keep the whole body, and are checked when they are sent.
+	const online =
+		editing && !device && body && opened && made
+			? editBody(
+					body as NamedUpdateBody,
+					{ ...opened, name: made.form.name },
+					edits,
+				)
 			: null;
-	const sent = body && guard ? { ...body, ...guard } : body;
-	const { idFor, reset } = useWriteIds(sent ? JSON.stringify(sent) : null);
-	/** The account changed since: it is read again, and goes under the form. */
+	const { idFor, reset } = useWriteIds(
+		body ? JSON.stringify([body, online]) : null,
+	);
+	/** The account changed since: it is read again, once, and goes under the form. */
 	const orReread = (error: unknown): never => {
-		if (isStale(error)) {
+		if (isStale(error) && refused !== base) {
 			setRefused(base);
 			read.reload();
 		}
@@ -213,42 +220,53 @@ export function AccountSheet({
 	};
 
 	const flow = useMoneyWrite({
-		input: visible ? sent : null,
-		idempotencyKey: sent ? idFor("write") : null,
-		preview: (b) =>
+		input: visible && body ? { body, online, form: current } : null,
+		idempotencyKey: body ? idFor("write") : null,
+		preview: (sent) =>
 			api
-				? previewAccountForm({ api, device, editing, body: b, track }).catch(
-						orReread,
-					)
+				? previewAccountForm({
+						api,
+						device,
+						editing,
+						...sent,
+						track,
+					}).catch(orReread)
 				: noSession(),
-		write: (b, key) =>
+		write: (sent, key) =>
 			api
 				? writeAccountForm({
 						api,
 						device,
 						editing,
-						body: b,
+						...sent,
 						key,
 						opened,
-						name: form.name.trim(),
+						name: sent.form.name.trim(),
 					}).catch(orReread)
 				: noSession(),
+		onHeld: (out, sent) => {
+			saved(out, sent.form);
+			// What it left is read, and is no change elsewhere.
+			own.current = sent.form;
+			read.reload();
+		},
 	});
 
 	const set = (patch: Partial<AccountForm>) =>
 		setForm((previous) => ({ ...previous, ...patch }));
 
+	function saved(out: object, { name }: AccountForm) {
+		end(out, {
+			device,
+			title: name.trim(),
+			message: t(editing ? "savedToast" : "addedToast", { name: name.trim() }),
+			onChanged: onDone,
+		});
+	}
 	async function submit() {
 		const out = await flow.commit();
 		if (!out) return;
-		end(out, {
-			device,
-			title: form.name.trim(),
-			message: t(editing ? "savedToast" : "addedToast", {
-				name: form.name.trim(),
-			}),
-			onChanged: onDone,
-		});
+		saved(out, form);
 		onClose();
 	}
 
@@ -293,7 +311,9 @@ export function AccountSheet({
 					}
 					failed={flow.commitFailed}
 					onSubmit={submit}
-					ready={flow.status === "ready" || offlineNote !== undefined}
+					ready={
+						flow.status === "ready" || flow.isHeld || offlineNote !== undefined
+					}
 					submitLabel={editing ? t("save") : t("add")}
 				>
 					{moved && made ? (

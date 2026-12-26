@@ -1,6 +1,6 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import { failureOf, isStale } from "@/lib/failure";
-import { type PendingWrite, sentBody } from "./draft";
+import { type ExpenseDraft, type PendingWrite, sentBody } from "./draft";
 import { SEND_TIMEOUT_MS, type UndoRef } from "./send";
 
 // Saving an edit of a saved expense. An edit is sent at once and never
@@ -17,7 +17,21 @@ export type EditOutcome =
 	/** The expense is a newer one than the edit was made on. Nothing was written. */
 	| { status: "changed" }
 	/** Another change took too long; nothing was stored, and it can be sent again. */
-	| { status: "busy" };
+	| { status: "busy" }
+	/** The same edit, sent before, is still being written. */
+	| { status: "underWay" };
+
+/**
+ * An edit that was sent and not answered: it may have been saved. Until the
+ * server says, it stands as it was sent, and only a replay under its own key
+ * tells, with its Undo.
+ */
+export interface HeldEdit {
+	write: PendingWrite;
+	key: string;
+	/** The draft it was made of. */
+	draft: ExpenseDraft;
+}
 
 /**
  * `idempotencyKey` belongs to this exact body: a retry of the same edit (after
@@ -60,6 +74,8 @@ export async function saveExpenseEdit(
 		if (status === undefined || status === 401 || status === 408) {
 			return { status: "offline" };
 		}
+		if ((error as { code?: string }).code === "idempotency_in_progress")
+			return { status: "underWay" };
 		if (isStale(error)) return { status: "changed" };
 		return { status: failureOf(error) === "busy" ? "busy" : "refused" };
 	} finally {

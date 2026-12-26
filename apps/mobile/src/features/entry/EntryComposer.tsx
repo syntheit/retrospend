@@ -10,6 +10,7 @@ import type { MenuItem } from "@/ui/types";
 import { useMoneyLines } from "./AmountCard";
 import { ComposerFrame } from "./ComposerFrame";
 import { useExpenseFrame } from "./ExpenseComposer";
+import type { HeldEdit } from "./edit";
 import {
 	type SavedEntry,
 	useEditEntry,
@@ -191,13 +192,16 @@ function Form({
 		onDirtyChange,
 	});
 	const reread = useReread(form);
-	const pv = useComposerPreview(form, reread);
+	const [held, setHeld] = useState<HeldEdit | boolean>(false);
+	const pv = useComposerPreview(form, reread, held);
 	const { add, busy } = useEntrySave({
 		form,
 		write: pv.write,
 		blocked: pv.blocked,
 		replaceId: pendingId,
 		reread,
+		held,
+		setHeld,
 		onDone,
 	});
 	const lines = useMoneyLines(form);

@@ -1,6 +1,10 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import { newClientId } from "@/data/ids";
-import type { NamedCreateBody, NamedUpdateBody } from "./accountBody";
+import type {
+	NamedCreateBody,
+	NamedUpdateBody,
+	UpdateAccountBody,
+} from "./accountBody";
 import {
 	createAccountOnDevice,
 	type SeenAccount,
@@ -28,12 +32,14 @@ export function previewAccountForm(input: {
 	device: WealthDevice | null;
 	editing: boolean;
 	body: NamedCreateBody | NamedUpdateBody;
+	/** What the server is sent of an edit (editBody). */
+	online: UpdateAccountBody | null;
 	track: <T>(run: Promise<T>) => Promise<T>;
 }) {
-	const { api, device, editing, track } = input;
+	const { api, device, editing, online, track } = input;
 	const run = (options?: Options) =>
-		editing
-			? api.accounts.previewUpdate(input.body as NamedUpdateBody, options)
+		online
+			? api.accounts.previewUpdate(online, options)
 			: api.accounts.previewCreate(input.body as NamedCreateBody, options);
 	if (!device) return run();
 	const op = editing
@@ -58,11 +64,13 @@ export async function writeAccountForm(input: {
 	device: WealthDevice | null;
 	editing: boolean;
 	body: NamedCreateBody | NamedUpdateBody;
+	/** What the server is sent of an edit (editBody). */
+	online: UpdateAccountBody | null;
 	key: string;
 	opened: SeenAccount | null;
 	name: string;
 }): Promise<object> {
-	const { api, device, editing, key, opened, name } = input;
+	const { api, device, editing, online, key, opened, name } = input;
 	if (device) {
 		const queued = editing
 			? await writeAccountOnDevice({
@@ -83,8 +91,8 @@ export async function writeAccountForm(input: {
 		if (queued.settled !== "online") return queued;
 	}
 	const options = { context: { idempotencyKey: key } };
-	return editing
-		? api.accounts.update(input.body as NamedUpdateBody, options)
+	return online
+		? api.accounts.update(online, options)
 		: api.accounts.create(input.body as NamedCreateBody, options);
 }
 

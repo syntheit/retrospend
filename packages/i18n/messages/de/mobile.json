@@ -39,12 +39,6 @@
 		"plusHold": "Mal",
 		"minusHold": "Geteilt"
 	},
-	"moved": {
-		"expense": "Diese Ausgabe wurde anderswo geändert, daher sind ihre Angaben jetzt aktualisiert.",
-		"account": "Dieses Konto wurde anderswo geändert, daher sind seine Angaben jetzt aktualisiert.",
-		"replaces": "Speichern ersetzt, was anderswo geändert wurde: {what}.",
-		"split": "Die Personen wurden anderswo geändert, daher wurde deine Aufteilung nicht übernommen."
-	},
 	"composer": {
 		"mode": "Art des Eintrags",
 		"expense": "Ausgabe",

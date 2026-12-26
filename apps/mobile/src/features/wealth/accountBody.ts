@@ -18,7 +18,11 @@ export type NamedCreateBody = CreateAccountBody & {
 	id: string;
 	isLiquid: boolean;
 };
-export type NamedUpdateBody = UpdateAccountBody & { isLiquid: boolean };
+export type NamedUpdateBody = UpdateAccountBody & {
+	isLiquid: boolean;
+	name: string;
+	balance: string;
+};
 
 /** The types a person can pick, in the order the web lists them. */
 export const ACCOUNT_TYPES: readonly AccountType[] = [
@@ -136,6 +140,24 @@ export function updateBody(
 ): NamedUpdateBody | null {
 	if (formProblem(form) !== null || form.minor === null) return null;
 	return { id, ...fields(form, form.minor) };
+}
+
+/**
+ * The edit as the server takes it. The balance is only shown on Edit account
+ * and the name mostly stays, and the version moves for neither, so what was not
+ * changed is left out: sent back, it would undo a transfer or a rename made
+ * elsewhere. An older server (`accountEdits` off) wants every field, and is told
+ * the balance it was read with.
+ */
+export function editBody(
+	{ name, balance, ...body }: NamedUpdateBody,
+	opened: { name: string; version: number; balance: string },
+	accountEdits: boolean,
+): UpdateAccountBody {
+	const guarded = { ...body, expectedVersion: opened.version };
+	return accountEdits
+		? { ...guarded, ...(name !== opened.name && { name }) }
+		: { ...guarded, name, balance, expectedBalance: opened.balance };
 }
 
 /** The form an existing account starts from. */

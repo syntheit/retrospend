@@ -39,12 +39,6 @@
 		"plusHold": "Multiplicar",
 		"minusHold": "Dividir"
 	},
-	"moved": {
-		"expense": "Este gasto cambió en otro lado, así que se actualizaron sus datos.",
-		"account": "Esta cuenta cambió en otro lado, así que se actualizaron sus datos.",
-		"replaces": "Al guardar se reemplaza lo que cambió en otro lado: {what}.",
-		"split": "Las personas del gasto cambiaron en otro lado, así que tu división no se conservó."
-	},
 	"composer": {
 		"mode": "Tipo de entrada",
 		"expense": "Gasto",

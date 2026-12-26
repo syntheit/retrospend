@@ -22,6 +22,7 @@
 		"./currency-names": "./src/currency-names.ts",
 		"./id-taken": "./src/id-taken.ts",
 		"./decimal": "./src/decimal.ts",
+		"./edit-rebase": "./src/edit-rebase.ts",
 		"./envelope/*": "./src/envelope/*.ts",
 		"./expense-input": "./src/expense-input.ts",
 		"./expense-write/*": "./src/expense-write/*.ts",

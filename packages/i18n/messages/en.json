@@ -408,6 +408,13 @@
     "deleted": "Invite code {code} has been deleted",
     "deleteFailed": "Failed to delete invite code"
   },
+  "moved": {
+    "expense": "This expense changed elsewhere, so its details were updated.",
+    "account": "This account changed elsewhere, so its details were updated.",
+    "recurring": "This recurring expense changed elsewhere, so its details were updated.",
+    "replaces": "Saving replaces what changed elsewhere: {what}.",
+    "split": "The people on it changed elsewhere, so your split wasn't kept."
+  },
   "errors": {
     "busy": "The server is busy. Try again in a moment.",
     "somethingWentWrong": "Something went wrong",

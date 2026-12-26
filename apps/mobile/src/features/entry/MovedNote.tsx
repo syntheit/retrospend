@@ -1,3 +1,4 @@
+import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useList } from "@/lib/list";
 import { useFormatMoney, useMoneyLocale } from "@/lib/money";
@@ -21,7 +22,7 @@ export function MovedNote({
 	catalog: Pick<EntryCatalog, "categories">;
 }) {
 	const t = useTranslations("mobile.composer");
-	const tm = useTranslations("mobile.moved");
+	const tm = useTranslations("moved");
 	const { format } = useFormatMoney();
 	const locale = useMoneyLocale();
 	const list = useList();
@@ -50,14 +51,18 @@ export function MovedNote({
 		exclude: () => t("exclude"),
 		split: () => t("split.title"),
 	};
-	const text = splitDropped
-		? tm("split")
-		: both.length > 0
-			? tm("replaces", { what: list(both.map((field) => words[field]())) })
-			: tm("expense");
+	const lines = [
+		splitDropped && tm("split"),
+		both.length > 0 &&
+			tm("replaces", { what: list(both.map((field) => words[field]())) }),
+	].filter((line) => line !== false);
 	return (
-		<Text accessibilityLiveRegion="polite" tone="attention" variant="small">
-			{text}
-		</Text>
+		<View accessibilityLiveRegion="polite">
+			{(lines.length > 0 ? lines : [tm("expense")]).map((line) => (
+				<Text key={line} tone="attention" variant="small">
+					{line}
+				</Text>
+			))}
+		</View>
 	);
 }

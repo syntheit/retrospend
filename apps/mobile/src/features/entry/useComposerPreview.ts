@@ -9,6 +9,7 @@ import {
 	type PendingWrite,
 	splitRows,
 } from "./draft";
+import type { HeldEdit } from "./edit";
 import { type Reread, useEntryPreview } from "./hooks";
 import { planOf, splitSharesOf } from "./preview";
 import type { EntryForm } from "./useEntryForm";
@@ -22,6 +23,8 @@ import type { EntryForm } from "./useEntryForm";
 export function useComposerPreview(
 	form: EntryForm,
 	reread?: () => Promise<Reread>,
+	/** The edit that waits for its answer, or `true` while one is on its way. */
+	held: HeldEdit | boolean = false,
 ) {
 	const t = useTranslations("mobile.composer");
 	const { catalog, editing, expense, income, transfer, locale, meId, mode } =
@@ -52,7 +55,11 @@ export function useComposerPreview(
 			: mode === "income"
 				? incomeWrite
 				: transferWrite;
-	const { state: preview, retry } = useEntryPreview(write, reread);
+	const { state: preview, retry } = useEntryPreview(
+		write,
+		reread,
+		held !== false,
+	);
 	// Use my plan: the lines it would write come with the same dry run.
 	const plan =
 		mode === "income" && income.usePlan && preview.status === "ready"
@@ -68,6 +75,7 @@ export function useComposerPreview(
 		write?.entity === "shared-expenses" &&
 		expense.splitMode !== "EQUAL";
 	const blocked =
+		held === false &&
 		write !== null &&
 		preview.status !== "ready" &&
 		(editing || custom || preview.status !== "offline");

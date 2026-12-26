@@ -408,6 +408,13 @@
     "deleted": "O código de convite {code} foi excluído",
     "deleteFailed": "Não foi possível excluir o código de convite"
   },
+  "moved": {
+    "expense": "Esta despesa mudou em outro lugar, então os dados foram atualizados.",
+    "account": "Esta conta mudou em outro lugar, então os dados foram atualizados.",
+    "recurring": "Esta despesa recorrente mudou em outro lugar, então os dados foram atualizados.",
+    "replaces": "Salvar substitui o que mudou em outro lugar: {what}.",
+    "split": "As pessoas da despesa mudaram em outro lugar, então sua divisão não foi mantida."
+  },
   "errors": {
     "busy": "O servidor está ocupado. Tente novamente em instantes.",
     "somethingWentWrong": "Algo deu errado",

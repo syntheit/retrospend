@@ -59,7 +59,9 @@ type Body = Record<string, unknown>;
 
 /** One saved expense, `mine` or `split`, and what was asked of it. */
 function server(kind: "expenses" | "shared-expenses") {
-	const seen: { route: string; body: Body }[] = [];
+	const seen: { route: string; body: Body; key?: string }[] = [];
+	/** What the server stored for each key, and answers again. */
+	const answers = new Map<string, { undo: string }>();
 	let minute = 0;
 	const stamp = () =>
 		`2026-11-10T12:${String(++minute).padStart(2, "0")}:00.000Z`;
@@ -98,6 +100,8 @@ function server(kind: "expenses" | "shared-expenses") {
 		} as Row,
 		/** The connection drops after a write was answered. */
 		offline: false,
+		/** A write is stored, and its answer is lost. */
+		isDeaf: false,
 	};
 	const refuse = (body: Body) => {
 		if (
@@ -121,8 +125,14 @@ function server(kind: "expenses" | "shared-expenses") {
 			invalidateReads();
 			return { changes: [], unchanged: [], unavailable: [] };
 		},
-		update: async (body: Body) => {
-			seen.push({ route: "update", body });
+		update: async (
+			body: Body,
+			{ context }: { context: { idempotencyKey: string } },
+		) => {
+			const key = context.idempotencyKey;
+			seen.push({ route: "update", body, key });
+			const before = answers.get(key);
+			if (before) return before;
 			refuse(body);
 			state.row = {
 				...state.row,
@@ -130,7 +140,10 @@ function server(kind: "expenses" | "shared-expenses") {
 				amount: ars(Math.round(Number(body.amount) * 100)),
 				updatedAt: stamp(),
 			};
-			return { undo: "undo-1" };
+			const answer = { undo: `undo-${answers.size + 1}` };
+			answers.set(key, answer);
+			if (state.isDeaf) throw new TypeError("Network request failed");
+			return answer;
 		},
 		undo: async () => ({}),
 		list: async () => ({ items: [], nextCursor: null }),
@@ -341,11 +354,101 @@ it("offline when it has to be read again: nothing is written and what was typed 
 		message: "You're offline. Editing needs a connection.",
 	});
 	other.state.offline = false;
-	await save(tree);
+	// The phone notices, and asks again.
+	for (const reachable of [false, true]) {
+		world.reachable = reachable;
+		type(tree, "Title", "Team lunch");
+		await settle();
+	}
 	await save(tree);
 	expect(other.state.row).toMatchObject({
 		title: "Team lunch",
 		amount: ars(2000),
 	});
+	act(() => tree.unmount());
+});
+
+describe("a save whose answer is lost", () => {
+	async function lose(tree: Tree, other: ReturnType<typeof server>) {
+		other.state.isDeaf = true;
+		await save(tree);
+		other.state.isDeaf = false;
+		expect(other.state.row).toMatchObject({ title: "Team lunch" });
+	}
+
+	it("is sent again as it was, with its Undo: nothing is asked or read in between, and nobody else is blamed", async () => {
+		const other = server("expenses");
+		const { tree, onDone } = await openEdit();
+		type(tree, "Title", "Team lunch");
+		await settle();
+		const asked = other.previewed().length;
+		await lose(tree, other);
+		expect(onDone).not.toHaveBeenCalled();
+		// The network is back, and a pull brings the very save.
+		act(() => invalidateReads());
+		for (const reachable of [false, true]) {
+			world.reachable = reachable;
+			type(tree, "Title", "Team lunch");
+			await settle();
+		}
+		expect(other.previewed()).toHaveLength(asked);
+		expect(words(tree)).not.toContain(UPDATED);
+
+		await save(tree);
+		const [first, again] = other.written();
+		expect(other.written()).toHaveLength(2);
+		expect(again).toEqual(first);
+		expect(onDone).toHaveBeenCalledTimes(1);
+		const { undo } = world.toast.show.mock.calls.at(-1)?.[0] ?? {};
+		const taken = jest.spyOn(world.api?.expenses as never, "undo" as never);
+		await act(async () => undo.onUndo());
+		expect(taken).toHaveBeenCalledWith({ token: "undo-1" }, expect.anything());
+		act(() => tree.unmount());
+	});
+
+	it("what was typed after it is still there to be saved, on the row it left", async () => {
+		const other = server("expenses");
+		const { tree, onDone } = await openEdit();
+		type(tree, "Title", "Team lunch");
+		await settle();
+		await lose(tree, other);
+		await typeAmount(tree, "30");
+		await save(tree);
+		expect(onDone).not.toHaveBeenCalled();
+		expect(world.toast.show.mock.calls.at(-1)?.[0].message).toBe(
+			"Saved Team lunch",
+		);
+		expect(other.state.row.amount).toEqual(ars(1000));
+		expect(words(tree)).not.toContain("changed elsewhere");
+		await save(tree);
+		expect(onDone).toHaveBeenCalledTimes(1);
+		expect(other.state.row).toMatchObject({
+			title: "Team lunch",
+			amount: ars(3000),
+		});
+		expect(new Set(other.written().map((w) => w.key)).size).toBe(2);
+		act(() => tree.unmount());
+	});
+});
+
+it("a split that could not be kept hides no other value Save would replace, and is not said again", async () => {
+	const other = server("shared-expenses");
+	const { tree } = await openEdit(true);
+	press(tree, "Paid by Lucía");
+	await typeAmount(tree, "30");
+	other.elsewhere({
+		amount: ars(2000),
+		splits: [share("me1", "Sofía", 1000), share("ana1", "Ana", 1000)],
+	});
+	await save(tree);
+	const dropped =
+		"The people on it changed elsewhere, so your split wasn't kept.";
+	const replaced = "Saving replaces what changed elsewhere: ARS 20.00.";
+	expect(words(tree)).toContain(dropped);
+	expect(words(tree)).toContain(replaced);
+	other.elsewhere({ title: "Dinner" });
+	await save(tree);
+	expect(words(tree)).not.toContain(dropped);
+	expect(words(tree)).toContain(replaced);
 	act(() => tree.unmount());
 });

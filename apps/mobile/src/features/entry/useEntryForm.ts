@@ -200,11 +200,11 @@ export function useEntryForm({
 	};
 	const latest = useRef(drafts);
 	latest.current = drafts;
-	/** Puts a newer saved expense under the edit: what the person changed stays, the rest is the new one's. */
-	const rebaseOn = (next: SavedEntry) => {
+	/** Puts a newer saved expense under the edit: what the person changed stays, the rest is the new one's. `sent`: the person's own save it holds, which is no change elsewhere. */
+	const rebaseOn = (next: SavedEntry, sent?: ExpenseDraft) => {
 		const now = draftOf(next);
-		const { draft, both, splitDropped } = rebaseDraft({
-			opened: opened.current.expense,
+		const { draft, both, dropped } = rebaseDraft({
+			opened: sent ?? opened.current.expense,
 			mine: latest.current.expense,
 			now,
 			locale,
@@ -213,9 +213,11 @@ export function useEntryForm({
 		opened.current = base;
 		setSaved(next);
 		setDrafts(draft === now ? base : { ...base, expense: draft });
+		if (sent && both.length === 0) return;
+		// A value that Save would replace stays named; what was dropped is said once.
 		setMoved((m) => ({
 			both: [...new Set([...(m?.both ?? []), ...both])],
-			splitDropped: splitDropped || m?.splitDropped === true,
+			splitDropped: dropped.includes("split"),
 		}));
 	};
 	useEffect(() => {

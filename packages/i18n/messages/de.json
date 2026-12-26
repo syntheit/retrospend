@@ -408,6 +408,13 @@
     "deleted": "Einladungscode {code} wurde gelöscht",
     "deleteFailed": "Einladungscode konnte nicht gelöscht werden"
   },
+  "moved": {
+    "expense": "Diese Ausgabe wurde anderswo geändert, daher sind ihre Angaben jetzt aktualisiert.",
+    "account": "Dieses Konto wurde anderswo geändert, daher sind seine Angaben jetzt aktualisiert.",
+    "recurring": "Diese wiederkehrende Ausgabe wurde anderswo geändert, daher sind ihre Angaben jetzt aktualisiert.",
+    "replaces": "Speichern ersetzt, was anderswo geändert wurde: {what}.",
+    "split": "Die Personen wurden anderswo geändert, daher wurde deine Aufteilung nicht übernommen."
+  },
   "errors": {
     "busy": "Der Server ist beschäftigt. Versuch es gleich noch einmal.",
     "somethingWentWrong": "Ein Fehler ist aufgetreten",
