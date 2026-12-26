@@ -19,7 +19,6 @@
  *   and the starting balance row.
  */
 
-import { FIGURE_NOT_PLANNED_YET } from "@retrospend/domain/envelope/verdict";
 import { describe, expect, it } from "vitest";
 import type { SetupInput } from "~/lib/schemas/envelope";
 import { userTransaction } from "~/server/db-tx";
@@ -27,6 +26,7 @@ import { forUser } from "~/server/services/preview";
 import { adminDb, fixtureDb } from "~/test/pg-harness";
 import { seedArsRates } from "../accounts/test-fixtures";
 import { addRow, seedUser, setupInput } from "./__tests__/pg-fixture";
+import { monthViewIn } from "./month-read";
 import { getMonth } from "./read.service";
 import { setupEnvelopeBook } from "./setup.mutation";
 
@@ -61,16 +61,25 @@ const spendingOnly = (target?: {
 async function previewThenStart(s: Seeded, input: SetupInput) {
 	const run = { ...input, timeZone: "UTC" };
 	const movementsBefore = await adminDb.budgetMovement.count();
-	const preview = await forUser(s.user.id).preview(setupEnvelopeBook, run);
+	// There is no budget before, so the preview says no change of its figures:
+	// what the dry run leaves in Not planned yet is read inside it.
+	const preview = await forUser(s.user.id).preview(
+		{
+			...setupEnvelopeBook,
+			run: async (tx, given: typeof run, actor) => {
+				const { undo } = await setupEnvelopeBook.run(tx, given, actor);
+				const month = await monthViewIn(tx, actor.userId, new Date());
+				return { value: month?.dto.toAssign.amount, undo };
+			},
+		},
+		run,
+	);
+	expect(preview.unavailable).toEqual([]);
 	await expect(
 		adminDb.budgetBook.count({ where: { createdById: s.user.id } }),
 	).resolves.toBe(0);
 	await expect(adminDb.budgetMovement.count()).resolves.toBe(movementsBefore);
 	await forUser(s.user.id).apply(setupEnvelopeBook, run);
-	// No book exists before the write, so the figure reads as unavailable before and only "after" is set.
-	const previewed = preview.unavailable.find(
-		(c) => c.id === FIGURE_NOT_PLANNED_YET,
-	);
 	const month = await getMonth(s.user.id);
 	const book = await adminDb.budgetBook.findFirstOrThrow({
 		where: { createdById: s.user.id },
@@ -90,7 +99,7 @@ async function previewThenStart(s: Seeded, input: SetupInput) {
 		return total(moved.filter((m) => m.toEnvelopeId === id));
 	};
 	return {
-		previewed: previewed?.after?.[0],
+		previewed: preview.value,
 		committed: month?.toAssign.amount,
 		moved,
 		total,

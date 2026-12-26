@@ -38,7 +38,7 @@ import {
 	daysAgo,
 	FLORIPA_MANUAL_SINCE_BACK,
 	GLOBAL_BUDGET_ARS,
-	historicBalance,
+	balanceHistory,
 	MONTHLY_INCOME_ARS,
 	personalExpenses,
 	RECURRING,
@@ -377,7 +377,6 @@ async function writeRecurringAndBudgets(db: Db, anchor: Anchor): Promise<void> {
 }
 
 async function writeWealth(db: Db, anchor: Anchor): Promise<void> {
-	const today = new Date(Date.UTC(anchor.year, anchor.month, anchor.day));
 	for (const [index, a] of ACCOUNTS.entries()) {
 		const rate = seedRate(a.currency);
 		const rateType = a.currency === "USD" ? null : "official";
@@ -401,24 +400,19 @@ async function writeWealth(db: Db, anchor: Anchor): Promise<void> {
 				createdAt: new Date(Date.UTC(anchor.year, anchor.month - 6, 1)),
 			},
 		});
-		const snapshots = [0, 1, 2, 3, 4, 5, 6].map((monthsBack) => {
-			const balance =
-				monthsBack === 0 ? a.balance : historicBalance(a, monthsBack, index);
-			return {
+		const snapshots = balanceHistory(a, index, anchor).map(
+			({ monthsBack, balance, ...when }) => ({
+				...when,
 				id: seedId("snap", a.key, String(monthsBack)),
 				accountId: id,
 				userId: SOFIA.id,
-				date:
-					monthsBack === 0
-						? today
-						: new Date(Date.UTC(anchor.year, anchor.month - monthsBack, 1)),
 				balance: money(balance, a.currency),
 				balanceInUSD: money(roundUSD(toUSD(balance, a.currency, rate)), "USD"),
 				currency: a.currency,
 				type: a.type,
 				exchangeRateType: rateType,
-			};
-		});
+			}),
+		);
 		await db.assetSnapshot.createMany({ data: snapshots });
 		await db.assetHistory.create({
 			data: {

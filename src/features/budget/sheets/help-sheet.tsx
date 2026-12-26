@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { Sheet } from "~/components/ui/sheet";
+import { usePoolName } from "./pool";
 import type { SheetProps } from "./types";
 import { useMonth } from "./use-month";
 
@@ -38,6 +39,7 @@ export function HelpSheet({ open, onClose, month }: SheetProps) {
 	const t = useTranslations("budgetSheets.help");
 	const m = useMonth(month);
 	const style = m.data?.book.style ?? null;
+	const pool = usePoolName(m.data);
 	return (
 		<Sheet
 			cancelLabel={t("done")}
@@ -50,9 +52,11 @@ export function HelpSheet({ open, onClose, month }: SheetProps) {
 				{WORDS.filter((w) => shown(w, style)).map((w) => (
 					<div key={w}>
 						<dt className="text-fg text-body font-semibold">
-							{t(`${w}.term`)}
+							{w === "toAssign" ? pool : t(`${w}.term`)}
 						</dt>
-						<dd className="text-fg-2 text-small">{t(`${w}.meaning`)}</dd>
+						<dd className="text-fg-2 text-small">
+							{t(`${w}.meaning`, { pool })}
+						</dd>
 					</div>
 				))}
 			</dl>

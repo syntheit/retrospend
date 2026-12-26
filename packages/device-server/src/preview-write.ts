@@ -64,6 +64,7 @@ type Places = ReadonlyMap<string, Place>;
 
 export interface Readings {
 	figures: Snapshot;
+	pass: FigurePass;
 	/** The ones that are converted totals. */
 	approx: ReadonlySet<string>;
 	accounts: Places;
@@ -112,6 +113,7 @@ export const readMoved = (userId: string): Promise<Readings> =>
 		const approx = await convertedIn(tx, MOVED, { userId }, pass);
 		return {
 			figures: read,
+			pass,
 			approx: new Set(approx),
 			accounts: await accountsOf(tx, userId),
 			envelopes: await envelopesOf(tx, userId),
@@ -144,7 +146,10 @@ export async function previewWrite(
 	const after = await read();
 	const accounts = movedPlaces(before.accounts, after.accounts);
 	const envelopes = movedPlaces(before.envelopes, after.envelopes);
-	const { unchanged, ...diff } = diffSnapshots(before.figures, after.figures);
+	const { unchanged, ...diff } = diffSnapshots(before.figures, after.figures, {
+		before: before.pass,
+		after: after.pass,
+	});
 	// A total that stays while its parts move is no place that stays.
 	const parted = [
 		...(accounts.length > 0 ? TOTALS.accounts : []),

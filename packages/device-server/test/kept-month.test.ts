@@ -64,8 +64,15 @@ describe("what a kept budget change moves", () => {
 					}),
 			});
 			expect(outcome).toMatchObject({ ok: true });
-			const { detail } = (outcome as { value: { detail: { result: object } } })
-				.value;
+			const { detail, unavailable } = (
+				outcome as {
+					value: { detail: { result: object }; unavailable: { id: string }[] };
+				}
+			).value;
+			// This budget has no limits, so nothing is said of what is left in them.
+			expect(unavailable.map(({ id }) => id)).not.toContain(
+				"budget.leftInLimits",
+			);
 			const { envelopes } = detail.result as {
 				envelopes: { month?: number }[];
 			};

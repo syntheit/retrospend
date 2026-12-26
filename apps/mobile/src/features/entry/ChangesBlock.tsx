@@ -1,6 +1,7 @@
 import { useFormatter, useTranslations } from "use-intl";
 import { monthDate } from "@/features/budget/months";
 import { useFigureLabel } from "@/features/write/useFigureLabel";
+import { useIsUnknown } from "@/features/write/useIsUnknown";
 import { saidOf, useFailureText } from "@/lib/failure";
 import {
 	type ChangeGroup,
@@ -48,8 +49,10 @@ export function ChangesBlock({
 	const tp = useTranslations("mobile.budget.preview");
 	const { money, marked } = useChangeWords();
 	const format = useFormatter();
-	const label = useFigureLabel();
-	const shown = state.status === "ready" ? shownOf(state.diff) : null;
+	const diff = state.status === "ready" ? state.diff : null;
+	const label = useFigureLabel({ said: diff });
+	const isUnknown = useIsUnknown(diff?.unavailable);
+	const shown = diff ? shownOf(diff) : null;
 	const shares = shown?.shares;
 	const shareText = (s: ShareLine) =>
 		s.before && s.after
@@ -143,7 +146,9 @@ export function ChangesBlock({
 			onRetry={retry}
 			status={status}
 			stays={(shown?.stays ?? []).map((id) => label(id).inline)}
-			unavailable={(shown?.unknown ?? []).map((id) => label(id).inline)}
+			unavailable={(shown?.unknown ?? [])
+				.filter(isUnknown)
+				.map((id) => label(id).inline)}
 		/>
 	);
 }

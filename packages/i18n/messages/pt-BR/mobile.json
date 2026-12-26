@@ -53,7 +53,6 @@
 		"from": "De",
 		"fromPlaceholder": "Quem pagou você?",
 		"afterSaving": "Depois de salvar",
-		"notPlannedYet": "Ainda não planejado",
 		"usePlan": "Usar meu plano",
 		"add": "Adicionar",
 		"addExpense": "Adicionar gasto",
@@ -142,10 +141,10 @@
 			"envelope": "Envelope",
 			"title": "Depois seu plano distribui",
 			"noBudget": "Usar meu plano precisa de um orçamento por envelopes. Fica como Ainda não planejado.",
-			"otherCurrency": "Seu plano distribui em {currency}. Esta receita fica como Ainda não planejado.",
+			"otherCurrency": "Seu plano distribui em {currency}. Esta receita fica em {pool}.",
 			"none": "Nada: todos os envelopes já têm fundos.",
-			"stays": "Ainda não planejado fica",
-			"waits": "Fica em Ainda não planejado até você atribuir no Orçamento."
+			"stays": "{pool} fica",
+			"waits": "Fica em {pool} até você atribuir no Orçamento."
 		},
 		"transfer": {
 			"from": "De",
@@ -1008,7 +1007,7 @@
 		},
 		"rules": {
 			"title": "Regras de renda",
-			"none": "Ainda não há regras. O dinheiro que chega fica Ainda não planejado até você atribuir.",
+			"none": "Ainda não há regras. O dinheiro que chega fica em {pool} até você atribuir.",
 			"paused": "Pausada",
 			"add": "Adicionar regra",
 			"sentence": {
@@ -1056,7 +1055,7 @@
 			"amount": "Perdoar",
 			"chargeTo": "Cobrar de",
 			"toast": "Você perdoou {amount} a {name}",
-			"effect": "Sai do saldo de {name}. Nenhum dinheiro volta, então Ainda não planejado não muda. Nada é enviado a {name}.",
+			"effect": "Sai do saldo de {name} e nenhum dinheiro volta. Nada é enviado a {name}.",
 			"tooMuch": "É mais do que a pessoa te deve."
 		},
 		"unrouted": {
@@ -1153,7 +1152,7 @@
 			"about": {
 				"CATCH_UP": "Abre os resumos dos meses que fecharam, em ordem.",
 				"SET_HAVE_NOW": "Registra um ajuste com o dinheiro que você tem agora. Os envelopes mantêm o que têm.",
-				"START_FRESH": "Devolve o dinheiro de cada envelope para Ainda não planejado. Envelopes, metas, regras e histórico ficam."
+				"START_FRESH": "Devolve o dinheiro de cada envelope para {pool}. Envelopes, metas, regras e histórico ficam."
 			},
 			"haveLabel": "Dinheiro que você tem agora",
 			"catchUpNothing": "Nada muda. Você só lê.",
@@ -1165,7 +1164,7 @@
 			"toast": {
 				"CATCH_UP": "Você está em dia",
 				"SET_HAVE_NOW": "Você registrou o que tem agora",
-				"START_FRESH": "Você recomeçou. O dinheiro de cada envelope voltou para Ainda não planejado"
+				"START_FRESH": "Você recomeçou. O dinheiro de cada envelope voltou para {pool}"
 			}
 		},
 		"startingMoney": {

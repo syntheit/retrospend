@@ -245,7 +245,7 @@
 		"about": {
 			"CATCH_UP": "Öffnet die Zusammenfassungen der abgeschlossenen Monate der Reihe nach.",
 			"SET_HAVE_NOW": "Erfasst eine Korrektur anhand des Geldes, das du jetzt hast. Umschläge behalten, was sie halten.",
-			"START_FRESH": "Gibt das Geld jedes Umschlags an Noch nicht verplant zurück. Umschläge, Ziele, Regeln und Verlauf bleiben."
+			"START_FRESH": "Gibt das Geld jedes Umschlags an {pool} zurück. Umschläge, Ziele, Regeln und Verlauf bleiben."
 		},
 		"haveLabel": "Geld, das du jetzt hast",
 		"catchUpNothing": "Nichts ändert sich. Du liest nur.",
@@ -257,7 +257,7 @@
 		"toast": {
 			"CATCH_UP": "Du bist auf dem neuesten Stand",
 			"SET_HAVE_NOW": "Dein aktueller Stand wurde erfasst",
-			"START_FRESH": "Neu begonnen. Das Geld jedes Umschlags ist wieder in Noch nicht verplant"
+			"START_FRESH": "Neu begonnen. Das Geld jedes Umschlags ist wieder in {pool}"
 		}
 	},
 	"close": {
@@ -293,7 +293,7 @@
 		"chargeTo": "Belasten bei",
 		"everythingElse": "Alles andere",
 		"toast": "{name} {amount} erlassen",
-		"effect": "Es wird vom Saldo von {name} abgezogen. Es kommt kein Geld zurück, daher ändert sich Noch nicht verplant nicht. {name} bekommt nichts."
+		"effect": "Es wird vom Saldo von {name} abgezogen und es kommt kein Geld zurück. {name} bekommt nichts."
 	},
 	"owed": {
 		"title": "Dir geschuldet",
@@ -349,7 +349,7 @@
 		},
 		"moneyIn": {
 			"term": "Einnahmen",
-			"meaning": "Gehalt, ein zahlender Kunde, eine Erstattung. Es landet in Noch nicht verplant."
+			"meaning": "Gehalt, ein zahlender Kunde, eine Erstattung. Es landet in {pool}."
 		},
 		"owed": {
 			"term": "Dir geschuldet",
@@ -381,7 +381,7 @@
 	},
 	"rules": {
 		"title": "Einnahmeregeln",
-		"none": "Noch keine Regeln. Eingehendes Geld bleibt Noch nicht verplant, bis du es zuweist.",
+		"none": "Noch keine Regeln. Eingehendes Geld bleibt in {pool}, bis du es zuweist.",
 		"done": "Fertig",
 		"active": "Regel {name} ist an",
 		"paused": "Pausiert",

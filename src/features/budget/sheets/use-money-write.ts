@@ -26,8 +26,6 @@ export function useMoneyWrite<I, P extends Diff, R>(o: {
 	toast: (result: R, input: I) => string;
 	/** The inverse write, or none when the write moves no money to take back. */
 	undo?: (result: R, input: I) => (() => Promise<unknown>) | undefined;
-	/** Runs after the write, before the toast (a follow-up read). */
-	after?: (result: R, input: I) => void;
 }): {
 	dry: DryRun<P>;
 	ready: boolean;
@@ -38,11 +36,10 @@ export function useMoneyWrite<I, P extends Diff, R>(o: {
 	const latest = useRef(o);
 	latest.current = o;
 	const submit = async () => {
-		const { input, commit, toast, undo, after } = latest.current;
+		const { input, commit, toast, undo } = latest.current;
 		if (input === null) return false;
 		const result = await commit(input);
 		await refresh();
-		after?.(result, input);
 		saved(toast(result, input), undo?.(result, input));
 		return undefined;
 	};

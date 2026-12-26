@@ -35,6 +35,7 @@ export function WelcomeBackSheet({
 	onDone: () => void;
 }) {
 	const t = useTranslations("mobile.budget.welcomeBack");
+	const pool = useTranslations("mobile.budget.pool")(data.toAssign.poolName);
 	const format = useFormatter();
 	const locale = useAmountLocale();
 	const [choice, setChoice] = useState<WelcomeChoice>("CATCH_UP");
@@ -78,7 +79,7 @@ export function WelcomeBackSheet({
 			detent={detent}
 			idempotencyKey={body ? key : null}
 			input={body}
-			message={() => t(`toast.${choice}`)}
+			message={() => t(`toast.${choice}`, { pool })}
 			onClose={onClose}
 			onDone={onDone}
 			preview={(api, b) => api.budget.previewWelcomeBack(b)}
@@ -105,7 +106,7 @@ export function WelcomeBackSheet({
 				stretch
 				value={choice}
 			/>
-			<Note>{t(`about.${choice}`)}</Note>
+			<Note>{t(`about.${choice}`, { pool })}</Note>
 			{choice === "SET_HAVE_NOW" ? (
 				<AmountField
 					allowZero

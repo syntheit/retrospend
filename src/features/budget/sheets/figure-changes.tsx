@@ -21,14 +21,11 @@ export type Diff = {
 		after: Amount | null;
 	}[];
 	unchanged: readonly { id: string }[];
-	unavailable: readonly { id: string; before?: unknown; after?: unknown }[];
+	unavailable: readonly { id: string }[];
 };
 
 /** A figure id as a translation key: "budget.leftToSpend" is "budget_leftToSpend". */
 const keyOf = (id: string) => id.replace(/\./g, "_");
-
-/** Figures only some styles have: null on both sides means not applicable here, not unknown. */
-const STYLE_ONLY = new Set(["budget.leftInLimits", "budget.leftThisWeek"]);
 
 /** Figures the sheet's own lines already name; they are not repeated. */
 const OWN = new Set(["envelope.left"]);
@@ -62,7 +59,7 @@ export function FigureChanges<P extends Diff>({
 	envelopeName?: string;
 }) {
 	const t = useTranslations("budgetSheets.changes");
-	const label = useFigureLabel(poolName);
+	const label = useFigureLabel(poolName, envelopeName);
 	if (dry.status === "idle") return null;
 	if (dry.status === "error") return <SheetChanges status={t("cannot")} />;
 	const p = dry.preview;
@@ -74,10 +71,7 @@ export function FigureChanges<P extends Diff>({
 			.filter((c) => !skip.has(c.id))
 			.map((c) => ({
 				key: `${c.id}-${c.currency}`,
-				label:
-					c.id === "envelope.left" && envelopeName
-						? envelopeName
-						: label(c.id).name,
+				label: label(c.id).name,
 				value: (
 					<ChangeValue
 						from={
@@ -107,12 +101,6 @@ export function FigureChanges<P extends Diff>({
 					.filter((u) => !skip.has(u.id))
 					.map((u) => label(u.id).inline)}
 				unavailable={p.unavailable
-					// A figure that reads null on both sides does not apply to this book
-					// (Left in your limits outside Limits): not applicable, not unknown.
-					.filter(
-						(u) =>
-							!(STYLE_ONLY.has(u.id) && u.before == null && u.after == null),
-					)
 					.filter((u) => !skip.has(u.id))
 					.map((u) => label(u.id).inline)}
 			/>
@@ -121,13 +109,15 @@ export function FigureChanges<P extends Diff>({
 }
 
 /** Names for the figures a Budget write can move or check, in both readings. */
-export function useFigureLabel(poolName?: string) {
+export function useFigureLabel(poolName?: string, envelopeName?: string) {
 	const t = useTranslations("budgetSheets.figures");
 	const inline = useTranslations("budgetSheets.figuresInline");
 	return (id: string): { name: string; inline: string } => {
 		const key = keyOf(id);
 		if (key === "budget_notPlannedYet" && poolName)
 			return { name: poolName, inline: poolName };
+		if (id === "envelope.left" && envelopeName)
+			return { name: envelopeName, inline: envelopeName };
 		return t.has(key)
 			? { name: t(key), inline: inline(key) }
 			: { name: t("other"), inline: inline("other") };

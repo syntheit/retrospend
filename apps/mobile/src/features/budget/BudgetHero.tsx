@@ -94,7 +94,11 @@ export function BudgetHero({
 					<LinkButton label={t("hero.afford")} onPress={onAfford} />
 				</View>
 			) : null}
-			<WordsSheet onClose={() => setWords(false)} visible={words} />
+			<WordsSheet
+				onClose={() => setWords(false)}
+				poolName={v.poolName}
+				visible={words}
+			/>
 		</View>
 	);
 }

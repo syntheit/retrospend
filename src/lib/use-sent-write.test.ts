@@ -199,6 +199,51 @@ describe("a dry run that says no", () => {
 		expect(ended).toEqual(["500"]);
 	});
 
+	it.each([
+		["is stored: the sheet ends on it", true],
+		["did not land: it has failed, and says so", false],
+	])("a save lost while that question is open %s", async (_, isStored) => {
+		m.server.next = "late";
+		await press("500", 8_000);
+		await show("5000");
+		m.failed = [];
+		const { write } = m.server;
+		let lose = () => {};
+		vi.spyOn(m.server, "write").mockImplementationOnce(async (...args) => {
+			await new Promise<void>((done) => {
+				lose = done;
+			});
+			m.server.next = isStored ? "lost" : "late";
+			return write(...args);
+		});
+		let answer = () => {};
+		m.server.ask.mockImplementationOnce(async () => {
+			await new Promise<void>((done) => {
+				answer = done;
+			});
+			return { is: "unknown" };
+		});
+		await act(async () => {
+			const mutateAsync = (input: { amount: string }) =>
+				m.server.write("x.save", input as never, key());
+			void sent.send(
+				{ trpc: { path: "x.save" }, mutateAsync },
+				{ amount: "5000" },
+				{ words: "5000" },
+			);
+			sent.refused();
+		});
+		await act(async () => lose());
+		expect(sent.unsure).toBe("checking");
+		await act(async () => {
+			answer();
+			await vi.advanceTimersByTimeAsync(8_000);
+		});
+		expect(ended).toEqual(isStored ? ["5000"] : []);
+		expect(m.failed).toEqual(isStored ? [] : ["failed"]);
+		expect(sent.unsure).toBeNull();
+	});
+
 	it("says nothing more when nothing is found, and asks nothing when nothing is lost", async () => {
 		await act(async () => {
 			sent.refused();

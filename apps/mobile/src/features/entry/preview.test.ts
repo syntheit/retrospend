@@ -74,8 +74,8 @@ describe("changeLines", () => {
 		expect(lines.stays).toEqual(["spent", "accounts"]);
 	});
 
-	it("lists what could not be read, except budget figures that read nothing", () => {
-		expect(lines.unknown).toEqual(["owed.owedToYou"]);
+	it("lists what could not be read", () => {
+		expect(lines.unknown).toEqual(["budget.leftToSpend", "owed.owedToYou"]);
 	});
 
 	it("keeps a figure that moved out of what stays", () => {

@@ -1,5 +1,5 @@
 import type { Money } from "../money-minor";
-import type { FigureReading } from "./registry";
+import type { FigurePass, FigureReading } from "./registry";
 
 /** One currency line of a figure that moved. A side is null when the figure has no amount in that currency. */
 export interface FigureChange {
@@ -89,9 +89,15 @@ export function diffReadings(
 /**
  * Splits two snapshots into what changed, what did not and what could not be
  * read. A figure missing from one snapshot counts as unavailable there, so it
- * is listed rather than silently dropped.
+ * is listed rather than silently dropped. With the passes the snapshots were
+ * read in, a figure that does not apply on a side (NOT_APPLICABLE) is left
+ * out, unless the other side could not be computed.
  */
-export function diffSnapshots(before: Snapshot, after: Snapshot): FiguresDiff {
+export function diffSnapshots(
+	before: Snapshot,
+	after: Snapshot,
+	passes?: { readonly before: FigurePass; readonly after: FigurePass },
+): FiguresDiff {
 	const ids = new Set([...before.keys(), ...after.keys()]);
 	const changes: FigureChange[] = [];
 	const unchanged: FigureUnchanged[] = [];
@@ -100,7 +106,10 @@ export function diffSnapshots(before: Snapshot, after: Snapshot): FiguresDiff {
 		const a = before.get(id) ?? null;
 		const b = after.get(id) ?? null;
 		if (a === null || b === null) {
-			unavailable.push({ id, before: a, after: b });
+			const isUnknown =
+				(a === null && !passes?.before.isNotApplicable(id)) ||
+				(b === null && !passes?.after.isNotApplicable(id));
+			if (isUnknown) unavailable.push({ id, before: a, after: b });
 			continue;
 		}
 		const moved = diffReadings(id, a, b);

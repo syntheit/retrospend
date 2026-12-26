@@ -384,6 +384,9 @@ describe("Welcome back", () => {
 		expect(writes[0]?.key).toBe(
 			(writes[0]?.input as { batchId: string } | undefined)?.batchId,
 		);
+		expect(toast.show.mock.calls[0]?.[0].message).toBe(
+			"Started fresh. Every envelope's money is back in To assign",
+		);
 		await undoFromToast();
 		expect(calls.find((c) => c.route === "undo")?.input).toEqual({
 			token: "undo-token-6",

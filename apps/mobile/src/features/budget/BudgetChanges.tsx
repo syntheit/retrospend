@@ -22,6 +22,7 @@ import { type BudgetMonth, type BudgetPreview, envelopeById } from "./source";
 export function useChangeRows(
 	preview: BudgetPreview | null,
 	data: BudgetMonth | null,
+	envelopeName?: string,
 ) {
 	const t = useTranslations("mobile.budget");
 	const tg = useTranslations("mobile.budget.editEnvelope");
@@ -29,6 +30,7 @@ export function useChangeRows(
 	const dates = useHomeDates();
 	const label = useFigureLabel({
 		poolName: t(`pool.${data?.toAssign.poolName ?? "NOT_PLANNED_YET"}`),
+		envelopeName,
 	});
 	const side = (value: { minor: number; currency: string } | null) =>
 		value ? money(value) : t("preview.notAvailable");
@@ -144,13 +146,20 @@ export function BudgetChanges({
 	status,
 	preview,
 	data,
+	envelopeName,
 }: {
 	status: PreviewStatus;
 	preview: BudgetPreview | null;
 	/** Null before there is a budget (set up): no envelope names. */
 	data: BudgetMonth | null;
+	/** The one envelope a write moves whose answer lists none: its Left shows under this name. */
+	envelopeName?: string;
 }) {
-	const { rows, stays, unavailable } = useChangeRows(preview, data);
+	const { rows, stays, unavailable } = useChangeRows(
+		preview,
+		data,
+		envelopeName,
+	);
 	return (
 		<ChangeList
 			changes={rows}

@@ -17,6 +17,7 @@ import { planCostIn } from "./plan-read";
 export {
 	type BudgetReads,
 	createBudgetFigures,
+	DEFAULT_ENVELOPE,
 	FIGURE_BUDGET_HOLDS,
 	FIGURE_HELD_FOR_OTHERS,
 	FIGURE_PLAN_COST,
@@ -36,10 +37,7 @@ export const prismaBudgetReads: BudgetReads<FigureDb> = {
 			forgetMonthViews(db);
 			return monthViewIn(db, userId, new Date());
 		};
-		const view = await (pass
-			? pass.once(`budget.month:${userId}`, read)
-			: read());
-		return view && !view.dto.incomplete ? view : null;
+		return pass ? pass.once(`budget.month:${userId}`, read) : read();
 	},
 
 	/** This month's plan cost read once per pass. */

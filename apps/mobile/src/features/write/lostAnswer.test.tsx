@@ -31,6 +31,7 @@ import { useSettle } from "../settle/useSettle";
 import type { Account } from "../wealth/source";
 import { UpdateBalanceSheet } from "../wealth/UpdateBalanceSheet";
 import { useMoneyWrite } from "./useMoneyWrite";
+import { useSentWrite } from "./useSentWrite";
 import { useWriteIds } from "./writeKeys";
 
 // A save that gets no answer, on every sheet that writes an amount: 500 is
@@ -607,6 +608,59 @@ describe("while nobody can tell", () => {
 		stop();
 	});
 });
+
+it.each([
+	["it is stored, and found", "lost"],
+	["it is not there, and has failed", "late"],
+] as const)(
+	"a save lost while a refused dry run is asked about is looked for too: %s",
+	async (_, end) => {
+		const { server } = await openSheet(byName("Assign"));
+		const onFailed = jest.fn();
+		const { result } = await renderHook(() =>
+			useSentWrite({ api: server.api, typed: "5000", onFailed }),
+		);
+		const found: string[] = [];
+		const save = (amount: string, ready = Promise.resolve()) =>
+			result.current
+				.send("one key", async (client) => {
+					await ready;
+					return (client as RetrospendClient).budget.assign(
+						{ amount } as never,
+						{ context: { idempotencyKey: "one key" } },
+					);
+				})
+				.then(async (sent) => {
+					if (sent && "later" in sent) {
+						await sent.later;
+						found.push(amount);
+					}
+				});
+		server.next = "late";
+		await act(async () => void save("500"));
+		await pass(8_000);
+		expect(onFailed).toHaveBeenCalledTimes(1);
+
+		server.askTakes = 3_000;
+		let lose = () => {};
+		const onItsWay = new Promise<void>((done) => {
+			lose = done;
+		});
+		await act(async () => {
+			void save("5000", onItsWay);
+			void result.current.isOwnRefusal(
+				Object.assign(new Error(), { status: 400, code: "bad_request" }),
+			);
+		});
+		server.next = end;
+		await act(async () => lose());
+		// Three rounds of two questions, three seconds each, on a slow line.
+		await pass(30_000);
+		expect(found).toEqual(end === "lost" ? ["5000"] : []);
+		expect(onFailed).toHaveBeenCalledTimes(end === "lost" ? 1 : 2);
+		expect(result.current.unsure).toBeNull();
+	},
+);
 
 it("a write that was found is over: the next one in the same sheet has another key", async () => {
 	const { server } = await openSheet(byName("Assign"));

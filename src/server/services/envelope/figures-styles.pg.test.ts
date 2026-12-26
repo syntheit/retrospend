@@ -42,6 +42,7 @@ import { forUser } from "~/server/services/preview";
 import { adminDb, fixtureDb } from "~/test/pg-harness";
 import { Prisma } from "~prisma";
 import { seedUser, setupInput } from "./__tests__/pg-fixture";
+import { setStyleMutation } from "./book.mutation";
 import { assignEnvelopes } from "./movement.mutation";
 import { getMonth } from "./read.service";
 import { setupEnvelopeBook } from "./setup.mutation";
@@ -200,10 +201,24 @@ describe.each(STYLES)("budget figures, %s style, ARS book", (style) => {
 		);
 		expect(r.get("budget.heldForOthers")).toEqual([ars(0)]);
 	});
+
+	it("a switch of style leaves out the figure only one of the two has, and checks every other", async () => {
+		const preview = await forUser(userId).preview(setStyleMutation, {
+			style: style === "LIMITS" ? "FLEX" : "LIMITS",
+			id: randomUUID(),
+			leftovers: "KEEP",
+			...(style === "LIMITS" ? { haveNowMinor: 84_249_925 } : {}),
+		});
+		expect(preview.unavailable).toEqual([]);
+		const said = [...preview.changes, ...preview.unchanged].map((f) => f.id);
+		expect(said).not.toContain("budget.leftInLimits");
+		expect(said).toContain("budget.leftToSpend");
+		expect(said).toContain("budget.holds");
+	});
 });
 
 describe("budget figures with a rate missing", () => {
-	it("are unavailable, never a guess", async () => {
+	it("are unavailable, never a guess, and a switch to Limits says so of Left in your limits too", async () => {
 		await arsRates();
 		const s = await seedUser();
 		await forUser(s.user.id).apply(setupEnvelopeBook, {
@@ -239,6 +254,14 @@ describe("budget figures with a rate missing", () => {
 		expect(r.get("budget.notPlannedYet")).toBeNull();
 		expect(r.get("budget.holds")).toBeNull();
 		expect(r.get("budget.leftToSpend")).toBeNull();
+		const preview = await forUser(s.user.id).preview(setStyleMutation, {
+			style: "LIMITS",
+			id: randomUUID(),
+			leftovers: "KEEP",
+		});
+		expect(preview.unavailable.map((u) => u.id)).toContain(
+			"budget.leftInLimits",
+		);
 	});
 });
 

@@ -313,8 +313,6 @@ const ORDER = [
 ];
 /** Net worth parts, and the home spending the web leads its spending line with. */
 const HIDDEN = /^(netWorthChange\.|glance\.spent$)/;
-/** Budget figures that read nothing on both sides: no envelope budget, not unknown. */
-const BUDGET = /^budget\./;
 
 const rank = (id: string) => {
 	const i = ORDER.indexOf(id);
@@ -335,7 +333,7 @@ export interface ChangeLines {
 	moved: ChangeLine[];
 	/** Places the dry run checked and found unchanged. */
 	stays: string[];
-	/** Places that could not be read (a missing rate). */
+	/** Places that could not be read (a missing rate). What is said of the budget: `useIsUnknown`. */
 	unknown: string[];
 }
 
@@ -359,11 +357,7 @@ export function changeLines(diff: PreviewDto): ChangeLines {
 		.map((u) => (u.id === "accounts.balance" ? "accounts" : u.id))
 		.filter((id) => !HIDDEN.test(id) && !movedIds.has(id));
 	const unknown = diff.unavailable
-		.filter(
-			(u) =>
-				!HIDDEN.test(u.id) &&
-				!(BUDGET.test(u.id) && u.before == null && u.after == null),
-		)
+		.filter((u) => !HIDDEN.test(u.id))
 		.map((u) => u.id);
 	return { moved, stays: [...new Set(stays)], unknown };
 }

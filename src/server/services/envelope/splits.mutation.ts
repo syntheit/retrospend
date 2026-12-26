@@ -22,7 +22,7 @@ import type {
 	UnforgiveInput,
 } from "~/lib/schemas/envelope";
 import type { MoneyMutation } from "../preview/types";
-import { FIGURE_HELD_FOR_OTHERS } from "./figures";
+import { DEFAULT_ENVELOPE, FIGURE_HELD_FOR_OTHERS } from "./figures";
 import {
 	forgive,
 	forgivenValue,
@@ -78,7 +78,7 @@ export const forgiveMutation: MoneyMutation<ForgiveInput, ForgiveResult> = {
 	touches: [...OWED, "balance.person", "envelope.left"],
 	scope: (input) => ({
 		personId: `${input.participant.type}:${input.participant.id}`,
-		...(input.envelopeId ? { envelopeId: input.envelopeId } : {}),
+		envelopeId: input.envelopeId ?? DEFAULT_ENVELOPE,
 	}),
 	run: async (tx, input, actor) => {
 		const now = new Date();

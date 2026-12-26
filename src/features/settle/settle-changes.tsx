@@ -4,6 +4,8 @@ import { useTranslations } from "next-intl";
 import { Balance } from "~/components/money/balance";
 import { Money } from "~/components/money/money";
 import { ChangeValue, SheetChanges } from "~/components/ui/sheet-changes";
+import { useFigureLabel } from "~/features/budget/sheets/figure-changes";
+import { usePoolNameIn } from "~/features/budget/sheets/pool";
 import type { PersonIdentityDTO } from "~/features/people/types";
 import type { SettleState } from "./use-settle";
 
@@ -23,19 +25,25 @@ export function Changes({
 	done?: boolean;
 }) {
 	const t = useTranslations("settleSheet.changes");
+	/** What a payment moves in the budget, and the figures every write checks. */
+	const other = useFigureLabel(usePoolNameIn(preview));
 	// Inside a sentence: "Nothing else changes: what people owe you stays as it is."
 	const inline = (id: string) =>
 		id === "owed.owedToYou"
 			? t("owedToYouInline")
 			: id === "owed.youOwe"
 				? t("youOweInline")
-				: t("yourBalance", { name: person.name });
+				: id === "balance.person"
+					? t("yourBalance", { name: person.name })
+					: other(id).inline;
 	const label = (c: Change) =>
 		c.id === "balance.person"
 			? t("balance", { name: person.name, currency: c.currency })
 			: c.id === "owed.owedToYou"
 				? t("owedToYou")
-				: t("youOwe");
+				: c.id === "owed.youOwe"
+					? t("youOwe")
+					: other(c.id).name;
 	const show = (c: Change, m: { minor: number; currency: string }) =>
 		c.id === "balance.person" ? <Balance amount={m} /> : <Money value={m} />;
 	return (

@@ -82,6 +82,7 @@ function IncomeForm({
 		const words = {
 			amount: formatMoney(amount, { locale }),
 			account: x.account?.name ?? "",
+			pool: x.pool,
 		};
 		const msg = v.kept
 			? t("toast.kept", words)

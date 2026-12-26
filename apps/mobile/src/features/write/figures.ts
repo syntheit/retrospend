@@ -33,7 +33,12 @@ export interface FigureLines {
 	unavailable: string[];
 }
 
-/** Figures only some styles have: null on both sides means not applicable here, not unknown. */
+/**
+ * Figures only some styles have. A server leaves one out where the style does
+ * not have it, first in the 0.5.0 of 2026-12-26. An earlier 0.5.0 sends it with
+ * nothing on both sides, which is then no gap: said, it would warn at every
+ * envelope edit outside Limits. When it is a gap, the other budget figures say so.
+ */
 const STYLE_ONLY = new Set(["budget.leftInLimits", "budget.leftThisWeek"]);
 
 /** The figure an envelope's own lines already name. */
@@ -70,9 +75,7 @@ export function figureLines(
 		unavailable: unique(
 			preview.unavailable
 				.filter((u) => !skip.has(u.id))
-				.filter(
-					(u) => !(STYLE_ONLY.has(u.id) && u.before == null && u.after == null),
-				)
+				.filter((u) => !(STYLE_ONLY.has(u.id) && !u.before && !u.after))
 				.map((u) => u.id),
 		),
 	};

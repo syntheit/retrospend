@@ -245,7 +245,7 @@
 		"about": {
 			"CATCH_UP": "Opens the summaries of the months that closed, in order.",
 			"SET_HAVE_NOW": "Records one adjustment from the money you have now. Envelopes keep what they hold.",
-			"START_FRESH": "Returns every envelope's money to Not planned yet. Envelopes, targets, rules and history stay."
+			"START_FRESH": "Returns every envelope's money to {pool}. Envelopes, targets, rules and history stay."
 		},
 		"haveLabel": "Money you have now",
 		"catchUpNothing": "Nothing changes. You are only reading.",
@@ -257,7 +257,7 @@
 		"toast": {
 			"CATCH_UP": "You are up to date",
 			"SET_HAVE_NOW": "Recorded what you have now",
-			"START_FRESH": "Started fresh. Every envelope's money is back in Not planned yet"
+			"START_FRESH": "Started fresh. Every envelope's money is back in {pool}"
 		}
 	},
 	"close": {
@@ -293,7 +293,7 @@
 		"chargeTo": "Charge it to",
 		"everythingElse": "Everything else",
 		"toast": "Forgave {name} {amount}",
-		"effect": "It comes off {name}'s balance. No money comes back, so Not planned yet does not change. Nothing is sent to {name}."
+		"effect": "It comes off {name}'s balance and no money comes back. Nothing is sent to {name}."
 	},
 	"owed": {
 		"title": "Owed to you",
@@ -349,7 +349,7 @@
 		},
 		"moneyIn": {
 			"term": "Money in",
-			"meaning": "Salary, a client paying, a refund. It lands in Not planned yet."
+			"meaning": "Salary, a client paying, a refund. It lands in {pool}."
 		},
 		"owed": {
 			"term": "Owed to you",
@@ -381,7 +381,7 @@
 	},
 	"rules": {
 		"title": "Income rules",
-		"none": "No rules yet. Money that arrives stays Not planned yet until you assign it.",
+		"none": "No rules yet. Money that arrives stays in {pool} until you assign it.",
 		"done": "Done",
 		"active": "Rule {name} is on",
 		"paused": "Paused",

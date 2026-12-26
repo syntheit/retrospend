@@ -426,7 +426,7 @@ function LinePreview({
 	const tcc = useTranslations("mobile.composer.changes");
 	const tp = useTranslations("mobile.budget.preview");
 	const money = useMoneyText();
-	const label = useFigureLabel();
+	const label = useFigureLabel({ said: preview });
 	// Nothing to show while it is asked, before it can be, or when no figure moves.
 	if (status === "idle" || status === "loading") return null;
 	let words: string;

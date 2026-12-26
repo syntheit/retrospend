@@ -954,7 +954,7 @@ it("Welcome back: what I have now is stored, so start fresh is not", async () =>
 	expect(m.keyed.stored).toMatchObject([
 		{ input: { choice: "SET_HAVE_NOW", amountMinor: 90_000 } },
 	]);
-	expect(m.toasts.at(-1)).toBe("earlier toast.SET_HAVE_NOW");
+	expect(m.toasts.at(-1)).toBe("earlier toast.SET_HAVE_NOW Pool");
 	expect(onClose).toHaveBeenCalledTimes(1);
 	const [id] = m.keyed.stored.map(
 		({ input }: { input: { id: string } }) => input.id,

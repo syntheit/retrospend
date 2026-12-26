@@ -22,12 +22,15 @@ export type WriteProps<I, W extends WriteAnswer> = Omit<
 	data: BudgetMonth | null;
 	/** Something else already says what the dry run could not do (the device's cap): its own status line is left out. */
 	quiet?: boolean;
+	/** The one envelope the write moves, when its answer lists none (BudgetChanges). */
+	envelopeName?: string;
 };
 
 /** The body of one budget write: the fields, the budget's changes, one Save. */
 export function WriteForm<I, W extends WriteAnswer>({
 	data,
 	quiet = false,
+	envelopeName,
 	...form
 }: WriteProps<I, W>) {
 	return (
@@ -36,6 +39,7 @@ export function WriteForm<I, W extends WriteAnswer>({
 			changes={({ preview, status }) => (
 				<BudgetChanges
 					data={data}
+					envelopeName={envelopeName}
 					preview={preview}
 					status={quiet ? "idle" : status}
 				/>

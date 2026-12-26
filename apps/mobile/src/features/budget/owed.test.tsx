@@ -160,6 +160,52 @@ describe("Forgive", () => {
 		act(() => tree.unmount());
 	});
 
+	it.each([null, "Food"])(
+		"names the envelope it charges and says what that has left (picked: %s)",
+		async (picked) => {
+			const name = picked ?? "Everything else";
+			const { api } = fakeBudget({
+				reads: { owed },
+				extra: {
+					previewForgive: async () => ({
+						changes: [
+							{
+								id: "envelope.left",
+								currency: "ARS",
+								before: ars(0),
+								after: ars(-12_000),
+							},
+						],
+						unchanged: [],
+						unavailable: [],
+						detail: { kind: "envelope.forgive", result: {} },
+					}),
+				},
+			});
+			session.api = api as unknown as RetrospendClient;
+			let tree!: Tree;
+			await act(async () => {
+				tree = create(
+					<OwedSheet
+						data={data}
+						onClose={jest.fn()}
+						onDone={jest.fn()}
+						visible
+					/>,
+				);
+			});
+			press(tree, "Ana,");
+			for (const k of ["1", "2", "0"]) press(tree, k);
+			if (picked) pick(tree, "Charge it to", picked);
+			await wait(400);
+			const said = tree.root
+				.findAll((n) => typeof n.props.accessibilityLabel === "string")
+				.map((n) => String(n.props.accessibilityLabel));
+			expect(said).toContainEqual(expect.stringMatching(`^${name} left, `));
+			act(() => tree.unmount());
+		},
+	);
+
 	it("keeps Save off for more than the balance", async () => {
 		const { api, calls } = fakeBudget({
 			reads: { owed },

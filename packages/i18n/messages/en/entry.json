@@ -147,7 +147,6 @@
 			"accounts_balance": "Account balance",
 			"accounts": "Your accounts",
 			"notTracked": "Not tracked",
-			"budget_notPlannedYet": "Not planned yet",
 			"budget_leftToSpend": "Left to spend",
 			"budget_heldForOthers": "Held for others",
 			"project_total": "Project total",
@@ -166,7 +165,6 @@
 			"accounts_balance": "account balance",
 			"accounts": "your accounts",
 			"notTracked": "not tracked",
-			"budget_notPlannedYet": "Not planned yet",
 			"budget_leftToSpend": "left to spend",
 			"budget_heldForOthers": "held for others",
 			"project_total": "the project total",
@@ -195,13 +193,12 @@
 		"note": "Note",
 		"notePlaceholder": "Invoice number, what it was for",
 		"afterSaving": "After saving",
-		"keepNotPlanned": "Keep as Not planned yet",
 		"usePlan": "Use my plan",
 		"planTitle": "Then your plan assigns",
 		"planNone": "Nothing: every envelope is already funded.",
-		"planStays": "Not planned yet stays",
+		"planStays": "{pool} stays",
 		"planNoBudget": "Use my plan needs an envelope budget. It stays Not planned yet.",
-		"planOtherCurrency": "Your plan assigns in {currency}. This income stays Not planned yet.",
+		"planOtherCurrency": "Your plan assigns in {currency}. This income stays in {pool}.",
 		"save": "Add income",
 		"error": {
 			"amount": "Enter an amount above zero",
@@ -209,7 +206,7 @@
 			"source": "Who paid you?"
 		},
 		"toast": {
-			"added": "Added {amount}. Not planned yet",
+			"added": "Added {amount}. {pool}",
 			"addedInto": "Added {amount} into {account}",
 			"kept": "Added {amount} into {account}. Kept in Wealth",
 			"planned": "Added {amount}. {count, plural, one {# envelope} other {# envelopes}} funded"
@@ -230,8 +227,7 @@
 			"into": "Into {account}",
 			"noAccount": "No account",
 			"plan": "Uses your plan"
-		},
-		"notPlanned": "Not planned yet"
+		}
 	},
 	"transfer": {
 		"titleTransfer": "Transfer",

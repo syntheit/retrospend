@@ -53,7 +53,6 @@
 		"from": "From",
 		"fromPlaceholder": "Who paid you?",
 		"afterSaving": "After saving",
-		"notPlannedYet": "Not planned yet",
 		"usePlan": "Use my plan",
 		"add": "Add",
 		"addExpense": "Add expense",
@@ -142,10 +141,10 @@
 			"envelope": "Envelope",
 			"title": "Then your plan assigns",
 			"noBudget": "Use my plan needs an envelope budget. It stays Not planned yet.",
-			"otherCurrency": "Your plan assigns in {currency}. This income stays Not planned yet.",
+			"otherCurrency": "Your plan assigns in {currency}. This income stays in {pool}.",
 			"none": "Nothing: every envelope is already funded.",
-			"stays": "Not planned yet stays",
-			"waits": "It waits in Not planned yet until you assign it in Budget."
+			"stays": "{pool} stays",
+			"waits": "It waits in {pool} until you assign it in Budget."
 		},
 		"transfer": {
 			"from": "From",
@@ -1008,7 +1007,7 @@
 		},
 		"rules": {
 			"title": "Income rules",
-			"none": "No rules yet. Money that arrives stays Not planned yet until you assign it.",
+			"none": "No rules yet. Money that arrives stays in {pool} until you assign it.",
 			"paused": "Paused",
 			"add": "Add rule",
 			"sentence": {
@@ -1056,7 +1055,7 @@
 			"amount": "Forgive",
 			"chargeTo": "Charge it to",
 			"toast": "Forgave {name} {amount}",
-			"effect": "It comes off {name}'s balance. No money comes back, so Not planned yet does not change. Nothing is sent to {name}.",
+			"effect": "It comes off {name}'s balance and no money comes back. Nothing is sent to {name}.",
 			"tooMuch": "That is more than they owe you."
 		},
 		"unrouted": {
@@ -1153,7 +1152,7 @@
 			"about": {
 				"CATCH_UP": "Opens the summaries of the months that closed, in order.",
 				"SET_HAVE_NOW": "Records one adjustment from the money you have now. Envelopes keep what they hold.",
-				"START_FRESH": "Returns every envelope's money to Not planned yet. Envelopes, targets, rules and history stay."
+				"START_FRESH": "Returns every envelope's money to {pool}. Envelopes, targets, rules and history stay."
 			},
 			"haveLabel": "Money you have now",
 			"catchUpNothing": "Nothing changes. You are only reading.",
@@ -1165,7 +1164,7 @@
 			"toast": {
 				"CATCH_UP": "You are up to date",
 				"SET_HAVE_NOW": "Recorded what you have now",
-				"START_FRESH": "Started fresh. Every envelope's money is back in Not planned yet"
+				"START_FRESH": "Started fresh. Every envelope's money is back in {pool}"
 			}
 		},
 		"startingMoney": {

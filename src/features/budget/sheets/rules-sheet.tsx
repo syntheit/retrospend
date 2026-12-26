@@ -75,7 +75,7 @@ export function RulesSheet({ open, onClose, month }: SheetProps) {
 			) : (
 				<div className="flex flex-col gap-4 pb-4">
 					{list.length === 0 ? (
-						<p className="text-fg-3 text-small">{t("none")}</p>
+						<p className="text-fg-3 text-small">{t("none", { pool })}</p>
 					) : (
 						<RowList label={t("title")} variant="flat">
 							{list.map((r, i) => (

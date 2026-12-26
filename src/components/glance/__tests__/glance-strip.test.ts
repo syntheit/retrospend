@@ -30,6 +30,22 @@ const amountOf = (markup: string) =>
 		// The formatter joins a code and its number with a no-break space.
 		?.replace(/\s/g, " ");
 
+describe("GlanceStrip money with no envelope", () => {
+	it("is named as the budget's style names it", () => {
+		const row = {
+			id: "toAssign",
+			amount: { minor: 5, currency: "ARS" },
+			href: "/budget",
+		} as const;
+		const dollar = strip("ARS", { ...row, poolName: "TO_ASSIGN" });
+		expect(dollar).toContain("To assign");
+		expect(dollar).not.toContain("Not planned yet");
+		const flex = strip("ARS", { ...row, poolName: "NOT_PLANNED_YET" });
+		expect(flex).toContain("Not planned yet");
+		expect(flex).not.toContain("To assign");
+	});
+});
+
 describe("GlanceStrip dollar row", () => {
 	it("flips a euro home's dollar price under 1 into the pair at least 1", () => {
 		// 1 USD = 0.92 EUR, so 1 EUR = 1 / 0.92 = 1.08695... USD, shown to 4

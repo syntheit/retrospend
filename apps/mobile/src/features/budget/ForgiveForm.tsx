@@ -9,7 +9,7 @@ import { CurrencyPicker } from "@/ui/CurrencyPicker";
 import { PickLabeled } from "@/ui/PickLabeled";
 import { forgivable, forgiveBody, type OwedPerson } from "./owedBodies";
 import { EnvelopePick } from "./pickers";
-import { type BudgetMonth, envelopesOf } from "./source";
+import { type BudgetMonth, envelopeById, envelopesOf } from "./source";
 import { WriteForm } from "./WriteSheet";
 
 const HOME = "home";
@@ -54,10 +54,16 @@ export function ForgiveForm({
 		minor,
 		envelopeId: envelope === HOME ? null : envelope,
 	});
+	const homeName =
+		envelopeById(data, data.book.defaultEnvelopeId)?.name ??
+		te("everythingElse");
 	const over = line && minor !== null && minor > line.amount.minor;
 	return (
 		<WriteForm
 			data={data}
+			envelopeName={
+				envelope === HOME ? homeName : envelopeById(data, envelope)?.name
+			}
 			idempotencyKey={body?.id ?? null}
 			input={body}
 			message={() =>
@@ -103,7 +109,7 @@ export function ForgiveForm({
 				envelopes={envelopesOf(data).filter(
 					(e) => e.id !== data.book.defaultEnvelopeId,
 				)}
-				extras={[{ id: HOME, name: te("everythingElse") }]}
+				extras={[{ id: HOME, name: homeName }]}
 				label={t("chargeTo")}
 				onChange={(id) => setEnvelope(id ?? HOME)}
 				value={envelope}

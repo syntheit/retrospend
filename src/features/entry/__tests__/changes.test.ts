@@ -1,10 +1,30 @@
 // Server-rendered markup of the composer's "What this changes" block (vitest
 // runs in node here): a foreign expense leads with the home figure.
 import { createElement as h } from "react";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MoneyPrefsValue } from "~/components/money/use-money-locale";
 import { render } from "~/components/ui/__tests__/render";
+import { budgetPreviewWith } from "~/test/budget-preview";
 import { ChangesBlock, type PreviewDiff } from "../changes";
+
+/** What the budget calls its pool, and whether it was asked. */
+const budget = vi.hoisted(() => ({ poolName: "TO_ASSIGN", isAsked: false }));
+vi.mock("~/trpc/react", () => ({
+	api: {
+		envelope: {
+			getMonth: {
+				useQuery: (_: object, { enabled }: { enabled: boolean }) => {
+					if (enabled) budget.isAsked = true;
+					const { poolName } = budget;
+					return { data: enabled ? { toAssign: { poolName } } : undefined };
+				},
+			},
+		},
+	},
+}));
+beforeEach(() => {
+	budget.isAsked = false;
+});
 
 const html = (diff: PreviewDiff) =>
 	render(
@@ -26,6 +46,46 @@ const spentLine = (markup: string) => {
 		.replace(/\s+/g, " ")
 		.trim();
 };
+
+describe("ChangesBlock, the budget's pool", () => {
+	const line = {
+		id: "budget.notPlannedYet",
+		currency: "ARS",
+		before: { minor: 0, currency: "ARS" },
+		after: { minor: 500, currency: "ARS" },
+		delta: { minor: 500, currency: "ARS" },
+	};
+	const none: PreviewDiff = { changes: [], unchanged: [], unavailable: [] };
+
+	it.each([
+		["TO_ASSIGN", "To assign", "Not planned yet"],
+		["NOT_PLANNED_YET", "Not planned yet", "To assign"],
+	])("is named as its style names it: %s", (poolName, name, other) => {
+		budget.poolName = poolName;
+		for (const diff of [
+			{ ...none, changes: [line] },
+			{ ...none, unchanged: [{ id: line.id }] },
+		]) {
+			const markup = html(diff as PreviewDiff);
+			expect(markup).toContain(name);
+			expect(markup).not.toContain(other);
+		}
+	});
+
+	it("says nothing where there is no budget, and does not ask for it", async () => {
+		const preview = await budgetPreviewWith("none");
+		expect(html({ ...none, unavailable: preview.unavailable })).toBe("");
+		expect(budget.isAsked).toBe(false);
+	});
+
+	it("says that a budget with a rate missing could not be checked", async () => {
+		budget.poolName = "TO_ASSIGN";
+		const preview = await budgetPreviewWith("a missing rate");
+		expect(html({ ...none, unavailable: preview.unavailable })).toContain(
+			"Could not check To assign",
+		);
+	});
+});
 
 describe("ChangesBlock spending line", () => {
 	// 10 USD at 1 USD = 1,545 ARS: the home figure is 15,450 ARS.

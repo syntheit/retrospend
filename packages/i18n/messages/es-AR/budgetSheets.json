@@ -245,7 +245,7 @@
 		"about": {
 			"CATCH_UP": "Abre los resúmenes de los meses que se cerraron, en orden.",
 			"SET_HAVE_NOW": "Registra un ajuste con la plata que tenés ahora. Los sobres conservan lo que tienen.",
-			"START_FRESH": "Devuelve la plata de cada sobre a Sin planear aún. Sobres, objetivos, reglas e historial se quedan."
+			"START_FRESH": "Devuelve la plata de cada sobre a {pool}. Sobres, objetivos, reglas e historial se quedan."
 		},
 		"haveLabel": "Plata que tenés ahora",
 		"catchUpNothing": "No cambia nada. Solo lo leés.",
@@ -257,7 +257,7 @@
 		"toast": {
 			"CATCH_UP": "Estás al día",
 			"SET_HAVE_NOW": "Registraste lo que tenés ahora",
-			"START_FRESH": "Empezaste de cero. La plata de cada sobre volvió a Sin planear aún"
+			"START_FRESH": "Empezaste de cero. La plata de cada sobre volvió a {pool}"
 		}
 	},
 	"close": {
@@ -293,7 +293,7 @@
 		"chargeTo": "Cargarlo a",
 		"everythingElse": "Todo lo demás",
 		"toast": "Le perdonaste {amount} a {name}",
-		"effect": "Se descuenta del saldo de {name}. No vuelve plata, así que Sin planear aún no cambia. No se le envía nada a {name}."
+		"effect": "Se descuenta del saldo de {name} y no vuelve plata. No se le envía nada a {name}."
 	},
 	"owed": {
 		"title": "Te deben",
@@ -349,7 +349,7 @@
 		},
 		"moneyIn": {
 			"term": "Entradas",
-			"meaning": "Sueldo, un cliente que paga, un reintegro. Llega a Sin planear aún."
+			"meaning": "Sueldo, un cliente que paga, un reintegro. Llega a {pool}."
 		},
 		"owed": {
 			"term": "Te deben",
@@ -381,7 +381,7 @@
 	},
 	"rules": {
 		"title": "Reglas de ingresos",
-		"none": "Todavía no hay reglas. La plata que llega queda Sin planear aún hasta que la asignes.",
+		"none": "Todavía no hay reglas. La plata que llega queda en {pool} hasta que la asignes.",
 		"done": "Listo",
 		"active": "La regla {name} está activa",
 		"paused": "En pausa",

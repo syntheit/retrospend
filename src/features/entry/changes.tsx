@@ -1,8 +1,10 @@
 "use client";
 
+import { FIGURE_NOT_PLANNED_YET } from "@retrospend/domain/envelope/verdict";
 import { useTranslations } from "next-intl";
 import { Money } from "~/components/money/money";
 import { ChangeValue, SheetChanges } from "~/components/ui/sheet-changes";
+import { usePoolNameIn } from "../budget/sheets/pool";
 import type { MoneyDTO } from "./shared-ui";
 
 export interface FigureChange {
@@ -42,8 +44,6 @@ const ORDER = [
 const HIDDEN = /^(netWorthChange\.|glance\.spent$)/;
 /** Your spending in the home currency, the one a spending line leads with. */
 const SPENT_HOME = "glance.spent";
-/** Budget figures read null on both sides when there is no envelope budget: not applicable, not unknown. */
-const BUDGET = /^budget\./;
 
 const rank = (id: string) => {
 	const i = ORDER.indexOf(id);
@@ -78,7 +78,9 @@ export function ChangesBlock({
 }) {
 	const t = useTranslations("entry.changes");
 	// Figure ids have dots, which message keys cannot.
+	const pool = usePoolNameIn(diff);
 	const name = (id: string) => {
+		if (id === FIGURE_NOT_PLANNED_YET) return pool;
 		const key = `figures.${id.replaceAll(".", "_")}`;
 		return t.has(key) ? t(key as "figures.spent") : id;
 	};
@@ -118,11 +120,7 @@ export function ChangesBlock({
 			].filter((id) => !HIDDEN.test(id) && !moved.has(id) && !hide.includes(id))
 		: [];
 	const unknown = diff
-		? diff.unavailable.filter(
-				(u) =>
-					!HIDDEN.test(u.id) &&
-					!(BUDGET.test(u.id) && u.before == null && u.after == null),
-			)
+		? diff.unavailable.filter((u) => !HIDDEN.test(u.id))
 		: [];
 	return (
 		<SheetChanges

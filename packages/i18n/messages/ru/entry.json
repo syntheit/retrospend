@@ -147,7 +147,6 @@
 			"accounts_balance": "Баланс счёта",
 			"accounts": "Ваши счета",
 			"notTracked": "Без учёта",
-			"budget_notPlannedYet": "Ещё не запланировано",
 			"budget_leftToSpend": "Можно потратить",
 			"budget_heldForOthers": "Удерживается для других",
 			"project_total": "Итого по проекту",
@@ -166,7 +165,6 @@
 			"accounts_balance": "баланс счёта",
 			"accounts": "ваши счета",
 			"notTracked": "без учёта",
-			"budget_notPlannedYet": "Ещё не запланировано",
 			"budget_leftToSpend": "доступно к тратам",
 			"budget_heldForOthers": "удерживаемое для других",
 			"project_total": "итог по проекту",
@@ -195,13 +193,12 @@
 		"note": "Заметка",
 		"notePlaceholder": "Номер счёта, за что это",
 		"afterSaving": "После сохранения",
-		"keepNotPlanned": "Оставить как Ещё не запланировано",
 		"usePlan": "Использовать мой план",
 		"planTitle": "Затем ваш план распределит",
 		"planNone": "Ничего: все конверты уже наполнены.",
-		"planStays": "Ещё не запланировано останется",
+		"planStays": "{pool} останется",
 		"planNoBudget": "Для плана нужен бюджет по конвертам. Деньги останутся как Ещё не запланировано.",
-		"planOtherCurrency": "Ваш план распределяет в {currency}. Этот доход останется как Ещё не запланировано.",
+		"planOtherCurrency": "Ваш план распределяет в {currency}. Этот доход останется в «{pool}».",
 		"save": "Добавить доход",
 		"error": {
 			"amount": "Введите сумму больше нуля",
@@ -209,7 +206,7 @@
 			"source": "Кто вам заплатил?"
 		},
 		"toast": {
-			"added": "Добавлено {amount}. Ещё не запланировано",
+			"added": "Добавлено {amount}. {pool}",
 			"addedInto": "Добавлено {amount} на {account}",
 			"kept": "Добавлено {amount} на {account}. Остаётся в Капитале",
 			"planned": "Добавлено {amount}. {count, plural, one {Наполнен # конверт} few {Наполнены # конверта} many {Наполнено # конвертов} other {Наполнено # конверта}}"
@@ -230,8 +227,7 @@
 			"into": "На счёт {account}",
 			"noAccount": "Без счёта",
 			"plan": "По вашему плану"
-		},
-		"notPlanned": "Ещё не запланировано"
+		}
 	},
 	"transfer": {
 		"titleTransfer": "Перевод",
