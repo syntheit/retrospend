@@ -186,6 +186,7 @@ function guarded(start: Record<string, unknown>, isOld = false) {
 		stored: "250.00",
 		/** A write is stored, and its answer is lost. */
 		isDeaf: false,
+		loss: new TypeError("Network request failed") as Error,
 		/** Nothing can be read. */
 		isOffline: false,
 	};
@@ -264,7 +265,7 @@ function guarded(start: Record<string, unknown>, isOld = false) {
 				};
 				const answer = { result: {}, undo: `undo-${written.length}` };
 				answers.set(context.idempotencyKey, answer);
-				if (state.isDeaf) throw new TypeError("Network request failed");
+				if (state.isDeaf) throw state.loss;
 				return answer;
 			},
 		},
@@ -425,6 +426,39 @@ describe("a save nobody can tell of", () => {
 		expect(other.written).toHaveLength(1);
 		expect(onClose).toHaveBeenCalledTimes(1);
 		expect(messages()).toEqual([expect.objectContaining({ undo: undefined })]);
+	});
+
+	it("a gateway's 502 says nothing either, and neither does a replay turned away as busy", async () => {
+		const other = guarded(current);
+		const onClose = jest.fn();
+		const tree = await open(cached, onClose);
+		await edit(tree);
+		Object.assign(other.state, {
+			isDeaf: true,
+			isOffline: true,
+			loss: Object.assign(new Error("Bad Gateway"), { status: 502 }),
+		});
+		await save(tree);
+		expect(said(tree)).toContain(UNSURE);
+		const { accounts } = session.api as { accounts: { update: unknown } };
+		const store = accounts.update;
+		accounts.update = async () => {
+			throw Object.assign(new Error("busy"), {
+				status: 503,
+				code: "busy",
+				data: { status: 503, code: "busy" },
+			});
+		};
+		await save(tree);
+		expect(said(tree)).toContain(UNSURE);
+		expect(said(tree)).not.toContain("busy");
+		// The very same one once more: its answer, with the Undo.
+		accounts.update = store;
+		other.state.isDeaf = false;
+		await save(tree);
+		expect(other.written).toHaveLength(1);
+		expect(onClose).toHaveBeenCalledTimes(1);
+		expect(messages().at(-1)?.undo).toBeDefined();
 	});
 
 	it("nothing else is sent until the account was read, and what was typed since is still open", async () => {

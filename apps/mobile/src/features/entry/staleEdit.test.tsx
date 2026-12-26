@@ -478,12 +478,15 @@ describe("a save nobody can tell of", () => {
 		type(tree, "Title", "Team lunch");
 		await settle();
 		await lose(tree, other, { isOffline: true });
-		other.state.loses = { error: problem(503, "busy"), isStored: false };
+		const asked = other.previewed().length;
 		jest
 			.spyOn(world.api?.expenses as never, "update" as never)
 			.mockRejectedValueOnce(problem(503, "busy") as never);
 		await save(tree);
 		expect(words(tree)).toContain(UNSURE);
+		// No word that it failed, and no dry run the save itself would refuse.
+		expect(toasts()).toEqual([]);
+		expect(other.previewed()).toHaveLength(asked);
 		act(() => tree.unmount());
 	});
 
