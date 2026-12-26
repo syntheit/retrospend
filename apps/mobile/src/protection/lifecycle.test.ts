@@ -494,7 +494,12 @@ describe("a protected phone with no connection", () => {
 			nextCursor: null,
 		},
 		"/profile": { name: "Ana" },
+		"/people/shadow/bob": { person: PERSON, rows: [] },
+		"/projects/trip": { id: "trip", expenses: [] },
+		"/shared-expenses/dinner": { id: "dinner" },
 	};
+	/** Home shows the entries of this month. */
+	const today = new Date().toISOString().slice(0, 10);
 	const me = { homeCurrency: "ARS", defaultCurrency: "ARS" };
 	/** As the screens have it for a protected account. */
 	const NO_CACHE = {
@@ -553,7 +558,7 @@ describe("a protected phone with no connection", () => {
 			title: "Secret tea",
 			amount: "1",
 			currency: "ARS",
-			date: "2026-10-06",
+			date: today,
 		});
 		const { id } = added.expense;
 		const { updatedAt } = await app.api.expenses.get({ id });
@@ -562,7 +567,7 @@ describe("a protected phone with no connection", () => {
 			title: "Secret coffee",
 			amount: "2",
 			currency: "ARS",
-			date: "2026-10-06",
+			date: today,
 			expectedUpdatedAt: updatedAt,
 		});
 		const shown = await home();
@@ -570,8 +575,8 @@ describe("a protected phone with no connection", () => {
 		// Its own rows are of now; the line says of when the rest is.
 		expect(shown.data.recent.items.map((e) => e.title)).toEqual([
 			"Secret coffee",
-			"Secret lunch",
 		]);
+		expect(await titles(app)).toEqual(["Secret coffee", "Secret lunch"]);
 		expect(Date.parse(String(shown.staleSince))).toBeLessThan(Date.now());
 		expect(server.bytes).not.toContain("Secret");
 	});
@@ -599,7 +604,6 @@ describe("a protected phone with no connection", () => {
 		const app = await online();
 		const { readWith } = require("@/features/read/reader") as typeof ReadReader;
 		const { api } = app;
-		const today = "2026-10-06";
 		// The calls of each screen's source file.
 		const own: Record<string, () => Promise<unknown>> = {
 			activity: () => api.expenses.list({}),
