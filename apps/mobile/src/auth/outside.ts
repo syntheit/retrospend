@@ -1,8 +1,9 @@
 // What the app gave the system to keep, outside every account's own files: the
-// reminders it scheduled, which fire without the app, and what was shared into
-// it and not taken in yet. Neither is bound to an account's key, so an account
+// reminders it scheduled, which fire without the app, what was shared into it
+// and not taken in yet, and what iOS kept of its requests. None is bound to an account's key, so an account
 // that leaves the phone, or gives way to another one, takes them with it here.
 import { deviceStore } from "@/data/sqlite-store";
+import { emptyUrlCache } from "@/lib/url-cache";
 import { apns } from "@/push/apns";
 import { RetrospendSurfaces } from "../../modules/surfaces";
 
@@ -19,8 +20,9 @@ export function dropShared(): void {
 /** Whose they are: the account that was signed in last, kept when the server ends its session. Gone once it left the phone. */
 const OWNER = "outside.owner";
 
-/** Both, at once, as their account leaves. What is shared after that, while nobody is signed in, is for whoever signs in next. */
+/** All of it, at once, as its account leaves. What is shared after that, while nobody is signed in, is for whoever signs in next. */
 export async function clearOutside(): Promise<void> {
+	await emptyUrlCache();
 	try {
 		dropShared();
 	} finally {
