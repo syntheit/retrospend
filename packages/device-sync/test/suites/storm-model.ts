@@ -150,6 +150,15 @@ export function createWatch(w: World, lineage: Lineage) {
 	const owing = new Map<Phone, Map<string, Lost>>();
 	/** Contents the person let go of, or wants back, whoever asked them. */
 	const decided = new Set<string>();
+	/**
+	 * Rows, by id, that the person wanted back after they were deleted: kept on a
+	 * phone that never heard of the deletion, or by an undo of it. With those that
+	 * are part of them.
+	 */
+	const wanted = new Set<unknown>();
+	const isWanted = (row: Row | null) =>
+		!!row &&
+		[row.id, row.expenseId, row.transferId].some((id) => wanted.has(id));
 	const nameOf = ({ id, had }: Lost) => `${id}:${contentOf(had)}`;
 	const owedBy = (phone: Phone) => {
 		const known = owing.get(phone) ?? new Map<string, Lost>();
@@ -184,9 +193,14 @@ export function createWatch(w: World, lineage: Lineage) {
 			for (const [id, { p: payload }] of held)
 				if (payload && !payload.givenUp && id !== headId(p, w.keys))
 					if (!MADE_AGAIN.includes(payload.table)) now.set(id, payload);
-			for (const [id, had] of seen.get(phone) ?? [])
-				if (!lineage.covers(id, had, now.get(id)))
+			for (const [id, had] of seen.get(phone) ?? []) {
+				const has = now.get(id);
+				// Somebody deleted it again since.
+				if (rowOf(had) && has?.deleted) wanted.delete(rowOf(had)?.id);
+				const isBackAsAsked = !rowOf(had) && isWanted(rowOf(has));
+				if (!isBackAsAsked && !lineage.covers(id, had, has))
 					owed.set(nameOf({ id, had }), { id, had });
+			}
 			seen.set(phone, now);
 			const listed = await asidesOf(phone);
 			for (const [name, lost] of owed) {
@@ -200,8 +214,12 @@ export function createWatch(w: World, lineage: Lineage) {
 			}
 			return null;
 		},
+		/** The person took the deletion of this row back. */
+		wantsBack: (rowId: string) => void wanted.add(rowId),
 		/** The person kept or dropped these rows. */
-		decide(phone: Phone, rows: Rows): void {
+		decide(phone: Phone, rows: Rows, isKept: boolean): void {
+			for (const { rowId, change } of rows)
+				if (isKept && change === "added") wanted.add(rowId);
 			const owed = owedBy(phone);
 			for (const [name, { id }] of owed)
 				if (rows.some((r) => r.record === id)) owed.delete(name);
@@ -216,6 +234,7 @@ export function createWatch(w: World, lineage: Lineage) {
 				const had = (
 					mine ? { table, row: mine } : { table, id: rowId, deleted: true }
 				) as Payload;
+				wanted.delete(rowId);
 				owedBy(phone).set(nameOf({ id, had }), { id, had });
 				decided.delete(nameOf({ id, had }));
 			}

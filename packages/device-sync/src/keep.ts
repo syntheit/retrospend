@@ -29,6 +29,7 @@ import {
 	type Aside,
 	columnsApart,
 	legAccount,
+	MADE_AGAIN,
 	moneyOf,
 	movingLeg,
 	namedBy,
@@ -95,7 +96,7 @@ export function keepInputOf(
 		if (Array.isArray(rows) && Array.isArray(parents))
 			return { rows, parents, isUndo: true };
 	} catch {
-		// Refused below.
+		// No Keep gave it, and the runner refuses such an undo before it gets here.
 	}
 	return { rows: [], parents: [] };
 }
@@ -252,6 +253,11 @@ export async function keepRows(
 		try {
 			const input = { rows: left, parents, ...(isUndo && { isUndo }) };
 			const kept = await keepOnce(db, input, at, checks);
+			const isExact = isUndo || left.some(isBudgetGoing);
+			if (isExact && kept.outcome.ok && takesMore(db.changesSince(tx), left)) {
+				tx.rollback();
+				return refused("changed_since");
+			}
 			tx.commit();
 			return kept;
 		} catch (error) {
@@ -270,6 +276,37 @@ export async function keepRows(
 		}
 	}
 }
+
+/**
+ * Whether the database deleted rows along that the choice does not name. Not
+ * the rows the app makes by itself, which it makes again. Asked of what may take
+ * nothing else out:
+ *
+ * - the undo of a Keep: a budget comes back alone when only its own record was
+ *   lost, and taken out again it would take every envelope with it.
+ * - a kept deletion of a budget: an envelope somebody added since goes with it,
+ *   and its money. The app itself deletes no budget that is in use.
+ *
+ * Any other kept deletion takes along what the app's own delete does: a category
+ * its links, an expense its parts.
+ */
+function takesMore(
+	changes: readonly RowChange[],
+	rows: readonly SetAsideRow[],
+): boolean {
+	const named = new Set(rows.map((r) => `${r.table}:${r.rowId}`));
+	return changes.some(
+		({ table, before, after }) =>
+			before !== null &&
+			!after &&
+			isRecordModel(table) &&
+			!MADE_AGAIN.includes(table) &&
+			!named.has(`${table}:${rowIdOf(table, before as WireRow)}`),
+	);
+}
+
+const isBudgetGoing = ({ table, change }: SetAsideRow) =>
+	table === "BudgetBook" && change === "removed";
 
 async function keepOnce(
 	db: DeviceDb,
@@ -291,7 +328,6 @@ async function keepOnce(
 	const having = (change: SetAsideRow["change"]) =>
 		sorted.filter((r) => r.change === change && !recorded.includes(r));
 	try {
-		if (rows.length === 0) throw new CannotKeep("undo_not_valid");
 		// Money moved in with no income behind it counted units on the account
 		// itself, and its row does not say how many.
 		const isBlind = ({ table, mine, was }: SetAsideRow) => {
