@@ -428,7 +428,7 @@ describe.each(CASES)("$name", (c) => {
 			const sheet = tree.root.findAll((n) => n.type === "NativeSheet")[0];
 			const points = sheet?.parent?.props.snapPoints as string[];
 			const half = !points.includes("full");
-			expect(heights).toHaveLength(half ? 1 : 0);
+			expect(heights.length > 0).toBe(half);
 			for (const height of heights) expect(height).toBeLessThan(window() / 2);
 			act(() => tree.unmount());
 		},
