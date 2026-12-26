@@ -8,6 +8,7 @@ import android.content.Context
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Choreographer
@@ -161,7 +162,7 @@ class RetrospendAppCoverModule : Module() {
   /** Paints the windows that have none yet, and forgets the ones that closed. */
   private fun paintNew() {
     veils.removeAll { !it.window.isAttachedToWindow }
-    val fresh = windows().filter { window -> window.isAttachedToWindow && veils.none { it.window === window } }
+    val fresh = ourWindows().filter { window -> window.isAttachedToWindow && veils.none { it.window === window } }
     if (fresh.isEmpty()) return
     veils += fresh.map { Veil(it, veilColor) }
     appContext.currentActivity?.let { markSheets(it, true) }
@@ -191,7 +192,7 @@ class RetrospendAppCoverModule : Module() {
     val host = appContext.currentActivity
     // Beside another app in a split screen ours is seen without the focus.
     val isHeld = host != null && isInFront &&
-      (host.isInMultiWindowMode || windows().any { it.hasWindowFocus() })
+      (host.isInMultiWindowMode || ourWindows().any { it.hasWindowFocus() })
     if (!isHeld) {
       focusSince = 0L
       hasLeft = true
@@ -255,7 +256,7 @@ class RetrospendAppCoverModule : Module() {
 
   private fun markSheets(host: Activity, wanted: Boolean) {
     val flag = WindowManager.LayoutParams.FLAG_SECURE
-    for (view in windows()) {
+    for (view in ourWindows()) {
       if (view === host.window.decorView) continue
       val params = view.layoutParams as? WindowManager.LayoutParams ?: continue
       if ((params.flags and flag != 0) == wanted) continue
@@ -271,7 +272,7 @@ class RetrospendAppCoverModule : Module() {
   /** The field may be in a sheet, which is a window of its own. */
   private fun quietKeyboard() {
     val flag = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-    for (window in windows()) {
+    for (window in ourWindows()) {
       val field = window.findFocus() as? EditText ?: continue
       if (field.imeOptions and flag != 0) continue
       field.imeOptions = field.imeOptions or flag
@@ -281,7 +282,29 @@ class RetrospendAppCoverModule : Module() {
     }
   }
 
-  /** Every window of the app. Before Android 10 the list has no public name; it was never closed off there. */
+  /** What the windows of our activity have in common. It keeps it when it is made anew by a rotation. */
+  private var ourToken: IBinder? = null
+
+  /**
+   * The windows of our activity: its own, its sheets, and what is open over one of
+   * those. Another activity may run in this process, as the one that crops a
+   * picture: its window is on top because it was asked for, and has another token.
+   */
+  private fun ourWindows(): List<View> {
+    val main = appContext.currentActivity?.window?.decorView
+    main?.let(::tokenOf)?.let { ourToken = it }
+    val token = ourToken ?: return listOfNotNull(main)
+    val all = windows()
+    val own = all.filter { tokenOf(it) == token }
+    // A menu names the window it hangs on.
+    val held = own.mapNotNull { it.windowToken }
+    return own + all.filter { tokenOf(it) in held }
+  }
+
+  private fun tokenOf(window: View): IBinder? =
+    (window.layoutParams as? WindowManager.LayoutParams)?.token
+
+  /** Every window of the process. Before Android 10 the list has no public name; it was never closed off there. */
   @SuppressLint("PrivateApi", "DiscouragedPrivateApi")
   private fun windows(): List<View> {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return WindowInspector.getGlobalWindowViews()
