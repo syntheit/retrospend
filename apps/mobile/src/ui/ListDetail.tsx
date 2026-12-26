@@ -1,5 +1,6 @@
+import { Stack } from "expo-router";
 import { createContext, type ReactNode, type Ref, useContext } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { SearchBarCommands } from "react-native-screens";
 import { useLayoutClass } from "@/layout/useLayoutClass";
@@ -9,6 +10,14 @@ import { HAIRLINE } from "./metrics";
 import { PaneSearch } from "./PaneBar";
 
 const LIST_WIDTH = 360;
+
+/** A list's search, as a pane draws it in place of the native search bar. */
+interface PaneSearchState {
+	value: string;
+	onChange: (text: string) => void;
+	placeholder: string;
+	ref?: Ref<SearchBarCommands | null>;
+}
 
 /**
  * True inside a list-detail pair: its row already cleared the sides (the iPad
@@ -23,9 +32,10 @@ export function useSidesCleared(): boolean {
 }
 
 /**
- * True inside the list pane's bar of a list-detail pair. Only there does a top
- * bar draw its own PaneBar and hide the native one; a tab screen that is not
- * a pair (Home, Budget) keeps the native large title on a wide window too.
+ * True inside the list pane's bar of a list-detail pair, and inside the bar of
+ * a TabPage under the iPad's tab bar. Only there does a top bar draw its own
+ * PaneBar and hide the native one; a tab screen that is not a pair (Home,
+ * Budget, Wealth) keeps the native large title on a wide window too.
  */
 const InPair = createContext(false);
 
@@ -52,12 +62,7 @@ export function ListDetail({
 	detail,
 }: {
 	bar?: ReactNode;
-	search?: {
-		value: string;
-		onChange: (text: string) => void;
-		placeholder: string;
-		ref?: Ref<SearchBarCommands | null>;
-	};
+	search?: PaneSearchState;
 	list: ReactNode;
 	/** What the detail pane shows; the screen's empty state when nothing is picked. */
 	detail: ReactNode;
@@ -106,6 +111,54 @@ export function ListDetail({
 				<View style={{ flex: 1 }}>{detail}</View>
 			</SidesCleared.Provider>
 		</SafeAreaView>
+	);
+}
+
+/**
+ * A tab's page that is not a pair (Home, Budget, Wealth) with its top bar. On
+ * iPad at medium width (portrait) the bar is a row under the floating tab bar,
+ * the way the pairs draw theirs, with `search` as a field in it; everywhere
+ * else it is the native or the collapsing bar.
+ *
+ * The page comes first in the tree (see ListDetail), so the row is put above
+ * it by the reversed column. The tree is the same in both orientations: a turn
+ * keeps the page's scroll and state.
+ */
+export function TabPage({
+	bar,
+	search,
+	children,
+}: {
+	bar: ReactNode;
+	search?: PaneSearchState;
+	children: ReactNode;
+}) {
+	const { barBelow } = useLayoutClass();
+	if (!(Platform.OS === "ios" && Platform.isPad)) {
+		return (
+			<>
+				{children}
+				{bar}
+			</>
+		);
+	}
+	return (
+		<View style={{ flex: 1, flexDirection: "column-reverse" }}>
+			<View style={{ flex: 1, minHeight: 0 }}>{children}</View>
+			<SafeAreaView edges={barBelow ? ["top", "left", "right"] : []}>
+				{/* An option once set stays, so the native bar is asked for again. */}
+				<Stack.Screen options={{ headerShown: !barBelow }} />
+				<InPair.Provider value={barBelow}>{bar}</InPair.Provider>
+				{barBelow && search ? (
+					<PaneSearch
+						onChange={search.onChange}
+						placeholder={search.placeholder}
+						searchRef={search.ref}
+						value={search.value}
+					/>
+				) : null}
+			</SafeAreaView>
+		</View>
 	);
 }
 

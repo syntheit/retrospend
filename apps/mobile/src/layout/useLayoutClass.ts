@@ -26,6 +26,12 @@ export interface LayoutClass {
 	listDetail: boolean;
 	/** Home in two columns, Budget with an envelope inspector. */
 	columns: boolean;
+	/**
+	 * iPad at medium width: the floating tab bar lies over the middle of the
+	 * navigation bar and leaves no room beside it for a page's buttons, so the
+	 * page draws its title and buttons in a row under it (ui/ListDetail).
+	 */
+	barBelow: boolean;
 }
 
 export interface Device {
@@ -57,6 +63,7 @@ export function layoutFor(
 			navigation: "bar",
 			listDetail: false,
 			columns: false,
+			barBelow: false,
 		};
 	}
 	const widthClass = widthClassFor(width);
@@ -76,6 +83,7 @@ export function layoutFor(
 		navigation,
 		listDetail: tablet,
 		columns: widthClass === "expanded",
+		barBelow: device.os === "ios" && widthClass === "medium",
 	};
 }
 

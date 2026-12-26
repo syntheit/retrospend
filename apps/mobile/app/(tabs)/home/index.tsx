@@ -26,6 +26,7 @@ import { useShowConverter } from "@/lib/converter-pref";
 import { useTheme } from "@/theme";
 import { EmptyState } from "@/ui/EmptyState";
 import { ListGroup, SectionHeader, StaleNote } from "@/ui/List";
+import { TabPage } from "@/ui/ListDetail";
 import { Screen } from "@/ui/Screen";
 import { Text } from "@/ui/Text";
 
@@ -74,107 +75,113 @@ export default function HomeScreen() {
 		}
 	}, [reload]);
 
+	const bar = (
+		<AccountTopBar
+			actions={[
+				{
+					id: "search",
+					icon: "Search",
+					label: ts("search"),
+					onPress: () => router.push("/home/search"),
+				},
+				...(showConverter
+					? [
+							{
+								id: "converter",
+								icon: "DollarSign" as const,
+								label: tb("converter"),
+								onPress: () => setConverter(true),
+							},
+						]
+					: []),
+				{
+					id: "notifications",
+					icon: "Bell",
+					label:
+						unread > 0
+							? tb("notificationsUnread", { count: unread })
+							: tb("notifications"),
+					badge: unread,
+					onPress: () => router.push("/home/inbox"),
+				},
+			]}
+			title={t("title")}
+		/>
+	);
 	return (
 		<>
-			<Screen flush onRefresh={refresh} refreshing={refreshing}>
-				{state.status === "ready" ? (
-					<View
-						style={{
-							flexDirection: columns ? "row" : "column",
-							gap: columns ? space[6] : 0,
-						}}
-					>
-						{/* Expanded tablets: hero and glance on the left, Needs you and Recent on the right. */}
-						<View style={{ flex: 1, minWidth: 0 }}>
-							<Text
-								style={{ paddingHorizontal: space[4], paddingBottom: space[3] }}
-								tone="fg2"
-							>
-								{dates.weekday(state.data.glance.today)}
-							</Text>
-							<StaleNote since={state.staleSince} />
-							{/* Above the figures it warns about. */}
-							<PartialNote />
-							<Glance
-								approx={state.data.approx}
-								glance={state.data.glance}
-								owers={state.data.owers}
-							/>
-							<SyncIssues noted={false} padded />
+			<TabPage bar={bar}>
+				<Screen flush onRefresh={refresh} refreshing={refreshing}>
+					{state.status === "ready" ? (
+						<View
+							style={{
+								flexDirection: columns ? "row" : "column",
+								gap: columns ? space[6] : 0,
+							}}
+						>
+							{/* Expanded tablets: hero and glance on the left, Needs you and Recent on the right. */}
+							<View style={{ flex: 1, minWidth: 0 }}>
+								<Text
+									style={{
+										paddingHorizontal: space[4],
+										paddingBottom: space[3],
+									}}
+									tone="fg2"
+								>
+									{dates.weekday(state.data.glance.today)}
+								</Text>
+								<StaleNote since={state.staleSince} />
+								{/* Above the figures it warns about. */}
+								<PartialNote />
+								<Glance
+									approx={state.data.approx}
+									glance={state.data.glance}
+									owers={state.data.owers}
+								/>
+								<SyncIssues noted={false} padded />
+							</View>
+							<View style={{ flex: 1, minWidth: 0 }}>
+								<NeedsYou list={state.data.needs} />
+								<SectionHeader
+									actionLabel={t("recent.seeAll")}
+									onAction={() => router.navigate("/activity")}
+									title={t("recent.title")}
+								/>
+								{recent.length === 0 ? (
+									<EmptyState title={t("recent.empty")} />
+								) : (
+									<ListGroup>
+										{recent.map((item) => (
+											<ActivityRow
+												item={item}
+												key={item.id}
+												onOpen={(row) =>
+													router.push(
+														entryHref(row.id, true, JSON.stringify(row)),
+													)
+												}
+												ops={rowOps}
+											/>
+										))}
+									</ListGroup>
+								)}
+							</View>
 						</View>
-						<View style={{ flex: 1, minWidth: 0 }}>
-							<NeedsYou list={state.data.needs} />
-							<SectionHeader
-								actionLabel={t("recent.seeAll")}
-								onAction={() => router.navigate("/activity")}
-								title={t("recent.title")}
+					) : state.status === "error" ? (
+						<>
+							<SyncIssues padded />
+							<EmptyState
+								actionLabel={tc("retry")}
+								detail={t("errorDetail")}
+								onAction={() => void refresh()}
+								title={t("error")}
 							/>
-							{recent.length === 0 ? (
-								<EmptyState title={t("recent.empty")} />
-							) : (
-								<ListGroup>
-									{recent.map((item) => (
-										<ActivityRow
-											item={item}
-											key={item.id}
-											onOpen={(row) =>
-												router.push(
-													entryHref(row.id, true, JSON.stringify(row)),
-												)
-											}
-											ops={rowOps}
-										/>
-									))}
-								</ListGroup>
-							)}
-						</View>
-					</View>
-				) : state.status === "error" ? (
-					<>
-						<SyncIssues padded />
-						<EmptyState
-							actionLabel={tc("retry")}
-							detail={t("errorDetail")}
-							onAction={() => void refresh()}
-							title={t("error")}
-						/>
-					</>
-				) : (
-					<HomeSkeleton />
-				)}
-			</Screen>
-			{/* After the scroll view: see ListDetail. */}
-			<AccountTopBar
-				actions={[
-					{
-						id: "search",
-						icon: "Search",
-						label: ts("search"),
-						onPress: () => router.push("/home/search"),
-					},
-					...(showConverter
-						? [
-								{
-									id: "converter",
-									icon: "DollarSign" as const,
-									label: tb("converter"),
-									onPress: () => setConverter(true),
-								},
-							]
-						: []),
-					{
-						id: "notifications",
-						icon: "Bell",
-						label:
-							unread > 0
-								? tb("notificationsUnread", { count: unread })
-								: tb("notifications"),
-						badge: unread,
-						onPress: () => router.push("/home/inbox"),
-					},
-				]}
-				title={t("title")}
-			/>
+						</>
+					) : (
+						<HomeSkeleton />
+					)}
+				</Screen>
+			</TabPage>
 			{recurringSheet}
 			{showConverter ? (
 				<ConverterSheet

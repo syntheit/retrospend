@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useTranslations } from "use-intl";
@@ -20,6 +20,7 @@ import { useTheme } from "@/theme";
 import { EmptyState } from "@/ui/EmptyState";
 import { Glyph } from "@/ui/Glyph";
 import { ListGroup, SectionHeader, StaleNote } from "@/ui/List";
+import { TabPage } from "@/ui/ListDetail";
 import { Menu } from "@/ui/Menu";
 import { rowEnter, rowExit } from "@/ui/motion";
 import { Screen } from "@/ui/Screen";
@@ -317,7 +318,7 @@ export function WealthView() {
 	const t = useTranslations("mobile.wealth");
 	const tc = useTranslations("mobile.common");
 	const { api } = useSession();
-	const { widthClass } = useLayoutClass();
+	const { barBelow, widthClass } = useLayoutClass();
 	const { space } = useTheme();
 	const device = useDeviceReads();
 	const fetch = useMemo(
@@ -331,9 +332,13 @@ export function WealthView() {
 	const [why, setWhy] = useState(false);
 	const [query, setQuery] = useState("");
 	const headerSearch = useHeaderSearch({
+		enabled: !barBelow,
 		onChange: setQuery,
 		placeholder: t("search"),
 	});
+	// Each orientation of an iPad has its own search field: a turn starts over.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: runs on the turn
+	useEffect(() => setQuery(""), [barBelow]);
 	const [refreshing, setRefreshing] = useState(false);
 	const toast = useToast();
 	const [saved, setSaved] = useState<AccountOrder | null>(null);
@@ -378,20 +383,26 @@ export function WealthView() {
 			search={hasAccounts ? headerSearch.action : null}
 		/>
 	);
+	const search = hasAccounts
+		? {
+				value: query,
+				onChange: setQuery,
+				placeholder: t("search"),
+				ref: headerSearch.ref,
+			}
+		: undefined;
 	if (state.status === "loading")
 		return (
-			<>
-				{title}
+			<TabPage bar={title}>
 				<Screen flush>
 					<PartialNote />
 					<WealthSkeleton />
 				</Screen>
-			</>
+			</TabPage>
 		);
 	if (state.status === "error")
 		return (
-			<>
-				{title}
+			<TabPage bar={title}>
 				<Screen>
 					<PartialNote />
 					<EmptyState
@@ -401,7 +412,7 @@ export function WealthView() {
 						title={t("error")}
 					/>
 				</Screen>
-			</>
+			</TabPage>
 		);
 
 	const data = state.data;
@@ -417,16 +428,17 @@ export function WealthView() {
 	if (data.list.accounts.length === 0) {
 		return (
 			<>
-				{title}
-				<Screen onRefresh={refresh} refreshing={refreshing}>
-					<PartialNote />
-					<EmptyState
-						actionLabel={t("account.addTitle")}
-						detail={t("emptyDetail")}
-						onAction={() => setSheet({ kind: "add", account: null })}
-						title={t("empty")}
-					/>
-				</Screen>
+				<TabPage bar={title}>
+					<Screen onRefresh={refresh} refreshing={refreshing}>
+						<PartialNote />
+						<EmptyState
+							actionLabel={t("account.addTitle")}
+							detail={t("emptyDetail")}
+							onAction={() => setSheet({ kind: "add", account: null })}
+							title={t("empty")}
+						/>
+					</Screen>
+				</TabPage>
 				{sheets}
 			</>
 		);
@@ -456,7 +468,6 @@ export function WealthView() {
 	);
 	return (
 		<>
-			{title}
 			{headerSearch.view(
 				<Screen flush>
 					<AccountsList
@@ -468,22 +479,11 @@ export function WealthView() {
 					/>
 				</Screen>,
 			)}
-			<Screen flush onRefresh={refresh} refreshing={refreshing}>
-				{widthClass === "compact" ? (
-					<>
-						{hero}
-						<AccountsList
-							data={data}
-							onOrder={saveOrder}
-							onSheet={setSheet}
-							order={order}
-							query={query}
-						/>
-					</>
-				) : (
-					<View style={{ flexDirection: "row", gap: space[6] }}>
-						<View style={{ flex: 1 }}>{hero}</View>
-						<View style={{ flex: 1 }}>
+			<TabPage bar={title} search={search}>
+				<Screen flush onRefresh={refresh} refreshing={refreshing}>
+					{widthClass === "compact" ? (
+						<>
+							{hero}
 							<AccountsList
 								data={data}
 								onOrder={saveOrder}
@@ -491,10 +491,23 @@ export function WealthView() {
 								order={order}
 								query={query}
 							/>
+						</>
+					) : (
+						<View style={{ flexDirection: "row", gap: space[6] }}>
+							<View style={{ flex: 1 }}>{hero}</View>
+							<View style={{ flex: 1 }}>
+								<AccountsList
+									data={data}
+									onOrder={saveOrder}
+									onSheet={setSheet}
+									order={order}
+									query={query}
+								/>
+							</View>
 						</View>
-					</View>
-				)}
-			</Screen>
+					)}
+				</Screen>
+			</TabPage>
 			{change ? (
 				<NetWorthChangeSheet
 					change={change}
