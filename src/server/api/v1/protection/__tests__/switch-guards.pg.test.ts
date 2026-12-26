@@ -474,7 +474,7 @@ describe("pictures sent back", () => {
 		expect(decoded).not.toHaveBeenCalled();
 	});
 
-	it("are refused before they are kept when larger than an upload may be, and by their pixels before they are decoded", async () => {
+	it("are refused before they are kept when larger than an upload may be, or of too many pixels", async () => {
 		const s = await protectedSmall();
 		const shows = account(s.userId, { iconKind: "IMAGE" });
 		const large = pictureOf(shows, Buffer.alloc(5 * 1024 * 1024 + 1));
@@ -486,11 +486,12 @@ describe("pictures sent back", () => {
 			.png({ compressionLevel: 9 })
 			.toBuffer();
 		expect(bomb.length).toBeLessThan(1024 * 1024);
-		const rows = [...s.rows, shows, pictureOf(shows, bomb)];
-		await stage(s.phone, rows);
-		const off = await turnOff(s.phone, rows);
-		expect([off.status, await reasonOf(off)]).toEqual([400, "rows_invalid"]);
-		expect(decoded).toHaveBeenCalledTimes(1);
+		const refused = await stagePage(s.phone, [pictureOf(shows, bomb)]);
+		expect([refused.status, await reasonOf(refused)]).toEqual([
+			400,
+			"rows_invalid",
+		]);
+		expect(decoded).not.toHaveBeenCalled();
 	});
 
 	it("turning on deletes no picture of another account that a row names", async () => {

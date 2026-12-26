@@ -1,4 +1,5 @@
 /** A small protected account, and rows a phone could send back with it. */
+import { randomUUID } from "node:crypto";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { addKeys } from "~/server/services/protection/switch-test-support";
 import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
@@ -68,3 +69,31 @@ export const ENVELOPE = {
 	createdAt: "2026-01-01T00:00:00.000Z",
 	updatedAt: "2026-01-01T00:00:00.000Z",
 };
+
+/** An account with nothing set, in wire form. */
+export const account = (userId: string, row: object) => ({
+	table: "AssetAccount",
+	row: {
+		id: randomUUID(),
+		userId,
+		name: "Cash",
+		type: "CASH",
+		currency: "ARS",
+		balance: "1",
+		exchangeRate: null,
+		exchangeRateType: null,
+		isLiquid: false,
+		interestRate: null,
+		minimumPayment: null,
+		dueDate: null,
+		inBudget: null,
+		countedUnits: "0",
+		closedAt: null,
+		iconKind: null,
+		iconValue: null,
+		version: 0,
+		createdAt: "2026-01-01T00:00:00.000Z",
+		updatedAt: "2026-01-01T00:00:00.000Z",
+		...row,
+	},
+});

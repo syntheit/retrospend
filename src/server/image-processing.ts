@@ -83,6 +83,21 @@ export async function processProjectImage(input: Buffer): Promise<Buffer> {
 	);
 }
 
+/** Whether a picture has at most `maxPixels`, asked of its header alone. One whose header can not be read does not. */
+export async function pictureFits(
+	input: Buffer,
+	maxPixels: number,
+): Promise<boolean> {
+	// First, so only the formats the app takes are ever parsed.
+	if (!validateImageBytes(input).valid) return false;
+	try {
+		const { width, height } = await sharp(input).metadata();
+		return width * height <= maxPixels;
+	} catch {
+		return false;
+	}
+}
+
 /**
  * An account's icon: the whole picture fits in a square (a logo is never
  * cropped) and keeps its transparent corners.

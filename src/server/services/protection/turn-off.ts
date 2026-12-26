@@ -34,7 +34,7 @@ import { restoredNameIndexes } from "../category-name-index.service";
 import { endSessions } from "../protection-keys/password-writes";
 import { COMMIT_TIMEOUT_MS, lockUser, lockVault, runCommit } from "./commit";
 import { digestOf } from "./digest";
-import { ProtectionSwitchError } from "./errors";
+import { ProtectionSwitchError, TurnOffRunningError } from "./errors";
 import { insertBatches } from "./insert-batches";
 import { restoreLinks } from "./links";
 import { requireOwnRows } from "./own-rows";
@@ -303,19 +303,41 @@ const oneAtATime = createLimiter(1, {
 	error: () => new TransactionTimeoutError(),
 });
 
+/** The accounts with a turn-off running or waiting: each has one place in the line. */
+const inLine = new Set<string>();
+
+function requireNotInLine(userId: string): void {
+	if (inLine.has(userId)) throw new TurnOffRunningError();
+}
+
+/** The account's place in the line, taken only for a caller who proved the sign-in secret. */
+async function inOwnTurn<T>(userId: string, run: () => Promise<T>): Promise<T> {
+	// Again: another may have taken it while this one's secret was checked.
+	requireNotInLine(userId);
+	inLine.add(userId);
+	try {
+		return await oneAtATime(run);
+	} finally {
+		inLine.delete(userId);
+	}
+}
+
 export async function turnProtectionOff(input: {
 	userId: string;
 	sessionId: string;
 	body: TurnProtectionOff;
 }): Promise<{ signedOut: number }> {
 	const { userId, sessionId, body } = input;
+	// Before the proof: a phone asking again must cost no password try and none
+	// of its commits.
+	requireNotInLine(userId);
 	let uploaded: Uploaded | undefined;
 	try {
 		return await runCommit({
 			userId,
 			proof: { authKey: body.authKey, sessionId },
 			from: "ON",
-			inTurn: oneAtATime,
+			inTurn: (run) => inOwnTurn(userId, run),
 			prepare: async () => {
 				const ready = await prepare(userId, body);
 				uploaded = ready.pictures;

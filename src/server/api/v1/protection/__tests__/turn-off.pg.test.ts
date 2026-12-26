@@ -57,7 +57,7 @@ import {
 	turnOff,
 	upload,
 } from "./switch-phone";
-import { ENVELOPE, protectedSmall } from "./switch-small";
+import { account, ENVELOPE, protectedSmall } from "./switch-small";
 
 endsWithProtectionOff();
 
@@ -428,33 +428,6 @@ describe("what the phone did while protection was on", () => {
 });
 
 describe("what a hostile phone sends back", () => {
-	const account = (userId: string, row: object) => ({
-		table: "AssetAccount",
-		row: {
-			id: randomUUID(),
-			userId,
-			name: "Cash",
-			type: "CASH",
-			currency: "ARS",
-			balance: "1",
-			exchangeRate: null,
-			exchangeRateType: null,
-			isLiquid: false,
-			interestRate: null,
-			minimumPayment: null,
-			dueDate: null,
-			inBudget: null,
-			countedUnits: "0",
-			closedAt: null,
-			iconKind: null,
-			iconValue: null,
-			version: 0,
-			createdAt: "2026-01-01T00:00:00.000Z",
-			updatedAt: "2026-01-01T00:00:00.000Z",
-			...row,
-		},
-	});
-
 	const image = async () => (await picture()).toString("base64");
 
 	it("gets no picture stored for a turn-off that fails, or for an account id that would leave the folder", async () => {
@@ -496,7 +469,8 @@ describe("what a hostile phone sends back", () => {
 					table: "AccountPicture",
 					row: {
 						accountId: good.row.id,
-						image: Buffer.from("no image").toString("base64"),
+						// A good header and half a picture: it may wait, and fails to decode.
+						image: (await picture()).subarray(0, -30).toString("base64"),
 					},
 				},
 			],

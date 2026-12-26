@@ -7,7 +7,7 @@
  */
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { db } from "~/server/db";
-import { processAccountIcon } from "~/server/image-processing";
+import { pictureFits, processAccountIcon } from "~/server/image-processing";
 import { uploadFile } from "~/server/storage";
 import type { Prisma } from "~prisma";
 import { newPicturePath, readPicture } from "../accounts/picture";
@@ -26,11 +26,24 @@ type Row = Record<string, unknown>;
 const COMMIT_WAIT_MS = 60 * 60 * 1000;
 
 /**
- * Most pixels of a picture sent back (one of 7,000 by 7,000). What the server
- * exported is 256 by 256; this leaves room for one a phone took meanwhile, and
- * none for a small file that decodes into gigabytes.
+ * What one turn-off may bring back, so that one account's pictures do not hold
+ * the turn of everybody else's (turn-off.ts). Every picture the server stored,
+ * and so every one it exported, is 256 by 256 (`processAccountIcon`).
  */
-const MAX_PIXELS = 50_000_000;
+export const MAX_PICTURES = 300;
+export const MAX_PICTURE_PIXELS = 2048 * 2048;
+
+/** Refuses (`rows_invalid`) a picture too large to decode, from its header. Asked of every picture before it may wait. */
+export async function requirePicturesFit(
+	records: Iterable<WireRecord>,
+): Promise<void> {
+	for (const { table, row } of records) {
+		if (table !== "AccountPicture") continue;
+		const image = Buffer.from(String(row.image), "base64");
+		if (!(await pictureFits(image, MAX_PICTURE_PIXELS)))
+			throw new ProtectionSwitchError("rows_invalid");
+	}
+}
 
 /** The pictures of the person's accounts, in account order. */
 export async function readPictures(
@@ -108,7 +121,7 @@ export async function uploadPictures(
 				store: "upload",
 				path: newPicturePath(accountId),
 				bytes: await processAccountIcon(Buffer.from(image, "base64"), {
-					maxPixels: MAX_PIXELS,
+					maxPixels: MAX_PICTURE_PIXELS,
 				}),
 				accountId,
 			});
