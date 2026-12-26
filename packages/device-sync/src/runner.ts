@@ -327,7 +327,7 @@ export function createRunner(
 		const changes = done.ok ? db.changesSince(tx) : [];
 		const outcome: Outcome =
 			done.ok && isKeep(action.route)
-				? { ok: true, value: { undo: undoOf(changes) } }
+				? { ok: true, value: { undo: undoOf(action.key, changes) } }
 				: done;
 		tx.commit();
 		if (!outcome.ok && told && (await isTakenBack(entry))) return stopped(told);
@@ -345,8 +345,9 @@ export function createRunner(
 		};
 	}
 
-	const undoOf = (changes: readonly RowChange[]) =>
-		JSON.stringify(turnedAround(changes, idOf));
+	/** `kept`: the token names its Keep, as two that found nothing to do would have the same one. */
+	const undoOf = (kept: string, changes: readonly RowChange[]) =>
+		JSON.stringify({ kept, ...turnedAround(changes, idOf) });
 
 	/** Runs a step again, on a new database, when a stored action broke off: it is refused the next time. */
 	async function startingOver<T>(work: () => Promise<T>): Promise<T> {
