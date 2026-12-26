@@ -415,7 +415,9 @@
     "replaces": "Speichern ersetzt, was seit dem Öffnen geändert wurde: {what}.",
     "split": "Deine Aufteilung passt nicht zur gespeicherten Ausgabe, daher wurde sie nicht übernommen.",
     "unsure": "Unklar, ob das gespeichert wurde, es wird gerade geprüft.",
-    "unsureWaiting": "Unklar, ob das gespeichert wurde, zum Prüfen ist eine Verbindung nötig."
+    "unsureWaiting": "Unklar, ob das gespeichert wurde, zum Prüfen ist eine Verbindung nötig.",
+    "saved": "Gespeichert",
+    "earlier": "{words}. Was du danach geändert hast, wurde nicht gespeichert."
   },
   "errors": {
     "busy": "Der Server ist beschäftigt. Versuch es gleich noch einmal.",

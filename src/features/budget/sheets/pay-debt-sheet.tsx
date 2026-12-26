@@ -7,6 +7,7 @@ import { MoneyInput } from "~/components/money/money-input";
 import { Sheet } from "~/components/ui/sheet";
 import { ChangeValue } from "~/components/ui/sheet-changes";
 import { SkeletonRows } from "~/components/ui/skeleton";
+import { Unsure } from "~/features/entry/moved";
 import { Field } from "~/features/entry/shared-ui";
 import { api, type RouterInputs } from "~/trpc/react";
 import { EnvelopeSelect, type Place, POOL } from "./envelope-select";
@@ -14,7 +15,7 @@ import { FigureChanges } from "./figure-changes";
 import { usePoolName } from "./pool";
 import type { SheetProps } from "./types";
 import { useAmount } from "./use-amount";
-import { useMoneyWrite } from "./use-money-write";
+import { useKeyedWrite, useSheetKey } from "./use-money-write";
 import { useMonth } from "./use-month";
 import { newId, useBudgetWrite } from "./use-write";
 
@@ -85,15 +86,17 @@ export function PayDebtSheet({
 				}
 			: null;
 	const preview = api.envelope.recordDebtPaymentPreview.useMutation();
-	const commit = api.envelope.recordDebtPayment.useMutation();
+	const sent = useSheetKey(input, onClose);
+	const commit = api.envelope.recordDebtPayment.useMutation(sent.options);
 	const remove = api.wealth.transfers.delete.save.useMutation();
-	const w = useMoneyWrite({
+	const w = useKeyedWrite({
+		sent,
 		input,
 		preview: preview.mutateAsync,
-		commit: commit.mutateAsync,
+		write: commit,
 		toast: (r) =>
 			t("toast", { name: debt?.name ?? "", amount: money(r.value.principal) }),
-		undo: (r) => () => remove.mutateAsync({ transferId: r.value.transferId }),
+		undo: (i) => () => remove.mutateAsync({ transferId: i.id }),
 	});
 
 	const places = useMemo<Place[]>(
@@ -125,6 +128,7 @@ export function PayDebtSheet({
 				<p className="text-fg-2 text-small">{t("none")}</p>
 			) : (
 				<div className="flex flex-col gap-4 pb-4">
+					{w.unsure ? <Unsure state={w.unsure} /> : null}
 					<Field label={t("debt")}>
 						<EnvelopeSelect
 							label={t("debt")}

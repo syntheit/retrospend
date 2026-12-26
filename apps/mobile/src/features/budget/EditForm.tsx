@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useTranslations } from "use-intl";
 import { Note } from "@/features/write/parts";
-import { useWriteIds } from "@/features/write/useMoneyWrite";
 import type { FormProps } from "@/features/write/WriteFrame";
+import { openingOf, useWriteIds } from "@/features/write/writeKeys";
 import { GroupPick } from "@/ui/PickLabeled";
 import { CategoryList, loadCategories } from "./CategoryList";
 import { TextField } from "./fields";
@@ -43,7 +43,7 @@ export function EditForm({ data, envelope, onDone, onClose }: FormProps) {
 	const bodyKey = body
 		? `${envelope.id}|${name}|${group}|${picked.join(",")}`
 		: null;
-	const { idFor } = useWriteIds(bodyKey);
+	const { idFor } = useWriteIds(openingOf());
 	const input = body ? { ...body, id: idFor("edit") } : null;
 	const shown = name.trim() || envelope.name;
 	const message = () => t("toast", { name: shown });

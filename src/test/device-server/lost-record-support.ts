@@ -6,13 +6,16 @@ import {
 	recordKey,
 	type WireRecord,
 } from "@retrospend/api-contract/protection-rows";
+import { expect } from "vitest";
 import { protectedClient } from "../../../packages/device-server/src";
 import {
 	memoryStore,
 	openProtectedStore,
 } from "../../../packages/device-sync/src";
+import { countWaiting } from "../../../packages/device-sync/src/action-log";
 import type { DeviceDb } from "../../../packages/device-sync/src/types";
 import { stamps } from "./phone-kit";
+import { forgetLimits } from "./phones";
 import type { on } from "./protection-switch-support";
 
 export type World = Awaited<ReturnType<typeof on>>;
@@ -66,6 +69,18 @@ export async function without(
 	const stored = (table: string, id: string) =>
 		all(table).find((row) => row.id === id);
 	return { store, kept, all, stored, cache, actions };
+}
+
+/**
+ * Sends what this phone did, all of it. A change that still waits runs again on
+ * every copy made of the phone (`without`): a copy that is whole makes the
+ * figures of a closed month with it, and one with an unread record refuses it,
+ * so the two would no longer stand on the same rows.
+ */
+export async function sendAll({ store, actions }: World["phone"]) {
+	await forgetLimits();
+	expect((await store.sync()).status).toBe("ok");
+	expect(await countWaiting(actions)).toBe(0);
 }
 
 /** The value of a call through the app's client over this store, or the code it was refused with. */

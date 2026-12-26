@@ -1,13 +1,14 @@
+import type { Unsure } from "@retrospend/domain/save-outcome";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import type { BudgetEnvelope, BudgetMonth } from "@/features/budget/source";
-import { type Failed, useFailureText } from "@/lib/failure";
+import type { Failed } from "@/lib/failure";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { usePinnedAction } from "@/ui/sheetContext";
-import { Note } from "./parts";
+import { SaveNote } from "./parts";
 
 /** What every envelope form is given. */
 export interface FormProps {
@@ -42,6 +43,7 @@ export function WriteFrame({
 	submitLabel,
 	ready,
 	busy,
+	unsure,
 	failed,
 	error,
 	onSubmit,
@@ -51,6 +53,8 @@ export function WriteFrame({
 	submitLabel: string;
 	ready: boolean;
 	busy: boolean;
+	/** Nobody can tell how the last press ended. */
+	unsure?: Unsure;
 	failed: Failed;
 	/** The sentence for a write that did not go through; the generic one by default. */
 	error?: string;
@@ -58,7 +62,6 @@ export function WriteFrame({
 }) {
 	const t = useTranslations("mobile.budget.write");
 	const tc = useTranslations("mobile.common");
-	const say = useFailureText();
 	const { space } = useTheme();
 	const label = busy ? tc("saving") : submitLabel;
 	// In a sheet, Save sits in the pinned footer under the scrolling body; the
@@ -73,9 +76,7 @@ export function WriteFrame({
 		<View style={{ gap: space[4] }}>
 			{children}
 			{changes}
-			{failed ? (
-				<Note tone="attention">{say(failed, error ?? t("error"))}</Note>
-			) : null}
+			<SaveNote failed={failed} unsure={unsure} words={error ?? t("error")} />
 			{pinned ? null : (
 				<Button
 					busy={busy}

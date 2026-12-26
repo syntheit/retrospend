@@ -3,8 +3,8 @@ import { useTranslations } from "use-intl";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { minorOf, readAmount } from "@/features/write/amount";
 import { Line, useAmountLocale } from "@/features/write/parts";
-import { useWriteIds } from "@/features/write/useMoneyWrite";
 import type { FormProps } from "@/features/write/WriteFrame";
+import { openingOf, useWriteIds } from "@/features/write/writeKeys";
 import { AmountField } from "@/ui/AmountField";
 import { Segmented } from "@/ui/Segmented";
 import { type LimitScope, limitBody } from "./bodies";
@@ -15,13 +15,7 @@ import { WriteForm } from "./WriteSheet";
  * new limit for this month or from now on; the dry run shows what it does to
  * Left in your limits, and the toast undoes it.
  */
-export function LimitForm({
-	data,
-	envelope,
-	month,
-	onDone,
-	onClose,
-}: FormProps) {
+export function LimitForm({ data, envelope, onDone, onClose }: FormProps) {
 	const t = useTranslations("mobile.budget.limit");
 	const money = useMoneyText();
 	const locale = useAmountLocale();
@@ -34,11 +28,7 @@ export function LimitForm({
 	const entered = readAmount(draft, locale, currency);
 	// A limit of zero is a real answer: spending is tracked, nothing is allowed.
 	const minor = minorOf(entered, true);
-	const bodyKey =
-		minor === null
-			? null
-			: JSON.stringify({ scope, minor, id: envelope.id, month });
-	const { idFor } = useWriteIds(bodyKey);
+	const { idFor } = useWriteIds(openingOf());
 	const input =
 		minor === null
 			? null

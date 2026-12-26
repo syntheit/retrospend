@@ -22,6 +22,7 @@ export type PersonalStore = Pick<
 	| "read"
 	| "unreadCategoryOf"
 	| "write"
+	| "answerTo"
 	| "sync"
 	| "isPartial"
 	| "notes"

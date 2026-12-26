@@ -20,6 +20,7 @@ import {
 	askOver,
 	isPreview,
 	PREVIEWED,
+	sendAll,
 	type World,
 	without,
 	writeNamed,
@@ -60,7 +61,7 @@ beforeAll(async () => {
 		color: "blue",
 	});
 	expect(made.code).toBeUndefined();
-	expect((await w.phone.store.sync()).status).toBe("ok");
+	await sendAll(w.phone);
 }, 240_000);
 
 const REFUSED = "record_unreadable, then record_unreadable";
@@ -108,7 +109,7 @@ it("every write a phone previews, and its preview, answer as without the loss", 
 			preview = null;
 		}
 		const { value } = await askOver(w, store, route, input);
-		if (!isPreview(route)) await store.sync();
+		if (!isPreview(route)) await sendAll(w.phone);
 		return value;
 	};
 	const world = await worldOf(call, () => "", {

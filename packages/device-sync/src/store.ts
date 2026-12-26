@@ -212,6 +212,17 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			return perform(action.key, () => madeOf(action), { again: false });
 		});
 
+	const answerTo: ProtectedStore["answerTo"] = async (key) => {
+		let known: Outcome | undefined;
+		const outcome = await answer(async () => {
+			const closed = await open(true);
+			if (closed) return closed;
+			known = told(key);
+			return { ok: true, value: null };
+		});
+		return outcome.ok ? (known ?? null) : outcome;
+	};
+
 	// ── Issues ──────────────────────────────────────────────────────────────
 
 	type Kind = Issue["kind"];
@@ -393,6 +404,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		read,
 		unreadCategoryOf,
 		write,
+		answerTo,
 		sync,
 		report: async (action, error) => {
 			const issue: Issue = { id: action.key, kind: "refused", action, error };

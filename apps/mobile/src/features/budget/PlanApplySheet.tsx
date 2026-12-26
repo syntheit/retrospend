@@ -1,7 +1,7 @@
 import { useFormatter, useTranslations } from "use-intl";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { Line, Note } from "@/features/write/parts";
-import { useWriteIds } from "@/features/write/useMoneyWrite";
+import { useWriteIds } from "@/features/write/writeKeys";
 import type { SheetDetent } from "@/ui/Sheet";
 import { monthDate } from "./months";
 import { type BudgetMonth, envelopeById } from "./source";

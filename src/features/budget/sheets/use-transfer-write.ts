@@ -12,8 +12,8 @@ export type TransferInput = Omit<
 export type TransferSaved = RouterOutputs["entry"]["transfer"]["save"];
 
 /**
- * A money move across the budget line (Move to Wealth, Move from Wealth):
- * the Transfer sheet's own procedures (`entry.transfer`), so the server's dry
+ * A money move out of the budget (Move to Wealth): the Transfer sheet's own
+ * procedures (`entry.transfer`), so the server's dry
  * run is the same write Save makes, with the budget side (an envelope, or
  * Not planned yet) named by the input. Undo deletes the transfer, which takes
  * its legs and its budget side with it.
@@ -31,6 +31,6 @@ export function useTransferWrite(o: {
 		preview: (i) => utils.entry.transfer.preview.fetch(i, { staleTime: 0 }),
 		commit: (i) => save.mutateAsync({ ...i, id }),
 		toast: o.toast,
-		undo: (r) => () => remove.mutateAsync({ transferId: r.value.transferId }),
+		undo: () => () => remove.mutateAsync({ transferId: id }),
 	});
 }

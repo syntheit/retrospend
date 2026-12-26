@@ -20,8 +20,8 @@ import {
  */
 export function isUnheard(error: unknown): boolean {
 	const { code, data } = (error ?? {}) as { code?: unknown; data?: unknown };
-	if (code === "idempotency_in_progress") return true;
 	const said = (data ?? {}) as Record<string, unknown>;
+	if ([code, said.problem].includes("idempotency_in_progress")) return true;
 	return !(
 		typeof said.code === "string" &&
 		(typeof said.status === "number" || typeof said.httpStatus === "number")

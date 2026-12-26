@@ -45,6 +45,7 @@ function world() {
 			}
 			return { ok: true, value: "answer" };
 		},
+		answerTo: async () => null,
 		async sync() {
 			log.push("sync");
 			await onSync?.();

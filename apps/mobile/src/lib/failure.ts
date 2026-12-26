@@ -30,6 +30,12 @@ export const isStale = (error: unknown): boolean =>
 export const isGone = (error: unknown): boolean =>
 	(error as { code?: unknown } | null)?.code === "not_found";
 
+/** The server answered that this can not be done (a 4xx): the same thing again is refused again. */
+export function isRefusal(error: unknown): boolean {
+	const status = (error as { status?: unknown } | null)?.status;
+	return typeof status === "number" && status >= 400 && status < 500;
+}
+
 /** The id of a new row is there already: an earlier try got through. */
 export const isTaken = (error: unknown): boolean =>
 	(error as { code?: unknown } | null)?.code === "id_taken";

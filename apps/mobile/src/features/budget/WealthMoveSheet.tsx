@@ -15,8 +15,8 @@ import {
 	previewWealth,
 } from "@/features/wealth/wealthPreview";
 import { Note } from "@/features/write/parts";
-import { useWriteIds } from "@/features/write/useMoneyWrite";
 import { useWriteForm } from "@/features/write/WriteForm";
+import { openingOf, useWriteIds } from "@/features/write/writeKeys";
 import { Segmented } from "@/ui/Segmented";
 import { Sheet, type SheetDetent, useSheetBodySize } from "@/ui/Sheet";
 import {
@@ -147,16 +147,7 @@ function WealthMoveForm({
 	const amount = useMoveAmount(currency, t(counting ? "units" : "amount"));
 	const { minor, pad } = amount;
 
-	const { idFor } = useWriteIds(
-		JSON.stringify([
-			direction,
-			envelope,
-			fromPlace?.id,
-			intoPlace?.id,
-			minor,
-			mode,
-		]),
-	);
+	const { idFor } = useWriteIds(openingOf());
 	const moved = wealthMoveBody({
 		id: idFor("move"),
 		direction,
@@ -171,7 +162,8 @@ function WealthMoveForm({
 		bookCurrency: data.book.currency,
 	});
 	const counted = countBody({
-		id: idFor("count"),
+		// The same one: moved or counted, one opening writes once.
+		id: idFor("move"),
 		account: wealth ? { id: wealth.id, currency: wealth.currency } : null,
 		envelopeId: envelope === POOL ? null : envelope,
 		minor,

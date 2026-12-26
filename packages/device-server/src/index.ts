@@ -11,6 +11,7 @@ import {
 	problemError,
 	type RetrospendClient,
 } from "@retrospend/api-client";
+import { askByKey } from "@retrospend/api-client/key-answer";
 import type { PreviewResult } from "@retrospend/api-contract";
 import { contract } from "@retrospend/api-contract";
 import {
@@ -20,7 +21,6 @@ import {
 	type Problem,
 	problemType,
 } from "@retrospend/api-contract/common";
-import type { ProblemCode } from "@retrospend/api-contract/errors";
 import {
 	sealedValuesIn,
 	splitUserFields,
@@ -30,7 +30,6 @@ import {
 	SERVER_PART,
 } from "@retrospend/api-contract/protection-places";
 import { type CatchUp, createCatchUp } from "./catch-up";
-import type { Said } from "./link-notes";
 import {
 	type Fields,
 	JOINED_PREVIEWS,
@@ -135,6 +134,14 @@ export function protectedAccountError() {
 	return problemError(body, status);
 }
 
+/** What a server answers when it is asked about a key it does not know. */
+function unknownKeyError() {
+	const code = "idempotency_key_unknown";
+	const status = PROBLEM_STATUS[code];
+	const title = "No response is stored for this key";
+	return problemError({ type: problemType(code), title, status, code }, status);
+}
+
 /** The value, or the error the API client throws. A handler's refusal carries the API's body; one of the store's own (`locked`, `not_ready`) only a code. */
 function answerOf(outcome: Outcome): unknown {
 	if (outcome.ok) return outcome.value;
@@ -167,6 +174,8 @@ interface Phone {
 		input: unknown,
 		key: string,
 	): Promise<unknown>;
+	/** What a write under this key was answered, without running it. */
+	answerTo(key: string): Promise<unknown>;
 }
 
 function openPhone(
@@ -192,7 +201,8 @@ function openPhone(
 		);
 	};
 	const catchUp = createCatchUp(store, {
-		replay: (route, sent, key) => storedAnswer(remotely, route, sent, key),
+		replay: (route, input, key) =>
+			askByKey(remotely, { path: route.split("."), input, key }),
 		async act(key, link) {
 			const outcome = await store.write(await actionOf(SET_LINKS, link, key));
 			return outcome.ok ? null : outcome.error;
@@ -211,38 +221,12 @@ function openPhone(
 		unreadCategoryOf: store.unreadCategoryOf,
 		write: async (route, input, key) =>
 			answerOf(await store.write(await actionOf(route, input, key))),
+		answerTo: async (key) => {
+			const outcome = await store.answerTo(key);
+			if (!outcome) throw unknownKeyError();
+			return answerOf(outcome);
+		},
 	};
-}
-
-/** Codes of an answer about the key itself; any other says nothing of the write. */
-const ABOUT_THE_KEY: readonly string[] = [
-	"idempotency_key_unknown",
-	"idempotency_in_progress",
-	"idempotency_key_reused",
-] satisfies ProblemCode[];
-
-/**
- * What the server answered to a write, without running it. Every server that
- * has protected accounts knows `replayOnly`; one that did not would run it.
- */
-async function storedAnswer(
-	remotely: Remotely,
-	route: string,
-	sent: Fields,
-	key: string,
-): Promise<Said> {
-	try {
-		const context = { idempotencyKey: key, replayOnly: true as const };
-		const told = await remotely(route.split("."), sent, { context });
-		return { told: (told ?? {}) as Fields };
-	} catch (error) {
-		const { code } = error as { code?: string };
-		// It ran, and its answer was too big to keep.
-		if (code === "idempotency_replay_unavailable") return { told: null };
-		if (code !== undefined && ABOUT_THE_KEY.includes(code))
-			return { code: code as ProblemCode };
-		throw error;
-	}
 }
 
 /**
@@ -318,7 +302,11 @@ async function readFromServer(
 	);
 }
 
-/** Sends a write under one key, with its link noted before it leaves. */
+/**
+ * Sends a write under one key, with its link noted before it leaves. One that
+ * only asks what became of the write (`replayOnly`) leaves the note as it is
+ * unless the server took it: one that is not there yet may still arrive.
+ */
 async function writeToServer(
 	{ remotely, stamps, catchUp }: Phone,
 	path: readonly string[],
@@ -336,7 +324,8 @@ async function writeToServer(
 	);
 	const sent = linked ? linked.sent : input;
 	refuseSealed(name, sent, options);
-	await linked?.prepare();
+	const isAsking = options.context.replayOnly === true;
+	if (!isAsking) await linked?.prepare();
 	let told: unknown;
 	try {
 		told = await remotely(path, sent, {
@@ -344,6 +333,7 @@ async function writeToServer(
 			context: { ...options.context, idempotencyKey: key },
 		});
 	} catch (error) {
+		if (isAsking) throw error;
 		const { status } = error as { status?: number };
 		if (status !== undefined && NOT_STORED_STATUSES.includes(status))
 			await linked?.refused(status);
@@ -388,6 +378,8 @@ async function answerHere(
 		);
 
 	const key = options.context.idempotencyKey ?? phone.stamps.key();
+	// Each side keeps its own part of `columns`; no form asks for one.
+	if (options.context.replayOnly) return phone.answerTo(key);
 	if (route.serverPart !== "columns") return phone.write(path, input, key);
 	const { plain, own } = splitUserFields((input ?? {}) as Fields);
 	if (Object.keys(plain).length === 0) return phone.write(path, own, key);

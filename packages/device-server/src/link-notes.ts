@@ -8,8 +8,8 @@
  * runs nothing (`replayOnly`). When the server no longer knows, the link is
  * listed for the person.
  */
+import type { KeyAnswer } from "@retrospend/api-client/key-answer";
 import { IDEMPOTENCY_TTL_MS } from "@retrospend/api-contract/common";
-import type { ProblemCode } from "@retrospend/api-contract/errors";
 import { sha256Hex } from "@retrospend/domain/sha256";
 import {
 	type Fields,
@@ -68,15 +68,12 @@ export interface LinkedWrite {
 	unknown(): void;
 }
 
-/** What the server says of a write it is asked about: its answer (null when it kept none), or why there is none. */
-export type Said = { told: Fields | null } | { code: ProblemCode };
-
 export interface LinkParts {
 	notes: PersonalStore["notes"];
 	/** Writes on their way, of every client of this store: their notes are theirs to settle. */
 	inFlight: Set<string>;
 	/** Asks the server about a write without running it. Rejects when nothing is known. */
-	replay(route: string, sent: Fields, key: string): Promise<Said>;
+	replay(route: string, sent: Fields, key: string): Promise<KeyAnswer>;
 	/** Runs an action of the phone's own. */
 	act(key: string, link: SetLinks): Promise<Refusal | null>;
 	/** Lists a link for the person, who can store it or let it go. */
@@ -166,12 +163,13 @@ function asking(parts: LinkParts, store: NoteStore) {
 			if (note.state !== "sent" || inFlight.has(key)) continue;
 			if (row !== undefined && rowOf(note.link) !== row) continue;
 			const said = await replay(note.route, note.sent, key);
-			if ("told" in said) {
-				await take(store, inFlight, key, note, said.told);
+			if (said.is === "stored" || said.is === "unkept") {
+				const told = said.is === "stored" ? (said.answer ?? {}) : null;
+				await take(store, inFlight, key, note, told as Fields | null);
 				continue;
 			}
-			if (said.code === "idempotency_in_progress") continue;
-			const received = said.code !== "idempotency_key_unknown";
+			if (said.is === "running") continue;
+			const received = said.is === "reused";
 			if (!received && now() < note.last + MAY_ARRIVE_MS) continue;
 			// It never got there. Past the life of the server's record nobody can
 			// say so, and a key that names another request proves nothing either.

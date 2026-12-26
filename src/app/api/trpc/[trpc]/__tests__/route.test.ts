@@ -35,12 +35,15 @@ vi.mock("~/server/api/root", async () => {
 
 import { POST } from "../route";
 
-const post = (path: string) =>
+const post = (path: string, key?: string) =>
 	POST(
 		new Request(`http://localhost/api/trpc/${path}`, {
 			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify(null),
+			headers: {
+				"content-type": "application/json",
+				...(key && { "idempotency-key": key }),
+			},
+			body: JSON.stringify(path.includes("batch=1") ? {} : null),
 		}) as never,
 	);
 
@@ -70,4 +73,16 @@ describe("the tRPC route", () => {
 		expect(log).not.toHaveBeenCalled();
 		log.mockRestore();
 	});
+
+	it.each(["refused", "refused,refused?batch=1"])(
+		"refuses a key it would ignore, on %s",
+		async (path) => {
+			const answer = await post(path, "k");
+			const text = await answer.text();
+			expect(answer.status).toBe(400);
+			expect(text).toContain('"problem":"bad_request"');
+			expect(text).not.toContain("Not here");
+			expect((await post(path)).status).toBe(404);
+		},
+	);
 });

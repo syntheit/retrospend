@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useFormatter, useTranslations } from "use-intl";
 import { minorOf, readAmount } from "@/features/write/amount";
 import { Note, useAmountLocale } from "@/features/write/parts";
-import { useWriteIds } from "@/features/write/useMoneyWrite";
+import { openingOf, useWriteIds } from "@/features/write/writeKeys";
 import { AmountField } from "@/ui/AmountField";
 import { Segmented } from "@/ui/Segmented";
 import type { SheetDetent } from "@/ui/Sheet";
@@ -56,9 +56,7 @@ export function WelcomeBackSheet({
 		if (wb) setDraft(draftFromMinor(wb.bank.bank.minor, locale, currency));
 	}, [wb, locale, currency]);
 
-	const { idFor } = useWriteIds(
-		visible ? JSON.stringify([choice, minor]) : null,
-	);
+	const { idFor } = useWriteIds(openingOf(visible));
 	const body = wb
 		? welcomeBackBody({
 				choice,
@@ -68,7 +66,7 @@ export function WelcomeBackSheet({
 				currency,
 			})
 		: null;
-	const key = choice === "START_FRESH" ? idFor("batch") : idFor("adjustment");
+	const key = idFor("batch");
 	const months = (wb?.months ?? [])
 		.map((m) =>
 			format.dateTime(monthDate(m.month), { month: "long", timeZone: "UTC" }),

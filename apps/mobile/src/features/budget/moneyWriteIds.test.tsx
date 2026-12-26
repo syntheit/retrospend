@@ -1,8 +1,10 @@
-import { useMoneyWrite, useWriteIds } from "@/features/write/useMoneyWrite";
+import { useMoneyWrite } from "@/features/write/useMoneyWrite";
+import { useWriteIds } from "@/features/write/writeKeys";
 
 const renderer = require("react-test-renderer");
 const { act } = renderer;
 
+jest.mock("use-intl", () => require("./harness").intlMock);
 jest.mock("@/data/ids", () => {
 	let n = 0;
 	return { newClientId: () => `id-${++n}` };

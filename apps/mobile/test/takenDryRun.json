@@ -1,0 +1,33 @@
+{
+	"sameSheet": {
+		"budget.assign": {
+			"status": 409,
+			"code": "conflict",
+			"reason": "budget_id_reused"
+		},
+		"budget.move": {
+			"status": 409,
+			"code": "conflict",
+			"reason": "budget_id_reused"
+		},
+		"budget.cover": {
+			"status": 409,
+			"code": "conflict",
+			"reason": "budget_id_reused"
+		},
+		"budget.forgive": {
+			"status": 409,
+			"code": "conflict",
+			"reason": "budget_id_reused"
+		},
+		"budget.setLimit": null,
+		"budget.recordDebtPayment": null,
+		"income.moveIn": null,
+		"transfers.create": { "status": 409, "code": "id_taken" },
+		"recurring.create": null,
+		"accounts.updateBalance": null,
+		"payments.record": { "status": 409, "code": "id_taken" }
+	},
+	"overTheDebt": { "status": 422, "code": "overpay" },
+	"nothingOwed": { "status": 400, "code": "bad_request" }
+}

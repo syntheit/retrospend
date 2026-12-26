@@ -7,6 +7,7 @@ import {
 import { useNetworkState } from "expo-network";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
+import { type Failed, useFailureText } from "@/lib/failure";
 
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
@@ -78,11 +79,12 @@ export function useUnsure<R>({
 	return {
 		state,
 		run,
-		/** One read, for a save or a dry run that was refused because the row changed. */
-		reread: async (take: (row: R) => void) => {
+		/** One read, for a save or a dry run that was refused because the row changed. False when it got no answer. */
+		reread: async (take: (row: R) => void): Promise<boolean> => {
 			const isOpen = openNow();
 			const answer = await readInTime(rowRead(latest.current.read));
 			if (answer && isOpen()) take(answer.row);
+			return answer !== null;
 		},
 	};
 }
@@ -91,4 +93,19 @@ export function useUnsureText(state: Unsure): string | null {
 	const t = useTranslations("moved");
 	if (state === null) return null;
 	return t(state === "waiting" ? "unsureWaiting" : "unsure");
+}
+
+/** What is said of a save that got no answer, or that failed: `words` for any failure with none of its own. */
+export function useSaveText({
+	unsure = null,
+	failed,
+	words,
+}: {
+	unsure?: Unsure;
+	failed: Failed;
+	words: string;
+}): string | null {
+	const say = useFailureText();
+	const text = useUnsureText(unsure);
+	return text ?? (failed ? say(failed, words) : null);
 }

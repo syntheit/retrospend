@@ -7,6 +7,7 @@ function fakeStore(partial = false) {
 	const store: PersonalStore = {
 		read: async () => ({ ok: true, value: null }),
 		write: async () => ({ ok: true, value: null }),
+		answerTo: async () => null,
 		sync: async () => ({ pulled: 0, sent: 0, issues: 0, status: "ok" }),
 		notes: {
 			all: async () => [],

@@ -125,6 +125,10 @@ function listening() {
 			asked.push({ how: "write", route: route.join("."), key });
 			return { ok: true, value: "written here" };
 		},
+		answerTo: async (key) => {
+			asked.push({ how: "ask", route: "", key });
+			return null;
+		},
 		sync: async () => ({ pulled: 0, sent: 0, issues: 0, status: "ok" }),
 		notes: memoryNotes(),
 		isPartial: async () => false,
@@ -502,6 +506,38 @@ describe("the client of a protected account", () => {
 
 		await api.expenses.undo({ token: first.undo as string });
 		expect(await count()).toBe(before);
+		expect(sent).toEqual([]);
+	});
+
+	it("answers what became of a personal write without running it", async () => {
+		const { bundle: device } = loadOnPhone(code);
+		const store = memoryStore(
+			device,
+			{ userId: USER, timeZone: ZONE, now: NOW },
+			ledger(),
+		);
+		const { client, sent } = remote();
+		const api = protectedClient(client, store, stamps);
+		const input = {
+			title: "Bread",
+			amount: "5",
+			currency: "USD",
+			date: "2026-10-14",
+		};
+		const count = async () => (await api.expenses.list({ limit: 50 })).count;
+		const before = await count();
+		const context = { idempotencyKey: "asked" };
+		const asking = { context: { ...context, replayOnly: true as const } };
+		const unknown = await api.expenses.create(input, asking).catch((e) => e);
+		expect(unknown).toMatchObject({
+			code: "idempotency_key_unknown",
+			status: 404,
+			data: { code: "idempotency_key_unknown", status: 404 },
+		});
+		expect(await count()).toBe(before);
+		const first = await api.expenses.create(input, { context });
+		expect(await api.expenses.create(input, asking)).toEqual(first);
+		expect(await count()).toBe((before ?? 0) + 1);
 		expect(sent).toEqual([]);
 	});
 

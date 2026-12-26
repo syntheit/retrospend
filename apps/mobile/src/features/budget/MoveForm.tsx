@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useTranslations } from "use-intl";
-import { useWriteIds } from "@/features/write/useMoneyWrite";
 import { useWriteForm } from "@/features/write/WriteForm";
 import type { FormProps } from "@/features/write/WriteFrame";
+import { openingOf, useWriteIds } from "@/features/write/writeKeys";
 import { type MoveRequest, moveRequest } from "./bodies";
 import {
 	MoneyMoveFrame,
@@ -60,9 +60,7 @@ export function MoveForm({
 	);
 
 	const read = readEnds(ends, envelope.id);
-	const { idFor } = useWriteIds(
-		minor === null || !read ? null : JSON.stringify({ ends, minor, month }),
-	);
+	const { idFor } = useWriteIds(openingOf());
 	const request =
 		minor === null || !read
 			? null

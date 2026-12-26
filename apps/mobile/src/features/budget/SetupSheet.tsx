@@ -3,11 +3,17 @@ import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { minorOf, readAmount } from "@/features/write/amount";
-import { Note, SheetBody, useAmountLocale } from "@/features/write/parts";
-import { useMoneyWrite, useWriteIds } from "@/features/write/useMoneyWrite";
+import {
+	Note,
+	SaveNote,
+	SheetBody,
+	useAmountLocale,
+} from "@/features/write/parts";
+import { UNKEPT } from "@/features/write/sentWrite";
+import { useMoneyWrite } from "@/features/write/useMoneyWrite";
 import { useUndoToast } from "@/features/write/useUndoToast";
 import { noSession, useApi } from "@/features/write/WriteFrame";
-import { useFailureText } from "@/lib/failure";
+import { openingOf, useWriteIds } from "@/features/write/writeKeys";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { EmptyState } from "@/ui/EmptyState";
@@ -77,7 +83,6 @@ export function SetupSheet({
 }) {
 	const t = useTranslations("mobile.budget.setup");
 	const tc = useTranslations("mobile.common");
-	const say = useFailureText();
 	// The preset names its groups and envelopes as catalog keys from the root.
 	const tn = useTranslations() as unknown as (key: string) => string;
 	const api = useApi();
@@ -132,15 +137,17 @@ export function SetupSheet({
 		visible && proposal && choice !== "TRACK" && last
 			? setupBody(proposal, full, nameOf)
 			: null;
-	const { idFor } = useWriteIds(body ? JSON.stringify(body) : null);
+	const { idFor } = useWriteIds(openingOf(visible));
 	const key = body ? idFor("setup") : null;
 	const flow = useMoneyWrite({
 		input: body,
 		idempotencyKey: key,
 		preview: (b) => (api ? api.budget.previewSetup(b) : noSession()),
-		write: (b, k) =>
-			api
-				? api.budget.setup(b, { context: { idempotencyKey: k } })
+		api,
+		visible,
+		write: (b, k, client) =>
+			client
+				? client.budget.setup(b, { context: { idempotencyKey: k } })
 				: noSession(),
 	});
 	const { plan, nextPay } = planOf(flow.preview);
@@ -158,14 +165,21 @@ export function SetupSheet({
 		if (choice === "TRACK") return onClose();
 		const out = await flow.commit();
 		if (!out) return;
-		announce({ message: t("toast"), token: out.undo, onChanged: onDone });
+		announce({
+			message: flow.wordsOf(t("toast")),
+			token: out === UNKEPT ? null : out.undo,
+			onChanged: onDone,
+		});
 		onClose();
 	}
 
 	const payOk = step !== "pay" || payAnswered(draft.pay, today);
 	const ready =
 		payOk &&
-		(choice === "TRACK" || !last || (flow.status === "ready" && !stopped));
+		(choice === "TRACK" ||
+			!last ||
+			flow.canAsk ||
+			(flow.status === "ready" && !stopped));
 	const label = !last
 		? t("continue")
 		: choice === "TRACK"
@@ -241,11 +255,11 @@ export function SetupSheet({
 								short={plan.short}
 							/>
 						) : null}
-						{flow.commitFailed ? (
-							<Note tone="attention">
-								{say(flow.commitFailed, t("failed"))}
-							</Note>
-						) : null}
+						<SaveNote
+							failed={flow.commitFailed}
+							unsure={flow.unsure}
+							words={t("failed")}
+						/>
 					</>
 				)}
 				<View style={{ gap: space[2] }}>

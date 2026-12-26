@@ -289,7 +289,7 @@ describe("Move money to Wealth under the dev flag", () => {
 		expect(showsFailure(tree)).toBe(true);
 	});
 
-	it("an id the device holds is no refusal: the retry after a lost answer goes online under the same id and key, once", async () => {
+	it("a lost answer is asked for under the same id and key, and the move is sent once", async () => {
 		const { transfers, writes } = setup();
 		writes.book.mockResolvedValue(null);
 		transfers.create
@@ -299,17 +299,18 @@ describe("Move money to Wealth under the dev flag", () => {
 		await fill(tree);
 		press(tree, "Move");
 		await wait(100);
-		await wait(400);
-		press(tree, "Move");
-		await wait(100);
 		expect(transfers.create).toHaveBeenCalledTimes(2);
 		const sent = transfers.create.mock.calls.map(
 			(c) =>
 				c as unknown as [
 					{ id: string },
-					{ context: { idempotencyKey: string } },
+					{ context: { idempotencyKey: string; replayOnly?: true } },
 				],
 		);
+		expect(sent.map(([, { context }]) => context.replayOnly)).toEqual([
+			undefined,
+			true,
+		]);
 		expect(sent[1]?.[0].id).toBe(sent[0]?.[0].id);
 		expect(sent[1]?.[1].context.idempotencyKey).toBe(
 			sent[0]?.[1].context.idempotencyKey,

@@ -7,6 +7,7 @@ import { MoneyInput } from "~/components/money/money-input";
 import { Segmented } from "~/components/ui/segmented";
 import { Sheet } from "~/components/ui/sheet";
 import { SkeletonRows } from "~/components/ui/skeleton";
+import { Unsure } from "~/features/entry/moved";
 import { Field } from "~/features/entry/shared-ui";
 import { api, type RouterInputs } from "~/trpc/react";
 import { EnvelopeSelect, type Place, POOL } from "./envelope-select";
@@ -14,13 +15,13 @@ import { FigureChanges } from "./figure-changes";
 import { usePoolName } from "./pool";
 import type { SheetProps } from "./types";
 import { useAmount } from "./use-amount";
-import { useMoneyWrite } from "./use-money-write";
+import { useKeyedWrite, useSheetKey } from "./use-money-write";
 import { useMonth } from "./use-month";
-import { type TransferInput, useTransferWrite } from "./use-transfer-write";
 import { newId, useBudgetWrite } from "./use-write";
 
 type Mode = "moved" | "count";
 type MoveIn = RouterInputs["wealth"]["income"]["moveIn"]["save"];
+type Transfer = RouterInputs["entry"]["transfer"]["save"];
 
 /** Not tracked: money that is not in any account. */
 const NONE = "__none";
@@ -30,7 +31,8 @@ const NONE = "__none";
  * should use. Either you moved it (a transfer from a Wealth account into one
  * the budget counts, or Not tracked) or you only count it (the account keeps
  * it and the budget counts that much). Both go to an envelope or to Not
- * planned yet, are previewed by the server, and Undo takes them back.
+ * planned yet, are previewed by the server, and Undo takes them back. Both go
+ * under one key: a sheet opened once moves or counts once.
  */
 export function FromWealthSheet({
 	open,
@@ -64,12 +66,13 @@ export function FromWealthSheet({
 	const exchange = fromCur !== toCur;
 	const out = useAmount(fromCur);
 	const got = useAmount(toCur);
-	const [moveId] = useState(newId);
+	const [id] = useState(newId);
 	const putIn = envelope === POOL ? null : envelope;
 
-	const moved: TransferInput | null =
+	const moved: Transfer | null =
 		mode === "moved" && from && out.minor && out.minor > 0
 			? {
+					id,
 					fromAccountId: from.id,
 					toAccountId: into,
 					fromCurrency: fromCur,
@@ -81,30 +84,39 @@ export function FromWealthSheet({
 					putIn,
 				}
 			: null;
-	const transfer = useTransferWrite({
-		input: moved,
-		toast: (r) => t("toastMoved", { amount: money(r.value.to) }),
-	});
-
 	const counted: MoveIn | null =
 		mode === "count" && from && out.minor && out.minor > 0
 			? {
-					id: moveId,
+					id,
 					accountId: from.id,
 					units: fromMinor({ minor: out.minor, currency: fromCur }),
 					putIn,
 				}
 			: null;
 	const utils = api.useUtils();
-	const countSave = api.wealth.income.moveIn.save.useMutation();
+	const sent = useSheetKey(moved ?? counted, onClose);
+	const transferSave = api.entry.transfer.save.useMutation(sent.options);
+	const transferUndo = api.wealth.transfers.delete.save.useMutation();
+	const transfer = useKeyedWrite({
+		sent,
+		input: moved,
+		preview: (i) => utils.entry.transfer.preview.fetch(i, { staleTime: 0 }),
+		write: transferSave,
+		toast: (r) => t("toastMoved", { amount: money(r.value.to) }),
+		// Without what arrived, it is worked out at the rate when it is written.
+		isServerAmount: exchange && moved?.toAmount === undefined,
+		undo: () => () => transferUndo.mutateAsync({ transferId: id }),
+	});
+	const countSave = api.wealth.income.moveIn.save.useMutation(sent.options);
 	const countUndo = api.wealth.income.undoMoveIn.save.useMutation();
-	const count = useMoneyWrite({
+	const count = useKeyedWrite({
+		sent,
 		input: counted,
 		preview: (i) =>
 			utils.wealth.income.moveIn.preview.fetch(i, { staleTime: 0 }),
-		commit: (i) => countSave.mutateAsync(i),
+		write: countSave,
 		toast: () => t("toastCounted", { name: from?.name ?? "" }),
-		undo: (_r, i) => () => countUndo.mutateAsync(i),
+		undo: (i) => () => countUndo.mutateAsync(i),
 	});
 	const w = mode === "moved" ? transfer : count;
 
@@ -137,6 +149,7 @@ export function FromWealthSheet({
 				<p className="text-fg-2 text-small">{t("none")}</p>
 			) : (
 				<div className="flex flex-col gap-4 pb-4">
+					{w.unsure ? <Unsure state={w.unsure} /> : null}
 					<Segmented
 						label={t("mode")}
 						onChange={setMode}

@@ -107,6 +107,9 @@ export const legacyBalanceSchema = z.object({
 	newBalance: z.number(),
 	exchangeRate: accountRateTextSchema.optional(),
 	exchangeRateType: z.string().optional(),
+	/** The account as the sheet read it: one that arrives late replaces no newer balance. */
+	expectedVersion: z.number().int().min(0).optional(),
+	expectedBalance: decimal.optional(),
 });
 
 export const revertBalanceUpdateSchema = z.object({
