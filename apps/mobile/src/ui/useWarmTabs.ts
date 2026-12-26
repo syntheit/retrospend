@@ -1,6 +1,5 @@
 import { router } from "expo-router";
 import { useEffect } from "react";
-import { ifRouter } from "@/layout/ifRouter";
 
 // The tabs the first screen does not open: mounted hidden once the launch has
 // settled, so a first visit swaps an already built screen (a fresh mount cost
@@ -10,8 +9,8 @@ export const WARM_AFTER_MS = 1500;
 export const WARM_GAP_MS = 500;
 
 /**
- * Mounts the other tabs one at a time, when the JS thread is idle. Android
- * may replace the activity meanwhile, leaving no router for a moment.
+ * Mounts the other tabs one at a time, when the JS thread is idle. With no
+ * router by then the call does nothing (layout/quietRouter).
  */
 export function useWarmTabs(): void {
 	useEffect(() => {
@@ -22,9 +21,7 @@ export function useWarmTabs(): void {
 				setTimeout(
 					() => {
 						handles.push(
-							requestIdleCallback(() =>
-								ifRouter(() => router.prefetch(href as never)),
-							),
+							requestIdleCallback(() => router.prefetch(href as never)),
 						);
 					},
 					WARM_AFTER_MS + index * WARM_GAP_MS,

@@ -33,6 +33,8 @@ import { AppIntlProvider } from "@/lib/intl";
 import { MoneyPrefsProvider } from "@/lib/money";
 import { holdSplash, releaseSplash, SPLASH_CAP_MS } from "@/lib/splash";
 import { useLock } from "@/protection/useLock";
+// A router no navigator holds does nothing instead of throwing.
+import "@/layout/quietRouter";
 // Defines the Android background poll (a no-op elsewhere); it has to exist
 // before the app starts for the system to run it headless.
 import "@/push/background";
