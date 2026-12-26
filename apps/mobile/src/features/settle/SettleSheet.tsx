@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import type { PersonIdentity } from "@/features/people/source";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { readAmount } from "@/features/write/amount";
+import { SaveNote } from "@/features/write/parts";
 import { useFoldingPad } from "@/features/write/useFoldingPad";
 import { useFailureText } from "@/lib/failure";
 import { useFormatMoney, useMoneyLocale } from "@/lib/money";
@@ -172,10 +173,11 @@ function SettleComposer({
 		onClose();
 		onDone();
 		toast.show({
-			message:
+			message: flow.wordsOf(
 				result.status === "PROPOSED"
 					? t("recordedWaiting", { name: first })
 					: t("recorded"),
+			),
 			undo: {
 				label: tc("undo"),
 				onUndo: async () => {
@@ -336,7 +338,7 @@ function SettleComposer({
 				label: t("recordKey"),
 				description: t("record"),
 				folded: flow.recording ? t("recording") : recordLabel,
-				off: !flow.preview || flow.recording,
+				off: (!flow.preview && !flow.canAsk) || flow.recording,
 				busy: flow.recording,
 			}}
 			amount={
@@ -404,9 +406,11 @@ function SettleComposer({
 					) : !flow.preview && !(custom && amountMinor === 0) ? (
 						note(t("checking"))
 					) : null}
-					{flow.recordFailed
-						? note(say(flow.recordFailed, t("error")), "attention")
-						: null}
+					<SaveNote
+						failed={flow.recordFailed}
+						unsure={flow.unsure}
+						words={t("error")}
+					/>
 				</View>
 			}
 			summary={parts}

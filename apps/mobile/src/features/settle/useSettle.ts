@@ -4,7 +4,15 @@ import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
 import { screenChoices } from "@/data/sqlite-store";
 import type { PersonRef, SettleContext } from "@/features/people/source";
-import { type Failed, type Failure, failureOf, outcomeOf } from "@/lib/failure";
+import { useSentWrite } from "@/features/write/useSentWrite";
+import { openingOf, useWriteIds } from "@/features/write/writeKeys";
+import {
+	type Failed,
+	type Failure,
+	failureOf,
+	isTaken,
+	outcomeOf,
+} from "@/lib/failure";
 import { useAskAgain } from "@/lib/useAskAgain";
 import {
 	type AmountChoice,
@@ -102,9 +110,8 @@ export function useSettle(person: PersonRef, active: boolean) {
 	const [recordFailed, setRecordFailed] = useState<Failure | "overpay" | null>(
 		null,
 	);
-	// One id (also the idempotency key) per distinct request: a retry of the
-	// same body replays, a changed body is a different payment.
-	const write = useRef({ body: "", id: newClientId() });
+	// The payment's id, also its idempotency key: one opening records one payment.
+	const { idFor } = useWriteIds(openingOf(active));
 
 	const read = useCallback(
 		async (next: Direction | undefined, rate: string | null) => {
@@ -132,7 +139,6 @@ export function useSettle(person: PersonRef, active: boolean) {
 	// Each opening starts from what the server suggests, with a fresh write id.
 	useEffect(() => {
 		if (!active) return;
-		write.current = { body: "", id: newClientId() };
 		setRecordFailed(null);
 		setRateType(null);
 		methodTouched.current = false;
@@ -206,10 +212,14 @@ export function useSettle(person: PersonRef, active: boolean) {
 				})
 			: null;
 	const inputKey = draft ? JSON.stringify({ ...draft, id: undefined }) : null;
-	if (inputKey !== null && write.current.body !== inputKey) {
-		write.current = { body: inputKey, id: newClientId() };
-	}
-	const input = draft ? { ...draft, id: write.current.id } : null;
+	const input = draft ? { ...draft, id: idFor("payment") } : null;
+	const { isAsking, send, look, hasLost, unsure, canAsk, wordsOf } =
+		useSentWrite({
+			api,
+			visible: active,
+			typed: inputKey,
+			onFailed: () => setRecordFailed("error"),
+		});
 
 	const asked = useAskAgain(
 		active && answerFor(settled, inputKey)?.failed === "busy",
@@ -220,6 +230,8 @@ export function useSettle(person: PersonRef, active: boolean) {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `inputKey` stands for `input`, `asked` asks again
 	useEffect(() => {
 		if (!api || !input || inputKey === null || status !== "ready") return;
+		// One that got no answer may be stored already, and would be refused.
+		if (unsure) return;
 		let cancelled = false;
 		setSettled(null);
 		api.payments
@@ -253,7 +265,10 @@ export function useSettle(person: PersonRef, active: boolean) {
 						});
 					return;
 				}
-				if (!cancelled)
+				if (cancelled) return;
+				// One that got no answer has arrived since.
+				if (isTaken(error) && hasLost()) void look();
+				else
 					setSettled({
 						key: inputKey,
 						preview: null,
@@ -264,7 +279,7 @@ export function useSettle(person: PersonRef, active: boolean) {
 		return () => {
 			cancelled = true;
 		};
-	}, [api, inputKey, status, asked]);
+	}, [api, inputKey, status, asked, unsure]);
 
 	const current = answerFor(settled, inputKey);
 	const preview = current?.preview ?? null;
@@ -299,23 +314,33 @@ export function useSettle(person: PersonRef, active: boolean) {
 	);
 
 	const record = useCallback(async (): Promise<Recorded | null> => {
+		if (isAsking()) return null;
 		// Only the request the person was shown is recorded.
-		if (!api || !input || !preview) return null;
+		if (!api || !input || (!preview && !canAsk)) return null;
 		setRecording(true);
 		setRecordFailed(null);
 		try {
-			const result = await api.payments.record(input, {
-				context: { idempotencyKey: input.id },
+			const sent = await send(
+				input.id,
+				async (client) =>
+					client?.payments.record(input, {
+						context: { idempotencyKey: input.id },
+					}) ?? null,
+			);
+			if (!sent) return null;
+			const done = Promise.resolve("later" in sent ? sent.later : sent.answer);
+			return done.then((result) => {
+				if (!result) return null;
+				writeLastMethod(input.paymentMethod ?? null);
+				return { status: result.status, undoToken: result.undo };
 			});
-			writeLastMethod(input.paymentMethod ?? null);
-			return { status: result.status, undoToken: result.undo };
 		} catch (error) {
 			setRecordFailed(isOverpay(error) ? "overpay" : failureOf(error));
 			return null;
 		} finally {
 			setRecording(false);
 		}
-	}, [api, input, preview]);
+	}, [api, input, preview, canAsk, isAsking, send]);
 
 	const undo = useCallback(
 		async (token: string): Promise<Failed> =>
@@ -355,8 +380,12 @@ export function useSettle(person: PersonRef, active: boolean) {
 		overpaid: current?.failed === "overpay" || recordFailed === "overpay",
 		/** By how much, and the exact payment, when the dry run said. */
 		overpaidBy: current?.overpaid ?? null,
-		recording,
+		recording: recording || unsure === "checking",
 		recordFailed: recordFailed !== "overpay" && (recordFailed ?? false),
+		/** Nobody can tell how the last press of Record ended. */
+		unsure,
+		canAsk,
+		wordsOf,
 		record,
 		undo,
 		retryLoad: () => read(direction ?? undefined, rateType),
