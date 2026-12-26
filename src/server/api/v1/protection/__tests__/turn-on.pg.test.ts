@@ -169,6 +169,17 @@ describe("turning protection on for a full account", () => {
 		account = await fullAccount();
 		const { userId, accountIds, bookId } = account.ledger;
 		copies = await seedCopies(userId, accountIds[2] as string);
+		await adminDb.notification.deleteMany({ where: { userId } });
+		await adminDb.notification.createMany({
+			data: (["EXPENSE_SPLIT", "RECURRING_DUE"] as const).flatMap((type) =>
+				[userId, account.ledger.bobId].map((of) => ({
+					userId: of,
+					type,
+					title: "Rent",
+					body: "",
+				})),
+			),
+		});
 		await addKeys(userId);
 		phone = await newPhone(userId);
 		await asMobile(userId);
@@ -257,6 +268,21 @@ describe("turning protection on for a full account", () => {
 		expect(await uploadExists(copies.iconPath)).toBe(false);
 		expect(await uploadExists(copies.heldIconPath)).toBe(false);
 		expect(await copies.exportExists()).toBe(false);
+	});
+
+	it("has no notice left that may name a recurring expense, and everyone's others", async () => {
+		const { userId, bobId } = account.ledger;
+		const typesOf = async (of: string) =>
+			(
+				await adminDb.notification.findMany({
+					where: { userId: of, title: "Rent" },
+					select: { type: true },
+				})
+			)
+				.map(({ type }) => type)
+				.sort();
+		expect(await typesOf(userId)).toEqual(["EXPENSE_SPLIT"]);
+		expect(await typesOf(bobId)).toEqual(["EXPENSE_SPLIT", "RECURRING_DUE"]);
 	});
 
 	it("keeps shared rows as the other person sees them, versions included", async () => {
