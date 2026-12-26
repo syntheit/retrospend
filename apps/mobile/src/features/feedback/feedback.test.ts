@@ -1,3 +1,4 @@
+import type { ProtectionStop } from "@retrospend/api-contract";
 import { createMemoryStore } from "@/data/store";
 import { createErrorLog, ERROR_LOG_SIZE, toReport } from "./errorLog";
 import { flushErrorReports } from "./flush";
@@ -18,7 +19,18 @@ const ctx = () => ({
 	screen: "/(tabs)/activity/clx9f2k3j0000abc123?tab=1",
 });
 
+const STOP: ProtectionStop = {
+	flow: "on",
+	code: "figures_differ",
+	names: ["expenses.list", "needs-you.list"],
+	occurredAt: "2026-12-26T10:00:00.000Z",
+};
+
 describe("error log", () => {
+	const warn = jest.spyOn(console, "warn");
+	beforeEach(() => warn.mockReset().mockImplementation(() => undefined));
+	afterAll(() => warn.mockRestore());
+
 	it("scrubs addresses, emails, tokens and amounts before keeping an error", async () => {
 		const log = createErrorLog(createMemoryStore(), ctx);
 		await log.record(
@@ -54,8 +66,50 @@ describe("error log", () => {
 	it("forgets everything when cleared", async () => {
 		const log = createErrorLog(createMemoryStore(), ctx);
 		await log.record("crash", "one");
+		await log.keepStop(STOP);
 		await log.clear();
 		expect(await log.recent()).toEqual([]);
+		expect(await log.lastStop()).toBeNull();
+	});
+
+	it("keeps the last stop alone, and never among the errors", async () => {
+		const log = createErrorLog(createMemoryStore(), ctx);
+		await log.keepStop({ ...STOP, code: "failed" });
+		await log.keepStop(STOP);
+		expect(await log.lastStop()).toEqual(STOP);
+		expect(await log.unsent()).toEqual([]);
+		await log.keepStop(null);
+		expect(await log.lastStop()).toBeNull();
+	});
+
+	it("keeps of a stop only names of code, and as many as the server takes", async () => {
+		const log = createErrorLog(createMemoryStore(), ctx);
+		await log.keepStop({
+			...STOP,
+			code: "clx9f2k3j0000abc123",
+			names: [
+				"Cena de Lucia",
+				"1500.00",
+				"expenses.list",
+				"clx9f2k3j0000abc123",
+				"a@b.example",
+				'{"q":"Lu"}',
+				"2026-12-26",
+				"x".repeat(65),
+			],
+		});
+		expect(await log.lastStop()).toEqual({
+			...STOP,
+			code: "unnamed",
+			names: ["expenses.list"],
+		});
+		// The phone's own log says the same, and no more.
+		expect(warn.mock.calls).toEqual([
+			["RetrospendProtected: a switch stopped", "on unnamed expenses.list"],
+		]);
+		const names = Array.from({ length: 300 }, () => "a.b");
+		await log.keepStop({ ...STOP, names });
+		expect((await log.lastStop())?.names).toHaveLength(200);
 	});
 
 	it("keeps only the newest entries and lists the newest first", async () => {
@@ -256,6 +310,24 @@ describe("feedback body", () => {
 			{ key: "server", value: "0.5.0" },
 			{ key: "errors", value: "5" },
 		]);
+	});
+
+	it("carries why protection stopped, and the preview names all of it", () => {
+		const input = { facts, locale: "en", recentErrors: [] };
+		expect(
+			collectDiagnostics({ ...input, protection: null }),
+		).not.toHaveProperty("protection");
+		const d = collectDiagnostics({ ...input, protection: STOP });
+		const body = buildFeedback({
+			message: "x",
+			category: "bug",
+			diagnostics: d,
+		});
+		expect(body.diagnostics?.protection).toEqual(STOP);
+		expect(diagnosticRows(d).at(-1)).toEqual({
+			key: "protection",
+			value: "on figures_differ expenses.list needs-you.list",
+		});
 	});
 });
 

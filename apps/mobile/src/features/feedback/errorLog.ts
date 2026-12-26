@@ -1,8 +1,14 @@
-import type { ErrorReportInput } from "@retrospend/api-contract";
+import type {
+	ErrorReportInput,
+	ProtectionStop,
+} from "@retrospend/api-contract";
 import {
+	isCodeName,
+	STOP_NAMES_MAX,
 	scrubErrorText,
 	scrubScreen,
 	scrubStack,
+	stopCodes,
 } from "@retrospend/api-contract/feedback-client";
 import { newClientId } from "@/data/ids";
 import type { KeyValueStore } from "@/data/store";
@@ -13,6 +19,7 @@ import type { KeyValueStore } from "@/data/store";
 // before it is kept: no addresses, emails, tokens, ids or amounts.
 
 const KEY = "retrospend.errorLog";
+const STOP_KEY = "retrospend.protectionStop";
 /** The newest errors kept; older ones fall off. */
 export const ERROR_LOG_SIZE = 20;
 /** The same error again within this long is one entry (a render loop). */
@@ -43,6 +50,15 @@ export interface ErrorLog {
 	/** Entries not yet sent, oldest first. */
 	unsent(): Promise<LoggedError[]>;
 	markSent(ids: string[]): Promise<void>;
+	/**
+	 * Keeps why the last try to turn protection on or off stopped, or that it
+	 * went through (null), and says it in the phone's log. Only names of code
+	 * are kept or logged. It leaves the phone with feedback diagnostics alone,
+	 * never with the error reports.
+	 */
+	keepStop(stop: ProtectionStop | null): Promise<void>;
+	lastStop(): Promise<ProtectionStop | null>;
+	/** Forgets the errors and the stop. */
 	clear(): Promise<void>;
 	/** Called after each recorded entry; returns the way to stop. */
 	subscribe(listener: () => void): () => void;
@@ -70,6 +86,15 @@ function parse(raw: string | null): LoggedError[] {
 	} catch {
 		return [];
 	}
+}
+
+/** What is no name of code is left out. */
+function namesOnly({ code, names, ...stop }: ProtectionStop): ProtectionStop {
+	return {
+		...stop,
+		code: isCodeName(code) ? code : "unnamed",
+		names: names.filter(isCodeName).slice(0, STOP_NAMES_MAX),
+	};
 }
 
 export function createErrorLog(
@@ -130,7 +155,28 @@ export function createErrorLog(
 					(await read()).map((e) => (set.has(e.id) ? { ...e, sent: true } : e)),
 				);
 			}),
-		clear: () => exclusive(() => store.delete(KEY)),
+		keepStop: (given) => {
+			const stop = given && namesOnly(given);
+			if (stop)
+				console.warn("RetrospendProtected: a switch stopped", stopCodes(stop));
+			return exclusive(() =>
+				stop
+					? store.set(STOP_KEY, JSON.stringify(stop))
+					: store.delete(STOP_KEY),
+			);
+		},
+		lastStop: () =>
+			exclusive(async () => {
+				const kept = await store.get(STOP_KEY);
+				return kept ? (JSON.parse(kept) as ProtectionStop) : null;
+			}),
+		clear: () =>
+			exclusive(() =>
+				store.commit([
+					[KEY, null],
+					[STOP_KEY, null],
+				]),
+			),
 		subscribe: (listener) => {
 			listeners.add(listener);
 			return () => {

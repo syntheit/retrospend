@@ -102,7 +102,7 @@ export const SERVER_FIELDS: Readonly<Record<string, string>> = {
 	"events.list": "after limit",
 
 	"feedback.attachScreenshot": "file id",
-	"feedback.submit": `appVersion category diagnostics.appVersion diagnostics.build diagnostics.device diagnostics.locale diagnostics.os ${reportIn("diagnostics.recentErrors")} diagnostics.serverVersion message pageUrl userAgent viewportSize`,
+	"feedback.submit": `appVersion category diagnostics.appVersion diagnostics.build diagnostics.device diagnostics.locale diagnostics.os diagnostics.protection.code diagnostics.protection.flow diagnostics.protection.names[] diagnostics.protection.occurredAt ${reportIn("diagnostics.recentErrors")} diagnostics.serverVersion message pageUrl userAgent viewportSize`,
 	"feedback.submitErrorReports": reportIn("reports"),
 	"invite-codes.create": "",
 	"invite-codes.delete": "id",

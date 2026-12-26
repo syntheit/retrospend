@@ -326,11 +326,12 @@ describe("a commit without an answer", () => {
 		w.server.onCommit = () => {
 			throw refusal(409, "protection_rows_changed", { reason: "stale" });
 		};
-		expect(await w.off()).toEqual({ ok: false, reason: "changed" });
+		const stale = { ok: false, reason: "changed", detail: "stale" };
+		expect(await w.off()).toEqual(stale);
 		expect(w.calls).toContain("raise");
 		expect(w.marker()).toBeNull();
 		w.phone.raise = async () => false;
-		expect(await w.off()).toEqual({ ok: false, reason: "changed" });
+		expect(await w.off()).toEqual(stale);
 		expect(w.marker()).toMatchObject({ flow: "off" });
 	});
 });
@@ -460,9 +461,24 @@ it.each([
 	[409, "conflict", "wrong_state", { reason: "changed" }],
 	[409, "conflict", "receipts_full", { reason: "too_many_switches" }],
 	[409, "conflict", "rows_full", { reason: "failed" }],
-	[409, "protection_rows_changed", "stale", { reason: "changed" }],
-	[400, "bad_request", "nothing_staged", { reason: "changed" }],
-	[400, "bad_request", "receipt_mismatch", { reason: "changed" }],
+	[
+		409,
+		"protection_rows_changed",
+		"stale",
+		{ reason: "changed", detail: "stale" },
+	],
+	[
+		400,
+		"bad_request",
+		"nothing_staged",
+		{ reason: "changed", detail: "nothing_staged" },
+	],
+	[
+		400,
+		"bad_request",
+		"receipt_mismatch",
+		{ reason: "changed", detail: "receipt_mismatch" },
+	],
 	[400, "bad_request", "rows_invalid", { reason: "rows_invalid" }],
 	[409, "conflict", "shared_budget", { reason: "shared_budget" }],
 	[409, "conflict", "import_waiting", { reason: "import_waiting" }],

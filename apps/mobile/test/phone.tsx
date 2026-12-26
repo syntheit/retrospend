@@ -201,6 +201,7 @@ jest.mock("@/auth/auth-api", () => ({
 jest.mock("@/features/feedback/runtime", () => ({
 	getErrorLog: () => ({
 		clear: async () => undefined,
+		keepStop: async () => undefined,
 		record: (kind: string, error: unknown) => mockWorld().record(kind, error),
 	}),
 }));

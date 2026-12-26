@@ -98,7 +98,9 @@ export function resultOf(error: unknown): Refused {
 	const reason = { ...CODES, ...REFUSALS }[why];
 	const { rows } = (data ?? {}) as Pick<Refused, "rows">;
 	if (reason === "rows_invalid" && rows) return { ok: false, reason, rows };
-	if (reason) return new Stop(reason).result;
+	// Several refusals come to this one, so it says which.
+	if (reason)
+		return new Stop(reason, reason === "changed" ? why : undefined).result;
 	return status === undefined && NO_ANSWER.has(code ?? name ?? "")
 		? new Stop("offline").result
 		: new Stop("failed", why).result;

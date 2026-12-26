@@ -106,6 +106,9 @@ jest.mock("@/ui/LoadingIndicator", () => ({ LoadingIndicator: () => null }));
 jest.mock("@/ui/Screen", () => ({
 	Screen: ({ children }: { children: unknown }) => children,
 }));
+jest.mock("@/features/feedback/runtime", () => ({
+	getErrorLog: () => ({ keepStop: async () => undefined }),
+}));
 jest.mock("@/crypto/native", () => ({ getPrimitives: jest.fn() }));
 jest.mock("@/lib/secure-store", () => ({
 	secureStore: {

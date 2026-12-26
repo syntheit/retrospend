@@ -1,3 +1,4 @@
+import type { ProtectionStop } from "@retrospend/api-contract";
 import { KeyFlowError } from "@retrospend/crypto/client";
 import { AccessibilityInfo } from "react-native";
 import { accountScope } from "@/data/scope";
@@ -43,6 +44,15 @@ jest.mock("@/protection/key-holder", () => ({
 	keyHolderFor: () => ({ unlock: mockUnlock }),
 }));
 
+const mockKeep = jest.fn(async (_stop: ProtectionStop | null) => undefined);
+jest.mock("@/features/feedback/runtime", () => ({
+	getErrorLog: () => ({ keepStop: mockKeep }),
+}));
+const mockFeedback = jest.fn();
+jest.mock("@/features/feedback/FeedbackProvider", () => ({
+	useFeedback: () => ({ open: mockFeedback }),
+}));
+
 type Turn = ProtectionLifecycle["turnOn"];
 const turnOn = jest.fn<ReturnType<Turn>, Parameters<Turn>>();
 const turnOff = jest.fn<ReturnType<Turn>, Parameters<Turn>>();
@@ -60,6 +70,8 @@ let scope: string;
 beforeEach(() => {
 	for (const fn of [turnOn, turnOff, mockUnlock, onMakeKey, readMe])
 		fn.mockReset();
+	mockKeep.mockClear();
+	mockFeedback.mockClear();
 	mockUnlock.mockResolvedValue(undefined);
 	// Each test is an account of its own: what the phone learned of one stays.
 	world.me.id = `me${++accounts}`;
@@ -360,6 +372,95 @@ it.each([
 		expect(button(tree, action)).toBeDefined();
 	},
 );
+
+describe("why a run stopped, for the feedback report", () => {
+	const reportOf = (tree: Tree) =>
+		tree.root.findAll((n) => n.props.label === "Send feedback")[0];
+	/** Turns on with this end, and says what the phone kept. */
+	async function ends(end: () => Promise<TurnResult>) {
+		turnOn.mockImplementation(end);
+		const tree = await open("on");
+		await turnOnWith(tree);
+		await flush();
+		return { tree, kept: mockKeep.mock.calls.map(([stop]) => stop) };
+	}
+
+	it("keeps the names of the routes that differ, and offers Send feedback", async () => {
+		const detail = "expenses.list budget.year";
+		const { tree, kept } = await ends(async () => ({
+			ok: false,
+			reason: "figures_differ",
+			detail,
+		}));
+		expect(kept).toEqual([
+			{
+				flow: "on",
+				code: "figures_differ",
+				names: ["expenses.list", "budget.year"],
+				occurredAt: expect.any(String),
+			},
+		]);
+		const send = reportOf(tree)?.props.onPress as () => void;
+		await act(async () => send());
+		// The sheet leaves first: the report opens after it.
+		expect(protectionRun.get(scope)).toBeNull();
+		expect(mockFeedback).toHaveBeenCalledWith({ afterSheet: true });
+	});
+
+	it("keeps the name of an exception, never its message", async () => {
+		const { tree, kept } = await ends(async () => {
+			throw new RangeError("Cena de Lucia");
+		});
+		expect(kept).toMatchObject([{ code: "failed", names: ["RangeError"] }]);
+		expect(JSON.stringify(kept)).not.toContain("Lucia");
+		expect(reportOf(tree)).toBeDefined();
+	});
+
+	it("keeps no ids of the rows a server refused", async () => {
+		const rows = [{ table: "Expense", id: "clx9" }];
+		const { kept } = await ends(async () => ({
+			ok: false,
+			reason: "rows_invalid",
+			rows,
+		}));
+		expect(kept).toMatchObject([{ code: "rows_invalid", names: [] }]);
+		expect(JSON.stringify(kept)).not.toContain("clx9");
+	});
+
+	it("forgets it once a run went through", async () => {
+		expect((await ends(async () => ({ ok: true }))).kept).toEqual([null]);
+	});
+
+	it("leaves the last one where it is for a wrong password", async () => {
+		const { kept } = await ends(async () => ({
+			ok: false,
+			reason: "password",
+		}));
+		expect(kept).toEqual([]);
+	});
+
+	it("and for a run the person stopped, which offers no report", async () => {
+		const run = held(turnOn);
+		const tree = await open("on");
+		await turnOnWith(tree);
+		await press(tree, "Stop");
+		await act(async () =>
+			run.finish({ ok: false, reason: "failed", detail: "stopped" }),
+		);
+		await flush();
+		expect(mockKeep).not.toHaveBeenCalled();
+		expect(words(tree)).toContain("Stopped.");
+		expect(reportOf(tree)).toBeUndefined();
+	});
+
+	it("offers no report where the words say what to do", async () => {
+		const { tree } = await ends(async () => ({
+			ok: false,
+			reason: "unsent_changes",
+		}));
+		expect(reportOf(tree)).toBeUndefined();
+	});
+});
 
 describe("a turn-on or turn-off that ends for rows", () => {
 	const OTHERS =

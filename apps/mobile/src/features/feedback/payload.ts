@@ -1,9 +1,13 @@
 import type {
 	ErrorReportInput,
 	FeedbackDiagnostics,
+	ProtectionStop,
 	SubmitFeedback,
 } from "@retrospend/api-contract";
-import { scrubScreen } from "@retrospend/api-contract/feedback-client";
+import {
+	scrubScreen,
+	stopCodes,
+} from "@retrospend/api-contract/feedback-client";
 
 export type FeedbackCategory = SubmitFeedback["category"];
 
@@ -19,26 +23,36 @@ export interface AppFacts {
 
 /**
  * What "Include diagnostics" sends: the app and phone facts, the language,
- * the server's version and the newest recent app errors. Never an expense,
- * an amount, a name or an address.
+ * the server's version, the newest recent app errors and why the last try to
+ * turn protection on or off stopped. Never an expense, an amount, a person's
+ * name or an address.
  */
 export function collectDiagnostics(input: {
 	facts: AppFacts;
 	locale: string;
 	serverVersion?: string;
 	recentErrors: ErrorReportInput[];
+	protection?: ProtectionStop | null;
 }): FeedbackDiagnostics {
 	return {
 		...input.facts,
 		locale: input.locale,
 		serverVersion: input.serverVersion,
 		recentErrors: input.recentErrors.slice(0, DIAGNOSTIC_ERRORS),
+		...(input.protection && { protection: input.protection }),
 	};
 }
 
 /** A diagnostics line for the preview: which fact, and its value. */
 export interface DiagnosticRow {
-	key: "app" | "system" | "device" | "language" | "server" | "errors";
+	key:
+		| "app"
+		| "system"
+		| "device"
+		| "language"
+		| "server"
+		| "errors"
+		| "protection";
 	value: string;
 }
 
@@ -54,6 +68,8 @@ export function diagnosticRows(d: FeedbackDiagnostics): DiagnosticRow[] {
 	if (d.locale) rows.push({ key: "language", value: d.locale });
 	if (d.serverVersion) rows.push({ key: "server", value: d.serverVersion });
 	rows.push({ key: "errors", value: String(d.recentErrors?.length ?? 0) });
+	if (d.protection)
+		rows.push({ key: "protection", value: stopCodes(d.protection) });
 	return rows;
 }
 

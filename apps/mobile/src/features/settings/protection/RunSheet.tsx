@@ -2,12 +2,14 @@ import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { EntryComposer } from "@/features/entry/EntryComposer";
+import { useFeedback } from "@/features/feedback/FeedbackProvider";
 import { SheetBody } from "@/features/write/parts";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { ChangeList } from "@/ui/ChangeList";
 import { Sheet, useSheetBodySize } from "@/ui/Sheet";
 import { Text } from "@/ui/Text";
+import { TextAction } from "@/ui/TextAction";
 import { TextField } from "@/ui/TextField";
 import { useToast } from "@/ui/Toast";
 import { ElsewhereWords } from "./ElsewhereSheet";
@@ -55,6 +57,9 @@ export const REASON_ACTIONS: Record<Reason, "retry" | "key" | "close"> = {
 	failed: "retry",
 };
 
+/** The refusals the person can do nothing about, so the report is offered. */
+const REPORTED: ReadonlySet<Reason> = new Set(["figures_differ", "failed"]);
+
 type Ended = Extract<Run, { phase: "done" }>;
 
 /**
@@ -93,6 +98,8 @@ export function RunSheet({
 	const t = useTranslations("protection");
 	const tc = useTranslations("mobile.common");
 	const ts = useTranslations("mobile.signIn");
+	const ta = useTranslations("mobile.account");
+	const feedback = useFeedback();
 	const { space } = useTheme();
 	const toast = useToast();
 	const { scope, run, deps } = useProtectionRun();
@@ -195,7 +202,20 @@ export function RunSheet({
 		if (current.phase === "done" && !current.ok && current.without)
 			return <WithoutOffer update={current.reason === "app_update"} />;
 		if (current.phase === "done")
-			return <Text accessibilityRole="alert">{endText(current)}</Text>;
+			return (
+				<>
+					<Text accessibilityRole="alert">{endText(current)}</Text>
+					{!current.ok && !current.stopped && REPORTED.has(current.reason) ? (
+						<TextAction
+							label={ta("feedback")}
+							onPress={() => {
+								protectionRun.close();
+								feedback.open({ afterSheet: true });
+							}}
+						/>
+					) : null}
+				</>
+			);
 		if (without && "reason" in without)
 			return (
 				<Text accessibilityRole="alert">

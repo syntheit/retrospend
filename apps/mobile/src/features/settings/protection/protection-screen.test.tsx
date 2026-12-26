@@ -1,3 +1,9 @@
+import { accountScope } from "@/data/scope";
+import {
+	type ProtectionLifecycle,
+	ProtectionLifecycleContext,
+} from "@/protection/lifecycle-context";
+import { protectionState } from "@/protection/state";
 import {
 	act,
 	flush,
@@ -7,12 +13,6 @@ import {
 	textOf,
 	world,
 } from "../../../../test/harness";
-import { accountScope } from "@/data/scope";
-import {
-	type ProtectionLifecycle,
-	ProtectionLifecycleContext,
-} from "@/protection/lifecycle-context";
-import { protectionState } from "@/protection/state";
 import { ProtectionScreen } from "./ProtectionScreen";
 import { protectionRun } from "./run";
 import { useProtectionRow } from "./useProtectionRow";
@@ -22,6 +22,9 @@ jest.mock("@/lib/secure-store", () => ({
 		getItemAsync: async () => null,
 		setItemAsync: async () => undefined,
 	},
+}));
+jest.mock("@/features/feedback/runtime", () => ({
+	getErrorLog: () => ({ keepStop: async () => undefined }),
 }));
 jest.mock("@/crypto/native", () => ({ getPrimitives: jest.fn() }));
 jest.mock("@/auth/enable", () => ({ phoneEnableCallbacks: () => null }));

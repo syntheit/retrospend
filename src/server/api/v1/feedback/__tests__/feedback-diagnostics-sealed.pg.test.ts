@@ -44,8 +44,14 @@ const DIAGNOSTICS = {
 			occurredAt: "2026-11-12T15:00:00.000Z",
 		},
 	],
+	protection: {
+		flow: "on",
+		code: "figures_differ",
+		names: ["expenses.list", "budget.year"],
+		occurredAt: "2026-12-26T15:00:00.000Z",
+	},
 };
-const TEXTS = ["Android 15", "Pixel 8", "index.bundle"];
+const TEXTS = ["Android 15", "Pixel 8", "index.bundle", "budget.year"];
 
 type Made = Awaited<ReturnType<typeof createTestUser>>;
 let admin: Made;
@@ -133,6 +139,7 @@ describe("feedback diagnostics at rest", () => {
 			appVersion: "0.5.0",
 			os: "Android 15",
 			device: "Pixel 8",
+			protection: DIAGNOSTICS.protection,
 		});
 		const shown = entry?.diagnostics as { recentErrors: unknown[] } | undefined;
 		expect(JSON.stringify(shown?.recentErrors)).toContain(

@@ -593,7 +593,11 @@ describe("turning on", () => {
 			if (request.url.endsWith("/me/protection/on") && edits++ < 99)
 				await edit();
 		};
-		expect(await w.on()).toEqual({ ok: false, reason: "changed" });
+		expect(await w.on()).toEqual({
+			ok: false,
+			reason: "changed",
+			detail: "stale",
+		});
 		expect(edits).toBe(3);
 		expect(await stateOf(w.userId)).toBe("OFF");
 		edits = 98;
