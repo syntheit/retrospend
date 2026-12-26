@@ -988,31 +988,7 @@
 			"coverLabel": "Use my pay for the rest",
 			"starting": "Starting",
 			"presetError": "Couldn't load the proposal. Try again.",
-			"envelopesSub": "From your last 3 months. Tap one to keep or drop it.",
-			"names": {
-				"groups": {
-					"bills": "Bills",
-					"spending": "Spending",
-					"everyday": "Spending",
-					"limits": "Limits",
-					"savings": "Savings",
-					"needs": "Needs",
-					"wants": "Wants",
-					"debts": "Debts"
-				},
-				"envelopes": {
-					"spending": "Spending",
-					"savings": "Savings",
-					"everythingElse": "Everything else",
-					"needs": "Needs",
-					"wants": "Wants",
-					"extraDebt": "Extra debt payment"
-				},
-				"rules": {
-					"saveFirst": "Savings first",
-					"rest": "The rest"
-				}
-			}
+			"envelopesSub": "From your last 3 months. Tap one to keep or drop it."
 		},
 		"income": {
 			"title": "Money in, {month}",
@@ -1079,7 +1055,6 @@
 			"currency": "Currency",
 			"amount": "Forgive",
 			"chargeTo": "Charge it to",
-			"everythingElse": "Everything else",
 			"toast": "Forgave {name} {amount}",
 			"effect": "It comes off {name}'s balance. No money comes back, so Not planned yet does not change. Nothing is sent to {name}.",
 			"tooMuch": "That is more than they owe you."
@@ -1090,7 +1065,6 @@
 			"pickFor": "Pick a category for the share of {date}",
 			"paidBy": "Paid by {name}",
 			"shareTitle": "Your share",
-			"everythingElse": "Everything else",
 			"pickTitle": "Pick a category",
 			"pickLead": "The share moves to the envelope that covers it.",
 			"route": "Put it there",

@@ -57,6 +57,7 @@ export function UnroutedSheet({
 	onDone: () => void;
 }) {
 	const t = useTranslations("mobile.budget.unrouted");
+	const te = useTranslations("envelope.envelopes");
 	const tc = useTranslations("mobile.common");
 	const money = useMoneyText();
 	const format = useFormatter();
@@ -168,7 +169,7 @@ export function UnroutedSheet({
 										data.groups
 											.flatMap((g) => g.envelopes)
 											.find((e) => e.id === list.defaultEnvelopeId)?.name ??
-										t("everythingElse"),
+										te("everythingElse"),
 								})}
 							</Note>
 						) : null}

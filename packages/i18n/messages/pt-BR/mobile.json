@@ -988,31 +988,7 @@
 			"coverLabel": "Usar meu pagamento para o resto",
 			"starting": "Iniciando",
 			"presetError": "Não foi possível carregar a proposta. Tente de novo.",
-			"envelopesSub": "Dos seus últimos 3 meses. Toque em um para manter ou tirar.",
-			"names": {
-				"groups": {
-					"bills": "Contas",
-					"spending": "Gastos",
-					"everyday": "Gastos",
-					"limits": "Limites",
-					"savings": "Poupança",
-					"needs": "Necessidades",
-					"wants": "Desejos",
-					"debts": "Dívidas"
-				},
-				"envelopes": {
-					"spending": "Gastos",
-					"savings": "Poupança",
-					"everythingElse": "Todo o resto",
-					"needs": "Necessidades",
-					"wants": "Desejos",
-					"extraDebt": "Pagamento extra de dívidas"
-				},
-				"rules": {
-					"saveFirst": "Poupar primeiro",
-					"rest": "O resto"
-				}
-			}
+			"envelopesSub": "Dos seus últimos 3 meses. Toque em um para manter ou tirar."
 		},
 		"income": {
 			"title": "Entradas de {month}",
@@ -1079,7 +1055,6 @@
 			"currency": "Moeda",
 			"amount": "Perdoar",
 			"chargeTo": "Cobrar de",
-			"everythingElse": "Todo o resto",
 			"toast": "Você perdoou {amount} a {name}",
 			"effect": "Sai do saldo de {name}. Nenhum dinheiro volta, então Ainda não planejado não muda. Nada é enviado a {name}.",
 			"tooMuch": "É mais do que a pessoa te deve."
@@ -1090,7 +1065,6 @@
 			"pickFor": "Escolher categoria da parte de {date}",
 			"paidBy": "Pago por {name}",
 			"shareTitle": "Sua parte",
-			"everythingElse": "Todo o resto",
 			"pickTitle": "Escolha uma categoria",
 			"pickLead": "A parte vai para o envelope que cobre a categoria.",
 			"route": "Colocar lá",

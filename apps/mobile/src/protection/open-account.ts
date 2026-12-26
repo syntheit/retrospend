@@ -88,8 +88,7 @@ export interface OpenStore {
 }
 
 /** What a budget's default envelope is called when its own name is lost. */
-const defaultName = () =>
-	makeTranslator()("budgetSheets.splits.everythingElse");
+const defaultName = () => makeTranslator()("envelope.envelopes.everythingElse");
 const warn = (what: string, detail?: string) =>
 	console.warn(`RetrospendProtected: ${what}`, detail ?? "");
 const COMMIT_MS = 150_000;
