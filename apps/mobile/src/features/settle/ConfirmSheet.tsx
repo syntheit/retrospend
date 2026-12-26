@@ -1,3 +1,4 @@
+import { shortPersonName } from "@retrospend/domain/person-name";
 import { useEffect, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useTranslations } from "use-intl";
@@ -6,6 +7,7 @@ import { newClientId } from "@/data/ids";
 import type { PersonIdentity } from "@/features/people/source";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { type Failed, failureOf, useFailureText } from "@/lib/failure";
+import { useAskAgain } from "@/lib/useAskAgain";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { Sheet, useSheetBodySize } from "@/ui/Sheet";
@@ -45,8 +47,10 @@ export function ConfirmSheet({
 	const [confirmFailed, setConfirmFailed] = useState<Failed>(false);
 	const [busy, setBusy] = useState(false);
 	const key = useRef(newClientId());
-	const first = person.name.split(/\s+/)[0] ?? person.name;
+	const first = shortPersonName(person.name);
 
+	const asked = useAskAgain(visible && failed === "busy");
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `asked` asks again
 	useEffect(() => {
 		if (!visible || !api) return;
 		let cancelled = false;
@@ -61,7 +65,7 @@ export function ConfirmSheet({
 		return () => {
 			cancelled = true;
 		};
-	}, [visible, api, payment.id]);
+	}, [visible, api, payment.id, asked]);
 
 	async function confirm() {
 		if (!api || busy) return;

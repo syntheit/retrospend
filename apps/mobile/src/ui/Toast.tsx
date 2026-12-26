@@ -20,15 +20,16 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
 import { TEST_IDS } from "@/lib/testIds";
 import { useTheme } from "@/theme";
-import { tabBarFootprint } from "./tabBarMetrics";
 import { Text } from "./Text";
+import { tabBarFootprint } from "./tabBarMetrics";
 import { toastColors } from "./toastColors";
 
 export interface ToastOptions {
 	/** "Expense added": object plus past participle (GUIDELINE §12). */
 	message: string;
 	/** Money actions end with Undo (R15). */
-	undo?: { label: string; onUndo: () => void };
+	/** `onUndo` returns its job, so a busy one can be offered again (see `show`). */
+	undo?: { label: string; onUndo: () => unknown };
 }
 
 interface ToastApi {
@@ -38,7 +39,9 @@ interface ToastApi {
 
 const ToastContext = createContext<ToastApi | null>(null);
 /** How far the floating Add button moves up for the toast on screen (a negative translateY). */
-const ToastLiftContext = createContext<Animated.AnimatedInterpolation<number> | number>(0);
+const ToastLiftContext = createContext<
+	Animated.AnimatedInterpolation<number> | number
+>(0);
 const UNDO_MS = 6000;
 const PLAIN_MS = 4000;
 
@@ -52,6 +55,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 	const { color, duration, radius, size, space } = theme;
 	const insets = useSafeAreaInsets();
 	const t = useTranslations("mobile.common");
+	const busyText = useTranslations("errors")("busy");
 	const [current, setCurrent] = useState<ToastOptions | null>(null);
 	// The toast's height once laid out: the Add button clears it.
 	const [toastHeight, setToastHeight] = useState(size.touchMin.phone);
@@ -59,6 +63,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 	const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	/** The toast whose Undo ran: it can still be pressed while it fades, and what it undoes is undone. */
 	const undone = useRef<ToastOptions | null>(null);
+	/** The Undo that is running: if the server was too busy for it, it is offered again. */
+	const undoing = useRef<ToastOptions["undo"]>(undefined);
 	const [reduceMotion, setReduceMotion] = useState(false);
 	// A screen reader needs time to read the toast and reach Undo, so with one
 	// on, a toast that carries Undo stays until it is used, replaced or
@@ -93,7 +99,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 	}, [duration.state, progress]);
 
 	const show = useCallback(
-		(options: ToastOptions) => {
+		(given: ToastOptions) => {
+			const again = given.message === busyText ? undoing.current : undefined;
+			const options = again ? { ...given, undo: again } : given;
 			if (timer.current) clearTimeout(timer.current);
 			setCurrent(options);
 			AccessibilityInfo.announceForAccessibility(options.message);
@@ -106,7 +114,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 			if (options.undo && screenReader.current) return;
 			timer.current = setTimeout(dismiss, options.undo ? UNDO_MS : PLAIN_MS);
 		},
-		[dismiss, duration.sheet, progress],
+		[busyText, dismiss, duration.sheet, progress],
 	);
 
 	const api = useMemo(() => ({ show, dismiss }), [show, dismiss]);
@@ -130,93 +138,98 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 	return (
 		<ToastContext.Provider value={api}>
 			<ToastLiftContext.Provider value={lift}>
-			{children}
-			{current ? (
-				<Animated.View
-					pointerEvents="box-none"
-					style={{
-						position: "absolute",
-						left: space[4],
-						right: space[4],
-						bottom:
-							insets.bottom +
-							(Platform.OS === "android"
-								? tabBarFootprint(theme) + space[2]
-								: space[12] + space[4]),
-						opacity: progress,
-						transform: reduceMotion
-							? []
-							: [
-									{
-										translateY: progress.interpolate({
-											inputRange: [0, 1],
-											outputRange: [space[4], 0],
-										}),
-									},
-								],
-					}}
-				>
-					<View
-						onLayout={(event) =>
-							setToastHeight(Math.round(event.nativeEvent.layout.height))
-						}
-						accessibilityActions={[{ name: "dismiss", label: t("dismiss") }]}
-						accessibilityLiveRegion="polite"
-						onAccessibilityAction={(event) => {
-							if (event.nativeEvent.actionName === "dismiss") dismiss();
-						}}
-						onAccessibilityEscape={dismiss}
+				{children}
+				{current ? (
+					<Animated.View
+						pointerEvents="box-none"
 						style={{
-							minHeight: size.touchMin.phone,
-							flexDirection: "row",
-							alignItems: "center",
-							gap: space[3],
-							paddingLeft: space[4],
-							paddingRight: space[2],
-							borderRadius: radius.panel,
-							backgroundColor: toastColors(color).fill,
+							position: "absolute",
+							left: space[4],
+							right: space[4],
+							bottom:
+								insets.bottom +
+								(Platform.OS === "android"
+									? tabBarFootprint(theme) + space[2]
+									: space[12] + space[4]),
+							opacity: progress,
+							transform: reduceMotion
+								? []
+								: [
+										{
+											translateY: progress.interpolate({
+												inputRange: [0, 1],
+												outputRange: [space[4], 0],
+											}),
+										},
+									],
 						}}
 					>
-						<Text
-							testID={TEST_IDS.toast.message}
+						<View
+							accessibilityActions={[{ name: "dismiss", label: t("dismiss") }]}
+							accessibilityLiveRegion="polite"
+							onAccessibilityAction={(event) => {
+								if (event.nativeEvent.actionName === "dismiss") dismiss();
+							}}
+							onAccessibilityEscape={dismiss}
+							onLayout={(event) =>
+								setToastHeight(Math.round(event.nativeEvent.layout.height))
+							}
 							style={{
-								flex: 1,
-								color: toastColors(color).text,
-								paddingVertical: space[3],
+								minHeight: size.touchMin.phone,
+								flexDirection: "row",
+								alignItems: "center",
+								gap: space[3],
+								paddingLeft: space[4],
+								paddingRight: space[2],
+								borderRadius: radius.panel,
+								backgroundColor: toastColors(color).fill,
 							}}
 						>
-							{current.message}
-						</Text>
-						{current.undo ? (
-							<Pressable
-								accessibilityRole="button"
-								testID={TEST_IDS.toast.undo}
-								onPress={() => {
-									if (undone.current === current) return;
-									undone.current = current;
-									current.undo?.onUndo();
-									dismiss();
-								}}
+							<Text
 								style={{
-									minHeight: size.touchMin.phone,
-									justifyContent: "center",
-									paddingHorizontal: space[3],
+									flex: 1,
+									color: toastColors(color).text,
+									paddingVertical: space[3],
 								}}
+								testID={TEST_IDS.toast.message}
 							>
-								<Text
-									style={{
-										color: toastColors(color).undo,
-										textDecorationLine: "underline",
+								{current.message}
+							</Text>
+							{current.undo ? (
+								<Pressable
+									accessibilityRole="button"
+									onPress={() => {
+										if (undone.current === current) return;
+										undone.current = current;
+										const { undo } = current;
+										if (!undo) return;
+										undoing.current = undo;
+										void Promise.resolve(undo.onUndo()).finally(() => {
+											if (undoing.current === undo) undoing.current = undefined;
+										});
+										dismiss();
 									}}
-									weight="semibold"
+									style={{
+										minHeight: size.touchMin.phone,
+										justifyContent: "center",
+										paddingHorizontal: space[3],
+									}}
+									testID={TEST_IDS.toast.undo}
 								>
-									{current.undo.label}
-								</Text>
-							</Pressable>
-						) : null}
-					</View>
-				</Animated.View>
-			) : null}
+									<Text
+										style={{
+											color: toastColors(color).undo,
+											textDecorationLine: "underline",
+										}}
+										weight="semibold"
+									>
+										{current.undo.label}
+									</Text>
+								</Pressable>
+							) : null}
+						</View>
+					</Animated.View>
+				) : null}
 			</ToastLiftContext.Provider>
 		</ToastContext.Provider>
 	);
@@ -227,7 +240,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
  * toast, the toast's height (and a gap) upward while one shows. Use it on an
  * `Animated.View`; without a ToastProvider it is 0.
  */
-export function useToastLift(): Animated.AnimatedInterpolation<number> | number {
+export function useToastLift():
+	| Animated.AnimatedInterpolation<number>
+	| number {
 	return useContext(ToastLiftContext);
 }
 

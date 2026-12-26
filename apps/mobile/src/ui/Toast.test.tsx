@@ -40,3 +40,38 @@ it("runs an Undo once, also when it is pressed again while the toast fades, and 
 	expect(undone).toEqual(["first", "second"]);
 	jest.useRealTimers();
 });
+
+// The server was too busy for an Undo: nothing was undone, so it is offered
+// again on the toast that says so.
+it("keeps Undo on the toast of an Undo the server was too busy for", async () => {
+	jest.useFakeTimers();
+	const tree = await mount(
+		<ToastProvider>
+			<Screen />
+		</ToastProvider>,
+	);
+	const button = () =>
+		tree.root.findAll(
+			(n) => n.props.testID === TEST_IDS.toast.undo && "onPress" in n.props,
+		)[0];
+	const press = () =>
+		act(async () => (button()?.props.onPress as (() => void) | undefined)?.());
+	const busy = "The server is busy. Try again in a moment.";
+	let tries = 0;
+	const onUndo = async () => {
+		await null;
+		tries++;
+		show({ message: tries === 1 ? busy : "Undone" });
+	};
+	await act(async () =>
+		show({ message: "Saved", undo: { label: "Undo", onUndo } }),
+	);
+	await press();
+	await press();
+	expect(tries).toBe(2);
+	expect(button()).toBeUndefined();
+	// Busy with no Undo behind it offers none.
+	await act(async () => show({ message: busy }));
+	expect(button()).toBeUndefined();
+	jest.useRealTimers();
+});

@@ -12,6 +12,7 @@ import {
 	failureOf,
 	useFailureText,
 } from "@/lib/failure";
+import { useAskAgain } from "@/lib/useAskAgain";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { Sheet, useSheetBodySize } from "@/ui/Sheet";
@@ -52,6 +53,8 @@ export function DeleteProjectSheet({
 	const [busy, setBusy] = useState(false);
 	const key = useRef(newClientId());
 
+	const asked = useAskAgain(visible && previewFailed === "busy");
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `asked` asks again
 	useEffect(() => {
 		if (!visible || !api) return;
 		let live = true;
@@ -66,7 +69,7 @@ export function DeleteProjectSheet({
 		return () => {
 			live = false;
 		};
-	}, [visible, api, projectId]);
+	}, [visible, api, projectId, asked]);
 
 	async function remove() {
 		if (!api || busy) return;

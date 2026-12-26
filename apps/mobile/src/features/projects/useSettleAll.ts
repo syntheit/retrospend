@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
 import { type Failed, type Failure, failureOf, outcomeOf } from "@/lib/failure";
+import { useAskAgain } from "@/lib/useAskAgain";
 import { isConflict } from "./settleAll";
 
 export type SettleAllPlan = Awaited<
@@ -60,7 +61,8 @@ export function useSettleAll(projectId: string, active: boolean) {
 		write.current = { body, id: newClientId() };
 	}
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `body` stands for `plan`
+	const asked = useAskAgain(active && previewFailed === "busy");
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `body` stands for `plan`, `asked` asks again
 	useEffect(() => {
 		if (!api || !plan || status !== "ready" || plan.planned.length === 0) {
 			return;
@@ -82,7 +84,7 @@ export function useSettleAll(projectId: string, active: boolean) {
 		return () => {
 			cancelled = true;
 		};
-	}, [api, body, status, projectId, read]);
+	}, [api, body, status, projectId, read, asked]);
 
 	const record = useCallback(async (): Promise<SettleAllDone | null> => {
 		if (!api || !plan) return null;

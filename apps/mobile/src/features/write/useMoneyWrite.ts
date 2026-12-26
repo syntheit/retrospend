@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { newClientId } from "@/data/ids";
 import { type Failed, failureOf } from "@/lib/failure";
+import { useAskAgain } from "@/lib/useAskAgain";
 
 // The shape of every money write on the phone (R30, R15): the server's dry
 // run of the exact body shows what changes and what does not, Save stays off
@@ -90,7 +91,9 @@ export function useMoneyWrite<I, P, W>(options: {
 	const busy = useRef(false);
 	const bodyKey =
 		input === null ? null : `${JSON.stringify(input)}|${previewKey}`;
+	const asked = useAskAgain(status === "busy" && answeredKey === bodyKey);
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `bodyKey` stands for the body, `asked` asks again
 	useEffect(() => {
 		setPreview(null);
 		setCommitFailed(false);
@@ -100,6 +103,7 @@ export function useMoneyWrite<I, P, W>(options: {
 			return;
 		}
 		setStatus("loading");
+		setAnsweredKey(null);
 		let cancelled = false;
 		const timer = setTimeout(() => {
 			latest.current
@@ -126,7 +130,7 @@ export function useMoneyWrite<I, P, W>(options: {
 			cancelled = true;
 			clearTimeout(timer);
 		};
-	}, [bodyKey, debounceMs]);
+	}, [bodyKey, debounceMs, asked]);
 
 	const commit = useCallback(async (): Promise<W | null> => {
 		const { input: body, idempotencyKey, write } = latest.current;
