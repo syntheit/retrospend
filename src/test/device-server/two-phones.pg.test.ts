@@ -285,8 +285,8 @@ describe("two phones over the real handlers", () => {
 		for (const { store } of [a, b]) expect(await store.issues()).toEqual([]);
 	});
 
-	it("P48: an unsent undo, edit or delete of an expense nobody here can read is listed, and works once it is back", async () => {
-		for (const what of ["undo", "edit", "delete"]) {
+	it("P48: an unsent undo, edit, delete or bulk delete of an expense nobody here can read is listed, and works once it is back", async () => {
+		for (const what of ["undo", "edit", "delete", "bulk"]) {
 			const { w, a, b } = await twoPhones();
 			const taxi = {
 				title: "Taxi",
@@ -303,6 +303,8 @@ describe("two phones over the real handlers", () => {
 			await a.sync();
 			await b.sync();
 			const { id } = expense;
+			const lunch = (await expenses(a)).find(({ title }) => title === "Lunch")
+				?.entityId as string;
 			const unsent = {
 				undo: action("expenses.undo", { token: undo }),
 				edit: action("expenses.update", {
@@ -312,6 +314,8 @@ describe("two phones over the real handlers", () => {
 					excludeFromAnalytics: false,
 				}),
 				delete: action("expenses.delete", { params: { id }, query: {} }),
+				// The one it can still read does not make it done.
+				bulk: action("expenses.bulkDelete", { ids: [id, lunch] }),
 			}[what] as Action;
 			tick();
 			expect(await a.store.write(unsent)).toMatchObject({ ok: true });
@@ -347,7 +351,7 @@ describe("two phones over the real handlers", () => {
 			expect(
 				(await expenses(fresh)).map(({ title }) => title).sort(),
 				what,
-			).toEqual(what === "edit" ? ["Bus", "Lunch"] : ["Lunch"]);
+			).toEqual({ edit: ["Bus", "Lunch"], bulk: [] }[what] ?? ["Lunch"]);
 		}
 	});
 

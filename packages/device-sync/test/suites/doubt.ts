@@ -31,8 +31,8 @@ const lunch = (w: World, title: string) => ({
 });
 
 export function doubtSuite(newWorld: NewWorld) {
-	it("P48: an unsent undo, edit or delete of a row that nobody here can read is listed, and never taken for done", async () => {
-		for (const what of ["undo", "edit", "delete"])
+	it("P48: an unsent undo, edit, delete or bulk delete of a row that nobody here can read is listed, and never taken for done", async () => {
+		for (const what of ["undo", "edit", "delete", "bulk"])
 			for (const isGivenUp of [false, true]) {
 				const w = await newWorld();
 				const [a, b] = await w.phones(2);
@@ -49,6 +49,8 @@ export function doubtSuite(newWorld: NewWorld) {
 					undo: ["expenses.undo", { token: undo }],
 					edit: ["expenses.update", { ...lunch(w, "Bus"), id }],
 					delete: ["expenses.delete", { params: { id } }],
+					// The one it can still read does not make it done.
+					bulk: ["expenses.bulkDelete", { ids: [id, w.id.lunch] }],
 				}[what] as [string, object];
 				ok(await a.do(...made));
 				for (const record of hurt) await w.backend.damage(record);
@@ -71,10 +73,51 @@ export function doubtSuite(newWorld: NewWorld) {
 				const [issue] = (await a.issues()).filter((i) => i.kind === "refused");
 				ok(await a.retry(issue?.id as string));
 				await a.sync();
-				expect(await titles(await w.fresh()), what).toEqual(
-					what === "edit" ? ["Bus", "Lunch"] : ["Lunch"],
-				);
+				const left = { edit: ["Bus", "Lunch"], bulk: [] }[what] ?? ["Lunch"];
+				expect(await titles(await w.fresh()), what).toEqual(left);
 			}
+	});
+
+	it("a link to a category or an envelope nobody here can read is refused as that, so it is listed and not dropped", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const links = [
+			["Category", { expense: { id: "x", categoryId: w.id.red } }],
+			["Envelope", { forgive: { paymentId: "x", envelopeId: w.id.food } }],
+		] as const;
+		const codes = async () =>
+			Promise.all(
+				links.map(async ([, link]) => {
+					const out = await a.do("phone.setLinks", link);
+					return out.ok ? "ok" : out.error.code;
+				}),
+			);
+		expect(await codes()).not.toContain("record_unreadable");
+		for (const [table, link] of links) {
+			const [{ categoryId = "", envelopeId = "" }] = Object.values(link) as [
+				Record<string, string>,
+			];
+			const id = recordId(p, w.keys, table, categoryId || envelopeId);
+			await w.backend.damage(id);
+		}
+		await a.wipeCache();
+		await a.sync();
+		expect(await codes()).toEqual(["record_unreadable", "record_unreadable"]);
+	});
+
+	it("a bulk delete of a row whose damaged record this phone has a good copy of goes through", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await w.backend.damage(recordId(p, w.keys, "Expense", w.id.lunch));
+		a.faults.writes = async () => {
+			throw new Error("offline");
+		};
+		for (let n = 0; n < 2; n++) await a.sync();
+		ok(await a.do("expenses.bulkDelete", { ids: [w.id.lunch] }));
+		a.faults.writes = undefined;
+		for (let n = 0; n < 2; n++) await a.sync();
+		expect(await titles(await w.fresh())).toEqual([]);
+		expect(await a.issues()).toEqual([]);
 	});
 
 	it("P48: Unsent writes survive session end, a failed disk write and an unreadable row", async () => {

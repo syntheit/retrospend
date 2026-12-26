@@ -535,6 +535,14 @@ export function restoreSuite(newWorld: NewWorld) {
 			}
 			for (let n = 0; n < 2; n++) await a.sync();
 			expect(await removed()).toEqual(["removed"]);
+			// Nor is it done by keeping it now.
+			const [unread] = await choices(a);
+			expect(await a.retry(unread?.id as string)).toEqual({
+				ok: false,
+				error: { code: "record_unreadable", status: 409 },
+			});
+			await a.sync();
+			expect(await removed()).toEqual(["removed"]);
 			for (const phone of [b, a, b, a]) await phone.sync();
 			expect(await titles(a)).toEqual(["Lunch"]);
 			const [choice] = await choices(a);
@@ -542,6 +550,84 @@ export function restoreSuite(newWorld: NewWorld) {
 			const fresh = await agree(w, {}, a, b);
 			expect(await titles(fresh)).toEqual([]);
 		}
+	});
+
+	it("a lost deletion that was kept is listed again when nobody can read its row by the time it is sent", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		ok(await a.do("expenses.delete", { params: { id: w.id.lunch } }));
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		await b.sync();
+		const [choice] = await choices(a);
+		ok(await a.retry(choice?.id as string));
+		expect(await choices(a)).toEqual([]);
+		await w.backend.damage(recordId(p, w.keys, "Expense", w.id.lunch));
+		await a.wipeCache();
+		for (let n = 0; n < 2; n++) await a.sync();
+		expect((await choices(a)).map(({ id }) => id)).toEqual([choice?.id]);
+		for (const phone of [b, a, b, a]) await phone.sync();
+		expect(await titles(a)).toEqual(["Lunch"]);
+		ok(await a.retry(choice?.id as string));
+		expect(await titles(await agree(w, {}, a, b))).toEqual([]);
+	});
+
+	it("a lost edit of a row nobody here can read is refused as that, and not as one that is gone", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		await make(a, "expenses.update", lunch(w, { title: "Dinner" }));
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		await w.backend.damage(recordId(p, w.keys, "Expense", w.id.lunch));
+		await a.wipeCache();
+		for (let n = 0; n < 2; n++) await a.sync();
+		const [choice] = await choices(a);
+		expect(await a.retry(choice?.id as string)).toMatchObject({
+			error: { code: "record_unreadable" },
+		});
+		expect(await choices(a)).toHaveLength(1);
+	});
+
+	it("the undo of a kept choice whose rows nobody here can read is refused, and works once they are back", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		const { expense } = await make(
+			a,
+			"expenses.create",
+			spend(w, "Taxi", "100"),
+		);
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		await b.sync();
+		const [choice] = await choices(a);
+		const { undo } = ok<{ undo: string }>(await a.retry(choice?.id as string));
+		await a.sync();
+		await b.sync();
+		const legs = Object.entries(await a.rows()).flatMap(([record, r]) =>
+			r.row.expenseId === expense.id ? [record] : [],
+		);
+		const taxi = recordId(p, w.keys, "Expense", expense.id);
+		for (const record of [taxi, ...legs]) await w.backend.damage(record);
+		await a.wipeCache();
+		for (let n = 0; n < 2; n++) await a.sync();
+		const takeBack = () => a.do("sync.undo", { token: undo });
+		expect(await takeBack()).toEqual({
+			ok: false,
+			error: { code: "record_unreadable", status: 409 },
+		});
+		expect(await choices(a)).toEqual([]);
+		for (const phone of [b, a, b, a]) await phone.sync();
+		expect(await titles(a)).toEqual(["Lunch", "Taxi"]);
+		ok(await takeBack());
+		await a.sync();
+		expect(await titles(await w.fresh())).toEqual(["Lunch"]);
+		expect(await choices(a)).toHaveLength(1);
 	});
 
 	it("a choice kept offline that the newer rows refuse is listed again", async () => {

@@ -307,6 +307,7 @@
 			"changed_since": "Ceci a changé depuis et reste donc tel quel.",
 			"cannot_keep": "Ceci ne peut pas être conservé.",
 			"cannot_retry": "Il n’y a rien à réessayer ici.",
+			"record_unreadable": "Ce téléphone ne peut pas lire pour l’instant un élément nécessaire.",
 			"not_listed": "Un autre téléphone l’a déjà réglé.",
 			"undo_not_valid": "Il n'est plus possible d'annuler.",
 			"discard": "Ceci ne peut pas être supprimé pour le moment."

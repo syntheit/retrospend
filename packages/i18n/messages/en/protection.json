@@ -307,6 +307,7 @@
 			"changed_since": "This was changed since, so it stays as it is now.",
 			"cannot_keep": "This can't be kept.",
 			"cannot_retry": "There is nothing to try again here.",
+			"record_unreadable": "This phone can't read something this needs right now.",
 			"not_listed": "Another phone already settled this.",
 			"undo_not_valid": "This can't be undone anymore.",
 			"discard": "This can't be discarded right now."
