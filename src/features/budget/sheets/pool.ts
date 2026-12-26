@@ -14,13 +14,18 @@ type Figures = readonly { id: string }[];
 /** The pool's name for a preview shown where no budget is at hand. The budget is read only when the preview says something of the pool. */
 export function usePoolNameIn(
 	preview:
-		| { readonly changes: Figures; readonly unchanged: Figures }
+		| {
+				readonly changes: Figures;
+				readonly unchanged: Figures;
+				readonly unavailable: Figures;
+		  }
 		| null
 		| undefined,
 ): string {
 	const isSaid = [
 		...(preview?.changes ?? []),
 		...(preview?.unchanged ?? []),
+		...(preview?.unavailable ?? []),
 	].some(({ id }) => id === FIGURE_NOT_PLANNED_YET);
 	const month = api.envelope.getMonth.useQuery(
 		{},

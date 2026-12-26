@@ -6,7 +6,6 @@ import { Money } from "~/components/money/money";
 import { ChangeValue, SheetChanges } from "~/components/ui/sheet-changes";
 import { useFigureLabel } from "~/features/budget/sheets/figure-changes";
 import { usePoolNameIn } from "~/features/budget/sheets/pool";
-import { isNoBudget } from "~/features/entry/changes";
 import type { PersonIdentityDTO } from "~/features/people/types";
 import type { SettleState } from "./use-settle";
 
@@ -61,9 +60,7 @@ export function Changes({
 				),
 			}))}
 			stays={preview.unchanged.map((u) => inline(u.id))}
-			unavailable={preview.unavailable
-				.filter((u) => !isNoBudget(u))
-				.map((u) => inline(u.id))}
+			unavailable={preview.unavailable.map((u) => inline(u.id))}
 		/>
 	);
 }

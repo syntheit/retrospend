@@ -25,9 +25,9 @@
  * - budget.planCost, budget.typicalIncome: plan cost and the usual income
  *   it is judged against (SPEC §5.13, §12.3).
  *
- * Every one is unavailable (null) without a book or while a rate is
- * missing (R14: "Incomplete", never a guess). Left in your limits, Left this
- * week and an envelope's figures do not apply (NOT_APPLICABLE) where there is
+ * Every one is unavailable (null) while a rate is missing (R14: "Incomplete",
+ * never a guess), and does not apply (NOT_APPLICABLE) without a book. Nor do
+ * Left in your limits, Left this week and an envelope's figures where there is
  * no such number: another style, no weekly envelope, no envelope named.
  */
 import {
@@ -102,8 +102,8 @@ export function createBudgetFigures<Db>(
 		(pick: (row: EnvelopeRowDto) => Money) =>
 		async (db: Db, scope: FigureScope, pass?: FigurePass) => {
 			const v = await reads.month(db, scope.userId, pass);
-			if (!v || !scope.envelopeId) return NOT_APPLICABLE;
-			if (v.dto.incomplete) return null;
+			if (!scope.envelopeId) return NOT_APPLICABLE;
+			if (!v || v.dto.incomplete) return null;
 			const id =
 				scope.envelopeId === DEFAULT_ENVELOPE
 					? v.dto.book.defaultEnvelopeId
@@ -137,8 +137,7 @@ export function createBudgetFigures<Db>(
 		scope: [],
 		compute: async (db, scope, pass) => {
 			const v = await reads.month(db, scope.userId, pass);
-			if (!v) return NOT_APPLICABLE;
-			if (v.dto.incomplete) return null;
+			if (!v || v.dto.incomplete) return null;
 			const weekly = v.dto.groups
 				.flatMap((g) => g.envelopes)
 				.filter((e) => e.leftThisWeek);
@@ -237,7 +236,7 @@ export function createBudgetFigures<Db>(
 		},
 	};
 
-	return [
+	const all = [
 		notPlannedYetFigure,
 		leftToSpendFigure,
 		leftThisWeekFigure,
@@ -251,4 +250,12 @@ export function createBudgetFigures<Db>(
 		typicalIncomeFigure,
 		totalDebtFigure,
 	];
+	// Without a book there is no such number. The month is loaded once per pass.
+	return all.map((figure) => ({
+		...figure,
+		compute: async (db, scope, pass) =>
+			(await reads.month(db, scope.userId, pass))
+				? figure.compute(db, scope, pass)
+				: NOT_APPLICABLE,
+	}));
 }

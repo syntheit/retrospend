@@ -2,6 +2,7 @@ import { useTranslations } from "use-intl";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { type FigureDiff, figureLines } from "@/features/write/figures";
 import { useFigureLabel } from "@/features/write/useFigureLabel";
+import { useIsUnknown } from "@/features/write/useIsUnknown";
 import type { PreviewStatus } from "@/features/write/useMoneyWrite";
 import { ChangeList, type ChangeRow } from "@/ui/ChangeList";
 
@@ -27,6 +28,7 @@ export function PreviewChanges({
 	const tp = useTranslations("mobile.budget.preview");
 	const money = useMoneyText();
 	const label = useFigureLabel({ said: preview });
+	const isUnknown = useIsUnknown(preview?.unavailable);
 	const lines = preview ? figureLines(preview) : null;
 	const side = (value: Side) => (value ? money(value) : tp("notAvailable"));
 	const changes: ChangeRow[] = [
@@ -46,7 +48,9 @@ export function PreviewChanges({
 			message={message}
 			status={message ? "idle" : status}
 			stays={(lines?.stays ?? []).map((id) => label(id).inline)}
-			unavailable={(lines?.unavailable ?? []).map((id) => label(id).inline)}
+			unavailable={(lines?.unavailable ?? [])
+				.filter(isUnknown)
+				.map((id) => label(id).inline)}
 		/>
 	);
 }

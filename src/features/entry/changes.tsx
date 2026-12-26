@@ -44,9 +44,6 @@ const ORDER = [
 const HIDDEN = /^(netWorthChange\.|glance\.spent$)/;
 /** Your spending in the home currency, the one a spending line leads with. */
 const SPENT_HOME = "glance.spent";
-/** Budget figures read null on both sides when there is no envelope budget: not applicable, not unknown. */
-export const isNoBudget = (u: PreviewDiff["unavailable"][number]): boolean =>
-	/^budget\./.test(u.id) && u.before == null && u.after == null;
 
 const rank = (id: string) => {
 	const i = ORDER.indexOf(id);
@@ -123,7 +120,7 @@ export function ChangesBlock({
 			].filter((id) => !HIDDEN.test(id) && !moved.has(id) && !hide.includes(id))
 		: [];
 	const unknown = diff
-		? diff.unavailable.filter((u) => !HIDDEN.test(u.id) && !isNoBudget(u))
+		? diff.unavailable.filter((u) => !HIDDEN.test(u.id))
 		: [];
 	return (
 		<SheetChanges

@@ -4,13 +4,16 @@ import { createElement as h } from "react";
 import { expect, it, vi } from "vitest";
 import { MoneyPrefsValue } from "~/components/money/use-money-locale";
 import { render } from "~/components/ui/__tests__/render";
+import { budgetPreviewWith } from "~/test/budget-preview";
 import { Changes } from "./settle-changes";
 
 vi.mock("~/trpc/react", () => ({
 	api: {
 		envelope: {
 			getMonth: {
-				useQuery: () => ({ data: { toAssign: { poolName: "TO_ASSIGN" } } }),
+				useQuery: (_: object, { enabled }: { enabled: boolean }) => ({
+					data: enabled ? { toAssign: { poolName: "TO_ASSIGN" } } : undefined,
+				}),
 			},
 		},
 	},
@@ -26,7 +29,9 @@ const moved = (id: string, before: number, after: number) => ({
 	delta: ars(after - before),
 	figureAfter: [ars(after)],
 });
-const text = (preview: Partial<Preview>) =>
+const text = (
+	preview: Partial<Pick<Preview, "changes" | "unchanged" | "unavailable">>,
+) =>
 	render(
 		h(
 			MoneyPrefsValue,
@@ -64,14 +69,11 @@ it("names what stays, and what could not be read, by its own name", () => {
 	expect(said).not.toContain("your balance with Ana");
 });
 
-it("says nothing of a budget there is none of", () => {
-	const none = { before: null, after: null };
-	expect(
-		text({
-			unavailable: [
-				{ id: "budget.notPlannedYet", ...none },
-				{ id: "budget.heldForOthers", ...none },
-			],
-		}).trim(),
-	).toBe("");
+it("says nothing of a budget there is none of", async () => {
+	expect(text(await budgetPreviewWith("none")).trim()).toBe("");
+});
+
+it("says that a budget with a rate missing could not be checked", async () => {
+	const said = text(await budgetPreviewWith("a missing rate"));
+	expect(said).toContain("Could not check To assign, held for others");
 });

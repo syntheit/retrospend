@@ -14,7 +14,7 @@ export interface FigureDiff {
 		after: { minor: number; currency: string } | null;
 	}[];
 	unchanged: readonly { id: string }[];
-	unavailable: readonly { id: string }[];
+	unavailable: readonly { id: string; before?: unknown; after?: unknown }[];
 }
 
 export interface FigureChange {

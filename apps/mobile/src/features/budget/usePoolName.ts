@@ -10,27 +10,22 @@ type Verdict = NonNullable<
 >;
 export type PoolName = Verdict["poolName"];
 interface Pool {
+	/** Null: there is no budget. */
 	name: PoolName | null;
 }
 
 const POOL_CACHE: CacheKey = { name: "budget-pool", schema: 1 };
 
-/**
- * What the budget's style calls money with no envelope yet ("To assign" in
- * Every dollar, "Not planned yet" in the others), for a place that has no
- * budget month at hand. Read only when it is `needed`: the last name known
- * first, then the server's.
- */
-export function usePoolName(needed: boolean): string {
-	const t = useTranslations("mobile.budget.pool");
+/** What the budget's verdict says of the pool, the last answer known first, then the server's; null until there is one. */
+function usePool(needed: boolean): Pool | null {
 	const { api, local } = useSession();
 	const cache = local?.cache ?? null;
-	const [name, setName] = useState<PoolName | null>(null);
+	const [pool, setPool] = useState<Pool | null>(null);
 	useEffect(() => {
 		if (!needed || !api) return;
 		let isOpen = true;
 		const show = (read: ReadState<Pool>) => {
-			if (isOpen && read.status === "ready") setName(read.data.name);
+			if (isOpen && read.status === "ready") setPool(read.data);
 		};
 		const ask = async () => ({
 			name: (await api.budget.verdict({}))?.poolName ?? null,
@@ -40,5 +35,19 @@ export function usePoolName(needed: boolean): string {
 			isOpen = false;
 		};
 	}, [needed, api, cache]);
-	return t(name ?? "NOT_PLANNED_YET");
+	return pool;
 }
+
+/**
+ * What the budget's style calls money with no envelope yet ("To assign" in
+ * Every dollar, "Not planned yet" in the others), for a place that has no
+ * budget month at hand. Read only when it is `needed`.
+ */
+export function usePoolName(needed: boolean): string {
+	const t = useTranslations("mobile.budget.pool");
+	return t(usePool(needed)?.name ?? "NOT_PLANNED_YET");
+}
+
+/** Whether there is an envelope budget; false as long as nobody can tell. Read only when it is `needed`. */
+export const useHasBudget = (needed: boolean): boolean =>
+	(usePool(needed)?.name ?? null) !== null;

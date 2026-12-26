@@ -4,6 +4,7 @@ import { createElement as h } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MoneyPrefsValue } from "~/components/money/use-money-locale";
 import { render } from "~/components/ui/__tests__/render";
+import { budgetPreviewWith } from "~/test/budget-preview";
 import { ChangesBlock, type PreviewDiff } from "../changes";
 
 /** What the budget calls its pool, and whether it was asked. */
@@ -71,10 +72,18 @@ describe("ChangesBlock, the budget's pool", () => {
 		}
 	});
 
-	it("asks for the budget only when the preview says something of it", () => {
-		const { id } = line;
-		html({ ...none, unavailable: [{ id, before: null, after: null }] });
+	it("says nothing where there is no budget, and does not ask for it", async () => {
+		const preview = await budgetPreviewWith("none");
+		expect(html({ ...none, unavailable: preview.unavailable })).toBe("");
 		expect(budget.isAsked).toBe(false);
+	});
+
+	it("says that a budget with a rate missing could not be checked", async () => {
+		budget.poolName = "TO_ASSIGN";
+		const preview = await budgetPreviewWith("a missing rate");
+		expect(html({ ...none, unavailable: preview.unavailable })).toContain(
+			"Could not check To assign",
+		);
 	});
 });
 

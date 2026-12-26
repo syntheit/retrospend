@@ -6,13 +6,15 @@ import { ENVELOPE_LEFT, figureKey } from "./figures";
 
 type Ids = readonly { id: string }[];
 /** The part of a dry run that names figures. */
-type Said = { changes: Ids; unchanged: Ids };
+type Said = { changes: Ids; unchanged: Ids; unavailable: Ids };
 
 /** Whether a dry run says something of the budget's pool. */
 const saysPool = (said: Said | null | undefined) =>
-	[...(said?.changes ?? []), ...(said?.unchanged ?? [])].some(
-		({ id }) => id === POOL_FIGURE,
-	);
+	[
+		...(said?.changes ?? []),
+		...(said?.unchanged ?? []),
+		...(said?.unavailable ?? []),
+	].some(({ id }) => id === POOL_FIGURE);
 
 /**
  * Names for the figures a write can move or check, in both readings (a line's

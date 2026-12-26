@@ -81,14 +81,14 @@ describe("budget figures over a fake store", () => {
 		).toEqual(ars(125_075));
 	});
 
-	it("are unavailable without a month, never zero", async () => {
-		for (const id of [
-			"budget.notPlannedYet",
-			"budget.moneyIn",
-			"budget.leftToSpend",
-			"budget.heldForOthers",
-		])
-			expect(await figure(id, null).compute(null, scope())).toBeNull();
+	it("do not apply without a budget, every one of them", async () => {
+		for (const { id } of createBudgetFigures(reads(null)))
+			expect(await figure(id, null).compute(null, scope("a")), id).toBe(
+				NOT_APPLICABLE,
+			);
+	});
+
+	it("are unavailable while the plan or the debt cannot be worked out, never zero", async () => {
 		expect(
 			await figure("budget.planCost", view).compute(null, scope()),
 		).toBeNull();
@@ -97,20 +97,17 @@ describe("budget figures over a fake store", () => {
 		).toBeNull();
 	});
 
-	it("do not apply where there is no such number: no budget, no limits, no weekly envelope, no envelope named", async () => {
+	it("do not apply where there is no such number: no limits, no weekly envelope, no envelope named", async () => {
 		const plain = {
 			dto: { ...view.dto, groups: [{ envelopes: [env("c", 250_000)] }] },
 		} as unknown as MonthRead;
-		for (const [id, month, envelopeId] of [
-			["budget.leftThisWeek", null],
+		for (const [id, month] of [
 			["budget.leftThisWeek", plain],
-			["budget.leftInLimits", null],
 			["budget.leftInLimits", view],
-			["envelope.left", null, "a"],
 			["envelope.left", view],
 			["envelope.spent", view],
 		] as const)
-			expect(await figure(id, month).compute(null, scope(envelopeId)), id).toBe(
+			expect(await figure(id, month).compute(null, scope()), id).toBe(
 				NOT_APPLICABLE,
 			);
 	});
