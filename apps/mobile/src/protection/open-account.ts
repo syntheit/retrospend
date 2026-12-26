@@ -86,6 +86,9 @@ export interface OpenStore {
 	close(): Promise<void>;
 }
 
+/** What a budget's default envelope is called when its own name is lost. */
+const defaultName = () =>
+	makeTranslator()("budgetSheets.splits.everythingElse");
 const warn = (what: string, detail?: string) =>
 	console.warn(`RetrospendProtected: ${what}`, detail ?? "");
 const COMMIT_MS = 150_000;
@@ -135,6 +138,7 @@ async function hostOf(
 			keys: () => (mayUse() ? keySlot.current(slot) : null),
 			bundle: deviceServer(),
 			now,
+			defaultName,
 			warn,
 		},
 		notes,
@@ -305,7 +309,7 @@ const withoutPartsOf = (
 ): WithoutParts => ({
 	...offPartsOf(account, open, asked),
 	remaining: () => remainingIn(open.host, open.cache),
-	defaultName: makeTranslator()("budgetSheets.splits.everythingElse"),
+	defaultName: defaultName(),
 });
 
 /** What turning off without the lost records changes; it only looks. */

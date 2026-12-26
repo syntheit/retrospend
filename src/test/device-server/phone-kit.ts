@@ -102,6 +102,7 @@ export async function hostFor({
 			keys: () => keys,
 			bundle,
 			now,
+			defaultName: () => "Everything else",
 			warn: (what, detail) => void warned.push(`${what}: ${detail}`),
 		},
 		memoryStore(),

@@ -243,7 +243,8 @@ export async function startDrive(parts: DriveParts) {
 		 * On the server this read also notes that the budget was opened and keeps
 		 * the shares' default categories, so it runs as a job here: one that
 		 * changes nothing is not kept. Not once the month of the last pull is
-		 * over: it would close that month before what the server knows came in.
+		 * over: it would close that month before what the server knows came in. Nor
+		 * while a record cannot be read: what is shown without it is never kept.
 		 */
 		async read(call) {
 			const now = host.now();
@@ -251,7 +252,8 @@ export async function startDrive(parts: DriveParts) {
 			if (
 				call.route.join(".") !== "budget.month" ||
 				asOf === null ||
-				!isSameMonth(asOf, now, zone)
+				!isSameMonth(asOf, now, zone) ||
+				(await store.isPartial())
 			)
 				return store.read(call);
 			const before = changes;

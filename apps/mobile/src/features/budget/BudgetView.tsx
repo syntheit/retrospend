@@ -6,6 +6,7 @@ import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
 import { useDeviceReads } from "@/data/useDeviceEngine";
 import { AccountTopBar } from "@/features/account/AccountTopBar";
+import { SyncIssues } from "@/features/entry/SyncIssues";
 import { useCachedRead } from "@/features/read/useCachedRead";
 import { useReloadOnEntryChange } from "@/features/read/useReloadOnEntryChange";
 import { useLayoutClass } from "@/layout/useLayoutClass";
@@ -113,19 +114,26 @@ export function BudgetView() {
 						{state.status === "loading" ? (
 							<SkeletonRows count={6} />
 						) : state.status === "error" ? (
-							<EmptyState
-								actionLabel={common("retry")}
-								detail={t("errorDetail")}
-								onAction={() => void reload()}
-								title={t("error")}
-							/>
+							<>
+								<SyncIssues padded />
+								<EmptyState
+									actionLabel={common("retry")}
+									detail={t("errorDetail")}
+									onAction={() => void reload()}
+									title={t("error")}
+								/>
+							</>
 						) : !data || !info ? (
-							<EmptyState
-								actionLabel={t("setup.open")}
-								detail={t("noBudgetDetail")}
-								onAction={() => setSetupOpen(true)}
-								title={t("noBudget")}
-							/>
+							<>
+								{/* The budget may be the record that cannot be read. */}
+								<SyncIssues padded />
+								<EmptyState
+									actionLabel={t("setup.open")}
+									detail={t("noBudgetDetail")}
+									onAction={() => setSetupOpen(true)}
+									title={t("noBudget")}
+								/>
+							</>
 						) : data.book.paused ? (
 							<EmptyState
 								actionLabel={t("resume")}

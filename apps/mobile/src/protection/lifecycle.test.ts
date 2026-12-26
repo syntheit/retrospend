@@ -368,6 +368,7 @@ async function sealLunch(server: Server, more: WireRecord[] = []) {
 			}),
 			bundle: deviceServer(),
 			now: Date.now,
+			defaultName: () => "Everything else",
 			warn: () => undefined,
 		},
 		null,

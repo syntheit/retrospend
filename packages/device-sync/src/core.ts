@@ -13,7 +13,7 @@ import type { Times } from "./edits";
 import { type Held, isUnknown, isUnread, openHeld } from "./held";
 import { createLease } from "./lease";
 import { type Plan, withChanges, wordOf } from "./plan";
-import { headId, type Payload, recordId } from "./records";
+import { headId, isGivenUp, type Payload, recordId } from "./records";
 import { openRows } from "./rows";
 import { createRunner, newPass, type Pass } from "./runner";
 import type { DeviceTx, Host, Issue, Keys, RowChange } from "./types";
@@ -167,6 +167,26 @@ export async function openCore(host: Host) {
 		return true;
 	}
 
+	const canShow = () => rows.hasShared() && log.rates() !== null;
+	/** The rows can be shown, and nobody can say how many are missing: the head cannot be read, or the vault holds a record back. */
+	function isUnsure(): boolean {
+		const withheld = held.problems.get(idOfHead())?.kind === "withheld";
+		const isHurt = held.feed().complete && (withheld || isUnread(head()));
+		return (held.feed().partial || isHurt) && canShow();
+	}
+	/** Whether a row is known to be missing: nobody here can read its record, or it was given up. Not when this phone's good copy is shown and goes back by itself. */
+	function isSomeLost(): boolean {
+		if (!held.feed().complete) return false;
+		const id = idOfHead();
+		for (const [record, one] of held.records)
+			if (
+				record !== id &&
+				(isGivenUp(one.p) || (isUnread(one) && one.fix !== "put_back"))
+			)
+				return true;
+		return false;
+	}
+
 	return {
 		host,
 		p,
@@ -225,21 +245,10 @@ export async function openCore(host: Host) {
 		 * A vault without one is not an empty account: the feed is behind, or the
 		 * server hides it.
 		 */
-		ready: () =>
-			held.feed().complete &&
-			!!head()?.p &&
-			rows.hasShared() &&
-			log.rates() !== null,
-		/** The rows can be shown, and something may be missing among them. */
-		isPartial: () => {
-			const withheld = held.problems.get(idOfHead())?.kind === "withheld";
-			const isHurt = held.feed().complete && (withheld || isUnread(head()));
-			return (
-				(held.feed().partial || isHurt) &&
-				rows.hasShared() &&
-				log.rates() !== null
-			);
-		},
+		ready: () => held.feed().complete && !!head()?.p && canShow(),
+		isUnsure,
+		/** The rows can be shown, and a row may be missing among them, or be an older one than the vault has. */
+		isPartial: () => isUnsure() || (canShow() && isSomeLost()),
 		added: (
 			plan: Plan,
 			changes: readonly RowChange[],

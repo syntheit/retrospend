@@ -1605,6 +1605,59 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await a.store.isPartial()).toBe(false);
 	});
 
+	it("a record nobody here can read marks the rows as possibly incomplete until it is back, given up or not", async () => {
+		for (const how of ["damaged", "under a key it lacks", "given up"]) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const lunch = lunchIn(w);
+			await w.backend.damage(lunch, {
+				...(how === "under a key it lacks" && { key: true as const }),
+			});
+			const b = w.phone();
+			await b.restart();
+			// Not while the rows are still on their way.
+			expect(await b.store.isPartial(), how).toBe(false);
+			for (let n = 0; n < 2; n++) await b.sync();
+			expect(await b.store.isPartial(), how).toBe(true);
+			// Only that one is missing: the rest adds up, and the phone writes.
+			expect(await b.store.isUnsure(), how).toBe(false);
+			await b.restart();
+			expect(await b.store.isPartial(), how).toBe(true);
+			await buy(w, b, "Tea", "1");
+			if (how === "given up") {
+				await b.discard(lunch);
+				expect(await b.sync()).toMatchObject({ status: "ok", issues: 0 });
+				expect(await b.issues()).toEqual([]);
+				expect(await b.store.isPartial(), how).toBe(true);
+				expect(await (await w.fresh()).store.isPartial(), how).toBe(true);
+			}
+			// The one with the good copy wakes.
+			for (let n = 0; n < 2; n++) await a.sync();
+			if (how === "under a key it lacks") {
+				expect(await a.store.isPartial(), how).toBe(true);
+				await a.discard(lunch);
+				await a.sync();
+			}
+			expect(await a.store.isPartial(), how).toBe(false);
+			for (let n = 0; n < 2; n++) await b.sync();
+			expect(await titleOf(b, w.id.lunch), how).toBe("Lunch");
+			expect(await b.store.isPartial(), how).toBe(false);
+		}
+	});
+
+	it("a damaged record whose good copy this phone shows is no missing one, before it went back either", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await w.backend.damage(lunchIn(w));
+		a.faults.writes = async () => {
+			throw new Error("offline");
+		};
+		await a.sync();
+		await a.sync();
+		expect(await titleOf(a, w.id.lunch)).toBe("Lunch");
+		expect(await a.store.isPartial()).toBe(false);
+	});
+
 	/** B has the account from an older copy, with an open question. A, who has the newest, sleeps. */
 	async function doubtful() {
 		const w = await newWorld();

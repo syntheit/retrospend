@@ -42,7 +42,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		keys();
 		await core.upToDate();
 		const vault = held.feed().vault;
-		const isOpen = core.ready() || (toRead && core.isPartial());
+		const isOpen = core.ready() || (toRead && core.isUnsure());
 		if (!isOpen || vault !== core.idOfHead()) return NOT_READY;
 		const stored = core.storedBatch();
 		if (stored && !core.assumed.has(stored.id)) {
@@ -61,6 +61,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			if (closed) return closed;
 			const tx = rows.begin();
 			try {
+				if (core.isPartial()) rows.loosen();
 				const at = new Date(host.now()).toISOString();
 				const undoes = runner.undoneBy(call.input);
 				const input = runner.withNewestToken(call.input, undoes, core.onView());
@@ -347,6 +348,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		},
 		issues: async () => issues(),
 		isPartial: () => core.step(async () => core.isPartial()),
+		isUnsure: () => core.step(async () => core.isUnsure()),
 		retry,
 		preview,
 		discard,

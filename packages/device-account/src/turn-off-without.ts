@@ -125,7 +125,7 @@ export async function previewWithout(
 			preview: {
 				digest: confirmed.digest,
 				lost: all.lost,
-				isUnsure: await store.isPartial(),
+				isUnsure: await store.isUnsure(),
 				along: cut.along,
 				older: all.older,
 				losesBudget: cut.losesBudget,

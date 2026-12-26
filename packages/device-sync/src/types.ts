@@ -88,6 +88,10 @@ export interface DeviceDb {
 	readonly client: unknown;
 	/** Adds or replaces rows; no triggers, no checks. */
 	load(rows: Iterable<FullRow>): void;
+	/** Takes rows out as they are; no triggers, no checks. */
+	unload(rows: Iterable<Pick<FullRow, "table" | "id">>): void;
+	/** Every row of a table. */
+	all(table: string): FullRow[];
 	begin(): DeviceTx;
 	/** Net change per row since `tx` began, triggers included. */
 	changesSince(tx: DeviceTx): RowChange[];
@@ -108,6 +112,12 @@ export interface FullRow {
 	table: string;
 	id: string;
 	row: Record<string, unknown>;
+}
+
+/** Rows to put in and rows to take out. */
+export interface RowEdits {
+	put: FullRow[];
+	drop: Pick<FullRow, "table" | "id">[];
 }
 
 export interface RowChange {
@@ -183,13 +193,18 @@ export interface ProtectedStore {
 	issues(): Promise<Issue[]>;
 	/**
 	 * Whether the rows are possibly incomplete, to be said wherever they are shown
-	 * or exported. The vault holds a record back, or its head cannot be read. A
-	 * phone that had its rows before goes on as ever. One that never read a head,
-	 * also because there is none, answers `read` over every record that opened,
-	 * and writes and sends nothing. False for a vault that is empty or still on
-	 * its way, where `read` answers `not_ready`.
+	 * or exported: a record cannot be read or was given up, or `isUnsure`. It ends
+	 * once every record is one this phone can show. False for a vault that is
+	 * empty or still on its way, where `read` answers `not_ready`.
 	 */
 	isPartial(): Promise<boolean>;
+	/**
+	 * Whether more may be missing than this phone can count: the vault holds a
+	 * record back, or its head cannot be read. A phone that had its rows before
+	 * goes on as ever. One that never read a head, also because there is none,
+	 * answers `read` over every record that opened, and writes and sends nothing.
+	 */
+	isUnsure(): Promise<boolean>;
 	/** Lists an action that was never run as refused, for the person: `retry` runs it, `discard` lets it go. Durable before it answers. */
 	report(action: Action, error: Refusal): Promise<void>;
 	/**
@@ -454,6 +469,12 @@ export interface Host {
 	handlers: Handlers;
 	/** An empty database. It marks the budget of a book it is given as needing computing again: those marks are not synced. */
 	newDb(): DeviceDb;
+	/**
+	 * Asked while a record cannot be read: what to change in the rows of `db` so
+	 * that the handlers can read them without it. The changes are for one read
+	 * and never kept. Without it a read may fail then.
+	 */
+	holdTogether?(db: DeviceDb): RowEdits;
 	/** The zone the phone is in; an action keeps the one it was made in. */
 	timeZone(): string;
 	now(): number;

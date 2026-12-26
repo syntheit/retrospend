@@ -23,11 +23,9 @@ import { pkOf, Table } from "./table";
 import { storedOf, wireOf } from "./values";
 import { View } from "./view";
 
-/** What device-sync asks of a database (its types.ts), with the client's members, and a way to take rows out. */
+/** What device-sync asks of a database (its types.ts), with the client's members. */
 export interface DeviceDb extends SyncedDb {
 	readonly client: Record<string, unknown>;
-	/** Takes rows out as they are, for a record that was deleted elsewhere. */
-	unload(rows: Iterable<Pick<FullRow, "table" | "id">>): void;
 }
 
 /**
@@ -176,6 +174,14 @@ export function createDeviceDb(): DeviceDb {
 		},
 		unload(rows) {
 			for (const { table, id } of rows) edit("unload rows", table).drop(id);
+		},
+		all(table) {
+			const { model, rows } = tables[modelOf(table).name] as Table;
+			return [...rows].map(([id, row]) => ({
+				table: model.name,
+				id,
+				row: wireOf(model, row),
+			}));
 		},
 		begin() {
 			assertIdle("begin");

@@ -22,6 +22,7 @@ it("reads days in the account's zone, and never in the phone's when there is non
 			keys: () => null,
 			bundle: {} as never,
 			now: Date.now,
+			defaultName: () => "Everything else",
 			warn: () => undefined,
 		},
 		null,

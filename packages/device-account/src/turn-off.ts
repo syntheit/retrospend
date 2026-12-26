@@ -90,7 +90,7 @@ export async function everything(parts: OffParts) {
 		const { status } = await store.sync();
 		if (status === "ok") return;
 		// Under a head nobody can read it never is; its issue says why.
-		if (status === "syncing" && (await store.isPartial()))
+		if (status === "syncing" && (await store.isUnsure()))
 			if (await keptOnBy(parts)) return;
 		if (status === "locked") throw new Stop("failed", status);
 		// The store does not say why it got no answer. When the limit on requests
