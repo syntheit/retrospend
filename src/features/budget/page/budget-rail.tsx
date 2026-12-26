@@ -115,7 +115,7 @@ export function BudgetRail({
 					<p className="text-fg-3 text-meta mt-2">
 						{limits
 							? t("owed.hintLimits")
-							: t("owed.hint", { pool: toAssign.poolName })}
+							: t("owed.hint", { pool: t(`assign.${toAssign.poolName}`) })}
 					</p>
 				</Section>
 			)}

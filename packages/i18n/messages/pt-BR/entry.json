@@ -147,7 +147,6 @@
 			"accounts_balance": "Saldo da conta",
 			"accounts": "Suas contas",
 			"notTracked": "Sem acompanhamento",
-			"budget_notPlannedYet": "Ainda não planejado",
 			"budget_leftToSpend": "Disponível para gastar",
 			"budget_heldForOthers": "Guardado para outros",
 			"project_total": "Total do projeto",
@@ -166,7 +165,6 @@
 			"accounts_balance": "o saldo da conta",
 			"accounts": "suas contas",
 			"notTracked": "sem acompanhamento",
-			"budget_notPlannedYet": "Ainda não planejado",
 			"budget_leftToSpend": "o disponível para gastar",
 			"budget_heldForOthers": "o guardado para outros",
 			"project_total": "o total do projeto",
@@ -195,13 +193,12 @@
 		"note": "Nota",
 		"notePlaceholder": "Número da fatura, para que era",
 		"afterSaving": "Depois de salvar",
-		"keepNotPlanned": "Deixar como Ainda não planejado",
 		"usePlan": "Usar meu plano",
 		"planTitle": "Depois seu plano distribui",
 		"planNone": "Nada: todos os envelopes já têm fundos.",
-		"planStays": "Ainda não planejado fica",
+		"planStays": "{pool} fica",
 		"planNoBudget": "Usar meu plano precisa de um orçamento por envelopes. Fica como Ainda não planejado.",
-		"planOtherCurrency": "Seu plano distribui em {currency}. Esta receita fica como Ainda não planejado.",
+		"planOtherCurrency": "Seu plano distribui em {currency}. Esta receita fica em {pool}.",
 		"save": "Adicionar receita",
 		"error": {
 			"amount": "Digite um valor maior que zero",
@@ -209,7 +206,7 @@
 			"source": "Quem pagou você?"
 		},
 		"toast": {
-			"added": "{amount} adicionado. Ainda não planejado",
+			"added": "{amount} adicionado. {pool}",
 			"addedInto": "{amount} adicionado em {account}",
 			"kept": "{amount} adicionado em {account}. Mantido no Patrimônio",
 			"planned": "{amount} adicionado. {count, plural, one {# envelope com fundos} other {# envelopes com fundos}}"
@@ -230,8 +227,7 @@
 			"into": "Para {account}",
 			"noAccount": "Sem conta",
 			"plan": "Usa seu plano"
-		},
-		"notPlanned": "Ainda não planejado"
+		}
 	},
 	"transfer": {
 		"titleTransfer": "Transferência",

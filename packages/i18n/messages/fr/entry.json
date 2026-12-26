@@ -147,7 +147,6 @@
 			"accounts_balance": "Solde du compte",
 			"accounts": "Tes comptes",
 			"notTracked": "Non suivi",
-			"budget_notPlannedYet": "Pas encore prévu",
 			"budget_leftToSpend": "Reste à dépenser",
 			"budget_heldForOthers": "Gardé pour les autres",
 			"project_total": "Total du projet",
@@ -166,7 +165,6 @@
 			"accounts_balance": "le solde du compte",
 			"accounts": "tes comptes",
 			"notTracked": "non suivi",
-			"budget_notPlannedYet": "Pas encore prévu",
 			"budget_leftToSpend": "le reste à dépenser",
 			"budget_heldForOthers": "ce qui est gardé pour les autres",
 			"project_total": "le total du projet",
@@ -195,13 +193,12 @@
 		"note": "Note",
 		"notePlaceholder": "Numéro de facture, pour quoi c'était",
 		"afterSaving": "Après l'enregistrement",
-		"keepNotPlanned": "Garder en Pas encore prévu",
 		"usePlan": "Utiliser mon plan",
 		"planTitle": "Ensuite ton plan attribue",
 		"planNone": "Rien : chaque enveloppe est déjà remplie.",
-		"planStays": "Pas encore prévu reste",
+		"planStays": "{pool} reste",
 		"planNoBudget": "Utiliser mon plan demande un budget par enveloppes. Ça reste Pas encore prévu.",
-		"planOtherCurrency": "Ton plan attribue en {currency}. Ce revenu reste Pas encore prévu.",
+		"planOtherCurrency": "Ton plan attribue en {currency}. Ce revenu reste dans {pool}.",
 		"save": "Ajouter le revenu",
 		"error": {
 			"amount": "Saisis un montant supérieur à zéro",
@@ -209,7 +206,7 @@
 			"source": "Qui t'a payé ?"
 		},
 		"toast": {
-			"added": "{amount} ajouté. Pas encore prévu",
+			"added": "{amount} ajouté. {pool}",
 			"addedInto": "{amount} ajouté sur {account}",
 			"kept": "{amount} ajouté sur {account}. Gardé dans Patrimoine",
 			"planned": "{amount} ajouté. {count, plural, one {# enveloppe remplie} other {# enveloppes remplies}}"
@@ -230,8 +227,7 @@
 			"into": "Sur {account}",
 			"noAccount": "Aucun compte",
 			"plan": "Utilise le plan"
-		},
-		"notPlanned": "Pas encore prévu"
+		}
 	},
 	"transfer": {
 		"titleTransfer": "Virement",

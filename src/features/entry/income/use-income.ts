@@ -11,6 +11,7 @@ import { dayKey } from "@retrospend/domain/time-zone";
 import { keepPreviousData } from "@tanstack/react-query";
 import { useState } from "react";
 import { useMoneyLocale } from "~/components/money/use-money-locale";
+import { usePoolName } from "~/features/budget/sheets/pool";
 import { generateId } from "~/lib/id";
 import { api } from "~/trpc/react";
 import { type EntryCatalog, useSettled } from "../shared-ui";
@@ -83,6 +84,7 @@ export function useIncome(
 	// Null: no envelope budget, so Use my plan has nothing to fill.
 	const book = api.envelope.getMonth.useQuery({}, { retry: false });
 	const usePlan = d.usePlan ?? !!book.data;
+	const pool = usePoolName(book.data ?? null);
 	// The sheet's own id: a second click on Add income cannot write a second row.
 	const [id] = useState(generateId);
 
@@ -181,6 +183,8 @@ export function useIncome(
 		},
 		usePlan,
 		hasBudget: !!book.data,
+		/** What the budget calls money with no envelope yet. */
+		pool,
 		errors,
 		valid,
 		input,

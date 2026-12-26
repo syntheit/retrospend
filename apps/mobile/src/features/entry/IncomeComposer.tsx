@@ -2,6 +2,7 @@ import { formatMoneyDraft } from "@retrospend/domain/parse";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
+import { usePoolName } from "@/features/budget/usePoolName";
 import { usePadFold } from "@/features/write/useFoldingPad";
 import { useMoneyLocale } from "@/lib/money";
 import { useTheme } from "@/theme";
@@ -78,6 +79,7 @@ export function useIncomeFrame({
 		form.setPadOpen,
 	);
 	const planned = catalog.hasBudget === true;
+	const pool = usePoolName(planned);
 	const names: PanelName[] = planned
 		? ["category", "when", "into", "plan", "more"]
 		: ["category", "when", "into", "more"];
@@ -118,7 +120,7 @@ export function useIncomeFrame({
 			? [
 					{
 						key: "plan",
-						text: draft.usePlan ? t("incomeFlow.usesPlan") : t("notPlannedYet"),
+						text: draft.usePlan ? t("incomeFlow.usesPlan") : pool,
 						page: at("plan"),
 					},
 				]
@@ -197,6 +199,7 @@ export function useIncomeFrame({
 				key="plan"
 				onChange={(usePlan) => patch({ usePlan })}
 				plan={pv.plan}
+				pool={pool}
 				usePlan={draft.usePlan}
 			/>
 		),

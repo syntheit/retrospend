@@ -53,7 +53,6 @@
 		"from": "De",
 		"fromPlaceholder": "¿Quién te pagó?",
 		"afterSaving": "Después de guardar",
-		"notPlannedYet": "Sin planear aún",
 		"usePlan": "Usar mi plan",
 		"add": "Agregar",
 		"addExpense": "Agregar gasto",
@@ -142,10 +141,10 @@
 			"envelope": "Sobre",
 			"title": "Después tu plan asigna",
 			"noBudget": "Usar mi plan necesita un presupuesto por sobres. Queda como Sin planear aún.",
-			"otherCurrency": "Tu plan asigna en {currency}. Este ingreso queda como Sin planear aún.",
+			"otherCurrency": "Tu plan asigna en {currency}. Este ingreso queda en {pool}.",
 			"none": "Nada: todos los sobres ya tienen fondos.",
-			"stays": "Sin planear aún queda",
-			"waits": "Espera en Sin planear aún hasta que lo asignes en Presupuesto."
+			"stays": "{pool} queda",
+			"waits": "Espera en {pool} hasta que lo asignes en Presupuesto."
 		},
 		"transfer": {
 			"from": "De",
@@ -566,7 +565,7 @@
 		},
 		"verdict": {
 			"label": {
-				"toAssign": "Por asignar",
+				"toAssign": "Para asignar",
 				"week": "Queda esta semana",
 				"limits": "Queda en tus límites",
 				"overLimits": "Pasaste tus límites",
@@ -1008,7 +1007,7 @@
 		},
 		"rules": {
 			"title": "Reglas de ingresos",
-			"none": "Todavía no hay reglas. La plata que llega queda Sin planear aún hasta que la asignes.",
+			"none": "Todavía no hay reglas. La plata que llega queda en {pool} hasta que la asignes.",
 			"paused": "En pausa",
 			"add": "Agregar regla",
 			"sentence": {
@@ -1056,7 +1055,7 @@
 			"amount": "Perdonar",
 			"chargeTo": "Cargarlo a",
 			"toast": "Le perdonaste {amount} a {name}",
-			"effect": "Se descuenta del saldo de {name}. No vuelve plata, así que Sin planear aún no cambia. No se le envía nada a {name}.",
+			"effect": "Se descuenta del saldo de {name} y no vuelve plata. No se le envía nada a {name}.",
 			"tooMuch": "Es más de lo que te debe."
 		},
 		"unrouted": {
@@ -1153,7 +1152,7 @@
 			"about": {
 				"CATCH_UP": "Abre los resúmenes de los meses que se cerraron, en orden.",
 				"SET_HAVE_NOW": "Registra un ajuste con la plata que tenés ahora. Los sobres conservan lo que tienen.",
-				"START_FRESH": "Devuelve la plata de cada sobre a Sin planear aún. Sobres, objetivos, reglas e historial se quedan."
+				"START_FRESH": "Devuelve la plata de cada sobre a {pool}. Sobres, objetivos, reglas e historial se quedan."
 			},
 			"haveLabel": "Plata que tenés ahora",
 			"catchUpNothing": "No cambia nada. Solo lo leés.",
@@ -1165,7 +1164,7 @@
 			"toast": {
 				"CATCH_UP": "Estás al día",
 				"SET_HAVE_NOW": "Registraste lo que tenés ahora",
-				"START_FRESH": "Empezaste de cero. La plata de cada sobre volvió a Sin planear aún"
+				"START_FRESH": "Empezaste de cero. La plata de cada sobre volvió a {pool}"
 			}
 		},
 		"startingMoney": {
@@ -1604,7 +1603,7 @@
 			"missingRates": "Aún no hay cotización para {currencies}. Esos movimientos no están en estas cifras."
 		},
 		"tile": {
-			"toAssign": "Por asignar",
+			"toAssign": "Para asignar",
 			"notPlanned": "Sin planear aún",
 			"waiting": "Esperando un destino",
 			"youOwe": "Debés {amount}",

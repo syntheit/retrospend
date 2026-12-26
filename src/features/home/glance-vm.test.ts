@@ -32,7 +32,7 @@ function ready(left: Partial<Ready["leftToSpend"]>, notPlanned = 85000000) {
 	const zero = ars(0);
 	return {
 		state: "ready",
-		verdict: {} as Ready["verdict"],
+		verdict: { poolName: "NOT_PLANNED_YET" } as Ready["verdict"],
 		leftToSpend: {
 			left: ars(5916100),
 			perDay: ars(537800),
@@ -185,6 +185,7 @@ describe("toGlanceVM", () => {
 			amount: ars(85000000),
 			href: "/budget",
 			figure: "budget.notPlannedYet",
+			poolName: "NOT_PLANNED_YET",
 		});
 	});
 

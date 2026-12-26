@@ -564,6 +564,30 @@ describe("Add income with Use my plan", () => {
 		act(() => tree.unmount());
 	});
 
+	it("names the pool as the budget's style does: To assign in Every dollar", async () => {
+		const { api } = fakeApi();
+		(api as unknown as { budget: { verdict: unknown } }).budget.verdict =
+			async () => ({ style: "EVERY_DOLLAR", poolName: "TO_ASSIGN" });
+		world.api = api;
+		const tree = await open("income");
+		type(tree, "From", "Grupo Andino");
+		for (const key of ["3", "0", "0", "0"]) press(tree, key);
+		await act(async () => {
+			jest.advanceTimersByTime(400);
+		});
+		await flush();
+		await flush();
+		expect(words(tree)).toContain("To assign +ARS 340,000");
+		press(tree, "What this changes, Show");
+		expect(words(tree)).toContain("To assign stays");
+		press(tree, "To assign");
+		expect(words(tree)).toContain(
+			"It waits in To assign until you assign it in Budget.",
+		);
+		expect(words(tree)).not.toContain("Not planned yet");
+		act(() => tree.unmount());
+	});
+
 	it("asks who paid you and leaves the plan off without an envelope budget", async () => {
 		const { api, calls } = fakeApi();
 		(api as unknown as { budget: { verdict: unknown } }).budget.verdict =

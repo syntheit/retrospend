@@ -245,7 +245,7 @@
 		"about": {
 			"CATCH_UP": "Ouvre les résumés des mois clôturés, dans l'ordre.",
 			"SET_HAVE_NOW": "Enregistre un ajustement selon l'argent que tu as maintenant. Les enveloppes gardent leur contenu.",
-			"START_FRESH": "Rend l'argent de chaque enveloppe à Pas encore prévu. Enveloppes, objectifs, règles et historique restent."
+			"START_FRESH": "Remet l'argent de chaque enveloppe dans {pool}. Enveloppes, objectifs, règles et historique restent."
 		},
 		"haveLabel": "Argent que tu as maintenant",
 		"catchUpNothing": "Rien ne change. Tu ne fais que lire.",
@@ -257,7 +257,7 @@
 		"toast": {
 			"CATCH_UP": "Tu es à jour",
 			"SET_HAVE_NOW": "Ce que tu as maintenant est enregistré",
-			"START_FRESH": "Nouveau départ. L'argent de chaque enveloppe est revenu dans Pas encore prévu"
+			"START_FRESH": "Nouveau départ. L'argent de chaque enveloppe est revenu dans {pool}"
 		}
 	},
 	"close": {
@@ -293,7 +293,7 @@
 		"chargeTo": "Imputer à",
 		"everythingElse": "Tout le reste",
 		"toast": "Tu as pardonné {amount} à {name}",
-		"effect": "Cela est retiré du solde de {name}. Aucun argent ne revient, donc Pas encore prévu ne change pas. Rien n'est envoyé à {name}."
+		"effect": "Cela est retiré du solde de {name} et aucun argent ne revient. Rien n'est envoyé à {name}."
 	},
 	"owed": {
 		"title": "On te doit",
@@ -349,7 +349,7 @@
 		},
 		"moneyIn": {
 			"term": "Entrées",
-			"meaning": "Salaire, un client qui paie, un remboursement. Cela arrive dans Pas encore prévu."
+			"meaning": "Salaire, un client qui paie, un remboursement. Cela arrive dans {pool}."
 		},
 		"owed": {
 			"term": "On te doit",
@@ -381,7 +381,7 @@
 	},
 	"rules": {
 		"title": "Règles de revenus",
-		"none": "Pas encore de règles. L'argent qui arrive reste Pas encore prévu jusqu'à ce que tu l'attribues.",
+		"none": "Pas encore de règles. L'argent qui arrive reste dans {pool} jusqu'à ce que tu l'attribues.",
 		"done": "Terminé",
 		"active": "La règle {name} est active",
 		"paused": "En pause",

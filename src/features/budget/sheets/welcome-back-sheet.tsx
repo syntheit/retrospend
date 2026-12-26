@@ -62,7 +62,7 @@ export function WelcomeBackSheet({ open, onClose, month }: SheetProps) {
 		input: wb ? input : null,
 		preview: preview.mutateAsync,
 		write: commit,
-		toast: (_r, i) => t(`toast.${i.choice}`),
+		toast: (_r, i) => t(`toast.${i.choice}`, { pool }),
 		undo: (i, r) => {
 			if (i.choice === "START_FRESH") return undoOf({ batchId: i.batchId });
 			return i.choice === "SET_HAVE_NOW" && r.value.adjustment?.expenseId
@@ -111,7 +111,9 @@ export function WelcomeBackSheet({ open, onClose, month }: SheetProps) {
 						]}
 						value={choice}
 					/>
-					<p className="text-fg-3 text-small">{t(`about.${choice}`)}</p>
+					<p className="text-fg-3 text-small">
+						{t(`about.${choice}`, { pool })}
+					</p>
 					{choice === "SET_HAVE_NOW" ? (
 						<Field label={t("haveLabel")}>
 							<MoneyInput

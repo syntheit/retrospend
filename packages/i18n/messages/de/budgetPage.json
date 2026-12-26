@@ -115,7 +115,7 @@
 		"owed": {
 			"title": "Für andere gehalten",
 			"open": "Wer dir etwas schuldet",
-			"hint": "Geld, das du vorgestreckt hast. Es geht zurück in {pool, select, TO_ASSIGN {Zuzuweisen} other {Noch nicht geplant}}, sobald es zurückkommt.",
+			"hint": "Geld, das du vorgestreckt hast. Es geht zurück in {pool}, sobald es zurückkommt.",
 			"hintLimits": "Geld, das du vorgestreckt hast. Es geht zurück in dein Budget, sobald es zurückkommt.",
 			"pending": "<amount></amount> warten auf dein OK",
 			"people": "{count, plural, =0 {Vorgestrecktes Geld} one {Für # Person} other {Für # Personen}}"

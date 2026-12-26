@@ -433,7 +433,7 @@ function LinePreview({
 	const tr = useTranslations("mobile.recurring");
 	const tp = useTranslations("mobile.budget.preview");
 	const money = useMoneyText();
-	const label = useFigureLabel();
+	const label = useFigureLabel({ said: preview });
 	const save = useSaveText({ unsure, failed, words: tr("add.error") });
 	if (save) {
 		return (

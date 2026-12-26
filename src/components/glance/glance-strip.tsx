@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { PaceLine, type PaceSeries } from "~/components/charts/pace-line";
 import { figureAttrs, type MoneyValue } from "~/components/money/format";
 import { Money } from "~/components/money/money";
+import { type PoolName, usePoolWords } from "~/components/money/use-pool-words";
 import { useRateFormat } from "~/components/money/use-rate-format";
 import { useRowDates } from "~/components/rows/dates";
 import { type FacePerson, FaceStack } from "~/components/ui/avatar-face";
@@ -75,6 +76,8 @@ export type GlanceRow = {
 	href: string;
 	/** The figures registry key. */
 	figure?: string;
+	/** toAssign: what the budget's style calls it. */
+	poolName?: PoolName;
 	/** The people behind the amount (Owed to you, You owe), as faces (rule 8). */
 	faces?: FacePerson[];
 	/** dollarToday: the price is a rate, so it shows the code, not the home symbol. */
@@ -160,10 +163,13 @@ export function GlanceStrip({
 	const t = useTranslations("glance");
 	const { month } = useRowDates();
 	const line = useLine()(glance.line);
+	const poolWords = usePoolWords();
 	const rowLabel = (r: GlanceRow) =>
 		r.id === "dollarToday"
 			? t("row.dollarToday", { type: r.rateLabel ?? "" })
-			: t(`row.${r.id}`);
+			: r.id === "toAssign"
+				? poolWords(r.poolName)
+				: t(`row.${r.id}`);
 	const name = month(glance.month);
 	const lead = (
 		<div>

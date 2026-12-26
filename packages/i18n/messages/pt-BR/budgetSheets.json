@@ -245,7 +245,7 @@
 		"about": {
 			"CATCH_UP": "Abre os resumos dos meses que fecharam, em ordem.",
 			"SET_HAVE_NOW": "Registra um ajuste com o dinheiro que você tem agora. Os envelopes mantêm o que têm.",
-			"START_FRESH": "Devolve o dinheiro de cada envelope para Ainda não planejado. Envelopes, metas, regras e histórico ficam."
+			"START_FRESH": "Devolve o dinheiro de cada envelope para {pool}. Envelopes, metas, regras e histórico ficam."
 		},
 		"haveLabel": "Dinheiro que você tem agora",
 		"catchUpNothing": "Nada muda. Você só lê.",
@@ -257,7 +257,7 @@
 		"toast": {
 			"CATCH_UP": "Você está em dia",
 			"SET_HAVE_NOW": "Você registrou o que tem agora",
-			"START_FRESH": "Você recomeçou. O dinheiro de cada envelope voltou para Ainda não planejado"
+			"START_FRESH": "Você recomeçou. O dinheiro de cada envelope voltou para {pool}"
 		}
 	},
 	"close": {
@@ -293,7 +293,7 @@
 		"chargeTo": "Cobrar de",
 		"everythingElse": "Todo o resto",
 		"toast": "Você perdoou {amount} a {name}",
-		"effect": "Sai do saldo de {name}. Nenhum dinheiro volta, então Ainda não planejado não muda. Nada é enviado a {name}."
+		"effect": "Sai do saldo de {name} e nenhum dinheiro volta. Nada é enviado a {name}."
 	},
 	"owed": {
 		"title": "Devido a você",
@@ -349,7 +349,7 @@
 		},
 		"moneyIn": {
 			"term": "Entradas",
-			"meaning": "Salário, um cliente pagando, um reembolso. Cai em Ainda não planejado."
+			"meaning": "Salário, um cliente pagando, um reembolso. Cai em {pool}."
 		},
 		"owed": {
 			"term": "Devido a você",
@@ -381,7 +381,7 @@
 	},
 	"rules": {
 		"title": "Regras de renda",
-		"none": "Ainda não há regras. O dinheiro que chega fica Ainda não planejado até você atribuir.",
+		"none": "Ainda não há regras. O dinheiro que chega fica em {pool} até você atribuir.",
 		"done": "Pronto",
 		"active": "A regra {name} está ativa",
 		"paused": "Pausada",

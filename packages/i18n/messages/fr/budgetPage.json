@@ -23,7 +23,7 @@
 	},
 	"verdict": {
 		"label": {
-			"toAssign": "À affecter",
+			"toAssign": "À attribuer",
 			"week": "Reste cette semaine",
 			"limits": "Reste dans tes plafonds",
 			"overLimits": "Au-delà de tes plafonds",
@@ -32,7 +32,7 @@
 			"leftToSpend": "Reste à dépenser en {month}"
 		},
 		"plannedTooMuch": "Tu as planifié <amount></amount> de plus que ce que tu as, nous l'avons retiré de ce chiffre.",
-		"overBudget": "Tu as dépensé <amount></amount> de plus que prévu pour {month}. Couvre-le avec Pas encore prévu, sinon il sera pris sur {next}.",
+		"overBudget": "Tu as dépensé <amount></amount> de plus que prévu pour {month}. Couvre-le avec de l'argent pas encore prévu, sinon il sera pris sur {next}.",
 		"billsShort": "Les factures ont encore besoin de <amount></amount>. Planifie-les d'abord ; ce chiffre ne les inclut pas.",
 		"usedUp": "Tu as tout utilisé des Dépenses de {month}. Le reste sera pris sur {next}.",
 		"faster": "Tu dépenses plus vite que prévu. Pour finir dans le budget, reste autour de <amount></amount> par jour.",
@@ -115,7 +115,7 @@
 		"owed": {
 			"title": "Réservé pour d'autres",
 			"open": "Qui te doit",
-			"hint": "Argent que tu as avancé. Il retourne dans {pool, select, TO_ASSIGN {À affecter} other {Pas encore prévu}} quand on te rembourse.",
+			"hint": "Argent que tu as avancé. Il retourne dans {pool} quand on te rembourse.",
 			"hintLimits": "Argent que tu as avancé. Il retourne dans ton budget quand on te rembourse.",
 			"pending": "<amount></amount> attendent ton accord",
 			"people": "{count, plural, =0 {Argent avancé} one {Pour # personne} other {Pour # personnes}}"

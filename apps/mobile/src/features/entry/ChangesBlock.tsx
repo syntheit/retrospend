@@ -48,7 +48,9 @@ export function ChangesBlock({
 	const tp = useTranslations("mobile.budget.preview");
 	const { money, marked } = useChangeWords();
 	const format = useFormatter();
-	const label = useFigureLabel();
+	const label = useFigureLabel({
+		said: state.status === "ready" ? state.diff : null,
+	});
 	const shown = state.status === "ready" ? shownOf(state.diff) : null;
 	const shares = shown?.shares;
 	const shareText = (s: ShareLine) =>

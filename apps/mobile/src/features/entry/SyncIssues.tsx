@@ -103,11 +103,12 @@ export function SyncIssues({
 	const { space } = useTheme();
 	const { format } = useFormatMoney();
 	const { money, marked } = useChangeWords();
-	const label = useFigureLabel();
 	const tb = useTranslations("mobile.budget");
 	const toast = useToast();
 	const { entries, retry, rebase, rename, movement, discard } =
 		useParkedEntries();
+	// A dry run is only there once the person presses, and is said at once.
+	const label = useFigureLabel({ said: entries.length > 0 || null });
 	// The new name typed for a category the server refused for its name, by entry.
 	const [typed, setTyped] = useState<Record<string, string>>({});
 	// The entry being sent again: Android shows the loading indicator beside it.

@@ -23,7 +23,7 @@
 	},
 	"verdict": {
 		"label": {
-			"toAssign": "Por asignar",
+			"toAssign": "Para asignar",
 			"week": "Queda esta semana",
 			"limits": "Queda en tus límites",
 			"overLimits": "Pasaste tus límites",
@@ -115,7 +115,7 @@
 		"owed": {
 			"title": "Reservado para otros",
 			"open": "Quién te debe",
-			"hint": "Plata que adelantaste. Vuelve a {pool, select, TO_ASSIGN {Por asignar} other {Sin planificar}} cuando te paguen.",
+			"hint": "Plata que adelantaste. Vuelve a {pool} cuando te paguen.",
 			"hintLimits": "Plata que adelantaste. Vuelve a tu presupuesto cuando te paguen.",
 			"pending": "<amount></amount> esperan tu OK",
 			"people": "{count, plural, =0 {Plata que adelantaste} one {Para # persona} other {Para # personas}}"

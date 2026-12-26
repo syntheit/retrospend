@@ -53,7 +53,6 @@
 		"from": "Von",
 		"fromPlaceholder": "Wer hat dich bezahlt?",
 		"afterSaving": "Nach dem Speichern",
-		"notPlannedYet": "Noch nicht verplant",
 		"usePlan": "Meinen Plan nutzen",
 		"add": "Hinzufügen",
 		"addExpense": "Ausgabe hinzufügen",
@@ -142,10 +141,10 @@
 			"envelope": "Umschlag",
 			"title": "Dann verteilt dein Plan",
 			"noBudget": "Meinen Plan nutzen braucht ein Umschlagbudget. Es bleibt Noch nicht verplant.",
-			"otherCurrency": "Dein Plan verteilt in {currency}. Diese Einnahme bleibt Noch nicht verplant.",
+			"otherCurrency": "Dein Plan verteilt in {currency}. Diese Einnahme bleibt in {pool}.",
 			"none": "Nichts: Jeder Umschlag ist schon gefüllt.",
-			"stays": "Noch nicht verplant bleibt",
-			"waits": "Es wartet unter Noch nicht verplant, bis du es im Budget zuweist."
+			"stays": "{pool} bleibt",
+			"waits": "Es wartet unter {pool}, bis du es im Budget zuweist."
 		},
 		"transfer": {
 			"from": "Von",
@@ -1008,7 +1007,7 @@
 		},
 		"rules": {
 			"title": "Einnahmeregeln",
-			"none": "Noch keine Regeln. Eingehendes Geld bleibt Noch nicht verplant, bis du es zuweist.",
+			"none": "Noch keine Regeln. Eingehendes Geld bleibt in {pool}, bis du es zuweist.",
 			"paused": "Pausiert",
 			"add": "Regel hinzufügen",
 			"sentence": {
@@ -1056,7 +1055,7 @@
 			"amount": "Erlassen",
 			"chargeTo": "Belasten bei",
 			"toast": "{name} {amount} erlassen",
-			"effect": "Es wird vom Saldo von {name} abgezogen. Es kommt kein Geld zurück, daher ändert sich Noch nicht verplant nicht. {name} bekommt nichts.",
+			"effect": "Es wird vom Saldo von {name} abgezogen und es kommt kein Geld zurück. {name} bekommt nichts.",
 			"tooMuch": "Das ist mehr, als die Person dir schuldet."
 		},
 		"unrouted": {
@@ -1153,7 +1152,7 @@
 			"about": {
 				"CATCH_UP": "Öffnet die Zusammenfassungen der abgeschlossenen Monate der Reihe nach.",
 				"SET_HAVE_NOW": "Erfasst eine Korrektur anhand des Geldes, das du jetzt hast. Umschläge behalten, was sie halten.",
-				"START_FRESH": "Gibt das Geld jedes Umschlags an Noch nicht verplant zurück. Umschläge, Ziele, Regeln und Verlauf bleiben."
+				"START_FRESH": "Gibt das Geld jedes Umschlags an {pool} zurück. Umschläge, Ziele, Regeln und Verlauf bleiben."
 			},
 			"haveLabel": "Geld, das du jetzt hast",
 			"catchUpNothing": "Nichts ändert sich. Du liest nur.",
@@ -1165,7 +1164,7 @@
 			"toast": {
 				"CATCH_UP": "Du bist auf dem neuesten Stand",
 				"SET_HAVE_NOW": "Dein aktueller Stand wurde erfasst",
-				"START_FRESH": "Neu begonnen. Das Geld jedes Umschlags ist wieder in Noch nicht verplant"
+				"START_FRESH": "Neu begonnen. Das Geld jedes Umschlags ist wieder in {pool}"
 			}
 		},
 		"startingMoney": {

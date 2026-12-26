@@ -147,7 +147,6 @@
 			"accounts_balance": "Kontostand",
 			"accounts": "Deine Konten",
 			"notTracked": "Nicht erfasst",
-			"budget_notPlannedYet": "Noch nicht verplant",
 			"budget_leftToSpend": "Noch verfügbar",
 			"budget_heldForOthers": "Für andere gehalten",
 			"project_total": "Projektsumme",
@@ -166,7 +165,6 @@
 			"accounts_balance": "der Kontostand",
 			"accounts": "deine Konten",
 			"notTracked": "nicht erfasst",
-			"budget_notPlannedYet": "Noch nicht verplant",
 			"budget_leftToSpend": "was noch verfügbar ist",
 			"budget_heldForOthers": "was für andere gehalten wird",
 			"project_total": "die Projektsumme",
@@ -195,13 +193,12 @@
 		"note": "Notiz",
 		"notePlaceholder": "Rechnungsnummer, wofür es war",
 		"afterSaving": "Nach dem Speichern",
-		"keepNotPlanned": "Als Noch nicht verplant lassen",
 		"usePlan": "Meinen Plan nutzen",
 		"planTitle": "Dann verteilt dein Plan",
 		"planNone": "Nichts: Jeder Umschlag ist schon gefüllt.",
-		"planStays": "Noch nicht verplant bleibt",
+		"planStays": "{pool} bleibt",
 		"planNoBudget": "Meinen Plan nutzen braucht ein Umschlagbudget. Es bleibt Noch nicht verplant.",
-		"planOtherCurrency": "Dein Plan verteilt in {currency}. Diese Einnahme bleibt Noch nicht verplant.",
+		"planOtherCurrency": "Dein Plan verteilt in {currency}. Diese Einnahme bleibt in {pool}.",
 		"save": "Einnahme hinzufügen",
 		"error": {
 			"amount": "Gib einen Betrag über null ein",
@@ -209,7 +206,7 @@
 			"source": "Wer hat dich bezahlt?"
 		},
 		"toast": {
-			"added": "{amount} hinzugefügt. Noch nicht verplant",
+			"added": "{amount} hinzugefügt. {pool}",
 			"addedInto": "{amount} auf {account} hinzugefügt",
 			"kept": "{amount} auf {account} hinzugefügt. Bleibt im Vermögen",
 			"planned": "{amount} hinzugefügt. {count, plural, one {# Umschlag gefüllt} other {# Umschläge gefüllt}}"
@@ -230,8 +227,7 @@
 			"into": "Auf {account}",
 			"noAccount": "Kein Konto",
 			"plan": "Nutzt deinen Plan"
-		},
-		"notPlanned": "Noch nicht verplant"
+		}
 	},
 	"transfer": {
 		"titleTransfer": "Überweisung",

@@ -67,6 +67,7 @@ export function RulesSheet({
 	onDone: () => void;
 }) {
 	const t = useTranslations("mobile.budget.rules");
+	const pool = useTranslations("mobile.budget.pool")(data.toAssign.poolName);
 	const tc = useTranslations("mobile.common");
 	const sentence = useRuleSentence(data);
 	const [mode, setMode] = useState<Mode>({ kind: "list" });
@@ -209,7 +210,7 @@ export function RulesSheet({
 							<Note tone="attention">{t("error")}</Note>
 						) : null}
 						{read.status === "ready" && rules.length === 0 ? (
-							<Note>{t("none")}</Note>
+							<Note>{t("none", { pool })}</Note>
 						) : null}
 						<View>
 							{rules.map((r) => (

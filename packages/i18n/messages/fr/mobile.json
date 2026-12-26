@@ -53,7 +53,6 @@
 		"from": "De",
 		"fromPlaceholder": "Qui t'a payé ?",
 		"afterSaving": "Après l'enregistrement",
-		"notPlannedYet": "Pas encore prévu",
 		"usePlan": "Utiliser mon plan",
 		"add": "Ajouter",
 		"addExpense": "Ajouter une dépense",
@@ -142,10 +141,10 @@
 			"envelope": "Enveloppe",
 			"title": "Ensuite ton plan attribue",
 			"noBudget": "Utiliser mon plan demande un budget par enveloppes. Ça reste Pas encore prévu.",
-			"otherCurrency": "Ton plan attribue en {currency}. Ce revenu reste Pas encore prévu.",
+			"otherCurrency": "Ton plan attribue en {currency}. Ce revenu reste dans {pool}.",
 			"none": "Rien : chaque enveloppe est déjà remplie.",
-			"stays": "Pas encore prévu reste",
-			"waits": "Il reste dans Pas encore prévu jusqu'à ce que tu l'attribues dans Budget."
+			"stays": "{pool} reste",
+			"waits": "Il reste dans {pool} jusqu'à ce que tu l'attribues dans Budget."
 		},
 		"transfer": {
 			"from": "De",
@@ -566,7 +565,7 @@
 		},
 		"verdict": {
 			"label": {
-				"toAssign": "À affecter",
+				"toAssign": "À attribuer",
 				"week": "Reste cette semaine",
 				"limits": "Reste dans tes plafonds",
 				"overLimits": "Au-delà de tes plafonds",
@@ -1008,7 +1007,7 @@
 		},
 		"rules": {
 			"title": "Règles de revenus",
-			"none": "Pas encore de règles. L'argent qui arrive reste Pas encore prévu jusqu'à ce que tu l'attribues.",
+			"none": "Pas encore de règles. L'argent qui arrive reste dans {pool} jusqu'à ce que tu l'attribues.",
 			"paused": "En pause",
 			"add": "Ajouter une règle",
 			"sentence": {
@@ -1056,7 +1055,7 @@
 			"amount": "Pardonner",
 			"chargeTo": "Imputer à",
 			"toast": "Tu as pardonné {amount} à {name}",
-			"effect": "Cela est retiré du solde de {name}. Aucun argent ne revient, donc Pas encore prévu ne change pas. Rien n'est envoyé à {name}.",
+			"effect": "Cela est retiré du solde de {name} et aucun argent ne revient. Rien n'est envoyé à {name}.",
 			"tooMuch": "C'est plus que ce que la personne te doit."
 		},
 		"unrouted": {
@@ -1153,7 +1152,7 @@
 			"about": {
 				"CATCH_UP": "Ouvre les résumés des mois clôturés, dans l'ordre.",
 				"SET_HAVE_NOW": "Enregistre un ajustement selon l'argent que tu as maintenant. Les enveloppes gardent leur contenu.",
-				"START_FRESH": "Rend l'argent de chaque enveloppe à Pas encore prévu. Enveloppes, objectifs, règles et historique restent."
+				"START_FRESH": "Remet l'argent de chaque enveloppe dans {pool}. Enveloppes, objectifs, règles et historique restent."
 			},
 			"haveLabel": "Argent que tu as maintenant",
 			"catchUpNothing": "Rien ne change. Tu ne fais que lire.",
@@ -1165,7 +1164,7 @@
 			"toast": {
 				"CATCH_UP": "Tu es à jour",
 				"SET_HAVE_NOW": "Ce que tu as maintenant est enregistré",
-				"START_FRESH": "Nouveau départ. L'argent de chaque enveloppe est revenu dans Pas encore prévu"
+				"START_FRESH": "Nouveau départ. L'argent de chaque enveloppe est revenu dans {pool}"
 			}
 		},
 		"startingMoney": {
@@ -1604,7 +1603,7 @@
 			"missingRates": "Pas encore de taux pour {currencies}. Ces opérations ne sont pas dans ces chiffres."
 		},
 		"tile": {
-			"toAssign": "À affecter",
+			"toAssign": "À attribuer",
 			"notPlanned": "Pas encore prévu",
 			"waiting": "En attente d’une destination",
 			"youOwe": "Tu dois {amount}",

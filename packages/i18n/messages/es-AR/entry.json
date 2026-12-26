@@ -147,7 +147,6 @@
 			"accounts_balance": "Saldo de la cuenta",
 			"accounts": "Tus cuentas",
 			"notTracked": "Sin seguimiento",
-			"budget_notPlannedYet": "Sin planear aún",
 			"budget_leftToSpend": "Disponible para gastar",
 			"budget_heldForOthers": "Reservado para otros",
 			"project_total": "Total del proyecto",
@@ -166,7 +165,6 @@
 			"accounts_balance": "el saldo de la cuenta",
 			"accounts": "tus cuentas",
 			"notTracked": "sin seguimiento",
-			"budget_notPlannedYet": "Sin planear aún",
 			"budget_leftToSpend": "lo disponible para gastar",
 			"budget_heldForOthers": "lo reservado para otros",
 			"project_total": "el total del proyecto",
@@ -195,13 +193,12 @@
 		"note": "Nota",
 		"notePlaceholder": "Número de factura, para qué era",
 		"afterSaving": "Después de guardar",
-		"keepNotPlanned": "Dejar como Sin planear aún",
 		"usePlan": "Usar mi plan",
 		"planTitle": "Después tu plan asigna",
 		"planNone": "Nada: todos los sobres ya tienen fondos.",
-		"planStays": "Sin planear aún queda",
+		"planStays": "{pool} queda",
 		"planNoBudget": "Usar mi plan necesita un presupuesto por sobres. Queda como Sin planear aún.",
-		"planOtherCurrency": "Tu plan asigna en {currency}. Este ingreso queda como Sin planear aún.",
+		"planOtherCurrency": "Tu plan asigna en {currency}. Este ingreso queda en {pool}.",
 		"save": "Agregar ingreso",
 		"error": {
 			"amount": "Ingresá un monto mayor a cero",
@@ -209,7 +206,7 @@
 			"source": "¿Quién te pagó?"
 		},
 		"toast": {
-			"added": "Agregaste {amount}. Sin planear aún",
+			"added": "Agregaste {amount}. {pool}",
 			"addedInto": "Agregaste {amount} a {account}",
 			"kept": "Agregaste {amount} a {account}. Queda en Patrimonio",
 			"planned": "Agregaste {amount}. {count, plural, one {# sobre con fondos} other {# sobres con fondos}}"
@@ -230,8 +227,7 @@
 			"into": "A {account}",
 			"noAccount": "Sin cuenta",
 			"plan": "Usa tu plan"
-		},
-		"notPlanned": "Sin planear aún"
+		}
 	},
 	"transfer": {
 		"titleTransfer": "Transferencia",

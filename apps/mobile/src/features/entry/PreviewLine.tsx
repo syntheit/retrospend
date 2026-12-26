@@ -16,7 +16,9 @@ export function PreviewLine({ state }: { state: PreviewState }) {
 	const t = useTranslations("mobile.composer.changes");
 	const say = useFailureText();
 	const { money, marked } = useChangeWords();
-	const label = useFigureLabel();
+	const label = useFigureLabel({
+		said: state.status === "ready" ? state.diff : null,
+	});
 	if (state.status === "idle" || state.status === "loading") return null;
 	let text: string;
 	let tone: "fg2" | "attention" = "fg2";

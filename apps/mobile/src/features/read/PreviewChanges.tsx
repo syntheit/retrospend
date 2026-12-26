@@ -26,7 +26,7 @@ export function PreviewChanges({
 }) {
 	const tp = useTranslations("mobile.budget.preview");
 	const money = useMoneyText();
-	const label = useFigureLabel();
+	const label = useFigureLabel({ said: preview });
 	const lines = preview ? figureLines(preview) : null;
 	const side = (value: Side) => (value ? money(value) : tp("notAvailable"));
 	const changes: ChangeRow[] = [

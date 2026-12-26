@@ -150,7 +150,12 @@ export function toGlanceVM(
 			days: dto.period.days,
 		},
 		rows: [
-			...(budget ? row("toAssign", budget.notPlannedYet) : []),
+			...(budget
+				? row("toAssign", budget.notPlannedYet).map((one) => ({
+						...one,
+						poolName: budget.verdict.poolName,
+					}))
+				: []),
 			// Two rows, never netted (D1).
 			...row("owedToYou", dto.owedToYou, options.faces?.owedToYou),
 			...row("youOwe", dto.youOwe, options.faces?.youOwe),

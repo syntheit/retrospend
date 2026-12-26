@@ -1,8 +1,8 @@
 "use client";
 
 import {
-	CalendarDays,
 	ArrowDownToLine,
+	CalendarDays,
 	ListChecks,
 	MoreHorizontal,
 	Tag,
@@ -10,7 +10,9 @@ import {
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { AnswerLine, type AnswerPart } from "~/components/ui/answer-line";
+import { FilterChips } from "~/components/ui/chip";
 import type { DetailTab } from "~/components/ui/detail-pager";
+import { GlyphPill } from "~/components/ui/glyph-pill";
 import { Input } from "~/components/ui/input";
 import { Segmented } from "~/components/ui/segmented";
 import { Switch } from "~/components/ui/switch";
@@ -21,11 +23,9 @@ import { CategoryPanel } from "../expense/category-panel";
 import { useDays } from "../expense/expense-answers";
 import { WhenPanel } from "../expense/expense-panels";
 import { type EntryCatalog, Field, FieldError } from "../shared-ui";
-import { SourceField } from "./source-field";
 import { IncomeAmount } from "./income-amount";
-import { GlyphPill } from "~/components/ui/glyph-pill";
-import { FilterChips } from "~/components/ui/chip";
 import { PlanBlock } from "./plan-block";
+import { SourceField } from "./source-field";
 import type { useIncome } from "./use-income";
 
 type TabId = "category" | "when" | "into" | "plan" | "more";
@@ -150,11 +150,11 @@ export function IncomeFields({
 										onClick={() => x.set({ usePlan: false })}
 										selected={!x.usePlan}
 									>
-										{t("notPlanned")}
+										{x.pool}
 									</GlyphPill>
 								</FilterChips>
 								{x.preview && x.usePlan ? (
-									<PlanBlock plan={x.preview.value.plan} />
+									<PlanBlock plan={x.preview.value.plan} pool={x.pool} />
 								) : null}
 							</div>
 						),
@@ -215,7 +215,7 @@ export function IncomeFields({
 			? [
 					{
 						id: "plan",
-						text: x.usePlan ? t("summary.plan") : t("notPlanned"),
+						text: x.usePlan ? t("summary.plan") : x.pool,
 						onSelect: () => setTab("plan"),
 					},
 				]
