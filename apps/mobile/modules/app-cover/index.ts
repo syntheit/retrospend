@@ -11,18 +11,11 @@ interface AppCoverNative {
 	 */
 	set(color: string | null, secure: boolean): void;
 	/**
-	 * Android only: paints over every window of the app and resolves once that is
-	 * on screen, so another activity can start. Rejects, with nothing over the
-	 * app, when it could not.
-	 * `color`: from `processColor`.
+	 * Android only: paints every window of the app over and marks it secure, right
+	 * before another activity starts. The native side takes it off by itself once
+	 * the person is back in the app. `color`: from `processColor`.
 	 */
 	veil?(color: number): Promise<void>;
-	/**
-	 * Android only: the call that opened the other activity is over; `failed`:
-	 * nothing came up. Takes the paint off once the person is back in the app and
-	 * stays, and resolves then.
-	 */
-	unveil?(failed: boolean): Promise<void>;
 	/** Android only: tells the keyboard not to learn from the field that has the focus. */
 	quietKeyboard?(): void;
 	/**

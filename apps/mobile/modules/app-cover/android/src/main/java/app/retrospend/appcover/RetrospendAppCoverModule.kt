@@ -36,29 +36,21 @@ import expo.modules.kotlin.modules.ModuleDefinition
  * None of that holds with another activity on top (the share sheet, a picker, the
  * camera, a question about a permission): the picture is of the whole task, and
  * the system goes by the windows of the top activity (seen on Android 8). So
- * before one starts, `veil` paints every window of ours over, and answers once
- * that is on screen. While it is up it is looked at in every frame: a window that
- * opens (a sheet made anew by a rotation) is painted before it is drawn, and one
- * that closed is not waited for.
+ * `veil` paints every window of ours over right before one starts, and marks them
+ * secure. It waits for nothing and never fails: it is no reason not to start.
  *
- * Being resumed is no return. A share sheet that is left through recents closes
- * itself, and our activity is on top and resumed while the system takes its
- * picture. So the paint comes off when one of our windows has the focus and
- * keeps it: once `unveil` said that the call is over, or, should it never say so,
- * a while after the other activity was gone.
+ * The paint comes off when our activity is resumed and one of our windows has the
+ * focus and keeps it, and for no other reason. Being resumed is no return: a
+ * share sheet that is left through recents closes itself, and ours is on top
+ * while the system takes its picture. Until then every frame looks for a window
+ * that is new, such as a sheet made anew by a rotation, and paints it too.
  */
 class RetrospendAppCoverModule : Module() {
   private companion object {
-    /** The app itself draws within a few frames. When it did not by now it will not. */
-    const val NO_FRAME_MS = 2000L
-    /** A sheet that was not drawn for so long is on its way out. */
-    const val CLOSING_MS = 300L
     /** The focus passes through our window on the way to recents. */
     const val STAYS_MS = 200L
-    /** What a call opened is up by then. */
+    /** What was to start is on top by then. */
     const val STARTS_MS = 1000L
-    /** The longest the person sees the paint when nobody says that it is over. */
-    const val NO_WORD_MS = 3000L
     const val OUT_OF_SIGHT_MS = 250L
   }
 
@@ -86,24 +78,11 @@ class RetrospendAppCoverModule : Module() {
       null
     }
 
+    // Answers once every window has the paint on it, in one pass of the main thread.
     AsyncFunction("veil") { color: Int, promise: Promise ->
-      val host = appContext.currentActivity
-      if (host == null) {
-        promise.reject("ERR_NOT_VEILED", "The app is not on screen", null)
-      } else {
-        host.runOnUiThread { veil(color, promise) }
-      }
-    }
-    // `failed`: nothing came up. Answers once the paint is off.
-    AsyncFunction("unveil") { failed: Boolean, promise: Promise ->
       main.post {
-        if (veils.isEmpty()) {
-          promise.resolve(null)
-        } else {
-          lifted += promise
-          overSince = SystemClock.uptimeMillis()
-          hasFailed = failed
-        }
+        veil(color)
+        promise.resolve(null)
       }
     }
 
@@ -127,24 +106,14 @@ class RetrospendAppCoverModule : Module() {
 
   private val main = Handler(Looper.getMainLooper())
 
-  /** A plain color over all of a window, and whether it was drawn with it. */
-  private class Veil(val window: View, color: Int) :
-    View.OnLayoutChangeListener, ViewTreeObserver.OnPreDrawListener {
+  /** A plain color over all of a window. */
+  private class Veil(val window: View, color: Int) : View.OnLayoutChangeListener {
     private val paint = ColorDrawable(color)
-    var isDrawn = false
-      private set
 
     init {
       paint.setBounds(0, 0, window.width, window.height)
       window.overlay.add(paint)
       window.addOnLayoutChangeListener(this)
-      window.viewTreeObserver.addOnPreDrawListener(this)
-      window.invalidate()
-    }
-
-    override fun onPreDraw(): Boolean {
-      isDrawn = true
-      return true
     }
 
     override fun onLayoutChange(
@@ -161,105 +130,60 @@ class RetrospendAppCoverModule : Module() {
       paint.setBounds(0, 0, right - left, bottom - top)
     }
 
-    /**
-     * Whether it has to be waited for. A sheet that is open is drawn at once; one
-     * that is closing may never be again, and has the paint on it if it is.
-     */
-    fun isOwed(age: Long): Boolean {
-      if (isDrawn) return false
-      window.invalidate()
-      val type = (window.layoutParams as? WindowManager.LayoutParams)?.type
-      return type == WindowManager.LayoutParams.TYPE_BASE_APPLICATION || age < CLOSING_MS
-    }
-
     fun lift() {
       window.removeOnLayoutChangeListener(this)
-      window.viewTreeObserver.removeOnPreDrawListener(this)
       window.overlay.remove(paint)
     }
   }
 
   // All of it is touched on the main thread only.
   private val veils = mutableListOf<Veil>()
+  private var isVeiled = false
   private var veilColor = 0
   private var veiledAt = 0L
-  /** Waits for the paint to be on screen. */
-  private var covering: Promise? = null
-  /** Frames since every window was drawn with it. */
-  private var frames = 0
-  /** Wait for it to be off. */
-  private val lifted = mutableListOf<Promise>()
-  /** Our app was not in front, or had not the focus, at some time since the paint went up. */
+  /** Our app was not in front, or had not the focus, at some time since the paint went on. */
   private var hasLeft = false
-  /** When the call that opened the other activity was over; 0 while it is not. */
-  private var overSince = 0L
-  private var hasFailed = false
   /** Since when one of our windows has the focus, in front; 0 when none has. */
   private var focusSince = 0L
 
-  private fun veil(color: Int, promise: Promise) {
-    // One after another: the paint stays, and what was asked of it starts over.
-    covering?.reject("ERR_NOT_VEILED", "Another one started", null)
-    covering = promise
+  private fun veil(color: Int) {
+    val isRunning = isVeiled
+    isVeiled = true
     veilColor = color
     veiledAt = SystemClock.uptimeMillis()
-    frames = 0
     hasLeft = false
-    overSince = 0L
-    hasFailed = false
     focusSince = 0L
-    val isRunning = veils.isNotEmpty()
-    paintAll()
+    paintNew()
+    update()
     if (!isRunning) Choreographer.getInstance().postFrameCallback(onFrame)
   }
 
-  private fun shownWindows() = windows().filter {
-    it.isAttachedToWindow && it.isShown && it.windowVisibility == View.VISIBLE && it.width > 0 && it.height > 0
-  }
-
-  /** Paints the windows that are new and forgets the ones that are gone. */
-  private fun paintAll(): List<Veil> {
-    val shown = shownWindows()
-    val isGone = { veil: Veil -> !veil.window.isAttachedToWindow }
-    veils.filter(isGone).forEach { it.lift() }
-    veils.removeAll(isGone)
-    val fresh = shown.filter { window -> veils.none { it.window === window } }
-    if (fresh.isNotEmpty()) {
-      veils += fresh.map { Veil(it, veilColor) }
-      appContext.currentActivity?.let { if (isSecure) markSheets(it, true) }
-    }
-    return veils.filter { it.window in shown }
+  /** Paints the windows that have none yet, and forgets the ones that closed. */
+  private fun paintNew() {
+    veils.removeAll { !it.window.isAttachedToWindow }
+    val fresh = windows().filter { window -> window.isAttachedToWindow && veils.none { it.window === window } }
+    if (fresh.isEmpty()) return
+    veils += fresh.map { Veil(it, veilColor) }
+    appContext.currentActivity?.let { markSheets(it, true) }
   }
 
   private val onFrame = object : Choreographer.FrameCallback {
     override fun doFrame(frameTimeNanos: Long) {
-      val now = SystemClock.uptimeMillis()
-      val shown = paintAll()
-      if (!answer(shown, now) || isBack(now)) return liftAll()
+      if (isBack(SystemClock.uptimeMillis())) {
+        isVeiled = false
+        veils.forEach { it.lift() }
+        veils.clear()
+        update()
+        return
+      }
+      paintNew()
       // With none of ours on screen nothing is drawn, and nothing is urgent.
-      if (shown.isEmpty()) {
+      if (veils.none { it.window.windowVisibility == View.VISIBLE }) {
         main.postDelayed({ doFrame(0) }, OUT_OF_SIGHT_MS)
       } else {
         Choreographer.getInstance().postFrameCallback(this)
       }
     }
-  }
-
-  /** Answers whoever waits for the paint. False when it does not get on screen: then nothing may start. */
-  private fun answer(shown: List<Veil>, now: Long): Boolean {
-    val waiting = covering ?: return true
-    val isDrawn = shown.isNotEmpty() && shown.none { it.isOwed(now - veiledAt) }
-    // Drawn in one frame, handed over in the next, on screen by the one after.
-    frames = if (isDrawn) frames + 1 else 0
-    if (frames > 2) {
-      covering = null
-      waiting.resolve(null)
-    } else if (now - veiledAt > NO_FRAME_MS) {
-      covering = null
-      waiting.reject("ERR_NOT_VEILED", "The app could not be covered", null)
-      return false
-    }
-    return true
   }
 
   /** Whether the person is back in the app, and stays. */
@@ -268,26 +192,14 @@ class RetrospendAppCoverModule : Module() {
     // Beside another app in a split screen ours is seen without the focus.
     val isHeld = host != null && isInFront &&
       (host.isInMultiWindowMode || windows().any { it.hasWindowFocus() })
-    if (covering != null) return false
     if (!isHeld) {
       focusSince = 0L
-      // A question of the system's takes the focus and leaves us in front.
       hasLeft = true
       return false
     }
     if (focusSince == 0L) focusSince = now
-    val held = now - focusSince
-    // No word that it is over: it is not coming any more.
-    if (overSince == 0L) return held > NO_WORD_MS
-    // A call may be over as it starts what it opens.
-    return held > STAYS_MS && (hasLeft || hasFailed || now - overSince > STARTS_MS)
-  }
-
-  private fun liftAll() {
-    veils.forEach { it.lift() }
-    veils.clear()
-    lifted.forEach { it.resolve(null) }
-    lifted.clear()
+    // Or nothing ever came on top: it could not start.
+    return now - focusSince > STAYS_MS && (hasLeft || now - veiledAt > STARTS_MS)
   }
 
   private var clearing: Runnable? = null
@@ -321,7 +233,7 @@ class RetrospendAppCoverModule : Module() {
     host.runOnUiThread {
       val hasSwitch = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
       if (hasSwitch) host.setRecentsScreenshotEnabled(!isOn)
-      val secure = isSecure || (!hasSwitch && isOn && !isInFront)
+      val secure = isSecure || isVeiled || (!hasSwitch && isOn && !isInFront)
       if (secure) {
         host.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
       } else {
