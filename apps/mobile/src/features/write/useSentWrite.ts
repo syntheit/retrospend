@@ -67,6 +67,9 @@ export function useSentWrite({
 	type Found = { of: Lost; answer: unknown } | null;
 	const settle = (found: Found): boolean => {
 		if (!found) return false;
+		// On a slow line two questions, or a question and Save, find the same write:
+		// the form ends on it once.
+		if (!lost.current.includes(found.of)) return true;
 		lost.current = [];
 		spendKey(found.of.sent.key);
 		isEarlier.current = found.of.typed !== latest.current.typed;

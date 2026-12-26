@@ -504,6 +504,25 @@ describe("while nobody can tell", () => {
 		expect(lastToast().message).toContain(EARLIER);
 	});
 
+	it("says it once on a slow line, however often it is asked and sent", async () => {
+		const move = byName("Move money");
+		const { server, tree, onClose } = await openSheet(move);
+		await enter(move, tree, "", "500");
+		server.next = "late";
+		await pressAsync(tree, move.submit);
+		await pass(8_000);
+		server.arrive();
+		server.askTakes = 3_000;
+		// Each of these is refused, and asks; then Save sends the 500 once more.
+		await enter(move, tree, "500", "5000");
+		await enter(move, tree, "5000", "500");
+		await pressAsync(tree, move.submit);
+		await pass(8_000);
+		expect(amountsOf(move, server)).toEqual([500]);
+		expect(world.toast.show).toHaveBeenCalledTimes(1);
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
 	it("asks nothing for a refused dry run when no save is in doubt", async () => {
 		const { server, tree } = await openSheet(assign);
 		server.refuses = { status: 400, code: "bad_request" };

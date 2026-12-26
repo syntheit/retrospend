@@ -67,6 +67,8 @@ export function keyedServer({
 		isOffline: false,
 		/** What every dry run is refused with, for a reason of its own. */
 		refuses: null as Refusal | null,
+		/** How long a question takes, on a slow line. */
+		askTakes: 0,
 		/** Writes that left the phone, whatever became of them. */
 		sent: 0,
 		/** Requests that asked only what became of a write. */
@@ -152,6 +154,8 @@ export function keyedServer({
 				return dry;
 			}
 			if (!init?.context) throw new Error(`no key: ${route}`);
+			if (init.context.replayOnly && server.askTakes > 0)
+				await new Promise((done) => setTimeout(done, server.askTakes));
 			return write(route, input, init as Init);
 		};
 	const group = (name: string) =>
