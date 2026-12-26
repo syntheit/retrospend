@@ -1,12 +1,13 @@
 import {
 	currencyMoved,
 	type EditFields,
-	isStored,
+	isEntered,
 	rebaseEdit,
 	savesDifferently,
 } from "@retrospend/domain/edit-rebase";
+import { settleSave } from "@retrospend/domain/save-outcome";
 import { splitKey } from "~/lib/shared-split-input";
-import type { ExpenseDraft } from "./draft";
+import { type ExpenseDraft, isShared } from "./draft";
 
 // An edit whose expense changed since its sheet opened: which of the draft's
 // fields are one thing to a person, for the domain's merge.
@@ -27,17 +28,21 @@ export type DraftField =
 const BY = { amount: "exact", pct: "pct", shares: "shares" } as const;
 const isByAmount = (d: ExpenseDraft) =>
 	d.split === "custom" && d.by === "amount";
-/** How a custom split divides; a set amount is in the expense's currency. */
-const partsOf = (d: ExpenseDraft) =>
+/** Who is on it, who paid and how it divides. */
+const splitOf = (d: ExpenseDraft) => [
+	d.youIncluded,
+	d.others.map(splitKey).sort(),
+	splitKey(d.paidBy),
+	d.split,
 	d.split === "custom"
-		? [
-				d.by,
-				isByAmount(d) ? d.currency : null,
-				Object.entries(d[BY[d.by]]).sort(([a], [b]) => (a < b ? -1 : 1)),
-			]
-		: null;
+		? [d.by, Object.entries(d[BY[d.by]]).sort(([a], [b]) => (a < b ? -1 : 1))]
+		: null,
+];
+/** A personal expense that is saved takes no people. */
+const fits = (mine: ExpenseDraft, now: ExpenseDraft) =>
+	now.editing?.source !== "personal" || !isShared(mine);
 
-const FIELDS: EditFields<ExpenseDraft, DraftField> = {
+export const FIELDS: EditFields<ExpenseDraft, DraftField> = {
 	amount: {
 		names: ["amountText", "minor", "currency"],
 		saved: (d) => [d.minor ?? d.amountText, d.currency],
@@ -48,6 +53,7 @@ const FIELDS: EditFields<ExpenseDraft, DraftField> = {
 			d.custom || d.rateType === "custom"
 				? ["custom", d.customRate]
 				: [d.rateType],
+		isOpen: (d) => !d.custom && d.rateType === null,
 	},
 	title: { names: ["title"], saved: (d) => d.title.trim() },
 	category: {
@@ -55,7 +61,7 @@ const FIELDS: EditFields<ExpenseDraft, DraftField> = {
 		saved: (d) => d.categoryId,
 	},
 	date: { names: ["date"], saved: (d) => d.date },
-	project: { names: ["projectId"], saved: (d) => d.projectId },
+	project: { names: ["projectId"], saved: (d) => d.projectId, fits },
 	split: {
 		names: [
 			"youIncluded",
@@ -68,13 +74,10 @@ const FIELDS: EditFields<ExpenseDraft, DraftField> = {
 			"pct",
 			"shares",
 		],
-		saved: (d) => [
-			d.youIncluded,
-			d.others.map(splitKey).sort(),
-			splitKey(d.paidBy),
-			d.split,
-			partsOf(d),
-		],
+		entered: splitOf,
+		// A set amount is in the expense's currency.
+		saved: (d) => [...splitOf(d), isByAmount(d) ? d.currency : null],
+		fits,
 	},
 	note: { names: ["note"], saved: (d) => d.note.trim() },
 	location: { names: ["location"], saved: (d) => d.location.trim() },
@@ -85,29 +88,31 @@ const FIELDS: EditFields<ExpenseDraft, DraftField> = {
 	},
 };
 
-/** Whether two drafts of one expense would save a field differently. */
-export const differs = (f: DraftField, a: ExpenseDraft, b: ExpenseDraft) =>
+const differs = (f: DraftField, a: ExpenseDraft, b: ExpenseDraft) =>
 	savesDifferently(FIELDS[f], a, b);
 
 type Drafts = Record<"opened" | "mine" | "now", ExpenseDraft>;
 
-/** `opened`: the expense as the sheet read it. `mine`: what the person made of it. `now`: as it is saved now. */
-export function rebaseDraft(drafts: Drafts) {
+function mergeOf(drafts: Drafts) {
 	const { opened, mine, now } = drafts;
 	const together: DraftField[][] = [];
+	// Set amounts add up to the total, in its currency: with a split of the
+	// person's own they stay together. One they left alone follows the expense.
 	if (currencyMoved(drafts))
 		together.push(
-			isByAmount(mine) || isByAmount(now)
+			isByAmount(mine) && isEntered(FIELDS.split, opened, mine)
 				? ["amount", "rate", "split"]
 				: ["amount", "rate"],
 		);
 	// The people of a split are the project's.
 	if (differs("project", opened, mine) || differs("project", opened, now))
 		together.push(["project", "split"]);
-	return rebaseEdit({ ...drafts, fields: FIELDS, together });
+	return { ...drafts, fields: FIELDS, together };
 }
 
-/** Whether the expense now holds what a save sent that nobody answered. Saving fills in a rate type that was never picked. */
-export const wentThrough = (
-	drafts: Record<"opened" | "sent" | "now", ExpenseDraft>,
-) => isStored({ ...drafts, fields: FIELDS, mayFill: ["rate"] });
+/** `opened`: the expense as the sheet read it. `mine`: what the person made of it. `now`: as it is saved now. */
+export const rebaseDraft = (drafts: Drafts) => rebaseEdit(mergeOf(drafts));
+
+/** After a save nobody can tell of: what the expense read since says. */
+export const settleDraft = (drafts: Drafts, isSameRow: boolean) =>
+	settleSave({ ...mergeOf(drafts), isSameRow });

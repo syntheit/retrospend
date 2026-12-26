@@ -12,8 +12,12 @@ export interface EditField<D> {
 	readonly names: readonly (keyof D)[];
 	/** What it would save, so "20" and "20.00" are one amount. Plain data. */
 	readonly saved: (draft: D) => unknown;
+	/** What of that a person enters, where the rest comes with another field (the currency of set amounts); `saved`, when left out. */
+	readonly entered?: (draft: D) => unknown;
 	/** Whether the person's value still means something on the newer row; always, when left out. */
 	readonly fits?: (mine: D, now: D) => boolean;
+	/** Left empty for the server to fill in, as a rate type; never, when left out. */
+	readonly isOpen?: (draft: D) => boolean;
 }
 export type EditFields<D, F extends string> = Readonly<Record<F, EditField<D>>>;
 
@@ -23,6 +27,14 @@ export const savesDifferently = <D>(
 	a: D,
 	b: D,
 ): boolean => JSON.stringify(saved(a)) !== JSON.stringify(saved(b));
+
+/** Whether the person changed a field, and not only one it rests on. */
+export const isEntered = <D>(
+	{ entered, saved }: EditField<D>,
+	opened: D,
+	mine: D,
+): boolean =>
+	savesDifferently({ names: [], saved: entered ?? saved }, opened, mine);
 
 export interface Rebased<D, F extends string> {
 	/** `now` itself when nothing of the person's is kept. */
@@ -48,9 +60,7 @@ export function rebaseEdit<D extends object, F extends string>(input: {
 }): Rebased<D, F> {
 	const { fields, opened, mine, now, together = [] } = input;
 	const names = Object.keys(fields) as F[];
-	const changed = names.filter((f) =>
-		savesDifferently(fields[f], opened, mine),
-	);
+	const changed = names.filter((f) => isEntered(fields[f], opened, mine));
 	const isDropped = (f: F) => fields[f].fits?.(mine, now) === false;
 	const kept = new Set(changed.filter((f) => !isDropped(f)));
 	// Once for each group, as one may pull in the next.
@@ -85,23 +95,3 @@ export const currencyMoved = <D extends { readonly currency: string }>(input: {
 }): boolean =>
 	input.mine.currency !== input.opened.currency ||
 	input.now.currency !== input.opened.currency;
-
-/**
- * Whether the row now holds what a save sent that nobody answered: it went
- * through, and the change is the person's own. `mayFill`: what a save fills in
- * by itself when it was left empty, as a rate type.
- */
-export const isStored = <D, F extends string>(input: {
-	fields: EditFields<D, F>;
-	opened: D;
-	sent: D;
-	now: D;
-	mayFill?: readonly F[];
-}): boolean => {
-	const { fields, opened, sent, now, mayFill = [] } = input;
-	return (Object.keys(fields) as F[]).every(
-		(f) =>
-			!savesDifferently(fields[f], sent, now) ||
-			(mayFill.includes(f) && !savesDifferently(fields[f], opened, sent)),
-	);
-};

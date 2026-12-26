@@ -80,7 +80,7 @@ test("Expense: a title saved from an open edit leaves the amount another device 
 	await save.click();
 	// Nothing is written: the 20 is in the form, and the person is told.
 	await expect(edit.getByRole("status")).toHaveText(
-		"This expense changed elsewhere, so its details were updated.",
+		"This expense changed since you opened it, so its details were updated.",
 	);
 	await expect(amount).toHaveValue("20");
 	await expect(title).toHaveValue("Newsstand stale");
@@ -112,7 +112,7 @@ test("Expense: a title saved from an open edit leaves the amount another device 
 	});
 	await save.click();
 	await expect(edit.getByRole("status")).toContainText(
-		/^Saving replaces what changed elsewhere: .*25/,
+		/^Saving replaces what changed since you opened it: .*25/,
 	);
 	const submit = edit.locator("[data-sheet-submit]");
 	await expect(submit).toHaveAttribute("aria-busy", "true");
@@ -122,25 +122,58 @@ test("Expense: a title saved from an open edit leaves the amount another device 
 	await untilSaved(page, "entry.expense.update.save", () => save.click());
 	expect((await api(page, "GET", path)).amount.minor).toBe(3000);
 
-	// A save whose answer is lost went through: the edit ends in its own toast.
+	// The answer is lost and the network with it: nothing else is sent until the
+	// expense was read. 40 is typed meanwhile, over the 35 that was saved.
+	const SAVE = "**/api/trpc/entry.expense.update.save**";
+	const READ = "**/api/trpc/entry.expense.get**";
+	const lose = (isStored: boolean) =>
+		page.route(SAVE, async (route) => {
+			if (isStored) await route.fetch();
+			await route.abort();
+		});
+	await open("Newsstand stale");
+	await previewed(page, () => amount.fill("35"));
+	await lose(true);
+	await page.route(READ, (route) => route.abort());
+	await save.click();
+	await expect(edit.getByRole("status")).toHaveText(
+		"Couldn't tell if this was saved, and checking needs a connection.",
+	);
+	await amount.fill("40");
+	await save.click();
+	await expect(edit.getByRole("status")).toContainText("Couldn't tell");
+	expect((await api(page, "GET", path)).amount.minor).toBe(3500);
+	await page.unroute(SAVE);
+	await page.unroute(READ);
+	await page.evaluate(() => window.dispatchEvent(new Event("online")));
+	await expect(edit.getByRole("status")).toContainText(
+		/^Saving replaces what changed since you opened it: .*35/,
+	);
+	await expect(amount).toHaveValue("40");
+	await untilSaved(page, "entry.expense.update.save", () => save.click());
+	expect((await api(page, "GET", path)).amount.minor).toBe(4000);
+
+	// It can be read at once, and is there: saved, with no Undo to offer.
 	await open("Newsstand stale");
 	await previewed(page, () => title.fill("Kiosk again"));
-	await page.route("**/api/trpc/entry.expense.update.save**", async (route) => {
-		await route.fetch();
-		await route.abort();
-	});
-	await save.click();
-	await expect(edit.getByText("Couldn't save")).toBeVisible();
-	await page.unroute("**/api/trpc/entry.expense.update.save**");
+	await lose(true);
 	await save.click();
 	await expect(edit).toBeHidden();
 	await expect(page.getByText("Saved Kiosk again")).toBeVisible();
-	await untilSaved(page, "entry.expense.update.save", () =>
-		page.getByRole("button", { name: "Undo" }).click(),
-	);
+	await expect(page.getByRole("button", { name: "Undo" })).toBeHidden();
+	await page.unroute(SAVE);
+
+	// It is as it was: nothing was saved, and the form goes on.
+	await open("Kiosk again");
+	await previewed(page, () => amount.fill("45"));
+	await lose(false);
+	await save.click();
+	await page.unroute(SAVE);
+	await expect(edit.getByRole("status")).toBeHidden();
+	await untilSaved(page, "entry.expense.update.save", () => save.click());
 	expect(await api(page, "GET", path)).toMatchObject({
-		title: "Newsstand stale",
-		amount: { minor: 3000 },
+		title: "Kiosk again",
+		amount: { minor: 4500, currency: "ARS" },
 	});
 	await api(page, "DELETE", path);
 });
@@ -200,7 +233,7 @@ test("Account: a new name leaves the balance a transfer moved", async ({
 	});
 	await save.click();
 	await expect(edit.getByRole("status")).toHaveText(
-		"This account changed elsewhere, so its details were updated.",
+		"This account changed since you opened it, so its details were updated.",
 	);
 	await expect(edit.getByRole("switch", { name: "Liquid" })).not.toBeChecked();
 	await untilSaved(page, "wealth.updateAsset", () => save.click());
@@ -209,6 +242,52 @@ test("Account: a new name leaves the balance a transfer moved", async ({
 		isLiquid: false,
 		balance: { minor: 69_975 },
 	});
-	for (const id of [cash, bank])
+
+	// Update balance over a transfer the page did not see: its Undo puts back
+	// what the update found (699.75 - 100), not what the page showed.
+	await gotoReady(page, "/wealth");
+	await api(page, "POST", "/transfers", {
+		fromAccountId: cash,
+		toAccountId: bank,
+		fromAmount: "100",
+	});
+	await main.getByText("Purse stale").first().click();
+	const update = page.getByRole("dialog", { name: "Update balance" });
+	await update.getByRole("textbox").first().fill("1500");
+	await untilSaved(page, "wealth.updateAssetBalance", () =>
+		update.locator("[data-sheet-submit]").click(),
+	);
+	await untilSaved(page, "wealth.accounts.revertBalanceUpdate.save", () =>
+		page.getByRole("button", { name: "Undo" }).click(),
+	);
+	expect((await read()).balance.minor).toBe(59_975);
+
+	// 500 is added and nobody answers; the 5000 typed since is an edit of it.
+	await gotoReady(page, "/wealth");
+	await page.getByRole("button", { name: "Add account" }).click();
+	const adding = page.getByRole("dialog", { name: "Add account" });
+	await adding.getByRole("textbox", { name: "Name" }).fill("Jar stale");
+	await adding.getByRole("textbox", { name: "Amount" }).fill("500");
+	await page.route("**/api/trpc/wealth.createAsset**", async (route) => {
+		await route.fetch();
+		await page.route("**/wealth", (r) =>
+			r.request().method() === "POST" ? r.abort() : r.fallback(),
+		);
+		await route.abort();
+	});
+	await adding.locator("[data-sheet-submit]").click();
+	await expect(adding.getByRole("status")).toContainText("Couldn't tell");
+	await adding.getByRole("textbox", { name: "Amount" }).fill("5000");
+	await page.unroute("**/wealth");
+	await adding.locator("[data-sheet-submit]").click();
+	await expect(edit.getByRole("status")).toContainText(
+		/^Saving replaces what changed since you opened it: .*500/,
+	);
+	await untilSaved(page, "wealth.updateAsset", () => save.click());
+	const { accounts } = await api(page, "GET", "/accounts");
+	const jars = accounts.filter((a: { name: string }) => a.name === "Jar stale");
+	expect(jars).toMatchObject([{ balance: { minor: 500_000 } }]);
+
+	for (const id of [cash, bank, jars[0].id])
 		await api(page, "POST", `/accounts/${id}/delete`, {});
 });

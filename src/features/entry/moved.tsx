@@ -2,6 +2,7 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { Notice } from "~/components/ui/notice";
+import type { Unsure as UnsureState } from "~/lib/use-saved-row";
 
 /**
  * A row changed elsewhere while it was edited, also by someone it is shared
@@ -24,6 +25,16 @@ export function Moved({
 				: t("replaces", {
 						what: format.list([...what], { type: "conjunction" }),
 					})}
+		</Notice>
+	);
+}
+
+/** Nobody can tell whether the save went through: nothing else is sent until its row was read. */
+export function Unsure({ state }: { state: NonNullable<UnsureState> }) {
+	const t = useTranslations("moved");
+	return (
+		<Notice tone="attention">
+			{t(state === "waiting" ? "unsureWaiting" : "unsure")}
 		</Notice>
 	);
 }

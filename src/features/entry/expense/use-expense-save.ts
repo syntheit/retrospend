@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { useToast } from "~/components/ui/toast";
 import type { SplitRef } from "~/lib/shared-split-input";
-import { isStale, isUnanswered } from "~/lib/stale";
+import { isStale } from "~/lib/stale";
 import { api } from "~/trpc/react";
 import { useSettled } from "../shared-ui";
 import {
@@ -20,6 +20,8 @@ type Opts = {
 	you: SplitRef;
 	/** No errors: the preview may run. */
 	valid: boolean;
+	/** Nobody can tell whether the last save went through: a dry run could only be refused because of it. */
+	isUnsure: boolean;
 };
 
 /**
@@ -33,31 +35,21 @@ export function useExpenseSave(d: ExpenseDraft, o: Opts) {
 	const shared = isShared(d);
 	const editing = d.editing;
 	const personal = personalInput(d, o);
-	const fullOf = (draft: ExpenseDraft) => {
-		const split = sharedInput(draft, o);
-		return (
-			split && {
-				...split,
-				projectId: draft.projectId,
-				// An edit always sends the note, so emptying it clears it.
-				notes: split.notes ?? null,
-			}
-		);
+	const split = sharedInput(d, o);
+	const sharedFull = split && {
+		...split,
+		projectId: d.projectId,
+		// An edit always sends the note, so emptying it clears it.
+		notes: split.notes ?? null,
 	};
-	const sharedFull = fullOf(d);
 
 	// Once a save starts the previews stop: the write's own invalidation
 	// would otherwise rerun a create preview against the row it just made.
 	const [saving, setSaving] = useState(false);
-	// The row a save was made on that nobody answered: until a newer one is
-	// read, a dry run could only be refused because of that very save.
-	const [lostOn, setLostOn] = useState<string | null>(null);
 	const madeOn = editing?.updatedAt;
-	const settled = useSettled(
-		o.valid ? { shared, editing, personal, sharedFull } : null,
-		350,
-	);
-	const key = saving || (lostOn && lostOn === madeOn) ? null : settled;
+	const typed = o.valid ? { shared, editing, personal, sharedFull } : null;
+	const settled = useSettled(typed, 350);
+	const key = saving || o.isUnsure ? null : settled;
 	const live = {
 		placeholderData: keepPreviousData,
 		staleTime: 5_000,
@@ -133,7 +125,6 @@ export function useExpenseSave(d: ExpenseDraft, o: Opts) {
 			await write(quiet);
 		} catch (error) {
 			setSaving(false);
-			if (isUnanswered(error)) setLostOn(madeOn ?? null);
 			throw error;
 		}
 	}
@@ -206,21 +197,8 @@ export function useExpenseSave(d: ExpenseDraft, o: Opts) {
 		});
 	}
 
-	/** A save nobody answered went through: the toast it would have ended in, whose Undo saves the edit's old values. */
-	function savedUnheard(now: ExpenseDraft, before: ExpenseDraft) {
-		const old = { personal: personalInput(before, o), shared: fullOf(before) };
-		const { id = "", updatedAt } = now.editing ?? {};
-		toast.saved(t("saved", { title: now.title }), {
-			undo: async () => {
-				const row = { id, expectedUpdatedAt: updatedAt };
-				if (now.editing?.source === "shared")
-					return old.shared && m.sUpdate.mutateAsync({ ...old.shared, ...row });
-				return (
-					old.personal && m.update.mutateAsync({ ...old.personal, ...row })
-				);
-			},
-		});
-	}
+	/** A save nobody could tell of went through: its toast, without the Undo only its answer had. */
+	const sayGone = () => toast.saved(t(editing ? "saved" : "added", { title }));
 
 	/** Personal: deleted with an Undo. Shared: the caller confirms first; no undo. */
 	async function remove() {
@@ -241,17 +219,16 @@ export function useExpenseSave(d: ExpenseDraft, o: Opts) {
 		preview: active?.data ?? null,
 		previewLoading: !!active?.isFetching,
 		previewError: isOld ? null : (active?.error?.message ?? null),
-		/** The dry run on the screen is of an edit of this row (its `updatedAt`), or there is none to wait for. */
-		previewOf:
-			settled?.editing?.updatedAt === madeOn &&
+		/** The dry run on the screen is of exactly what is typed. */
+		isPreviewed:
+			!!key &&
+			JSON.stringify(key) === JSON.stringify(typed) &&
 			!active?.isFetching &&
-			!active?.isPlaceholderData
-				? madeOn
-				: undefined,
-		/** The dry run was refused: the expense changed since it was read. */
-		isOld,
+			!active?.isPlaceholderData,
+		/** What the dry run was refused with once the expense changed since it was read. */
+		stale: isOld ? active?.error : null,
 		save,
-		savedUnheard,
+		sayGone,
 		remove,
 		busy: Object.values(m).some((x) => x.isPending),
 	};

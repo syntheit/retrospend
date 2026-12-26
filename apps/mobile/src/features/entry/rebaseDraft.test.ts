@@ -148,6 +148,22 @@ describe("a split", () => {
 		expect(both.toSorted()).toEqual(["amount", "split"]);
 	});
 
+	it("set amounts nobody touched follow the expense, also when the currency was changed here", () => {
+		const now = detail(1000, ["me1", "lucia1"], [300, 700]);
+		const { draft, both } = rebaseDraft({
+			opened,
+			mine: { ...opened, currency: "USD", amountText: "7" },
+			now,
+			locale: LOCALE,
+		});
+		expect(draft).toMatchObject({
+			currency: "USD",
+			amountText: "7",
+			parts: now.parts,
+		});
+		expect(both).toEqual([]);
+	});
+
 	it("percents mean the same in any currency, and follow it", () => {
 		const by = (minor: number, currency: string) => ({
 			...opened,

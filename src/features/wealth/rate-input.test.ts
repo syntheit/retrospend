@@ -19,6 +19,7 @@ const account = (valuation: WealthAccount["valuation"]): WealthAccount => ({
 	typeRates: {},
 	valuation,
 	apr: null,
+	terms: { minimum: null, dueDay: null },
 	updated: "2026-10-20",
 	closedOn: null,
 	icon: null,

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
+import { useUnsureText } from "@/features/write/useUnsure";
 import type { ComposerPrefill } from "@/surfaces/prefill";
 import { EmptyState } from "@/ui/EmptyState";
 import { SkeletonRows } from "@/ui/Skeleton";
@@ -10,7 +11,6 @@ import type { MenuItem } from "@/ui/types";
 import { useMoneyLines } from "./AmountCard";
 import { ComposerFrame } from "./ComposerFrame";
 import { useExpenseFrame } from "./ExpenseComposer";
-import type { HeldEdit } from "./edit";
 import {
 	type SavedEntry,
 	useEditEntry,
@@ -192,18 +192,18 @@ function Form({
 		onDirtyChange,
 	});
 	const reread = useReread(form);
-	const [held, setHeld] = useState<HeldEdit | boolean>(false);
-	const pv = useComposerPreview(form, reread, held);
-	const { add, busy } = useEntrySave({
+	const [paused, setPaused] = useState(false);
+	const pv = useComposerPreview(form, reread, paused);
+	const { add, busy, unsure } = useEntrySave({
 		form,
 		write: pv.write,
 		blocked: pv.blocked,
 		replaceId: pendingId,
 		reread,
-		held,
-		setHeld,
+		setPaused,
 		onDone,
 	});
+	const unsureText = useUnsureText(unsure);
 	const lines = useMoneyLines(form);
 	const split = useSplitView(form, pv, form.saved);
 	// Every saved expense deletes from here; a split asks first and Undo brings
@@ -240,6 +240,11 @@ function Form({
 	const notices = (
 		<>
 			<SyncIssues />
+			{unsureText ? (
+				<Text accessibilityLiveRegion="polite" tone="attention" variant="small">
+					{unsureText}
+				</Text>
+			) : null}
 			{form.moved ? <MovedNote catalog={catalog} moved={form.moved} /> : null}
 			{prefill?.file ? <Text tone="fg2">{t("sharedFileNotice")}</Text> : null}
 		</>

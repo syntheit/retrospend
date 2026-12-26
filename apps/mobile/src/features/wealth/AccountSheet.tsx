@@ -11,8 +11,9 @@ import { useOfflineDryRun } from "@/features/recurring/useSettle";
 import { minorOf, readAmount } from "@/features/write/amount";
 import { Note, SheetBody, useAmountLocale } from "@/features/write/parts";
 import { useMoneyWrite, useWriteIds } from "@/features/write/useMoneyWrite";
+import { useUnsure, useUnsureText } from "@/features/write/useUnsure";
 import { noSession, useApi, WriteFrame } from "@/features/write/WriteFrame";
-import { isStale } from "@/lib/failure";
+import { isGone, isStale, isTaken } from "@/lib/failure";
 import { useTheme } from "@/theme";
 import { AmountField, FixedCurrency } from "@/ui/AmountField";
 import { CurrencyPicker } from "@/ui/CurrencyPicker";
@@ -39,6 +40,7 @@ import {
 	accountDiffers,
 	MovedAccountNote,
 	rebaseAccount,
+	settleAccount,
 } from "./movedAccount";
 import { RateTypeChips } from "./RateTypeChips";
 import { rateTypesOf } from "./rateType";
@@ -65,7 +67,8 @@ export function isRated(
  * account), the rate type when the currency has several, liability terms and
  * Liquid. The dry run shows what net worth would do before Save is on; the
  * toast undoes it. An existing account's balance changes with Update balance,
- * not here.
+ * not here. A save nobody can tell of reads the account by its id; a new one
+ * that is there after all is edited from then on, its balance included.
  *
  * Under the dev flag, when the server takes Wealth writes from the phone, Save
  * is booked on the device and queued instead: offline it waits in the outbox
@@ -96,20 +99,27 @@ export function AccountSheet({
 	const tw = useTranslations("mobile.wealth");
 	const api = useApi();
 	const device = useWealthDevice(visible);
-	const edits = useAccountEdits(visible && listed !== null);
 	const { offline, track } = useOfflineDryRun();
 	const end = useWealthEnd("accounts");
 	const money = useMoneyText();
 	const locale = useAmountLocale();
 	const { space } = useTheme();
-	const editing = listed !== null;
+	/** The account read after a save nobody could tell of, in place of what was read before it. */
+	const [found, setFound] = useState<{
+		account: Account;
+		over: Account | null;
+	} | null>(null);
+	const account = listed ?? found?.account ?? null;
+	const editing = account !== null;
+	const isAdd = listed === null;
+	const edits = useAccountEdits(visible && editing);
 	const choices = useCurrencyChoices(home);
 	const [form, setForm] = useState<AccountForm>(emptyForm(home));
 	const [draft, setDraft] = useState("");
 	const [minimumDraft, setMinimumDraft] = useState("");
 	// Two amounts can be typed here; the keypad sits under the one in hand.
 	const [typing, setTyping] = useState<"balance" | "minimum">("balance");
-	const active = editing ? "minimum" : typing;
+	const active = isAdd ? typing : "minimum";
 	const accountId = useRef(newClientId());
 	/** The account the form is made on, as a form; null while the sheet is closed. */
 	const [made, setMade] = useState<{ base: string; form: AccountForm } | null>(
@@ -121,21 +131,18 @@ export function AccountSheet({
 	// fresh read, and Save stays off until that read is in.
 	const read = useSheetRead(
 		visible && editing,
-		(client) => client.accounts.get({ id: listed?.id ?? "" }),
-		listed?.id ?? "",
+		(client) => client.accounts.get({ id: account?.id ?? "" }),
+		account?.id ?? "",
 	);
 	// Offline with the device, the screen's own copy stands in for the read: the
 	// write is checked against its version and balance at send.
+	const data: Account | null = read.status === "ready" ? read.data : null;
 	const source: Account | null =
-		read.status === "ready"
-			? read.data
-			: device && read.status === "error"
-				? listed
-				: null;
+		(data !== found?.over ? data : null) ??
+		found?.account ??
+		(device && read.status === "error" ? listed : null);
 	const { shown, opened } = useOpenedAccount(device, source, visible);
 	const loaded = !editing || shown !== null;
-	/** The form of a save that went through while the sheet stayed open. */
-	const own = useRef<AccountForm | null>(null);
 	/** The account as it was when the server said that it had changed. */
 	const [refused, setRefused] = useState("");
 	const base = shown
@@ -148,32 +155,28 @@ export function AccountSheet({
 			setMade(null);
 			setMoved(null);
 			setRefused("");
-			own.current = null;
-			flow.release();
+			setFound(null);
+			setNotSaved(false);
 			return;
 		}
 		// Read again and still the same: what was typed stands.
 		if (!loaded || made?.base === base) return;
 		const now = shown ? formOf(shown) : emptyForm(home);
-		const mine = own.current;
-		own.current = null;
-		const next = made ? rebaseAccount(mine ?? made.form, current, now) : null;
+		const next = made
+			? rebaseAccount({ opened: made.form, mine: current, now })
+			: null;
 		accountId.current = shown ? shown.id : newClientId();
 		setMade({ base, form: now });
 		setForm(next?.draft ?? now);
-		if (next && (!mine || next.both.length > 0))
+		// Before anything was changed here, the newer one is simply the account.
+		if (next && (found || next.kept.length > 0))
 			setMoved((m) => [...new Set([...(m ?? []), ...next.both])]);
-		setDraft("");
+		const typed = (money: { minor: number; currency: string } | null) =>
+			money ? draftFromMinor(money.minor, locale, money.currency) : "";
+		if (!next?.kept.includes("balance"))
+			setDraft(isAdd && shown ? typed(shown.balance) : "");
 		if (!next?.kept.includes("minimumMinor"))
-			setMinimumDraft(
-				shown?.minimumPayment
-					? draftFromMinor(
-							shown.minimumPayment.minor,
-							locale,
-							shown.minimumPayment.currency,
-						)
-					: "",
-			);
+			setMinimumDraft(typed(shown?.minimumPayment ?? null));
 		reset();
 	}, [visible, base]);
 
@@ -182,7 +185,7 @@ export function AccountSheet({
 	const minimum = readAmount(minimumDraft, locale, form.currency);
 	const current: AccountForm = {
 		...form,
-		minor: editing ? form.minor : typedMinor,
+		minor: isAdd ? typedMinor : form.minor,
 		minimumMinor: minimumDraft.trim() === "" ? null : minorOf(minimum),
 		minimumInvalid: minimum.state === "invalid",
 	};
@@ -198,24 +201,49 @@ export function AccountSheet({
 				? updateBody(current, accountId.current)
 				: createBody(current, accountId.current)
 			: null;
-	// The device's own writes keep the whole body, and are checked when they are sent.
 	const online =
-		editing && !device && body && opened && made
-			? editBody(
-					body as NamedUpdateBody,
-					{ ...opened, name: made.form.name },
-					edits,
-				)
+		editing && body && opened && made
+			? editBody(body as NamedUpdateBody, opened, made.form, edits)
 			: null;
 	const { idFor, reset } = useWriteIds(
 		body ? JSON.stringify([body, online]) : null,
 	);
+	/** The account was read after a save nobody could tell of, and does not have it. */
+	const [isNotSaved, setNotSaved] = useState(false);
+	const latest = useRef({ made, current });
+	latest.current = { made, current };
+	const unsure = useUnsure(async (isOpen) => {
+		if (!api) return false;
+		const now = await api.accounts
+			.get({ id: accountId.current })
+			.catch((error: unknown) => (isGone(error) ? null : undefined));
+		if (now === undefined) return false;
+		const { made: opened, current: mine } = latest.current;
+		if (!isOpen() || !opened) return true;
+		if (now === null) {
+			setNotSaved(true);
+			return true;
+		}
+		const end = settleAccount(
+			{ opened: opened.form, mine, now: formOf(now) },
+			now.version === shown?.version,
+		);
+		if (end === "unsaved") setNotSaved(true);
+		if (end === "moved") setFound({ account: now, over: data });
+		if (end !== "saved") return true;
+		saved({ undo: null });
+		onClose();
+		return true;
+	}, visible);
+	const unsureText = useUnsureText(unsure.state);
 	/** The account changed since: it is read again, once, and goes under the form. */
 	const orReread = (error: unknown): never => {
 		if (isStale(error) && refused !== base) {
 			setRefused(base);
 			read.reload();
 		}
+		// An add that arrived after it was looked for.
+		if (!editing && isTaken(error)) void unsure.run();
 		throw error;
 	};
 
@@ -244,29 +272,29 @@ export function AccountSheet({
 						name: sent.form.name.trim(),
 					}).catch(orReread)
 				: noSession(),
-		onHeld: (out, sent) => {
-			saved(out, sent.form);
-			// What it left is read, and is no change elsewhere.
-			own.current = sent.form;
-			read.reload();
-		},
+		onUnsure: () => void unsure.run(),
+		isUnsure: unsure.state !== null,
 	});
 
 	const set = (patch: Partial<AccountForm>) =>
 		setForm((previous) => ({ ...previous, ...patch }));
 
-	function saved(out: object, { name }: AccountForm) {
+	function saved(out: object) {
+		const name = form.name.trim();
 		end(out, {
 			device,
-			title: name.trim(),
-			message: t(editing ? "savedToast" : "addedToast", { name: name.trim() }),
+			title: name,
+			message: t(editing ? "savedToast" : "addedToast", { name }),
 			onChanged: onDone,
 		});
 	}
 	async function submit() {
+		setNotSaved(false);
+		// After a save nobody can tell of only that very one may go again.
+		if (unsure.state && !flow.isSent) return unsure.run();
 		const out = await flow.commit();
 		if (!out) return;
-		saved(out, form);
+		saved(out);
 		onClose();
 	}
 
@@ -294,7 +322,7 @@ export function AccountSheet({
 		>
 			<SheetBody>
 				<WriteFrame
-					busy={flow.committing}
+					busy={flow.committing || unsure.state === "checking"}
 					changes={
 						rated ? (
 							<PreviewChanges
@@ -309,13 +337,16 @@ export function AccountSheet({
 							</Note>
 						)
 					}
-					failed={flow.commitFailed}
+					failed={flow.commitFailed || (isNotSaved && "error")}
 					onSubmit={submit}
 					ready={
-						flow.status === "ready" || flow.isHeld || offlineNote !== undefined
+						flow.status === "ready" ||
+						unsure.state !== null ||
+						offlineNote !== undefined
 					}
 					submitLabel={editing ? t("save") : t("add")}
 				>
+					{unsureText ? <Note tone="attention">{unsureText}</Note> : null}
 					{moved && made ? (
 						<MovedAccountNote
 							both={moved.filter((f) => accountDiffers(f, current, made.form))}
@@ -344,9 +375,7 @@ export function AccountSheet({
 						</View>
 						<View style={{ flex: 1, gap: space[1] }}>
 							<FieldLabel>{t("currency")}</FieldLabel>
-							{editing ? (
-								<FixedCurrency code={form.currency} />
-							) : (
+							{isAdd ? (
 								<View style={{ alignItems: "flex-start" }}>
 									<CurrencyPicker
 										currencies={catalog.map((c) => c.code)}
@@ -356,13 +385,15 @@ export function AccountSheet({
 										yours={choices.yours}
 									/>
 								</View>
+							) : (
+								<FixedCurrency code={form.currency} />
 							)}
 						</View>
 					</View>
 					{editing && read.status === "error" && !device ? (
 						<Note tone="attention">{t("loadError")}</Note>
 					) : null}
-					{editing ? (
+					{!isAdd ? (
 						loaded ? (
 							<Note>
 								{t("balanceFixed", {

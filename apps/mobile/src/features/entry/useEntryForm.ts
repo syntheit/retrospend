@@ -29,7 +29,12 @@ import {
 } from "./draft";
 import { type SavedEntry, useRateOptions } from "./hooks";
 import type { RestoredDraft } from "./pendingDraft";
-import { type DraftField, differs, rebaseDraft } from "./rebaseDraft";
+import {
+	type DraftField,
+	differs,
+	rebaseDraft,
+	settleDraft,
+} from "./rebaseDraft";
 import type { EntryMode } from "./types";
 import { type EntryCatalog, type EntryPerson, personKey } from "./types";
 
@@ -200,25 +205,30 @@ export function useEntryForm({
 	};
 	const latest = useRef(drafts);
 	latest.current = drafts;
-	/** Puts a newer saved expense under the edit: what the person changed stays, the rest is the new one's. `sent`: the person's own save it holds, which is no change elsewhere. */
-	const rebaseOn = (next: SavedEntry, sent?: ExpenseDraft) => {
+	/** Puts a newer saved expense under the edit: what the person changed stays, the rest is the new one's. `isUnsure`: it was read after a save nobody can tell of, and may be that very save. */
+	const rebaseOn = (next: SavedEntry, isUnsure: boolean) => {
 		const now = draftOf(next);
-		const { draft, both, dropped } = rebaseDraft({
-			opened: sent ?? opened.current.expense,
+		const drafts = {
+			opened: opened.current.expense,
 			mine: latest.current.expense,
 			now,
 			locale,
-		});
+		};
+		const end = isUnsure ? settleDraft(drafts) : rebaseDraft(drafts);
+		if (end === "saved") return "saved";
+		const { draft, kept, both, dropped } = end;
 		const base = { ...latest.current, expense: now };
 		opened.current = base;
 		setSaved(next);
 		setDrafts(draft === now ? base : { ...base, expense: draft });
-		if (sent && both.length === 0) return;
+		// Before anything was changed here, the newer one is simply the expense.
+		if (!isUnsure && kept.length + dropped.length === 0) return "moved";
 		// A value that Save would replace stays named; what was dropped is said once.
 		setMoved((m) => ({
 			both: [...new Set([...(m?.both ?? []), ...both])],
 			splitDropped: dropped.includes("split"),
 		}));
+		return "moved";
 	};
 	useEffect(() => {
 		onDirtyChange?.(dirty);

@@ -1,18 +1,16 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import {
-	type EditFields,
-	isStored,
-	rebaseEdit,
-	savesDifferently,
-} from "@retrospend/domain/edit-rebase";
+import { type EditFields, rebaseEdit } from "@retrospend/domain/edit-rebase";
 import { toMinor } from "@retrospend/domain/money-minor";
 import { draftFromMinor } from "@retrospend/domain/parse";
-import { useEffect, useRef, useState } from "react";
+import { settleSave } from "@retrospend/domain/save-outcome";
+import { dayKey } from "@retrospend/domain/time-zone";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { useMoneyLocale } from "~/components/money/use-money-locale";
+import { useSavedRow } from "~/lib/use-saved-row";
 import type { RouterOutputs } from "~/trpc/react";
 
 const recurringSchema = z.object({
@@ -42,14 +40,20 @@ const FIELDS = {
 	name: field("name"),
 	categoryId: field("categoryId"),
 	frequency: field("frequency"),
-	nextDueDate: field("nextDueDate"),
+	// The server keeps the day, at the start of it.
+	nextDueDate: {
+		names: ["nextDueDate"],
+		saved: (d) => dayKey(d.nextDueDate),
+	},
 	paymentSource: field("paymentSource"),
 	autoPay: field("autoPay"),
 } satisfies EditFields<Draft, string>;
 export type RecurringField = keyof typeof FIELDS;
-const NAMES = Object.keys(FIELDS) as RecurringField[];
 
-const draftOf = (template: Template, locale: string): Draft => ({
+const stampOf = (template: Template) =>
+	new Date(template.updatedAt).toISOString();
+
+const templateDraft = (template: Template, locale: string): Draft => ({
 	name: template.name,
 	amount: Number(template.amount),
 	currency: template.currency,
@@ -65,103 +69,67 @@ const draftOf = (template: Template, locale: string): Draft => ({
 	),
 });
 
+type Drafts = Record<"opened" | "mine" | "now", Draft>;
 /** `opened`: the template as the form read it. `mine`: what the person made of it. `now`: as it is saved now. */
-export const rebaseTemplate = (
-	drafts: Record<"opened" | "mine" | "now", Draft>,
-) => rebaseEdit<Draft, RecurringField>({ ...drafts, fields: FIELDS });
+export const rebaseTemplate = (drafts: Drafts) =>
+	rebaseEdit<Draft, RecurringField>({ ...drafts, fields: FIELDS });
+const settleTemplate = (drafts: Drafts, isSameRow: boolean) =>
+	settleSave<Draft, RecurringField>({ ...drafts, fields: FIELDS, isSameRow });
 
-/**
- * The recurring form. A template that changes elsewhere while it is edited goes
- * under the form: what the person changed stays, and `moved` names what Save
- * would then replace.
- */
+/** The recurring form, over the template it was opened with (lib/use-saved-row.ts). */
 export function useRecurringForm({
 	template,
 	currency,
-	onStored,
+	read,
+	onSaved,
 }: {
-	template: Template | null | undefined;
+	/** Null for a new one. */
+	template: Template | null;
 	currency: string;
-	/** A save nobody answered went through. */
-	onStored: () => void;
+	read: () => Promise<Template | null>;
+	onSaved: () => void;
 }) {
 	const locale = useMoneyLocale();
-	const [text, setText] = useState("");
-	const [base, setBase] = useState<{ stamp: string; draft: Draft } | null>(
-		null,
-	);
-	const [both, setBoth] = useState<readonly RecurringField[] | null>(null);
-	const isSending = useRef(false);
-	const lost = useRef<Draft | null>(null);
-	const [settled, setSettled] = useState(0);
+	const [blank] = useState<Draft>(() => ({
+		name: "",
+		amount: 0,
+		currency,
+		categoryId: "",
+		frequency: "MONTHLY",
+		nextDueDate: new Date(),
+		paymentSource: "",
+		autoPay: true,
+		text: "",
+	}));
+	const draftOf = (row: Template | null) =>
+		row ? templateDraft(row, locale) : blank;
+	const [{ text: startText, ...start }] = useState(() => draftOf(template));
+	const [text, setText] = useState(startText);
 	const form = useForm<RecurringFormData>({
 		resolver: zodResolver(recurringSchema),
-		defaultValues: {
-			name: "",
-			amount: 0,
-			currency,
-			categoryId: "",
-			frequency: "MONTHLY",
-			nextDueDate: new Date(),
-			paymentSource: "",
-			autoPay: true,
-		},
+		defaultValues: start,
 	});
-	const stamp = template && new Date(template.updatedAt).toISOString();
-	const mine: Draft = { ...form.watch(), text };
-
-	// biome-ignore lint/correctness/useExhaustiveDependencies: only a newer template, or the end of a save, does anything here
-	useEffect(() => {
-		// While a save is on its way, what comes in may be that save.
-		if (!template || !stamp || stamp === base?.stamp || isSending.current)
-			return;
-		const now = draftOf(template, locale);
-		const sent = lost.current;
-		lost.current = null;
-		setBase({ stamp, draft: now });
-		const show = ({ text: shown, ...values }: Draft) => {
+	const row = useSavedRow({
+		opened: template,
+		draftOf,
+		draft: { ...form.watch(), text },
+		setDraft: ({ text: shown, ...values }) => {
 			form.reset(values);
 			setText(shown);
-		};
-		if (!base) return show(now);
-		const opened = base.draft;
-		if (sent && isStored({ fields: FIELDS, opened, sent, now })) {
-			const typed = rebaseTemplate({ opened: sent, mine, now });
-			show(typed.draft);
-			if (typed.kept.length === 0) onStored();
-			return;
-		}
-		const next = rebaseTemplate({ opened, mine, now });
-		show(next.draft);
-		setBoth((m) => [...new Set([...(m ?? []), ...next.both])]);
-	}, [stamp, settled]);
-
-	const saved = base?.draft;
+		},
+		fields: FIELDS as EditFields<Draft, RecurringField>,
+		rebase: rebaseTemplate,
+		settle: settleTemplate,
+		stampOf,
+		read,
+		onSaved,
+	});
 	return {
 		form,
 		text,
 		setText,
+		row,
 		/** The template's `updatedAt` the form is made on. */
-		stamp: base?.stamp,
-		/** What changed elsewhere and here, and the template as it is saved now. */
-		moved:
-			saved && both
-				? {
-						saved,
-						both: NAMES.filter(
-							(f) =>
-								both.includes(f) && savesDifferently(FIELDS[f], mine, saved),
-						),
-					}
-				: null,
-		sending: () => {
-			isSending.current = true;
-		},
-		/** `isLost`: nobody answered, so it may have gone through. */
-		failed: (isLost: boolean) => {
-			isSending.current = false;
-			if (isLost) lost.current ??= mine;
-			setSettled((n) => n + 1);
-		},
+		stamp: row.base ? stampOf(row.base) : undefined,
 	};
 }

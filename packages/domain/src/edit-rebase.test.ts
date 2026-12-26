@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
 	currencyMoved,
 	type EditFields,
-	isStored,
 	rebaseEdit,
 	savesDifferently,
 } from "./edit-rebase";
@@ -95,36 +94,6 @@ describe("an edit on a newer row", () => {
 		);
 		expect(out.draft).toMatchObject({ parts: "none", amount: "30" });
 		expect(out).toMatchObject({ both: ["money"], dropped: ["parts"] });
-	});
-});
-
-describe("a save nobody answered", () => {
-	const sent = { ...opened, title: "Newsstand" };
-	const holds = (now: Partial<Draft>, from = opened) =>
-		isStored({
-			fields: FIELDS,
-			opened: from,
-			sent: { ...sent, rate: from.rate },
-			now: { ...sent, ...now },
-			mayFill: ["rate"],
-		});
-
-	it("went through when the row holds what it sent", () => {
-		expect(holds({})).toBe(true);
-		expect(holds({ title: "Kiosk" })).toBe(false);
-		expect(holds({ amount: "20" })).toBe(false);
-	});
-
-	it("may have been filled in only where the person left it alone", () => {
-		expect(holds({ rate: "mep" })).toBe(true);
-		const picked = isStored({
-			fields: FIELDS,
-			opened,
-			sent: { ...sent, rate: "mep" },
-			now: { ...sent, rate: "official" },
-			mayFill: ["rate"],
-		});
-		expect(picked).toBe(false);
 	});
 });
 

@@ -409,11 +409,13 @@
     "deleteFailed": "Não foi possível excluir o código de convite"
   },
   "moved": {
-    "expense": "Esta despesa mudou em outro lugar, então os dados foram atualizados.",
-    "account": "Esta conta mudou em outro lugar, então os dados foram atualizados.",
-    "recurring": "Esta despesa recorrente mudou em outro lugar, então os dados foram atualizados.",
-    "replaces": "Salvar substitui o que mudou em outro lugar: {what}.",
-    "split": "As pessoas da despesa mudaram em outro lugar, então sua divisão não foi mantida."
+    "expense": "Esta despesa mudou desde que você a abriu, então os dados foram atualizados.",
+    "account": "Esta conta mudou desde que você a abriu, então os dados foram atualizados.",
+    "recurring": "Esta despesa recorrente mudou desde que você a abriu, então os dados foram atualizados.",
+    "replaces": "Salvar substitui o que mudou desde que você abriu: {what}.",
+    "split": "Sua divisão não combina com a despesa salva, então não foi mantida.",
+    "unsure": "Não deu para saber se foi salvo, verificando agora.",
+    "unsureWaiting": "Não deu para saber se foi salvo, e verificar precisa de conexão."
   },
   "errors": {
     "busy": "O servidor está ocupado. Tente novamente em instantes.",

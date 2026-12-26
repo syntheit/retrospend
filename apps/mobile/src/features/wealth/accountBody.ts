@@ -143,21 +143,31 @@ export function updateBody(
 }
 
 /**
- * The edit as the server takes it. The balance is only shown on Edit account
- * and the name mostly stays, and the version moves for neither, so what was not
- * changed is left out: sent back, it would undo a transfer or a rename made
- * elsewhere. An older server (`accountEdits` off) wants every field, and is told
- * the balance it was read with.
+ * The edit as the server takes it. The version moves for neither a name nor a
+ * balance, so one that was not changed here is left out: sent back, it would
+ * undo a rename or a transfer made elsewhere. An older server (`accountEdits`
+ * off) wants every field, and is told the balance it was read with.
  */
 export function editBody(
 	{ name, balance, ...body }: NamedUpdateBody,
-	opened: { name: string; version: number; balance: string },
+	/** The account the form is made on, and as the form it started. */
+	opened: { version: number; balance: string },
+	made: Pick<AccountForm, "name" | "minor" | "currency">,
 	accountEdits: boolean,
 ): UpdateAccountBody {
-	const guarded = { ...body, expectedVersion: opened.version };
-	return accountEdits
-		? { ...guarded, ...(name !== opened.name && { name }) }
-		: { ...guarded, name, balance, expectedBalance: opened.balance };
+	const isSame =
+		made.minor !== null &&
+		body.currency === made.currency &&
+		balance === wireAmount(made.minor, made.currency);
+	return {
+		...body,
+		expectedVersion: opened.version,
+		...((!accountEdits || name !== made.name) && { name }),
+		...((!accountEdits || !isSame) && {
+			balance,
+			expectedBalance: opened.balance,
+		}),
+	};
 }
 
 /** The form an existing account starts from. */

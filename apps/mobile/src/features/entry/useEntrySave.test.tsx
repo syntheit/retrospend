@@ -136,7 +136,11 @@ function fakeApi(fail: Record<string, unknown> = {}) {
 }
 
 const NO_ANSWER = new Error("Network request failed");
-const refused = (status: number) => Object.assign(new Error("no"), { status });
+const refused = (status: number) =>
+	Object.assign(new Error("no"), {
+		status,
+		data: { status, code: "conflict" },
+	});
 
 function stubForm(editing = false) {
 	const form = {
@@ -618,16 +622,15 @@ describe("Save an edit", () => {
 		});
 	});
 
-	it("stays open and says so when offline, or refused", async () => {
+	it("stays open and says so when nobody can tell, or refused", async () => {
 		const offline = fakeApi({ "expenses.update": NO_ANSWER });
 		const a = await setup(editOf("JPY", "1,500"), {
 			api: offline.api,
 			editing: true,
 		});
 		await a.add();
-		expect(lastToast().message).toBe(
-			"You're offline. Editing needs a connection.",
-		);
+		// Read again, and it is the expense the form was opened with.
+		expect(lastToast().message).toBe("Couldn't save. Try again.");
 		expect(a.onDone).not.toHaveBeenCalled();
 
 		const locked = fakeApi({ "expenses.update": refused(409) });

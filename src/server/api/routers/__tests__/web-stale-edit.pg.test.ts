@@ -293,3 +293,63 @@ it("a recurring expense: a name from an old form does not take back its amount",
 	const now = await read();
 	expect([now.name, Number(now.amount)]).toEqual(["Rent", 300_000]);
 });
+
+it("a new row sent twice under its id is there once, and the second try says why", async () => {
+	const { web, categoryId } = await setup();
+	const account = {
+		id: randomUUID(),
+		name: "Cash",
+		type: "CASH",
+		currency: "ARS",
+	} as const;
+	await web.wealth.createAsset({ ...account, balance: 500 });
+	expect(
+		await refusal(web.wealth.createAsset({ ...account, balance: 5000 })),
+	).toBe("id_taken");
+	const rent = {
+		id: randomUUID(),
+		name: "Rent",
+		amount: 250_000,
+		currency: "ARS",
+		categoryId,
+		frequency: "MONTHLY",
+		nextDueDate: new Date(Date.now() + 10 * 86_400_000),
+	} as const;
+	await web.recurring.create(rent);
+	expect(
+		await refusal(web.recurring.create({ ...rent, amount: 300_000 })),
+	).toBe("id_taken");
+	const kiosk = {
+		id: randomUUID(),
+		title: "Kiosk",
+		amount: "30.00",
+		currency: "ARS",
+		date: isoDay(TODAY),
+		categoryId,
+	};
+	await web.entry.expense.create.save(kiosk);
+	expect(
+		await refusal(web.entry.expense.create.save({ ...kiosk, amount: "40.00" })),
+	).toBe("id_taken");
+	expect(await web.entry.expense.get({ id: kiosk.id })).toMatchObject({
+		amount: 30,
+	});
+});
+
+it("a custom rate of 1400 reads back as the text it was typed as", async () => {
+	const { web, categoryId } = await setup();
+	const id = randomUUID();
+	await web.entry.expense.create.save({
+		id,
+		title: "Books",
+		amount: "10.00",
+		currency: "USD",
+		date: isoDay(TODAY),
+		categoryId,
+		customRate: "1400",
+	});
+	expect(await web.entry.expense.get({ id })).toMatchObject({
+		rateType: "custom",
+		rate: "1400",
+	});
+});

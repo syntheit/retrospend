@@ -2,22 +2,16 @@
 
 import { parseMoneyInput } from "@retrospend/domain/parse";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
 import type { MoneyValue } from "~/components/money/format";
 import { MoneyInput } from "~/components/money/money-input";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 
-export interface LiabilityState extends ReturnType<typeof useLiability> {
+/** The liability terms as typed. */
+export interface LiabilityState {
 	apr: string;
-	setApr: (apr: string) => void;
-}
-
-/** The terms that are only asked when adding; the rate is the form's own. */
-export function useLiability() {
-	const [minimum, setMinimum] = useState("");
-	const [due, setDue] = useState("");
-	return { minimum, setMinimum, due, setDue };
+	minimum: string;
+	due: string;
 }
 
 /** A typed rate or day: digits with one decimal mark; null when empty or not a number. */
@@ -63,11 +57,13 @@ export function readLiability(
 
 export function LiabilityFields({
 	state,
+	onChange,
 	currency,
 	isNew,
 	showErrors,
 }: {
 	state: LiabilityState;
+	onChange: (patch: Partial<LiabilityState>) => void;
 	currency: string;
 	isNew: boolean;
 	showErrors: boolean;
@@ -83,7 +79,7 @@ export function LiabilityFields({
 					aria-invalid={badApr ? true : undefined}
 					id="acct-apr"
 					inputMode="decimal"
-					onChange={(e) => state.setApr(e.target.value)}
+					onChange={(e) => onChange({ apr: e.target.value })}
 					value={state.apr}
 				/>
 				{badApr ? (
@@ -102,7 +98,7 @@ export function LiabilityFields({
 					<Input
 						id="acct-due"
 						inputMode="numeric"
-						onChange={(e) => state.setDue(e.target.value)}
+						onChange={(e) => onChange({ due: e.target.value })}
 						value={state.due}
 					/>
 				</div>
@@ -114,7 +110,7 @@ export function LiabilityFields({
 						ariaLabel={t("minimum")}
 						currency={currency}
 						id="acct-min"
-						onChange={(next) => state.setMinimum(next)}
+						onChange={(next) => onChange({ minimum: next })}
 						value={state.minimum}
 					/>
 				</div>

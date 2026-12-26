@@ -1,9 +1,12 @@
 import {
+	currencyMoved,
 	type EditFields,
 	rebaseEdit,
 	savesDifferently,
 } from "@retrospend/domain/edit-rebase";
+import { settleSave } from "@retrospend/domain/save-outcome";
 import { useTranslations } from "use-intl";
+import { useMoneyText } from "@/features/read/useMoneyText";
 import { Note } from "@/features/write/parts";
 import { useList } from "@/lib/list";
 import { useRateTypeLabel } from "@/ui/Money";
@@ -20,11 +23,15 @@ const field = (name: keyof AccountForm) => ({
 		return typeof value === "string" ? value.trim() : value;
 	},
 });
-/** What a person changes on Edit account. The balance and the currency are only shown there, and follow the account. */
+/** What a person changes. The balance is only typed on a new account; on Edit account it follows the saved one. */
 const FIELDS = {
 	name: field("name"),
 	type: field("type"),
-	rateType: field("rateType"),
+	balance: {
+		names: ["minor", "currency"],
+		saved: (form) => [form.minor, form.currency],
+	},
+	rateType: { ...field("rateType"), isOpen: (form) => form.rateType === null },
 	liquid: field("liquid"),
 	apr: field("apr"),
 	minimumMinor: {
@@ -41,13 +48,28 @@ export const accountDiffers = (
 	b: AccountForm,
 ) => savesDifferently(FIELDS[name], a, b);
 
-/** `opened`: the account as the sheet read it. `mine`: what the person made of it. `now`: as it is saved now. */
-export const rebaseAccount = (
-	opened: AccountForm,
-	mine: AccountForm,
-	now: AccountForm,
-) =>
-	rebaseEdit<AccountForm, AccountField>({ fields: FIELDS, opened, mine, now });
+interface Forms {
+	/** The account as the sheet read it. */
+	opened: AccountForm;
+	/** What the person made of it. */
+	mine: AccountForm;
+	/** As it is saved now. */
+	now: AccountForm;
+}
+const mergeOf = (forms: Forms) => ({
+	...forms,
+	fields: FIELDS as EditFields<AccountForm, AccountField>,
+	// Each of these is in the account's currency.
+	together: currencyMoved(forms)
+		? ([["balance", "rateType"]] as const)
+		: [],
+});
+
+export const rebaseAccount = (forms: Forms) => rebaseEdit(mergeOf(forms));
+
+/** After a save nobody can tell of. `isSameRow`: `now` has the version the sheet was opened with. */
+export const settleAccount = (forms: Forms, isSameRow: boolean) =>
+	settleSave({ ...mergeOf(forms), isSameRow }).kind;
 
 /** What Save would replace of the change made elsewhere, or that the rest of the form is the newer account's. */
 export function MovedAccountNote({
@@ -61,10 +83,12 @@ export function MovedAccountNote({
 	const tw = useTranslations("mobile.wealth");
 	const tm = useTranslations("moved");
 	const rateName = useRateTypeLabel();
+	const money = useMoneyText();
 	const list = useList();
 	const words: Record<AccountField, () => string> = {
 		name: () => saved.name,
 		type: () => tw(`types.${saved.type}` as "types.CASH"),
+		balance: () => money({ minor: saved.minor ?? 0, currency: saved.currency }),
 		rateType: () => (saved.rateType ? rateName(saved.rateType) : t("rateType")),
 		liquid: () => t("liquid"),
 		apr: () => t("apr"),

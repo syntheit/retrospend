@@ -51,7 +51,12 @@ const accountFields = {
 	inBudget: z.boolean().nullish(),
 };
 
-export const createAccountSchema = z.object(accountFields);
+export const createAccountSchema = z.object({
+	/** A client id: a form nobody answered looks for it, and a second save cannot add a second account. */
+	id: z.uuid().optional(),
+	...accountFields,
+});
+
 /** An edit leaves out a name or a balance nobody touched: they stay as they are. */
 export const editAccountSchema = z.object({
 	id: accountIdSchema,

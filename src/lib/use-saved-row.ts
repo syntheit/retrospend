@@ -1,0 +1,120 @@
+"use client";
+
+import {
+	type EditFields,
+	type Rebased,
+	savesDifferently,
+} from "@retrospend/domain/edit-rebase";
+import { isUnheard, type Settled } from "@retrospend/domain/save-outcome";
+import { useEffect, useRef, useState } from "react";
+import { isIdTaken, isStale } from "~/lib/stale";
+
+/** Nobody can tell whether the save went through: its row is being read, or cannot be read yet. */
+export type Unsure = "checking" | "waiting" | null;
+
+type Forms<D> = Record<"opened" | "mine" | "now", D>;
+
+/**
+ * The saved row an open form is made on. When it moved, the newer one goes
+ * under the form: only what the person changed stays, and `moved` names what
+ * Save would then replace. After a save nobody can tell of, the row is read
+ * before anything else is sent (@retrospend/domain/save-outcome).
+ */
+export function useSavedRow<R, D extends object, F extends string>(o: {
+	/** The row the form opened with; null for a new one. */
+	opened: R | null;
+	draftOf: (row: R | null) => D;
+	draft: D;
+	setDraft: (draft: D) => void;
+	fields: EditFields<D, F>;
+	rebase: (forms: Forms<D>) => Rebased<D, F>;
+	settle: (forms: Forms<D>, isSameRow: boolean) => Settled<D, F>;
+	/** What moves with every save. */
+	stampOf: (row: R) => unknown;
+	/** The row as it is now, by its id also for a new one; null when there is none. Throws while it cannot be read. */
+	read: () => Promise<R | null>;
+	/** A save nobody could tell of went through. */
+	onSaved: () => void;
+}) {
+	const [base, setBase] = useState(() => ({
+		row: o.opened,
+		draft: o.draftOf(o.opened),
+	}));
+	const [both, setBoth] = useState<readonly F[] | null>(null);
+	const [unsure, setUnsure] = useState<Unsure>(null);
+	/** Reads of the row that ended with the form still open. */
+	const [reads, setReads] = useState(0);
+	const isOpen = useRef(true);
+	const latest = useRef({ ...o, base });
+	latest.current = { ...o, base };
+
+	/** False when only the failure is left to say: nothing was saved, or the row could not be read. */
+	const reread = async (isUnsure: boolean): Promise<boolean> => {
+		if (isUnsure) setUnsure("checking");
+		let row: R | null;
+		try {
+			row = await latest.current.read();
+		} catch {
+			if (isOpen.current && isUnsure) setUnsure("waiting");
+			return isUnsure;
+		}
+		if (!isOpen.current) return true;
+		const { base, draft: mine, draftOf, stampOf, ...on } = latest.current;
+		setUnsure(null);
+		setReads((n) => n + 1);
+		// Not there: nothing was saved.
+		if (row === null) return false;
+		const now = draftOf(row);
+		const forms = { opened: base.draft, mine, now };
+		const isSameRow = base.row !== null && stampOf(row) === stampOf(base.row);
+		const end = isUnsure
+			? on.settle(forms, isSameRow)
+			: ({ kind: "moved", ...on.rebase(forms) } as const);
+		if (end.kind === "unsaved") return false;
+		if (end.kind === "saved") {
+			on.onSaved();
+			return true;
+		}
+		setBase({ row, draft: now });
+		on.setDraft(end.draft);
+		// Before anything was changed here, the newer one is simply the row.
+		if (isUnsure || end.kept.length + end.dropped.length > 0)
+			setBoth((m) => [...new Set([...(m ?? []), ...end.both])]);
+		return true;
+	};
+	const run = useRef(reread);
+	run.current = reread;
+
+	useEffect(() => {
+		isOpen.current = true;
+		return () => {
+			isOpen.current = false;
+		};
+	}, []);
+	useEffect(() => {
+		if (unsure !== "waiting") return;
+		const retry = () => void run.current(true);
+		window.addEventListener("online", retry);
+		return () => window.removeEventListener("online", retry);
+	}, [unsure]);
+
+	return {
+		/** The row the form is made on, and as the form it started. */
+		base: base.row,
+		saved: base.draft,
+		/** Null until it moved; a field put back to the saved value is not among them. */
+		moved:
+			both?.filter((f) => savesDifferently(o.fields[f], o.draft, base.draft)) ??
+			null,
+		unsure,
+		reads,
+		/** Reads the row again after a save nobody can tell of: nothing else may be sent until then. False when nothing was saved. */
+		check: () => run.current(true),
+		/** What a failed save or dry run asks for; false when there is only the failure to say. */
+		failed: async (error: unknown): Promise<boolean> => {
+			const isLate = base.row === null && isIdTaken(error);
+			if (!isUnheard(error) && !isStale(error) && !isLate) return false;
+			return run.current(!isStale(error));
+		},
+	};
+}

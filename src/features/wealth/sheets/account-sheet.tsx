@@ -19,17 +19,14 @@ import {
 } from "~/components/ui/select";
 import { Sheet } from "~/components/ui/sheet";
 import { Switch } from "~/components/ui/switch";
-import { isStale, isUnanswered } from "~/lib/stale";
+import { Unsure } from "~/features/entry/moved";
+import { generateId } from "~/lib/id";
+import { readAccount } from "../server/read-action";
 import type { AssetTypeKey, WealthAccount } from "../types";
 import type { AccountDraft } from "../use-account-actions";
 import { balanceTextForType, readBalance } from "./balance";
 import { type IconDraft, IconField } from "./icon-field";
-import {
-	aprInvalid,
-	LiabilityFields,
-	readLiability,
-	useLiability,
-} from "./liability-fields";
+import { aprInvalid, LiabilityFields, readLiability } from "./liability-fields";
 import { MovedAccount } from "./moved-account";
 import { RateTypeChips } from "./rate-type-chips";
 import { useAccountForm } from "./use-account-form";
@@ -75,34 +72,36 @@ export function AccountSheet({
 	rateTypes,
 	onOpenChange,
 	onSave,
-	onStale,
-	onStored,
+	onSaved,
 }: {
 	/** Null adds a new account. */
 	account: WealthAccount | null;
 	home: string;
 	rateTypes: Record<string, string[]>;
 	onOpenChange: (open: boolean) => void;
-	/** `base`: the account the draft is made on, null for a new one. */
-	onSave: (draft: AccountDraft, base: WealthAccount | null) => Promise<void>;
-	/** The account changed since it was read: read it again. */
-	onStale: () => void;
-	/** A save that got no answer went through after all. */
-	onStored: Parameters<typeof useAccountForm>[0]["onStored"];
+	/** `base`: the account the draft is made on, null for a new one, which is saved as `id`. */
+	onSave: (
+		draft: AccountDraft,
+		base: WealthAccount | null,
+		id: string,
+	) => Promise<void>;
+	/** A save nobody could tell of went through. */
+	onSaved: (name: string, isNew: boolean) => void;
 }) {
 	const t = useTranslations("wealthPage.sheets");
 	const tt = useTranslations("wealthPage.types");
 	const locale = useMoneyLocale();
-	const x = useAccountForm({ account, locale, home, onStored });
-	const { form, set, base } = x;
+	const [id] = useState(() => account?.id ?? generateId());
+	const { form, set, row } = useAccountForm({
+		account,
+		locale,
+		home,
+		read: () => readAccount(id),
+		onSaved: ({ name }) => onSaved(name.trim(), account === null),
+	});
+	const { base } = row;
 	const { name, type, currency, text, liquid, rateType, icon } = form;
 	const types = currency === home ? [] : (rateTypes[currency] ?? []);
-	const terms = useLiability();
-	const liability = {
-		...terms,
-		apr: form.apr,
-		setApr: (apr: string) => set({ apr }),
-	};
 	const [tried, setTried] = useState(false);
 	// A custom rate counts as a rate while the currency stays the same.
 	const rated =
@@ -111,11 +110,16 @@ export function AccountSheet({
 	const debt = isLiability(type);
 
 	const submit = async () => {
+		// Nothing else is sent until it is known how the last save ended.
+		if (row.unsure) {
+			if (row.unsure === "waiting" && !(await row.check()))
+				throw new Error("Not saved");
+			return false;
+		}
 		setTried(true);
 		const minor = readBalance(text, locale, currency, type, !base);
 		if (!name.trim() || minor == null || !rated) return false;
-		if (debt && aprInvalid(liability)) return false;
-		x.sending();
+		if (debt && aprInvalid(form)) return false;
 		try {
 			await onSave(
 				{
@@ -125,17 +129,13 @@ export function AccountSheet({
 					balance: { minor, currency },
 					rateType: types.length > 1 ? (rateType ?? null) : null,
 					liquid: !debt && liquid,
-					...readLiability(liability, debt, currency, locale, !base),
+					...readLiability(form, debt, currency, locale, !account),
 				},
 				base,
+				id,
 			);
 		} catch (error) {
-			x.failed(isUnanswered(error));
-			// The newer account is on its way, and goes under the form.
-			if (isStale(error)) {
-				onStale();
-				return false;
-			}
+			if (await row.failed(error)) return false;
 			throw error;
 		}
 	};
@@ -147,11 +147,15 @@ export function AccountSheet({
 			onSubmit={submit}
 			open
 			submitDisabled={!rated}
-			submitLabel={account ? t("account.save") : t("account.add")}
-			title={account ? t("account.editTitle") : t("account.addTitle")}
+			submitLabel={base ? t("account.save") : t("account.add")}
+			title={base ? t("account.editTitle") : t("account.addTitle")}
 		>
 			<div className="flex flex-col gap-4">
-				{x.moved ? <MovedAccount both={x.moved} saved={x.saved} /> : null}
+				{row.unsure ? (
+					<Unsure state={row.unsure} />
+				) : row.moved ? (
+					<MovedAccount both={row.moved} saved={row.saved} />
+				) : null}
 				<div className="flex flex-col gap-1">
 					<Label htmlFor="acct-name">{t("account.name")}</Label>
 					<Input
@@ -205,7 +209,7 @@ export function AccountSheet({
 							});
 						}}
 						parseOptions={balanceParseOptions(type)}
-						required={!!account}
+						required={!!base}
 						showErrors={tried}
 						value={text}
 					/>
@@ -229,8 +233,9 @@ export function AccountSheet({
 					<LiabilityFields
 						currency={currency}
 						isNew={!account}
+						onChange={set}
 						showErrors={tried}
-						state={liability}
+						state={form}
 					/>
 				) : (
 					<div className="min-h-ctl flex items-center justify-between gap-3">

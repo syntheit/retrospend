@@ -5,13 +5,14 @@ import { useSession } from "@/auth/session";
 import { onReadsInvalidated } from "@/features/read/readLedger";
 import { useDeviceView } from "@/features/settings/categories/deviceView";
 import { useCategoryDevice } from "@/features/settings/categories/useCategoryDevice";
+import { isGone } from "@/lib/failure";
 import {
 	type CatalogState,
 	entryCategoriesWithDevice,
 	fetchEntryCategories,
 	loadEntryCatalog,
 } from "./catalog";
-import { type ExpenseDraft, type PendingWrite, sentBody } from "./draft";
+import { type PendingWrite, sentBody } from "./draft";
 import { subscribeEntryChanges } from "./events";
 import { fetchPreview, isOfflineError, type PreviewState } from "./preview";
 import type { EntryForm } from "./useEntryForm";
@@ -109,8 +110,8 @@ export function useEntryCatalog(): CatalogState {
 
 const PREVIEW_DELAY_MS = 350;
 
-/** What reading the open expense again came to: `moved` when it was a newer one, now under the edit. */
-export type Reread = "moved" | "same" | "offline";
+/** What reading the open expense again came to: `moved` when it was a newer one, now under the edit; `saved` when it holds what is on the screen. */
+export type Reread = "moved" | "saved" | "same" | "offline";
 
 /**
  * The server's dry run of `write`, asked 350 ms after the last change so
@@ -121,8 +122,8 @@ export type Reread = "moved" | "same" | "offline";
  * `retry` asks again on request (after a refusal too). An answer is also asked
  * again once a write or a pull may have moved what it was about. `reread`: for
  * a dry run that was refused because the expense changed since it was read.
- * `paused`: an edit is on its way or was not answered, so the saved expense may
- * be that very edit: nothing is asked, and nothing read, until it is known.
+ * `paused`: an edit is on its way, or nobody can tell whether it was saved: the
+ * saved expense may be that very edit, so nothing is asked until it is known.
  */
 export function useEntryPreview(
 	write: PendingWrite | null,
@@ -169,6 +170,11 @@ export function useEntryPreview(
 			}),
 		[retry],
 	);
+
+	// What was answered before a save does not stand after it.
+	useEffect(() => {
+		if (paused) return retry;
+	}, [paused, retry]);
 
 	const latest = useRef(reread);
 	latest.current = reread;
@@ -225,15 +231,15 @@ export const readSaved = (
 				.then((entry) => ({ kind: "shared", entry }))
 		: api.expenses.get({ id }).then((entry) => ({ kind: "expense", entry }));
 
-/** Reads the open expense again, and puts it under the edit when it is a newer one. `sent`: what of the edit is saved by now. */
+/** Reads the open expense again, and puts it under the edit when it is a newer one. `isUnsure`: after a save nobody can tell of, which it then settles. */
 export function useReread(
 	form: Pick<EntryForm, "expense" | "rebaseOn">,
-): (sent?: ExpenseDraft) => Promise<Reread> {
+): (isUnsure?: boolean) => Promise<Reread> {
 	const { api } = useSession();
 	const latest = useRef(form);
 	latest.current = form;
 	return useCallback(
-		async (sent) => {
+		async (isUnsure = false) => {
 			const { id, editing } = latest.current.expense;
 			if (!api || !editing) return "same";
 			try {
@@ -242,9 +248,10 @@ export function useReread(
 				const now = latest.current.expense.editing?.updatedAt;
 				if (saved.entry.updatedAt === now)
 					return now === editing.updatedAt ? "same" : "moved";
-				latest.current.rebaseOn(saved, sent);
-				return "moved";
+				return latest.current.rebaseOn(saved, isUnsure);
 			} catch (error) {
+				// Deleted elsewhere: nothing was saved, and the dry run says the rest.
+				if (isUnsure) return isGone(error) ? "same" : "offline";
 				return isOfflineError(error) ? "offline" : "same";
 			}
 		},

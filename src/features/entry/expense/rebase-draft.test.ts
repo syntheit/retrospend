@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExpenseDraft } from "./draft";
-import { rebaseDraft, wentThrough } from "./rebase-draft";
+import { rebaseDraft, settleDraft } from "./rebase-draft";
 
 const you = { participantType: "user" as const, participantId: "me" };
 const person = (participantId: string) => ({
@@ -122,14 +122,69 @@ describe("the web's edit of an expense that changed", () => {
 	});
 });
 
-describe("a save of the web that nobody answered", () => {
-	const sent = { ...opened, title: "Asado at home" };
-	it("went through when the expense is as it was sent, with a rate type the save filled in", () => {
-		const now = { ...sent, ...LATER, rateType: "blue" };
-		expect(wentThrough({ opened, sent, now })).toBe(true);
+describe("the expense read after a save nobody can tell of", () => {
+	const settle = (
+		mine: Partial<ExpenseDraft>,
+		theirs: Partial<ExpenseDraft>,
+		from: Partial<ExpenseDraft> = {},
+	) =>
+		settleDraft(
+			{
+				opened: { ...opened, ...from },
+				mine: { ...opened, ...from, ...mine },
+				now: { ...opened, ...from, ...LATER, ...theirs },
+			},
+			false,
+		);
+
+	it("a title over a custom rate of 1400 is saved, and so is a 1400 typed here", () => {
+		const custom = {
+			currency: "USD",
+			rateType: "custom",
+			customRate: "1400",
+			savedRate: "1400",
+		};
+		const title = { title: "Asado at home" };
+		expect(settle(title, title, custom).kind).toBe("saved");
+		const typed = { custom: true, customText: "1,400", customRate: "1400" };
+		expect(settle(typed, custom, { currency: "USD" }).kind).toBe("saved");
 	});
-	it("did not when somebody else's change is there", () => {
-		const now = { ...opened, ...LATER, minor: 2000 };
-		expect(wentThrough({ opened, sent, now })).toBe(false);
+
+	it("30 went out and 40 was typed since: the 40 is open over the 30", () => {
+		const now = { minor: 3000, amountText: "30" };
+		expect(settle({ minor: 4000, amountText: "40" }, now)).toMatchObject({
+			kind: "moved",
+			draft: { minor: 4000, ...LATER },
+			both: ["amount"],
+		});
+	});
+
+	it("of two saves nobody can tell of, the row says which one is there", () => {
+		const first = { minor: 3000, amountText: "30" };
+		const both = { ...first, title: "Asado at home" };
+		expect(settle(both, both).kind).toBe("saved");
+		expect(settle(both, first)).toMatchObject({
+			kind: "moved",
+			draft: both,
+			both: [],
+		});
+	});
+
+	it("a new one saved for yourself takes no people typed since, and says so", () => {
+		const blank = { editing: null, title: "", minor: null, others: [] };
+		const typed = { title: "Asado", minor: 1000 };
+		const out = settle(
+			{ ...typed, others: [person("ana")] },
+			{
+				...typed,
+				editing: { source: "personal", id: "n", updatedAt: "later" },
+			},
+			blank,
+		);
+		expect(out).toMatchObject({
+			kind: "moved",
+			draft: { others: [] },
+			dropped: ["split"],
+		});
 	});
 });

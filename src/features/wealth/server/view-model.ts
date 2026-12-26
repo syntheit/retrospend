@@ -41,6 +41,8 @@ export type DashboardInput = {
 		exchangeRateType: string | null;
 		isLiquid: boolean;
 		interestRate: number | null;
+		minimumPayment?: { toString(): string } | null;
+		dueDate?: number | null;
 		rateMissing: boolean;
 		updatedAt: Date;
 		iconKind?: AccountIconKind | null;
@@ -149,6 +151,13 @@ function account(
 					: null,
 		},
 		apr: liability ? a.interestRate : null,
+		terms: {
+			minimum:
+				a.minimumPayment == null
+					? null
+					: moneyFromMajor(Number(a.minimumPayment.toString()), a.currency),
+			dueDay: a.dueDate ?? null,
+		},
 		updated: isoDay(a.updatedAt),
 		closedOn: null,
 		icon: iconOf(a),
@@ -352,6 +361,7 @@ export function buildWealthView(input: WealthInput): WealthView {
 				typeRates: {},
 				valuation: { type: null, customRate: null },
 				apr: null,
+				terms: { minimum: null, dueDay: null },
 				updated: isoDay(c.closedAt),
 				closedOn: isoDay(c.closedAt),
 				icon: iconOf(c),

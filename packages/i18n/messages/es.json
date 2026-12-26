@@ -409,11 +409,13 @@
     "deleteFailed": "Error al eliminar código de invitación"
   },
   "moved": {
-    "expense": "Este gasto cambió en otro lugar, así que se actualizaron sus datos.",
-    "account": "Esta cuenta cambió en otro lugar, así que se actualizaron sus datos.",
-    "recurring": "Este gasto recurrente cambió en otro lugar, así que se actualizaron sus datos.",
-    "replaces": "Al guardar se reemplaza lo que cambió en otro lugar: {what}.",
-    "split": "Las personas del gasto cambiaron en otro lugar, así que tu división no se conservó."
+    "expense": "Este gasto cambió desde que lo abriste, así que se actualizaron sus datos.",
+    "account": "Esta cuenta cambió desde que la abriste, así que se actualizaron sus datos.",
+    "recurring": "Este gasto recurrente cambió desde que lo abriste, así que se actualizaron sus datos.",
+    "replaces": "Al guardar se reemplaza lo que cambió desde que lo abriste: {what}.",
+    "split": "Tu división no encaja con el gasto guardado, así que no se conservó.",
+    "unsure": "No se pudo saber si se guardó, se está comprobando.",
+    "unsureWaiting": "No se pudo saber si se guardó, y comprobarlo requiere conexión."
   },
   "errors": {
     "busy": "El servidor está ocupado. Inténtalo de nuevo en un momento.",

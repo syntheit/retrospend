@@ -47,6 +47,11 @@ jest.mock("@/ui/Picker", () => ({
 	WheelField: () => null,
 }));
 jest.mock("@/ui/CurrencyPicker", () => ({ CurrencyPicker: () => null }));
+const net = { online: true };
+jest.mock("expo-network", () => ({
+	useNetworkState: () => ({ isInternetReachable: mockNet().online }),
+}));
+const mockNet = () => net;
 jest.mock("@/features/entry/currencyChoices", () => ({
 	useCurrencyChoices: (home: string) => ({
 		currencies: [home],
@@ -102,15 +107,20 @@ function fakeApi(read: () => Promise<unknown>) {
 	return { api, calls };
 }
 
-async function open() {
+async function open(account: Account | null = cached, onClose = jest.fn()) {
 	let tree!: Tree;
 	await act(async () => {
 		tree = create(
 			<AccountSheet
-				account={cached}
-				catalog={[{ code: "ARS", rateTypes: [] }] as never}
+				account={account}
+				catalog={
+					[
+						{ code: "ARS", rateTypes: [] },
+						{ code: "USD", rateTypes: ["official"] },
+					] as never
+				}
 				home="ARS"
-				onClose={jest.fn()}
+				onClose={onClose}
 				onDone={jest.fn()}
 				visible
 			/>,
@@ -176,23 +186,29 @@ function guarded(start: Record<string, unknown>, isOld = false) {
 		stored: "250.00",
 		/** A write is stored, and its answer is lost. */
 		isDeaf: false,
+		/** Nothing can be read. */
+		isOffline: false,
 	};
+	const problem = (status: number, code: string) =>
+		Object.assign(new Error(code), { status, code, data: { status, code } });
 	const written: Record<string, unknown>[] = [];
+	const created: Record<string, unknown>[] = [];
 	const answers = new Map<string, object>();
 	const check = (body: Record<string, unknown>) => {
 		if (isOld && (body.name === undefined || body.balance === undefined))
-			throw Object.assign(new Error("fields"), { status: 400 });
+			throw problem(400, "bad_request");
 		if (
 			(body.expectedVersion ?? state.now.version) !== state.now.version ||
 			(body.expectedBalance !== undefined &&
 				Number(body.expectedBalance) !== Number(state.stored))
 		)
-			throw Object.assign(new Error("stale"), {
-				status: 409,
-				code: "account_changed",
-			});
+			throw problem(409, "account_changed");
 	};
-	const get = jest.fn(async () => state.now);
+	const get = jest.fn(async (_: { id: string }) => {
+		if (state.isOffline) throw new TypeError("Network request failed");
+		if (state.now.id === undefined) throw problem(404, "not_found");
+		return state.now;
+	});
 	const preview = jest.fn(async (body: Record<string, unknown>) => {
 		check(body);
 		return {
@@ -211,6 +227,24 @@ function guarded(start: Record<string, unknown>, isOld = false) {
 			get,
 			undo,
 			previewUpdate: preview,
+			previewCreate: jest.fn(async () => ({
+				changes: [],
+				unchanged: [],
+				unavailable: [],
+			})),
+			create: async (body: Record<string, unknown>) => {
+				created.push(body);
+				const minor = Math.round(Number(body.balance) * 100);
+				state.now = {
+					...base,
+					...body,
+					balance: { minor, currency: body.currency },
+					version: 0,
+				};
+				state.stored = String(body.balance);
+				if (state.isDeaf) throw new TypeError("Network request failed");
+				return { result: {}, undo: "undo-add" };
+			},
 			update: async (
 				body: Record<string, unknown>,
 				{ context }: { context: { idempotencyKey: string } },
@@ -235,7 +269,7 @@ function guarded(start: Record<string, unknown>, isOld = false) {
 			},
 		},
 	};
-	return { state, written, get, preview, undo };
+	return { state, written, created, get, preview, undo };
 }
 const said = (tree: Tree) =>
 	tree.root
@@ -301,7 +335,7 @@ describe("an account that changes elsewhere while it is edited", () => {
 		await save(tree);
 		expect(other.written).toEqual([]);
 		expect(said(tree)).toContain(
-			"Saving replaces what changed elsewhere: Galicia pesos.",
+			"Saving replaces what changed since you opened it: Galicia pesos.",
 		);
 		await save(tree);
 		expect(other.written).toMatchObject([
@@ -328,33 +362,112 @@ describe("an account that changes elsewhere while it is edited", () => {
 		expect(finer.written).toEqual([]);
 		// Read again once, not in a circle, and nobody is said to have changed it.
 		expect(finer.get).toHaveBeenCalledTimes(2);
-		expect(said(second)).not.toContain("changed elsewhere");
+		expect(said(second)).not.toContain("changed since");
 	});
+});
 
-	it("a save whose answer is lost is sent again as it was, also after more was typed", async () => {
+describe("a save nobody can tell of", () => {
+	const UNSURE = "Couldn't tell if this was saved";
+	beforeEach(() => toast.show.mockClear());
+	const messages = () => toast.show.mock.calls.map((c) => c[0]);
+	const add = async (tree: Tree) => {
+		press(tree, "Add account");
+		await wait(400);
+		await wait(400);
+	};
+	const fill = async (tree: Tree) => {
+		await wait(400);
+		typeInto(tree, "Name", "Cash");
+		for (const key of ["5", "0", "0"]) press(tree, key);
+		await wait(400);
+	};
+
+	it("an edit that is there is saved: it closes without an Undo", async () => {
 		const other = guarded(current);
-		const tree = await open();
+		const onClose = jest.fn();
+		const tree = await open(cached, onClose);
 		await edit(tree);
 		other.state.isDeaf = true;
 		await save(tree);
-		other.state.isDeaf = false;
+		expect(other.written).toHaveLength(1);
+		expect(onClose).toHaveBeenCalledTimes(1);
+		expect(messages()).toEqual([expect.objectContaining({ undo: undefined })]);
+	});
+
+	it("nothing else is sent until the account was read, and what was typed since is still open", async () => {
+		const other = guarded(current);
+		const onClose = jest.fn();
+		const tree = await open(cached, onClose);
+		await edit(tree);
+		Object.assign(other.state, { isDeaf: true, isOffline: true });
+		await save(tree);
+		expect(said(tree)).toContain(UNSURE);
 		const asked = other.preview.mock.calls.length;
 		typeInto(tree, "Name", "Galicia main");
 		await wait(400);
-		expect(other.preview).toHaveBeenCalledTimes(asked);
 		await save(tree);
-		// The first one, with its Undo.
 		expect(other.written).toHaveLength(1);
-		const { undo } = toast.show.mock.calls.at(-1)?.[0] ?? {};
-		await undo.onUndo();
-		expect(other.undo).toHaveBeenCalledWith(
-			{ token: "undo-1" },
-			expect.anything(),
-		);
-		expect(said(tree)).not.toContain("changed elsewhere");
+		expect(other.preview).toHaveBeenCalledTimes(asked);
+		Object.assign(other.state, { isDeaf: false, isOffline: false });
+		await save(tree);
+		expect(said(tree)).not.toContain(UNSURE);
+		expect(onClose).not.toHaveBeenCalled();
 		await save(tree);
 		expect(other.written.slice(1)).toMatchObject([
 			{ name: "Galicia main", isLiquid: false, expectedVersion: 5 },
 		]);
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it("500 is added unheard and corrected to 5000: the 5000 is an edit of that very account", async () => {
+		const other = guarded({ id: undefined });
+		const onClose = jest.fn();
+		const tree = await open(null, onClose);
+		await fill(tree);
+		Object.assign(other.state, { isDeaf: true, isOffline: true });
+		await add(tree);
+		press(tree, "0");
+		await wait(400);
+		await add(tree);
+		expect(other.created).toHaveLength(1);
+		Object.assign(other.state, { isDeaf: false, isOffline: false });
+		await add(tree);
+		expect(said(tree)).toContain(
+			"Saving replaces what changed since you opened it",
+		);
+		expect(other.written).toEqual([]);
+		await save(tree);
+		expect(other.created).toHaveLength(1);
+		expect(other.written).toMatchObject([
+			{
+				id: other.created[0]?.id,
+				balance: "5000.00",
+				expectedBalance: "500.00",
+				expectedVersion: 0,
+			},
+		]);
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it("an add that is not there was not saved, and goes out once more with what is typed now", async () => {
+		const other = guarded({ id: undefined });
+		const { create: store } = (
+			session.api as { accounts: { create: (b: object) => unknown } }
+		).accounts;
+		const accounts = (session.api as { accounts: { create: unknown } })
+			.accounts;
+		accounts.create = async () => {
+			throw Object.assign(new Error("Bad Gateway"), { status: 502 });
+		};
+		const tree = await open(null);
+		await fill(tree);
+		await add(tree);
+		expect(said(tree)).not.toContain(UNSURE);
+		expect(said(tree)).toContain("Couldn't save");
+		accounts.create = store;
+		press(tree, "0");
+		await wait(400);
+		await add(tree);
+		expect(other.created).toMatchObject([{ balance: "5000.00" }]);
 	});
 });

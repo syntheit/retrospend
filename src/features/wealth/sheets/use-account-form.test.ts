@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { type AccountForm, rebaseAccountForm } from "./use-account-form";
+import {
+	type AccountForm,
+	rebaseAccountForm,
+	settleAccountForm,
+} from "./use-account-form";
 
 const opened: AccountForm = {
 	name: "Cash",
@@ -9,15 +13,15 @@ const opened: AccountForm = {
 	liquid: true,
 	rateType: null,
 	apr: "",
+	minimum: "",
+	due: "",
 	icon: { icon: null, file: null },
 };
 const rebase = (mine: Partial<AccountForm>, now: Partial<AccountForm>) =>
-	rebaseAccountForm({
-		opened,
-		mine: { ...opened, ...mine },
-		now: { ...opened, ...now },
-		locale: "en-US",
-	});
+	rebaseAccountForm(
+		{ opened, mine: { ...opened, ...mine }, now: { ...opened, ...now } },
+		"en-US",
+	);
 
 it("a new name goes beside the balance a transfer left and an icon picked elsewhere", () => {
 	const icon = {
@@ -47,5 +51,32 @@ it("a balance typed in pesos stays in pesos, with their rate type", () => {
 		text: "1200",
 		currency: "ARS",
 		rateType: null,
+	});
+});
+
+it("a new debt that is there after all: what was corrected since is open over it", () => {
+	const blank = { ...opened, name: "", text: "" };
+	const card = {
+		...opened,
+		name: "Card",
+		type: "LIABILITY_CREDIT_CARD" as const,
+		text: "500",
+		minimum: "50",
+		rateType: "blue",
+	};
+	const settle = (mine: Partial<AccountForm>) =>
+		settleAccountForm(
+			{ opened: blank, mine: { ...card, rateType: null, ...mine }, now: card },
+			false,
+			"en-US",
+		);
+	expect(settle({ text: "500.00" }).kind).toBe("saved");
+	expect(settle({ text: "5000" })).toMatchObject({
+		kind: "moved",
+		draft: { text: "5000", rateType: "blue" },
+	});
+	expect(settle({ minimum: "80" })).toMatchObject({
+		kind: "moved",
+		draft: { text: "500", minimum: "80" },
 	});
 });

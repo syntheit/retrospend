@@ -1,3 +1,4 @@
+import { isUnheard } from "@retrospend/domain/save-outcome";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { newClientId } from "@/data/ids";
 import { type Failed, failureOf } from "@/lib/failure";
@@ -21,21 +22,15 @@ function isRefusal(error: unknown): boolean {
 	return typeof status === "number" && status >= 400 && status < 500;
 }
 
-/** Whether the server said how a write went; one still under way is not known either. */
-function isAnswered(error: unknown): boolean {
-	if (error instanceof WriteKept) return true;
-	const { status, code } = (error ?? {}) as { status?: number; code?: string };
-	return (
-		status !== undefined && status !== 408 && code !== "idempotency_in_progress"
-	);
-}
+/** Thrown by a `write` that the phone itself refused: nothing was sent. */
+export class NotSent extends Error {}
 
 /**
  * Thrown by a `write` that made no write and said why itself, in the sheet
  * (the device answered busy, blocked or refused). The sheet stays open with
  * the draft, no generic error shows, and the key is not spent.
  */
-export class WriteKept extends Error {
+export class WriteKept extends NotSent {
 	constructor() {
 		super("The write was not made");
 		this.name = "WriteKept";
@@ -49,10 +44,8 @@ export interface MoneyWrite<P, W> {
 	commitFailed: Failed;
 	/** Sends the write; null when it did not go through (the sheet stays open). */
 	commit: () => Promise<W | null>;
-	/** A write was sent and not answered: `commit` sends that one again. Only with `onHeld`. */
-	isHeld: boolean;
-	/** The sheet closed: the next opening is about something else. */
-	release: () => void;
+	/** The body on the screen is the one that was sent last, so `commit` replays it. */
+	isSent: boolean;
 }
 
 const PREVIEW_DEBOUNCE_MS = 250;
@@ -89,13 +82,13 @@ export function useMoneyWrite<I, P, W>(options: {
 	 */
 	previewKey?: string;
 	/**
-	 * For an edit that names the row it was made on. One that nobody answered may
-	 * be saved, and a dry run would then be refused because of it: it waits as it
-	 * was sent, under its key, and nothing else is asked until it is known. Called
-	 * when it was saved after the form had changed again, with the body it was;
-	 * `commit` is then null, as the rest is still to be saved.
+	 * For a sheet that can read its row again: nobody can tell how a write went
+	 * (useUnsure.ts). Until the sheet knows, `isUnsure` stops the dry run, which
+	 * that very write could make the server refuse, and a replay that fails says
+	 * nothing about the write before it.
 	 */
-	onHeld?: (answer: W, input: I) => void;
+	onUnsure?: () => void;
+	isUnsure?: boolean;
 }): MoneyWrite<P, W> {
 	const { input, debounceMs = PREVIEW_DEBOUNCE_MS, previewKey = "" } = options;
 	const latest = useRef(options);
@@ -109,19 +102,22 @@ export function useMoneyWrite<I, P, W>(options: {
 	const [committing, setCommitting] = useState(false);
 	const [commitFailed, setCommitFailed] = useState<Failed>(false);
 	const busy = useRef(false);
-	const [held, setHeld] = useState<{ body: I; key: string } | null>(null);
-	const heldNow = useRef(held);
-	heldNow.current = held;
-	const isHeld = held !== null;
+	const sent = useRef<string | null>(null);
+	/** The body on the screen when a write last failed. */
+	const failedKey = useRef<string | null>(null);
 	// Also while it is on its way: it may be stored before it is answered.
-	const isPaused = isHeld || (committing && options.onHeld !== undefined);
+	const isPaused =
+		options.isUnsure === true || (committing && options.onUnsure !== undefined);
 	const bodyKey =
 		input === null ? null : `${JSON.stringify(input)}|${previewKey}`;
+	const bodyKeyNow = useRef(bodyKey);
+	bodyKeyNow.current = bodyKey;
 
 	useEffect(() => {
 		if (isPaused) return;
 		setPreview(null);
-		setCommitFailed(false);
+		// What a save failed with stays said until something else is typed.
+		if (failedKey.current !== bodyKey) setCommitFailed(false);
 		const body = latest.current.input;
 		if (body === null) {
 			setStatus("idle");
@@ -157,26 +153,26 @@ export function useMoneyWrite<I, P, W>(options: {
 	}, [bodyKey, debounceMs, isPaused]);
 
 	const commit = useCallback(async (): Promise<W | null> => {
-		const { input, idempotencyKey, write, onHeld } = latest.current;
-		const waiting = heldNow.current;
-		const body = waiting?.body ?? input;
-		const key = waiting?.key ?? idempotencyKey;
-		if (body === null || key === null || busy.current) return null;
+		const { input, idempotencyKey, write } = latest.current;
+		if (input === null || idempotencyKey === null || busy.current) return null;
 		busy.current = true;
+		sent.current = JSON.stringify(input);
+		failedKey.current = bodyKeyNow.current;
 		setCommitting(true);
 		setCommitFailed(false);
 		try {
-			const answer = await write(body, key);
+			const answer = await write(input, idempotencyKey);
 			// The write is done: its key must never be sent for another one.
-			spentKeys.add(key);
-			setHeld(null);
-			if (!waiting || JSON.stringify(input) === JSON.stringify(body))
-				return answer;
-			onHeld?.(answer, body);
-			return null;
+			spentKeys.add(idempotencyKey);
+			return answer;
 		} catch (error) {
-			if (onHeld) setHeld(isAnswered(error) ? null : { body, key });
-			if (!(error instanceof WriteKept)) setCommitFailed(failureOf(error));
+			if (error instanceof NotSent) {
+				if (!(error instanceof WriteKept)) setCommitFailed("error");
+				return null;
+			}
+			const { onUnsure, isUnsure } = latest.current;
+			if (onUnsure && (isUnsure || isUnheard(error))) onUnsure();
+			else setCommitFailed(failureOf(error));
 			return null;
 		} finally {
 			busy.current = false;
@@ -191,8 +187,7 @@ export function useMoneyWrite<I, P, W>(options: {
 		committing,
 		commitFailed,
 		commit,
-		isHeld,
-		release: useCallback(() => setHeld(null), []),
+		isSent: input !== null && sent.current === JSON.stringify(input),
 	};
 }
 

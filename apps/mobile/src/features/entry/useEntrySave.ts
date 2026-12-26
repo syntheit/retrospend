@@ -4,10 +4,11 @@ import { useSession } from "@/auth/session";
 import { deviceWrites } from "@/data/deviceWrites";
 import { newClientId } from "@/data/ids";
 import { transportFor } from "@/data/transport";
+import { useUnsure } from "@/features/write/useUnsure";
 import { outcomeOf, useFailureText } from "@/lib/failure";
 import { useToast } from "@/ui/Toast";
-import { type ExpenseDraft, type PendingWrite, sentBody } from "./draft";
-import { type HeldEdit, saveExpenseEdit } from "./edit";
+import { type PendingWrite, sentBody } from "./draft";
+import { saveExpenseEdit } from "./edit";
 import { announceEntryChange } from "./events";
 import type { Reread } from "./hooks";
 import {
@@ -23,10 +24,11 @@ import type { EntryForm } from "./useEntryForm";
 /**
  * Add and Save: an add goes through the outbox (it waits on the phone when
  * the server can not be reached), an edit is sent at once and never queued.
- * Both end in a toast with Undo (R15). A retry of the same edit body keeps
- * its idempotency key, so a lost answer replays instead of writing twice. An
- * edit of an expense that changed meanwhile writes nothing: the composer takes
- * the newer one in, and the person saves again.
+ * Both end in a toast with Undo (R15). An edit of an expense that changed
+ * meanwhile writes nothing: the composer takes the newer one in, and the person
+ * saves again. When nobody can tell whether an edit was saved, the expense is
+ * read before anything else is sent. Only the very same edit may go again
+ * without that: its idempotency key gives back its answer, with the Undo.
  */
 export function useEntrySave({
 	form,
@@ -34,8 +36,7 @@ export function useEntrySave({
 	blocked,
 	replaceId,
 	reread = async () => "same",
-	held = false,
-	setHeld = () => {},
+	setPaused = () => {},
 	onDone,
 }: {
 	form: EntryForm;
@@ -43,11 +44,10 @@ export function useEntrySave({
 	blocked: boolean;
 	/** A waiting entry this add replaces (its client id). */
 	replaceId?: string;
-	/** Reads the open expense again, for an edit that was refused because it changed. */
-	reread?: (sent?: ExpenseDraft) => Promise<Reread>;
-	/** The edit that waits for its answer; `true` while one is on its way. */
-	held?: HeldEdit | boolean;
-	setHeld?: (held: HeldEdit | boolean) => void;
+	/** Reads the open expense again: it changed since, or nobody can tell whether it was saved. */
+	reread?: (isUnsure?: boolean) => Promise<Reread>;
+	/** No dry run while an edit is on its way, or nobody can tell whether it was saved. */
+	setPaused?: (paused: boolean) => void;
 	onDone: () => void;
 }) {
 	const t = useTranslations("mobile.composer");
@@ -123,45 +123,50 @@ export function useEntrySave({
 		return true;
 	}
 
-	/** Sends the edit, or the one nobody answered once more, as it was. */
+	const unsure = useUnsure(async (isOpen) => {
+		const end = await reread(true);
+		if (!isOpen()) return true;
+		if (end === "offline") return false;
+		if (end === "saved") {
+			announceEntryChange();
+			toast.show({ message: t("toast.edited", { title: form.expense.title }) });
+			onDone();
+		} else {
+			setPaused(false);
+			if (end === "same") showFailed();
+		}
+		return true;
+	});
+
 	async function saveEdit() {
 		if (!api || busy || blocked) return;
-		const waiting = typeof held === "object" ? held : null;
-		if (!waiting && (!write || (await queueEdit()))) return;
-		const going = waiting ?? {
-			write: write as PendingWrite,
-			key: keyFor(JSON.stringify(sentBody(write as PendingWrite))),
-			draft: form.expense,
-		};
+		const body = write && JSON.stringify(sentBody(write));
+		if (unsure.state && body !== editKey.current.body) return unsure.run();
+		if (!write || !body || (!unsure.state && (await queueEdit()))) return;
 		setBusy(true);
-		setHeld(waiting ?? true);
-		const outcome = await saveExpenseEdit(api, going.write, going.key)
-			.then(async (outcome) => {
-				const isOpen =
-					outcome.status === "offline" || outcome.status === "underWay";
-				setHeld(isOpen && going);
-				if (outcome.status !== "changed") return outcome;
-				const end = await reread();
-				// The composer says so, and shows what Save would change now.
-				if (end === "moved") return null;
-				return { status: end === "offline" ? end : "refused" } as const;
-			})
-			.finally(() => setBusy(false));
-		if (!outcome) return;
+		setPaused(true);
+		const outcome = await saveExpenseEdit(api, write, keyFor(body)).finally(
+			() => setBusy(false),
+		);
 		if (outcome.status !== "saved") {
-			const isBusy = outcome.status === "busy" || outcome.status === "underWay";
+			// A replay that failed says nothing of the edit before it.
+			if (outcome.status === "unsure" || unsure.state) return unsure.run();
+			const end = outcome.status === "changed" ? await reread() : null;
+			setPaused(false);
+			// The composer says so, and shows what Save would change now.
+			if (end === "moved") return;
 			toast.show({
 				message:
-					outcome.status === "offline"
+					outcome.status === "offline" || end === "offline"
 						? t("toast.editOffline")
-						: say(isBusy && "busy", t("toast.editRefused")),
+						: say(outcome.status === "busy" && "busy", t("toast.editRefused")),
 			});
 			return;
 		}
 		announceEntryChange();
 		const { undo } = outcome;
 		toast.show({
-			message: t("toast.edited", { title: going.write.label }),
+			message: t("toast.edited", { title: write.label }),
 			undo: {
 				label: t("undo"),
 				onUndo: async () => {
@@ -172,18 +177,12 @@ export function useEntrySave({
 					toast.show({
 						message: failed
 							? say(failed, t("toast.undoFailed"))
-							: t("toast.restored", { title: going.write.label }),
+							: t("toast.restored", { title: write.label }),
 					});
 				},
 			},
 		});
-		// What was typed since it was sent is still to be saved.
-		const isAll =
-			!waiting ||
-			(write !== null &&
-				JSON.stringify(write.body) === JSON.stringify(waiting.write.body));
-		if (isAll) onDone();
-		else await reread(waiting.draft);
+		onDone();
 	}
 
 	function showSaved(outcome: SaveOutcome, title: string, onUndo: () => void) {
@@ -255,5 +254,9 @@ export function useEntrySave({
 		onDone();
 	}
 
-	return { add, busy };
+	return {
+		add,
+		busy: busy || unsure.state === "checking",
+		unsure: unsure.state,
+	};
 }

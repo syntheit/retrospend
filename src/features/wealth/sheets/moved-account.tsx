@@ -34,6 +34,8 @@ export function MovedAccount({
 		rateType: () =>
 			saved.rateType ? rateLabel(saved.rateType) : t("rateType"),
 		apr: () => t("apr"),
+		minimum: () => t("minimum"),
+		due: () => t("dueDay"),
 		icon: () => ti("label"),
 	};
 	return <Moved row="account" what={both.map((f) => words[f]())} />;

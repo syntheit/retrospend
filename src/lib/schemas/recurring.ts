@@ -17,6 +17,8 @@ export const templateStampInput = z.iso
 	.optional();
 
 export const createRecurringInput = z.object({
+	/** A client id: a form nobody answered looks for it, and a second save cannot write a second one. */
+	id: z.uuid().optional(),
 	name: userText("recurring.name", 191),
 	amount: z.number().positive(),
 	currency: z.string().length(3).default("USD"),

@@ -118,6 +118,7 @@ export function useAccountActions(
 			dueDate: d.dueDay ?? undefined,
 		};
 	};
+
 	/** The Undo puts back what the edit changed, only while the account is as the edit left it. */
 	const editSaved = (
 		a: WealthAccount,
@@ -145,23 +146,10 @@ export function useAccountActions(
 
 	return {
 		handlers,
-		/** The account as the page has it now. */
-		current: (a: WealthAccount) => byId.get(a.id) ?? a,
-		refresh,
-		/** A save nobody answered went through: `now` is what it left. */
-		savedUnheard(now: WealthAccount, before: WealthAccount) {
-			editSaved(
-				before,
-				now.name,
-				{
-					name: now.name === before.name ? undefined : now.name,
-					balance:
-						now.stored?.balance === before.stored?.balance
-							? undefined
-							: Number(now.stored?.balance),
-				},
-				now.stored?.version,
-			);
+		/** A save nobody could tell of went through: its toast, without the Undo only its answer had. */
+		sayDone(name: string, isNew: boolean) {
+			refresh();
+			toast.saved(t(isNew ? "added" : "saved", { name }));
 		},
 		async updateBalance(
 			a: WealthAccount,
@@ -193,7 +181,8 @@ export function useAccountActions(
 				undo: () => reopen.mutateAsync({ id: a.id }),
 			});
 		},
-		async saveAccount(a: WealthAccount | null, d: AccountDraft) {
+		/** `newId`: the id a new account is saved as, so the form can look for it. */
+		async saveAccount(a: WealthAccount | null, d: AccountDraft, newId: string) {
 			/** The icon is not a money move: it is set after the account is saved. */
 			const applyIcon = async (id: string) => {
 				if (!d.icon) return;
@@ -217,6 +206,7 @@ export function useAccountActions(
 			};
 			if (!a) {
 				const made = await create.mutateAsync({
+					id: newId,
 					name: d.name,
 					type: d.type,
 					currency: d.balance.currency,

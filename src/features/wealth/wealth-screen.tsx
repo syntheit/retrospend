@@ -174,16 +174,13 @@ export function WealthScreen({
 			) : null}
 			{sheet?.kind === "add" || sheet?.kind === "edit" ? (
 				<AccountSheet
-					account={
-						sheet.kind === "edit" ? actions.current(sheet.account) : null
-					}
+					account={sheet.kind === "edit" ? sheet.account : null}
 					home={view.home}
 					onOpenChange={closeSheet}
-					onSave={(d, base) => actions.saveAccount(base, d)}
-					onStale={actions.refresh}
-					onStored={(now, before, isAll) => {
-						actions.savedUnheard(now, before);
-						if (isAll) setSheet(null);
+					onSave={(d, base, id) => actions.saveAccount(base, d, id)}
+					onSaved={(name, isNew) => {
+						actions.sayDone(name, isNew);
+						setSheet(null);
 					}}
 					rateTypes={view.rateTypes}
 				/>
