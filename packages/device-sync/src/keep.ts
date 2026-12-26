@@ -29,6 +29,7 @@ import {
 	type Aside,
 	columnsApart,
 	legAccount,
+	MADE_AGAIN,
 	moneyOf,
 	movingLeg,
 	namedBy,
@@ -244,7 +245,7 @@ export async function keepRows(
 		try {
 			const input = { rows: left, parents, ...(isUndo && { isUndo }) };
 			const kept = await keepOnce(db, input, at, checks);
-			if (kept.outcome.ok && takesMore(db.changesSince(tx), left)) {
+			if (isUndo && kept.outcome.ok && takesMore(db.changesSince(tx), left)) {
 				tx.rollback();
 				return refused("changed_since");
 			}
@@ -268,9 +269,11 @@ export async function keepRows(
 }
 
 /**
- * Whether the database deleted rows along with one that went out, which the
- * choice does not name: a budget comes back alone when only its own record was
- * lost, and taken out again it would take every envelope with it.
+ * Whether the undo of a Keep made the database delete rows along that the Keep
+ * did not bring: a budget comes back alone when only its own record was lost,
+ * and taken out again it would take every envelope with it. Not the rows the app
+ * makes by itself, which it makes again. A deletion that is kept may take rows
+ * along, as it did the first time.
  */
 function takesMore(
 	changes: readonly RowChange[],
@@ -282,6 +285,7 @@ function takesMore(
 			before !== null &&
 			!after &&
 			isRecordModel(table) &&
+			!MADE_AGAIN.includes(table) &&
 			!named.has(`${table}:${rowIdOf(table, before as WireRow)}`),
 	);
 }
