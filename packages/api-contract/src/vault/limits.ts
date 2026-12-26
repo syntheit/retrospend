@@ -14,14 +14,20 @@ export const VAULT_MAX_WRITES = 10_000;
 export const VAULT_MAX_BATCH_BYTES = 24 * 1024 * 1024;
 
 /**
- * Most records an account may hold, deleted ones included: a tombstone stays, so
- * that every device hears of it. The largest real account had 4,300 rows in
- * December 2026.
+ * Most ciphertext an account may hold, in bytes: about 115,000 rows, at 870 bytes
+ * on average. The largest real account had 4,300 in December 2026. This is the
+ * limit a person can meet, and deleting makes room under it: what stays of a
+ * deleted row is a short record.
  */
-export const VAULT_MAX_RECORDS = 100_000;
-
-/** Most ciphertext an account may hold, in bytes. A sealed row is about 870 bytes on average. */
 export const VAULT_MAX_BYTES = 96 * 1024 * 1024;
+
+/**
+ * Most records an account may hold, whatever is in them. A deletion is a record
+ * too, sealed like any other, so that every device hears of it and the server
+ * cannot make one up: the server cannot count them apart. So this is as many as
+ * fit in the bytes when nearly all of them are deletions.
+ */
+export const VAULT_MAX_RECORDS = 400_000;
 
 /**
  * Most rows that may wait on the server for a turn-off, and their bytes as they
