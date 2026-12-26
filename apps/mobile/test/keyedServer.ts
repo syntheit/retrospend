@@ -1,9 +1,12 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import refusals from "./takenDryRun.json";
 
 // A server for the tests of a lost answer (not a test itself): it takes any
 // write, keeps what it answered under the write's key as the real one does
 // (src/server/api/v1/idempotency.ts), and lets a test say how the next write
-// ends. `stored` is what was really written.
+// ends. `stored` is what was really written. A dry run is refused as the real
+// one refuses it: the words are takenDryRun.json's, which a test on Postgres
+// holds to the server (src/test/phone-taken-dry-run.pg.test.ts).
 
 export interface Stored {
 	route: string;
@@ -14,14 +17,28 @@ interface Init {
 	context: { idempotencyKey: string; replayOnly?: true };
 }
 
-const problem = (status: number, code: string) =>
-	Object.assign(new Error(code), { status, code, data: { status, code } });
+interface Refusal {
+	status: number;
+	code: string;
+	reason?: string;
+}
+const refusal = (data: Refusal) =>
+	Object.assign(new Error(data.code), {
+		status: data.status,
+		code: data.code,
+		data,
+	});
+const problem = (status: number, code: string) => refusal({ status, code });
+const sameSheet: Record<string, Refusal | null | undefined> =
+	refusals.sameSheet;
+const idOf = (input: Record<string, unknown>) => input.id ?? input.batchId;
 const noAnswer = () => new TypeError("Network request failed");
 
 export function keyedServer({
 	reads = {},
 	dry,
 	answers = {},
+	owed = Number.POSITIVE_INFINITY,
 }: {
 	/** What the reads answer, by route. */
 	reads?: Record<string, unknown>;
@@ -29,6 +46,8 @@ export function keyedServer({
 	dry: unknown;
 	/** What a write answers beside its undo token, by route. */
 	answers?: Record<string, object>;
+	/** What the person owes before the first payment. */
+	owed?: number;
 }) {
 	const kept = new Map<string, { request: string; answer: unknown }>();
 	const busy = new Set<string>();
@@ -44,8 +63,8 @@ export function keyedServer({
 		isOld: false,
 		/** Nothing at all reaches the server. */
 		isOffline: false,
-		/** Whether a dry run says that the id is taken once a write is stored, as a move's does. */
-		refusesTakenId: false,
+		/** What every dry run is refused with, for a reason of its own. */
+		refuses: null as Refusal | null,
 		/** Writes that left the phone, whatever became of them. */
 		sent: 0,
 		/** Requests that asked only what became of a write. */
@@ -56,6 +75,20 @@ export function keyedServer({
 		},
 		api: undefined as unknown as RetrospendClient,
 	};
+
+	/** Why the real server refuses this body now, in the order it looks. */
+	function refusedFor(route: string, input: Record<string, unknown>) {
+		const before = stored.filter((one) => one.route === route);
+		if (route === "payments.record" && input.allowOverpay !== true) {
+			const left = before.reduce((n, p) => n - Number(p.input.amount), owed);
+			if (left <= 0) return refusals.nothingOwed;
+			if (Number(input.amount) > left) return refusals.overTheDebt;
+		}
+		if (!before.some((one) => idOf(one.input) === idOf(input))) return null;
+		const answer = sameSheet[route];
+		if (answer === undefined) throw new Error(`no answer known: ${route}`);
+		return answer;
+	}
 
 	function write(route: string, input: Record<string, unknown>, init: Init) {
 		const { idempotencyKey: key, replayOnly } = init.context;
@@ -106,8 +139,12 @@ export function keyedServer({
 		async (input: Record<string, unknown>, init?: Partial<Init>) => {
 			if (route in reads) return reads[route];
 			if (/\.preview[A-Z]/.test(route)) {
-				if (server.refusesTakenId && stored.length > 0)
-					throw problem(409, "id_taken");
+				const write = route.replace(
+					/\.preview(.)/,
+					(_, c: string) => `.${c.toLowerCase()}`,
+				);
+				const refused = server.refuses ?? refusedFor(write, input);
+				if (refused) throw refusal(refused);
 				return dry;
 			}
 			if (!init?.context) throw new Error(`no key: ${route}`);

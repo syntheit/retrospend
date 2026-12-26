@@ -3,6 +3,7 @@ import { isUnheard, type Unsure } from "@retrospend/domain/save-outcome";
 import { useCallback, useEffect, useRef } from "react";
 import { useTranslations } from "use-intl";
 import { announceEntryChange } from "@/features/entry/events";
+import { isRefusal } from "@/lib/failure";
 import {
 	isKeyReused,
 	notingClient,
@@ -62,7 +63,20 @@ export function useSentWrite({
 		};
 	}, [visible]);
 
-	const { state, run: look } = useUnsure<{ of: Lost; answer: unknown } | null>({
+	type Found = { of: Lost; answer: unknown } | null;
+	const settle = (found: Found): boolean => {
+		if (!found) return false;
+		lost.current = [];
+		spendKey(found.of.sent.key);
+		isEarlier.current = found.of.typed !== latest.current.typed;
+		found.of.finish(found.answer);
+		return true;
+	};
+	const {
+		state,
+		run: look,
+		reread,
+	} = useUnsure<Found>({
 		visible,
 		read: async ({ signal }) => {
 			const { api } = latest.current;
@@ -72,16 +86,11 @@ export function useSentWrite({
 			}
 			return null;
 		},
-		settle: (found) => {
-			if (!found) return false;
-			lost.current = [];
-			spendKey(found.of.sent.key);
-			isEarlier.current = found.of.typed !== latest.current.typed;
-			found.of.finish(found.answer);
-			return true;
-		},
+		settle,
 		onFailed: () => latest.current.onFailed(),
 	});
+	const asks = useRef({ settle, reread });
+	asks.current = { settle, reread };
 	const stateNow = useRef<Unsure>(state);
 	stateNow.current = state;
 
@@ -90,6 +99,25 @@ export function useSentWrite({
 		if (stateNow.current === "waiting") void look();
 		return stateNow.current !== null;
 	}, [look]);
+	/**
+	 * At a dry run that failed: whether that is for the form to say. A write that
+	 * got no answer may have landed since and be why it was refused, by the id it
+	 * holds or by what it left (a debt that is paid, an envelope that is empty), so
+	 * it is asked about once, whatever the refusal says; found, the form ends on it.
+	 */
+	const isOwnRefusal = useCallback(
+		async (error: unknown): Promise<boolean> => {
+			if (lost.current.length === 0 || !isRefusal(error)) return true;
+			let isFound = false;
+			const isAnswered = await asks.current.reread((found) => {
+				isFound = asks.current.settle(found);
+			});
+			// Nobody can tell again: it is looked for as after a save.
+			if (!isAnswered) void look();
+			return isAnswered && !isFound;
+		},
+		[look],
+	);
 	/** Null when an earlier one took its place, which is then looked for. Rejects when it was refused. */
 	const send = useCallback(
 		async <W>(
@@ -133,8 +161,7 @@ export function useSentWrite({
 		unsure: state,
 		isAsking,
 		send,
-		look,
-		hasLost: () => lost.current.length > 0,
+		isOwnRefusal,
 		/** Save may be pressed without a dry run: it looks for a write that got no answer, or sends the same one again. */
 		canAsk:
 			state === "waiting" ||

@@ -1,7 +1,7 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import { isUnheard, type Unsure } from "@retrospend/domain/save-outcome";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type Failed, failureOf, isTaken } from "@/lib/failure";
+import { type Failed, failureOf, isRefusal } from "@/lib/failure";
 import { useAskAgain } from "@/lib/useAskAgain";
 import { useSentWrite } from "./useSentWrite";
 import { spendKey } from "./writeKeys";
@@ -20,11 +20,6 @@ export type PreviewStatus =
 	| "busy"
 	| "unread"
 	| "refused";
-
-function isRefusal(error: unknown): boolean {
-	const status = (error as { status?: unknown } | null)?.status;
-	return typeof status === "number" && status >= 400 && status < 500;
-}
 
 function previewFailure(error: unknown): PreviewStatus {
 	const failure = failureOf(error);
@@ -130,7 +125,7 @@ export function useMoneyWrite<I, P, W>(options: {
 		input === null ? null : `${JSON.stringify(input)}|${previewKey}`;
 	const bodyKeyNow = useRef(bodyKey);
 	bodyKeyNow.current = bodyKey;
-	const { unsure, isAsking, send, look, hasLost, canAsk, wordsOf } =
+	const { unsure, isAsking, send, isOwnRefusal, canAsk, wordsOf } =
 		useSentWrite({
 			api: options.api,
 			visible,
@@ -175,10 +170,10 @@ export function useMoneyWrite<I, P, W>(options: {
 					setStatus("ready");
 					setAnsweredKey(bodyKey);
 				})
-				.catch((error: unknown) => {
+				.catch(async (error: unknown) => {
 					if (cancelled) return;
-					// One that got no answer has arrived since.
-					if (isTaken(error) && hasLost()) return void look();
+					const isOwn = await isOwnRefusal(error);
+					if (!isOwn || cancelled) return;
 					setStatus(previewFailure(error));
 					setAnsweredKey(bodyKey);
 				});
@@ -187,7 +182,7 @@ export function useMoneyWrite<I, P, W>(options: {
 			cancelled = true;
 			clearTimeout(timer);
 		};
-	}, [bodyKey, debounceMs, isPaused, asked]);
+	}, [bodyKey, debounceMs, isPaused, asked, isOwnRefusal]);
 
 	const commit = useCallback(async (): Promise<W | null> => {
 		const { input, idempotencyKey, write, onUnsure, isUnsure } = latest.current;

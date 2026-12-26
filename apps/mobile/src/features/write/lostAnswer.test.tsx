@@ -350,6 +350,23 @@ describe.each(SHEETS)("a save with no answer: $name", (sheet) => {
 		expect(lastToast().message).toContain(EARLIER);
 	});
 
+	it("ends on a first amount that landed before the corrected one was typed", async () => {
+		const { server, tree, onClose } = await open();
+		await enter(sheet, tree, "", "500");
+		server.next = "late";
+		await pressAsync(tree, sheet.submit);
+		await pass(8_000);
+		server.arrive();
+		await enter(sheet, tree, "500", "5000");
+		// Some dry runs are refused by then, others only the write itself.
+		if (onClose.mock.calls.length === 0) await pressAsync(tree, sheet.submit);
+		await pass(0);
+		expect(amounts(server)).toEqual([500]);
+		expect(onClose).toHaveBeenCalledTimes(1);
+		expect(world.toast.show).toHaveBeenCalledTimes(1);
+		expect(lastToast().message).toContain(EARLIER);
+	});
+
 	it("refuses a first amount that arrives after the corrected one", async () => {
 		const { server, tree, onClose } = await open();
 		await enter(sheet, tree, "", "500");
@@ -432,18 +449,68 @@ describe("while nobody can tell", () => {
 		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 
-	it("goes on when the dry run finds that the first one arrived", async () => {
-		const move = byName("Move money");
-		const { server, tree, onClose } = await openSheet(move);
-		server.refusesTakenId = true;
-		await enter(move, tree, "", "500");
+	it("looks for it whatever the dry run is refused for, and once for each", async () => {
+		const { server, tree, onClose } = await openSheet(assign);
+		await enter(assign, tree, "", "500");
 		server.next = "late";
-		await pressAsync(tree, move.submit);
+		await pressAsync(tree, assign.submit);
+		await pass(8_000);
+		const asked = server.asked;
+		// It may be what the first amount left behind, and here it is not.
+		server.refuses = {
+			status: 400,
+			code: "bad_request",
+			reason: "budget_over_cap",
+		};
+		await enter(assign, tree, "500", "5000");
+		await pass(60_000);
+		expect(server.asked).toBe(asked + 1);
+		expect(words(tree)).not.toContain(UNSURE);
+		expect(onClose).not.toHaveBeenCalled();
+		server.arrive();
+		await enter(assign, tree, "5000", "50000");
+		expect(amountsOf(assign, server)).toEqual([500]);
+		expect(onClose).toHaveBeenCalledTimes(1);
+		expect(lastToast().message).toContain(EARLIER);
+	});
+
+	it("asks nothing for a refused dry run when no save is in doubt", async () => {
+		const { server, tree } = await openSheet(assign);
+		server.refuses = { status: 400, code: "bad_request" };
+		await enter(assign, tree, "", "500");
+		expect(server.asked).toBe(0);
+	});
+
+	it("asks nothing for a dry run the server was too busy for", async () => {
+		const { server, tree } = await openSheet(assign);
+		await enter(assign, tree, "", "500");
+		server.next = "late";
+		await pressAsync(tree, assign.submit);
+		await pass(8_000);
+		const asked = server.asked;
+		server.refuses = { status: 503, code: "preview_busy" };
+		await enter(assign, tree, "500", "5000");
+		await pass(10_000);
+		expect(server.asked).toBe(asked);
+	});
+
+	it("a refused dry run that cannot be asked about leaves it in doubt", async () => {
+		const { server, tree, onClose } = await openSheet(assign);
+		await enter(assign, tree, "", "500");
+		server.next = "late";
+		await pressAsync(tree, assign.submit);
 		await pass(8_000);
 		server.arrive();
-		await enter(move, tree, "500", "5000");
+		// The dry run is answered, and then the connection goes.
+		server.isOffline = true;
+		await enter(assign, tree, "500", "5000");
+		await pass(8_000);
+		expect(words(tree)).toContain("checking needs a connection");
+		expect(words(tree)).not.toContain("This cannot be done as it is");
+		server.isOffline = false;
+		await pressAsync(tree, assign.submit);
 		await pass(0);
-		expect(amountsOf(move, server)).toEqual([500]);
+		expect(amountsOf(assign, server)).toEqual([500]);
 		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 

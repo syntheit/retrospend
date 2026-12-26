@@ -6,13 +6,7 @@ import { screenChoices } from "@/data/sqlite-store";
 import type { PersonRef, SettleContext } from "@/features/people/source";
 import { useSentWrite } from "@/features/write/useSentWrite";
 import { openingOf, useWriteIds } from "@/features/write/writeKeys";
-import {
-	type Failed,
-	type Failure,
-	failureOf,
-	isTaken,
-	outcomeOf,
-} from "@/lib/failure";
+import { type Failed, type Failure, failureOf, outcomeOf } from "@/lib/failure";
 import { useAskAgain } from "@/lib/useAskAgain";
 import {
 	type AmountChoice,
@@ -213,7 +207,7 @@ export function useSettle(person: PersonRef, active: boolean) {
 			: null;
 	const inputKey = draft ? JSON.stringify({ ...draft, id: undefined }) : null;
 	const input = draft ? { ...draft, id: idFor("payment") } : null;
-	const { isAsking, send, look, hasLost, unsure, canAsk, wordsOf } =
+	const { isAsking, send, isOwnRefusal, unsure, canAsk, wordsOf } =
 		useSentWrite({
 			api,
 			visible: active,
@@ -265,10 +259,7 @@ export function useSettle(person: PersonRef, active: boolean) {
 						});
 					return;
 				}
-				if (cancelled) return;
-				// One that got no answer has arrived since.
-				if (isTaken(error) && hasLost()) void look();
-				else
+				if ((await isOwnRefusal(error)) && !cancelled)
 					setSettled({
 						key: inputKey,
 						preview: null,
@@ -279,7 +270,7 @@ export function useSettle(person: PersonRef, active: boolean) {
 		return () => {
 			cancelled = true;
 		};
-	}, [api, inputKey, status, asked, unsure]);
+	}, [api, inputKey, status, asked, unsure, isOwnRefusal]);
 
 	const current = answerFor(settled, inputKey);
 	const preview = current?.preview ?? null;
