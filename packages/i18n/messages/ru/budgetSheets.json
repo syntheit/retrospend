@@ -134,6 +134,7 @@
 		"envelope": "Конверт",
 		"pick": "Выберите конверт",
 		"spent": "{name}: потрачено <spent></spent> из лимита <limit></limit>.",
+		"spentNoLimit": "{name}: потрачено <spent></spent>.",
 		"newLimit": "Новый лимит",
 		"when": "Когда действует",
 		"thisMonth": "Только в этом месяце",

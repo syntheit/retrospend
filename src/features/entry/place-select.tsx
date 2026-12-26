@@ -40,7 +40,10 @@ export function PlaceSelect({
 			onValueChange={(v) => onChange(v === NONE ? null : v)}
 			value={value ?? NONE}
 		>
-			<SelectTrigger aria-label={label} className="w-full">
+			<SelectTrigger
+				aria-label={label}
+				className="w-full *:data-[slot=select-value]:flex *:data-[slot=select-value]:flex-1 *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 *:data-[slot=select-value]:text-left"
+			>
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent>
@@ -59,8 +62,8 @@ export function PlaceSelect({
 								<CurrencyFlag className="size-4" currencyCode={p.currency} />
 							</span>
 						)}
-						<span className="truncate">{p.name}</span>
-						<span className="text-fg-3 text-meta">
+						<span className="min-w-0 truncate">{p.name}</span>
+						<span className="text-fg-3 text-meta ml-auto shrink-0">
 							<Money value={p.balance} />
 						</span>
 					</SelectItem>

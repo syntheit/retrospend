@@ -51,7 +51,11 @@ export function EnvelopeSelect({
 }) {
 	return (
 		<Select kit onValueChange={onChange} value={value ?? undefined}>
-			<SelectTrigger aria-label={label} className="w-full">
+			{/* The closed field is one row of control height: the note stays in the list. */}
+			<SelectTrigger
+				aria-label={label}
+				className="w-full **:data-[slot=place-note]:hidden *:data-[slot=select-value]:flex *:data-[slot=select-value]:flex-1 *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 *:data-[slot=select-value]:text-left"
+			>
 				<SelectValue placeholder={placeholder} />
 			</SelectTrigger>
 			<SelectContent>
@@ -72,11 +76,13 @@ export function EnvelopeSelect({
 						<span className="flex min-w-0 flex-col">
 							<span className="truncate">{p.name}</span>
 							{p.note ? (
-								<span className="text-fg-3 text-meta">{p.note}</span>
+								<span className="text-fg-3 text-meta" data-slot="place-note">
+									{p.note}
+								</span>
 							) : null}
 						</span>
 						{p.amount ? (
-							<span className="text-fg-3 text-meta ml-auto">
+							<span className="text-fg-3 text-meta ml-auto shrink-0">
 								<Money value={p.amount} />
 							</span>
 						) : null}

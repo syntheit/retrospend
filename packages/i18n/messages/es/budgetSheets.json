@@ -134,6 +134,7 @@
 		"envelope": "Sobre",
 		"pick": "Elige un sobre",
 		"spent": "{name} lleva <spent></spent> gastados de un límite de <limit></limit>.",
+		"spentNoLimit": "{name} lleva <spent></spent> gastados.",
 		"newLimit": "Límite nuevo",
 		"when": "Cuándo aplica",
 		"thisMonth": "Solo este mes",
