@@ -17,4 +17,6 @@ android {
 dependencies {
   // React Native's own picture library (Fresco); the app already ships it.
   compileOnly 'com.facebook.react:react-android'
+  // What Fresco's disk caches answer; the same version Fresco ships.
+  compileOnly 'com.parse.bolts:bolts-tasks:1.4.0'
 }
