@@ -515,6 +515,23 @@ describe("POST /me/protection/enable", () => {
 		expect(await keyRows(u.id)).toEqual({ sets: 0, wraps: 0 });
 	}, 120_000);
 
+	it("gives the try back for a right password: all five are there afterwards", async () => {
+		stayInWindow(TRIES_WINDOW_MS);
+		const u = await passwordUser();
+		const me = await mobile(u.id);
+		const body = bodyOf(made(u.id));
+		expect((await enable(me.headers, body)).status).toBe(200);
+		const wrong = () =>
+			enable(me.headers, {
+				...body,
+				replace: true,
+				currentPassword: madeCredential().secret,
+			});
+		for (let i = 0; i < 5; i++)
+			await expectProblem(await wrong(), 400, "wrong_password");
+		await expectProblem(await wrong(), 429, "rate_limited");
+	}, 120_000);
+
 	it("leaves an account the person signs in to by typing the new password", async () => {
 		const u = await passwordUser();
 		const me = await mobile(u.id);

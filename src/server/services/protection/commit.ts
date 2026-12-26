@@ -73,7 +73,7 @@ export async function runCommit<T, P>(input: {
 	work: (tx: Tx, prepared: P) => Promise<T>;
 }): Promise<T> {
 	const { userId, proof, from, prepare, work } = input;
-	const checked = await proveSignInSecret(userId, proof, { returnTry: true });
+	const checked = await proveSignInSecret(userId, proof);
 	await countCommit(userId);
 	await requireState(userId, from);
 	const prepared = await prepare();
