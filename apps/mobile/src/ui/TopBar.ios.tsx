@@ -4,7 +4,7 @@ import { Platform, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useOptionalAddEntry } from "@/features/entry/AddEntryProvider";
 import { singleAdd } from "@/layout/destinations";
-import { useLayoutClass } from "@/layout/useLayoutClass";
+import { useBarPlan } from "@/layout/useBarPlan";
 import { useTheme } from "@/theme";
 import { AccountButton } from "./AccountButton";
 import { AddButton } from "./AddButton";
@@ -19,7 +19,9 @@ import type { TopBarProps } from "./types";
  * iOS 26) with the page's icon actions, overflow menu and the account button trailing it. Render it inside a screen. In
  * a list-detail pair the native bar would span both panes, so it is hidden and
  * the list pane draws this title and toolbar itself (ListDetail's `bar`).
- * On an iPad in portrait the buttons stand on both sides of the system's tab bar.
+ * On an iPad the buttons stand on both sides of the system's tab bar where they
+ * do not fit after it, and what does not fit before it goes into the overflow
+ * menu (useBarPlan).
  */
 export function TopBar({
 	title,
@@ -33,40 +35,54 @@ export function TopBar({
 	const t = useTranslations("mobile.composer");
 	const { space } = useTheme();
 	const inPair = useInPair();
-	const { columns, widthClass } = useLayoutClass();
+	const tc = useTranslations("mobile.common");
 	const add = useOptionalAddEntry();
 	// The iPad has no tab-bar plus (its bar is a top bar that overflows), so
 	// the toolbar carries it next to the account button.
 	const showAdd = Platform.OS === "ios" && Platform.isPad && add !== null;
 	// With the toolbar's plus drawn, a page's own add goes into the overflow.
-	const { actions: pageActions, overflow: items } = singleAdd(
+	const { actions: pageActions, overflow: own } = singleAdd(
 		showAdd ? "toolbar" : "floating",
 		actions ?? [],
 		overflow ?? [],
 	);
+	const plan = useBarPlan({
+		icons: pageActions.length,
+		menu: own.length > 0,
+		addWord: showAdd ? t("add") : null,
+		account: account !== undefined,
+	});
+	// A list pane has a bar of its own, with no tab bar over it.
+	const icons = inPair ? pageActions.length : plan.icons;
+	const items = [
+		...pageActions
+			.slice(icons)
+			.map(({ id, label, onPress }) => ({ id, label, onPress })),
+		...own,
+	];
 	const row = (children: ReactNode, gap: number = space[2]) => (
 		<View style={{ flexDirection: "row", alignItems: "center", gap }}>
 			{children}
 		</View>
 	);
-	const pageAction = pageActions.map((action) => (
-		<TopBarAction key={action.id} {...action} />
-	));
+	const pageAction = pageActions
+		.slice(0, icons)
+		.map((action) => <TopBarAction key={action.id} {...action} />);
 	const addButton = showAdd ? (
 		<AddButton
 			label={t("add")}
 			onPress={() => add?.open("expense")}
-			// The word fits beside the plus from expanded; in the portrait tab bar row it is the plus alone.
-			showLabel={columns}
+			showLabel={plan.word}
 		/>
 	) : null;
+	const menuLabel = overflowLabel ?? (own.length > 0 ? title : tc("more"));
 	const menu =
 		items.length > 0 ? (
 			<Menu
-				accessibilityLabel={overflowLabel ?? title}
+				accessibilityLabel={menuLabel}
 				icon
 				items={items}
-				label={overflowLabel ?? title}
+				label={menuLabel}
 			/>
 		) : null;
 	const accountButton = account ? (
@@ -98,20 +114,16 @@ export function TopBar({
 			</>
 		);
 	}
-	// A portrait iPad's tab bar lies over the middle of this bar. Beside it is
-	// room for two buttons, so the page's own go before it and Add and the
-	// account button after it.
-	const around =
-		Platform.OS === "ios" && Platform.isPad && widthClass === "medium";
-	const three = pageActions.length + (menu ? 1 : 0) > 2;
+	// An iPad's tab bar lies over the middle of this bar: where the buttons do
+	// not fit after it, the page's own go before it.
+	const { around } = plan;
 	const page = () =>
 		row(
 			<>
 				{pageAction}
 				{menu}
 			</>,
-			// Three (Home with the converter) fit only side by side.
-			three ? 0 : undefined,
+			plan.tight ? 0 : undefined,
 		);
 	const everywhere = () =>
 		row(

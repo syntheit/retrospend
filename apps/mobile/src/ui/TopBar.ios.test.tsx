@@ -1,11 +1,11 @@
 import type { ReactElement } from "react";
-import { Platform } from "react-native";
-import { useLayoutClass } from "@/layout/useLayoutClass";
+import { Dimensions, Platform } from "react-native";
 import { TopBar } from "./TopBar.ios";
 
 // A portrait iPad's tab bar floats over the middle of the navigation bar and
-// covered the first of a page's buttons (Search on Home and Wealth). They
-// stand on both sides of it there, and together after the title elsewhere.
+// covered the first of a page's buttons (Search on Home and Wealth), or the
+// system took them all away. They stand on both sides of it where they do not
+// fit after it (topBarRoom.test.ts), and together elsewhere.
 const renderer = require("react-test-renderer");
 const { act, create } = renderer;
 
@@ -21,7 +21,6 @@ jest.mock("expo-router", () => ({
 		},
 	},
 }));
-jest.mock("@/layout/useLayoutClass", () => ({ useLayoutClass: jest.fn() }));
 jest.mock("@/features/entry/AddEntryProvider", () => ({
 	useOptionalAddEntry: () => ({ open: () => undefined }),
 }));
@@ -36,8 +35,14 @@ const mockButton = (label: string) => {
 jest.mock("./AccountButton", () => ({
 	AccountButton: () => mockButton("account"),
 }));
-jest.mock("./AddButton", () => ({ AddButton: () => mockButton("add") }));
-jest.mock("./Menu", () => ({ Menu: () => mockButton("menu") }));
+jest.mock("./AddButton", () => ({
+	AddButton: ({ showLabel }: { showLabel?: boolean }) =>
+		mockButton(showLabel ? "add with its word" : "add"),
+}));
+jest.mock("./Menu", () => ({
+	Menu: ({ items }: { items: { label: string }[] }) =>
+		mockButton(`menu: ${items.map((item) => item.label).join(", ")}`),
+}));
 jest.mock("./TopBarAction", () => ({
 	TopBarAction: ({ label }: { label: string }) => mockButton(label),
 }));
@@ -50,23 +55,34 @@ const isPad = jest.spyOn(
 	"get",
 );
 
+const action = (id: string) =>
+	({ id, icon: "Search", label: id, onPress: () => {} }) as const;
+
 /** The buttons on each side of the bar, in order. */
-function sides(pad: boolean, widthClass: "compact" | "medium" | "expanded") {
+function sides(
+	pad: boolean,
+	width: number,
+	actions = ["search"],
+	overflow = ["Sort"],
+) {
 	isPad.mockReturnValue(pad);
-	jest
-		.mocked(useLayoutClass)
-		.mockReturnValue({
-			widthClass,
-			columns: widthClass === "expanded",
-		} as never);
+	const now = Dimensions.get("window");
+	act(() =>
+		Dimensions.set({
+			window: { ...now, width, height: 1000 },
+			screen: { ...now, width, height: 1000 },
+		}),
+	);
 	act(() => {
 		create(
 			<TopBar
 				account={{ key: "user:a", name: "Ana" } as never}
-				actions={[
-					{ id: "search", icon: "Search", label: "search", onPress: () => {} },
-				]}
-				overflow={[{ id: "sort", label: "Sort", onPress: () => {} }]}
+				actions={actions.map(action)}
+				overflow={overflow.map((label) => ({
+					id: label,
+					label,
+					onPress: () => {},
+				}))}
 				title="Wealth"
 			/>,
 		);
@@ -96,19 +112,36 @@ afterAll(() => {
 });
 
 it("puts a portrait iPad's buttons on both sides of the tab bar", () => {
-	expect(sides(true, "medium")).toEqual({
-		left: ["search", "menu"],
+	for (const width of [744, 820])
+		expect(sides(true, width)).toEqual({
+			left: ["search", "menu: Sort"],
+			right: ["add", "account"],
+		});
+});
+
+it("does so on a 13-inch in portrait as well, with the word", () => {
+	const home = ["search", "converter", "notifications"];
+	expect(sides(true, 1032, home, [])).toEqual({
+		left: home,
+		right: ["add with its word", "account"],
+	});
+});
+
+it("puts what a small iPad has no room for into the menu", () => {
+	const home = ["search", "converter", "notifications"];
+	expect(sides(true, 744, home, [])).toEqual({
+		left: ["search", "menu: converter, notifications"],
 		right: ["add", "account"],
 	});
 });
 
 it("keeps them together in landscape and on the iPhone", () => {
-	expect(sides(true, "expanded")).toEqual({
+	expect(sides(true, 1376)).toEqual({
 		left: [],
-		right: ["search", "add", "menu", "account"],
+		right: ["search", "add with its word", "menu: Sort", "account"],
 	});
-	expect(sides(false, "compact")).toEqual({
+	expect(sides(false, 402)).toEqual({
 		left: [],
-		right: ["search", "menu", "account"],
+		right: ["search", "menu: Sort", "account"],
 	});
 });
