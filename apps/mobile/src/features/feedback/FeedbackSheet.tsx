@@ -217,6 +217,7 @@ export function FeedbackSheet({
 					/>
 				</>
 			}
+			note={problem}
 			onClose={close}
 			title={t("title")}
 			visible={visible}
@@ -346,11 +347,6 @@ export function FeedbackSheet({
 						</>
 					)}
 				</View>
-				{problem ? (
-					<Text accessibilityRole="alert" tone="danger">
-						{problem}
-					</Text>
-				) : null}
 			</ScrollView>
 		</Sheet>
 	);

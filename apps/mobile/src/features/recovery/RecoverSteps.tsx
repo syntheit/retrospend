@@ -11,7 +11,7 @@ import { useTranslations } from "use-intl";
 import { useTheme } from "@/theme";
 import { Text } from "@/ui/Text";
 import { TextField, type TextInputHandle } from "@/ui/TextField";
-import { PasswordStep, StepError } from "../settings/protection/EnableSteps";
+import { PasswordStep } from "../settings/protection/EnableSteps";
 
 /** Groups per row: nine in three rows of three, as the key is shown. */
 const COLUMNS = 3;
@@ -51,12 +51,10 @@ export function EnterKeyStep({
 	state,
 	dispatch,
 	locked,
-	error,
 }: {
 	state: RecoverState;
 	dispatch: (action: RecoverAction) => void;
 	locked: boolean;
-	error: string | null;
 }) {
 	const t = useTranslations("protection.recover");
 	const group = useTranslations("protection.recoveryKey");
@@ -78,10 +76,6 @@ export function EnterKeyStep({
 										inputs.current[index] = node;
 									}}
 									label={group("group", { number: index + 1 })}
-									onKeyPress={(key) => {
-										const back = focusAfterKey(index, key, state.groups[index] ?? "");
-										if (back !== null) inputs.current[back]?.focus();
-									}}
 									onChangeText={(text) => {
 										const was = state.groups[index] ?? "";
 										if (isPaste(was, text))
@@ -90,6 +84,14 @@ export function EnterKeyStep({
 										// A full group moves on to the next one.
 										const next = focusAfterTyping(index, text);
 										if (next !== null) inputs.current[next]?.focus();
+									}}
+									onKeyPress={(key) => {
+										const back = focusAfterKey(
+											index,
+											key,
+											state.groups[index] ?? "",
+										);
+										if (back !== null) inputs.current[back]?.focus();
 									}}
 									onSubmitEditing={() => inputs.current[index + 1]?.focus()}
 									placeholder={group("group", { number: index + 1 })}
@@ -102,7 +104,6 @@ export function EnterKeyStep({
 					</View>
 				))}
 			</View>
-			<StepError text={error} />
 		</View>
 	);
 }
@@ -112,12 +113,10 @@ export function NewPasswordStep({
 	state,
 	dispatch,
 	locked,
-	error,
 }: {
 	state: RecoverState;
 	dispatch: (action: RecoverAction) => void;
 	locked: boolean;
-	error: string | null;
 }) {
 	const t = useTranslations("protection.recover");
 	return (
@@ -125,7 +124,6 @@ export function NewPasswordStep({
 			body={t("newPasswordBody")}
 			confirm={state.confirm}
 			disabled={locked}
-			error={error}
 			next={state.password}
 			onConfirm={(value) => dispatch({ type: "text", field: "confirm", value })}
 			onNext={(value) => dispatch({ type: "text", field: "password", value })}

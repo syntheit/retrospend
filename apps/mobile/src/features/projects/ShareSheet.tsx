@@ -135,6 +135,7 @@ export function ShareSheet({
 	return (
 		<Sheet
 			detents={["large"]}
+			note={flow.failed ? t("linkError") : null}
 			onClose={onClose}
 			title={t("title")}
 			visible={visible}
@@ -233,9 +234,6 @@ export function ShareSheet({
 									);
 								})
 							: null}
-						{flow.failed ? (
-							<Note tone="attention">{t("linkError")}</Note>
-						) : null}
 						<Note>{t("linksHint")}</Note>
 					</View>
 				) : null}

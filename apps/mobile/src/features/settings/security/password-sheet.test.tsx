@@ -59,9 +59,23 @@ jest.mock("@/ui/Toast", () => ({ useToast: () => mockToast }));
 jest.mock("@/ui/Glyph", () => ({ Glyph: () => null }));
 jest.mock("@/ui/Sheet", () => {
 	const { View } = require("react-native");
+	const { BarNote } = require("@/ui/BarNote");
 	return {
-		Sheet: ({ children, visible }: { children: unknown; visible: boolean }) =>
-			visible ? <View>{children}</View> : null,
+		Sheet: ({
+			children,
+			note,
+			visible,
+		}: {
+			children: unknown;
+			note?: string | null;
+			visible: boolean;
+		}) =>
+			visible ? (
+				<View>
+					{children}
+					<BarNote text={note} />
+				</View>
+			) : null,
 	};
 });
 jest.mock("@/ui/TextField", () => {

@@ -37,11 +37,17 @@ jest.mock("@/ui/Sheet", () => ({
 		visible?: boolean;
 		children?: unknown;
 		footer?: unknown;
+		note?: string | null;
 	}) => {
+		const { BarNote } = require("@/ui/BarNote");
 		mockSheetProps(props);
 		return props.visible === false
 			? null
-			: ([props.children, props.footer] as never);
+			: ([
+					props.children,
+					<BarNote key="note" text={props.note} />,
+					props.footer,
+				] as never);
 	},
 }));
 const lastSheet = () =>

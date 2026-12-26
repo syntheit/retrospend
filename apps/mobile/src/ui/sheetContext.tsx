@@ -70,6 +70,8 @@ export interface PinnedAction {
 	disabled: boolean;
 	/** A request is in flight (Android shows the loading indicator in the button). */
 	busy?: boolean;
+	/** How the last press ended when it did not go through; drawn above the footer (BarNote). */
+	note?: string | null;
 	onPress: () => void;
 }
 
@@ -98,12 +100,12 @@ export function usePinnedAction(action: PinnedAction): boolean {
 	const pin = sheet?.pin ?? null;
 	const press = useRef(action.onPress);
 	press.current = action.onPress;
-	const { label, disabled, busy } = action;
+	const { label, disabled, busy, note } = action;
 	useEffect(() => {
 		if (!pin) return;
-		pin({ label, disabled, busy, onPress: () => press.current() });
+		pin({ label, disabled, busy, note, onPress: () => press.current() });
 		return () => pin(null);
-	}, [pin, label, disabled, busy]);
+	}, [pin, label, disabled, busy, note]);
 	return pin !== null;
 }
 

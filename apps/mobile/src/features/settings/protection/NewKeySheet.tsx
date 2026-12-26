@@ -21,7 +21,6 @@ import { Sheet, useSheetBodySize } from "@/ui/Sheet";
 import { Text } from "@/ui/Text";
 import { TextField } from "@/ui/TextField";
 import { useToast } from "@/ui/Toast";
-import { StepError } from "./EnableSteps";
 import { ConfirmKeyStep, SaveKeyStep } from "./KeySteps";
 import { useEnableLifecycle } from "./useEnableLifecycle";
 import { useKeyActions } from "./useKeyActions";
@@ -175,6 +174,7 @@ export function NewKeySheet(props: NewKeySheetProps) {
 			footer={footer}
 			footerApart={false}
 			locked={state.busy}
+			note={failure ?? actionError}
 			onClose={close}
 			systemBack={view.left === "back" ? leave : undefined}
 			title={t(view.title)}
@@ -198,12 +198,10 @@ export function NewKeySheet(props: NewKeySheetProps) {
 							secure
 							value={state.current}
 						/>
-						<StepError text={failure} />
 					</View>
 				) : null}
 				{state.step === "saveKey" ? (
 					<SaveKeyStep
-						error={actionError}
 						keyText={state.keyText}
 						onCopy={keyActions.copy}
 						onSave={keyActions.save}
@@ -219,7 +217,6 @@ export function NewKeySheet(props: NewKeySheetProps) {
 							typed={state.typed}
 							wrong={[groupMismatch(state, 0), groupMismatch(state, 1)]}
 						/>
-						<StepError text={failure} />
 					</View>
 				) : null}
 			</ScrollView>

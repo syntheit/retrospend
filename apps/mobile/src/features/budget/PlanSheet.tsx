@@ -164,6 +164,7 @@ export function PlanSheet({
 	return (
 		<Sheet
 			detents={[detent]}
+			note={envelope && failed ? tw("error") : null}
 			onClose={onClose}
 			title={envelope ? t("title", { name: envelope.name }) : t("listTitle")}
 			visible={visible}
@@ -196,7 +197,6 @@ export function PlanSheet({
 							label={t("planned")}
 							onDraftChange={setDraft}
 						/>
-						{failed ? <Note tone="attention">{tw("error")}</Note> : null}
 						{read.status === "error" ? (
 							<Note tone="attention">{t("error")}</Note>
 						) : null}

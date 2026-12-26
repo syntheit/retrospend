@@ -145,6 +145,7 @@ export function ReviewSheet({
 					onPress={save}
 				/>
 			}
+			note={flow.failed ? say(flow.failed, t("error")) : null}
 			onClose={onClose}
 			title={t("title", { name: first })}
 			visible={visible}
@@ -191,7 +192,6 @@ export function ReviewSheet({
 				) : (
 					note(t("checking"))
 				)}
-				{flow.failed ? note(say(flow.failed, t("error")), "attention") : null}
 			</ScrollView>
 		</Sheet>
 	);

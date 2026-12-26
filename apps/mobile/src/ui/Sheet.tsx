@@ -16,6 +16,7 @@ import {
 import { useTranslations } from "use-intl";
 import { TEST_IDS } from "@/lib/testIds";
 import { useTheme } from "@/theme";
+import { BarNote } from "./BarNote";
 import { Button } from "./Button";
 import { Glyph } from "./Glyph";
 import { Menu } from "./Menu";
@@ -71,6 +72,14 @@ interface SheetProps {
 	 * verb (Cancel, Save). Pass ui/Button elements.
 	 */
 	footer?: ReactNode;
+	/**
+	 * How the last press of the sheet's button ended when it did not go through
+	 * (no answer, failed, refused). Pinned above the footer, or at the sheet's
+	 * foot when its buttons are in the body, so it is in sight wherever the body
+	 * is scrolled. A form in the sheet hands its own up with its action
+	 * (usePinnedAction).
+	 */
+	note?: string | null;
 	/**
 	 * Puts the footer's two ends apart (Cancel at the start, the verb at the
 	 * end) instead of side by side. A confirm of a destructive verb uses it, so
@@ -220,6 +229,7 @@ export function Sheet({
 	detents: wanted,
 	dismiss,
 	footer,
+	note,
 	footerApart = false,
 	edit,
 	menu,
@@ -350,6 +360,7 @@ export function Sheet({
 			) : (
 				children
 			)}
+			<BarNote text={note ?? pinned?.note} />
 			{bottom ? (
 				<View
 					style={{

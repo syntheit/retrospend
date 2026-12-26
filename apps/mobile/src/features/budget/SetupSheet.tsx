@@ -3,15 +3,11 @@ import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { minorOf, readAmount } from "@/features/write/amount";
-import {
-	Note,
-	SaveNote,
-	SheetBody,
-	useAmountLocale,
-} from "@/features/write/parts";
+import { Note, SheetBody, useAmountLocale } from "@/features/write/parts";
 import { UNKEPT } from "@/features/write/sentWrite";
 import { useMoneyWrite } from "@/features/write/useMoneyWrite";
 import { useUndoToast } from "@/features/write/useUndoToast";
+import { useSaveText } from "@/features/write/useUnsure";
 import { noSession, useApi } from "@/features/write/WriteFrame";
 import { openingOf, useWriteIds } from "@/features/write/writeKeys";
 import { useTheme } from "@/theme";
@@ -180,6 +176,11 @@ export function SetupSheet({
 			!last ||
 			flow.canAsk ||
 			(flow.status === "ready" && !stopped));
+	const save = useSaveText({
+		unsure: flow.unsure,
+		failed: flow.commitFailed,
+		words: t("failed"),
+	});
 	const label = !last
 		? t("continue")
 		: choice === "TRACK"
@@ -193,6 +194,7 @@ export function SetupSheet({
 	return (
 		<Sheet
 			detents={["large"]}
+			note={save}
 			onClose={onClose}
 			title={t("title")}
 			visible={visible}
@@ -255,11 +257,6 @@ export function SetupSheet({
 								short={plan.short}
 							/>
 						) : null}
-						<SaveNote
-							failed={flow.commitFailed}
-							unsure={flow.unsure}
-							words={t("failed")}
-						/>
 					</>
 				)}
 				<View style={{ gap: space[2] }}>

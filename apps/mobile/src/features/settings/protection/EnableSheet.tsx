@@ -279,6 +279,8 @@ export function EnableSheet({
 			footer={footer}
 			footerApart={false}
 			locked={busy}
+			// A final refusal has nothing else to show: it is the body.
+			note={final ? null : error}
 			onClose={close}
 			systemBack={backOf(step, {
 				final,

@@ -32,13 +32,16 @@ jest.mock("@/data/deviceWrites", () => ({
 }));
 jest.mock("@/ui/Sheet", () => {
 	const { Pressable } = require("react-native");
+	const { BarNote } = require("@/ui/BarNote");
 	return {
 		Sheet: ({
 			visible,
 			children,
 			footer,
 			edit,
+			note,
 		}: {
+			note?: string | null;
 			visible?: boolean;
 			children?: unknown;
 			footer?: unknown;
@@ -55,6 +58,7 @@ jest.mock("@/ui/Sheet", () => {
 							/>
 						) : null,
 						children,
+						<BarNote key="note" text={note} />,
 						footer,
 					] as never),
 	};

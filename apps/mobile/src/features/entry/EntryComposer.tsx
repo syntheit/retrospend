@@ -2,7 +2,6 @@ import { useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
-import { useUnsureText } from "@/features/write/useUnsure";
 import type { ComposerPrefill } from "@/surfaces/prefill";
 import { EmptyState } from "@/ui/EmptyState";
 import { SkeletonRows } from "@/ui/Skeleton";
@@ -194,7 +193,7 @@ function Form({
 	const saved = useReread(form);
 	const [paused, setPaused] = useState(false);
 	const pv = useComposerPreview(form, saved.reread, paused);
-	const { add, busy, unsure } = useEntrySave({
+	const { add, busy, note } = useEntrySave({
 		form,
 		write: pv.write,
 		blocked: pv.blocked,
@@ -203,7 +202,6 @@ function Form({
 		setPaused,
 		onDone,
 	});
-	const unsureText = useUnsureText(unsure);
 	const lines = useMoneyLines(form);
 	const split = useSplitView(form, pv, form.saved);
 	// Every saved expense deletes from here; a split asks first and Undo brings
@@ -240,11 +238,6 @@ function Form({
 	const notices = (
 		<>
 			<SyncIssues />
-			{unsureText ? (
-				<Text accessibilityLiveRegion="polite" tone="attention" variant="small">
-					{unsureText}
-				</Text>
-			) : null}
 			{form.moved ? <MovedNote catalog={catalog} moved={form.moved} /> : null}
 			{prefill?.file ? <Text tone="fg2">{t("sharedFileNotice")}</Text> : null}
 		</>
@@ -313,5 +306,5 @@ function Form({
 			: mode === "income"
 				? incomeFrame
 				: transferFrame;
-	return <ComposerFrame {...frame} />;
+	return <ComposerFrame {...frame} note={note} />;
 }

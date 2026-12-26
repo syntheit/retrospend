@@ -8,11 +8,12 @@ import { useOfflineDryRun } from "@/features/recurring/useSettle";
 import { minorOf, readAmount, wireAmount } from "@/features/write/amount";
 import { figureLines } from "@/features/write/figures";
 import { KeypadForm } from "@/features/write/KeypadForm";
-import { Note, SaveNote, useAmountLocale } from "@/features/write/parts";
+import { Note, useAmountLocale } from "@/features/write/parts";
 import { useAmountLine } from "@/features/write/useAmountLine";
 import { useFigureLabel } from "@/features/write/useFigureLabel";
 import { useFoldingPad } from "@/features/write/useFoldingPad";
 import { useResetOnOpen } from "@/features/write/useResetOnOpen";
+import { useSaveText } from "@/features/write/useUnsure";
 import { useWriteForm } from "@/features/write/WriteForm";
 import { useRateFormat } from "@/lib/rateFormat";
 import { useTheme } from "@/theme";
@@ -216,6 +217,11 @@ export function UpdateBalanceSheet({
 				)
 			: null) ??
 		rateName(type);
+	const save = useSaveText({
+		unsure: flow.unsure,
+		failed: flow.commitFailed,
+		words: t("error"),
+	});
 	// The dated note under the chips: what the pick does and what it leaves.
 	// Only a pick has one; the type it already sits on needs no sentence.
 	const rateNote =
@@ -291,6 +297,7 @@ export function UpdateBalanceSheet({
 						onChange: setDraft,
 					}}
 					keypadOpen={pad.padOpen}
+					note={save}
 					onScrollDrag={() => {
 						if (pad.system) pad.setPadOpen(false);
 					}}
@@ -334,11 +341,6 @@ export function UpdateBalanceSheet({
 							{rows?.notLogged ? <Note>{t("notLoggedHint")}</Note> : null}
 						</>
 					)}
-					<SaveNote
-						failed={flow.commitFailed}
-						unsure={flow.unsure}
-						words={t("error")}
-					/>
 				</KeypadForm>
 			</View>
 		</Sheet>

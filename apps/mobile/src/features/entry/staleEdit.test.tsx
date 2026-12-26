@@ -213,6 +213,11 @@ async function save(tree: Tree) {
 	press(tree, "Save expense");
 	await settle();
 }
+/** What stands above the button, outside the form. */
+const said = (tree: Tree) => {
+	const note = tree.root.findAll((n) => n.props.testID === "sheet.note")[0];
+	return note ? words({ ...tree, root: note }) : null;
+};
 const UPDATED =
 	"This expense changed since you opened it, so its details were updated.";
 
@@ -353,9 +358,7 @@ it("offline when it has to be read again: nothing is written and what was typed 
 	other.state.offline = true;
 	await save(tree);
 	expect(onDone).not.toHaveBeenCalled();
-	expect(world.toast.show).toHaveBeenLastCalledWith({
-		message: "You're offline. Editing needs a connection.",
-	});
+	expect(said(tree)).toBe("You're offline. Editing needs a connection.");
 	other.state.offline = false;
 	// The phone notices, and asks again.
 	for (const reachable of [false, true]) {
@@ -588,7 +591,8 @@ describe("a save nobody can tell of", () => {
 		expect(words(tree)).toContain(UNSURE);
 		expect(toasts()).toEqual([]);
 		await pastReads();
-		expect(toasts()).toEqual([{ message: "Couldn't save. Try again." }]);
+		expect(toasts()).toEqual([]);
+		expect(said(tree)).toBe("Couldn't save. Try again.");
 		expect(onDone).not.toHaveBeenCalled();
 		expect(words(tree)).not.toContain(UNSURE);
 		expect(words(tree)).not.toContain("changed since");

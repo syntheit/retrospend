@@ -147,6 +147,7 @@ export function CoverForm({
 			idempotencyKey={input?.id ?? null}
 			input={input}
 			message={message}
+			note={wire.note}
 			onClose={onClose}
 			onDone={onDone}
 			preview={wire.preview}
@@ -195,7 +196,6 @@ export function CoverForm({
 					)}
 				</>
 			)}
-			{wire.note ? <Note tone="attention">{wire.note}</Note> : null}
 		</WriteForm>
 	);
 }

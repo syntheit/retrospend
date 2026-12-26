@@ -166,6 +166,7 @@ export function DeleteAccountSheet({
 				</>
 			}
 			footerApart
+			note={refusal}
 			onClose={onClose}
 			title={t("title")}
 			visible={visible}
@@ -201,11 +202,6 @@ export function DeleteAccountSheet({
 					value={password}
 				/>
 				{notReady ? <NotReadyNotice /> : null}
-				{refusal ? (
-					<Text accessibilityRole="alert" tone="danger">
-						{refusal}
-					</Text>
-				) : null}
 			</ScrollView>
 		</Sheet>
 	);

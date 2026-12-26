@@ -175,6 +175,7 @@ export function BulkSheet({
 				</>
 			}
 			footerApart={action?.kind === "delete"}
+			note={syncFirst ? t("syncFirst") : failed ? t("failed") : null}
 			onClose={onClose}
 			title={title}
 			visible={open}
@@ -187,21 +188,10 @@ export function BulkSheet({
 						})}
 					</Text>
 				)}
-				{syncFirst ? (
-					<Text accessibilityLiveRegion="polite" tone="attention">
-						{t("syncFirst")}
-					</Text>
-				) : (
-					<ChangesBlock idle="" state={preview} />
-				)}
+				{syncFirst ? null : <ChangesBlock idle="" state={preview} />}
 				{skipped > 0 ? (
 					<Text tone="fg2" variant="small">
 						{t("skipped", { count: skipped })}
-					</Text>
-				) : null}
-				{failed ? (
-					<Text accessibilityLiveRegion="polite" tone="attention">
-						{t("failed")}
 					</Text>
 				) : null}
 			</View>

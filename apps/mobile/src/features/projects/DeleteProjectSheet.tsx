@@ -111,6 +111,7 @@ export function DeleteProjectSheet({
 					/>
 				</>
 			}
+			note={failed ? say(failed, t("error")) : null}
 			onClose={onClose}
 			title={t("title", { name: projectName })}
 			visible={visible}
@@ -128,11 +129,6 @@ export function DeleteProjectSheet({
 					) : (
 						<Text tone="fg2">{t("checking")}</Text>
 					)}
-					{failed ? (
-						<Text accessibilityRole="alert" tone="attention">
-							{say(failed, t("error"))}
-						</Text>
-					) : null}
 				</ScrollView>
 			</View>
 		</Sheet>

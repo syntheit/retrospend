@@ -112,7 +112,13 @@ export function RulesSheet({
 				: t("title");
 
 	return (
-		<Sheet detents={[detent]} onClose={onClose} title={title} visible={visible}>
+		<Sheet
+			detents={[detent]}
+			note={mode.kind === "rule" && failed ? t("error") : null}
+			onClose={onClose}
+			title={title}
+			visible={visible}
+		>
 			<SheetBody>
 				{mode.kind === "add" ? (
 					<>
@@ -152,7 +158,6 @@ export function RulesSheet({
 					<>
 						{back}
 						<Note>{sentence(current)}</Note>
-						{failed ? <Note tone="attention">{t("error")}</Note> : null}
 						<Button
 							label={current.active ? t("pause") : t("resume")}
 							onPress={() =>

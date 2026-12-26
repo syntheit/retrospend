@@ -42,6 +42,7 @@ jest.mock("@/ui/Sheet", () => require("./harness").sheetMock);
 jest.mock("@/ui/Segmented", () => require("./harness").segmentedMock);
 jest.mock("@/lib/intl", () => ({ useFormatLocale: () => "en-US" }));
 interface FrameProps {
+	note?: string | null;
 	header: unknown;
 	panels: unknown;
 	add: { label: string; off: boolean; onPress: () => void };
@@ -50,6 +51,7 @@ interface FrameProps {
 const mockFrame: { props: FrameProps } = { props: {} as FrameProps };
 jest.mock("@/features/entry/ComposerFrame", () => {
 	const { Pressable } = require("react-native");
+	const { BarNote } = require("@/ui/BarNote");
 	return {
 		ComposerFrame: (props: FrameProps) => {
 			mockFrame.props = props;
@@ -57,6 +59,7 @@ jest.mock("@/features/entry/ComposerFrame", () => {
 				<>
 					{props.header as never}
 					{props.panels as never}
+					<BarNote text={props.note} />
 					<Pressable
 						accessibilityLabel={props.add.label}
 						accessibilityState={{ disabled: props.add.off }}

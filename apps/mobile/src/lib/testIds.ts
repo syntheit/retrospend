@@ -30,6 +30,8 @@ export const TEST_IDS = {
 		done: "sheet.done",
 		edit: "sheet.edit",
 		back: "sheet.back",
+		/** What the last press of the bar's button came to, above the bar. */
+		note: "sheet.note",
 		/** The pinned primary action a form hands up (Save). */
 		primary: "sheet.primary",
 	},

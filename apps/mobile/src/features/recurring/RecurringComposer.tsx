@@ -1,6 +1,5 @@
 import type { Money } from "@retrospend/domain/money-minor";
 import { anchorOf } from "@retrospend/domain/recurring-post/template";
-import type { Unsure } from "@retrospend/domain/save-outcome";
 import { dayKey } from "@retrospend/domain/time-zone";
 import { useState } from "react";
 import { View } from "react-native";
@@ -31,7 +30,7 @@ import {
 import { useSaveText } from "@/features/write/useUnsure";
 import { noSession, useApi } from "@/features/write/WriteFrame";
 import { openingOf, useWriteIds } from "@/features/write/writeKeys";
-import { type Failed, saidOf, useFailureText } from "@/lib/failure";
+import { saidOf, useFailureText } from "@/lib/failure";
 import { useFormatMoney } from "@/lib/money";
 import { useTheme } from "@/theme";
 import { CurrencyPicker } from "@/ui/CurrencyPicker";
@@ -343,6 +342,11 @@ export function RecurringComposer({
 		onPress: pad.requestKeypad,
 	};
 	const amountError = tried && minor === null;
+	const save = useSaveText({
+		unsure: flow.unsure,
+		failed: flow.commitFailed,
+		words: t("add.error"),
+	});
 
 	return (
 		<ComposerFrame
@@ -374,20 +378,14 @@ export function RecurringComposer({
 			header={<SheetHead onCancel={onClose} title={t("add.title")} />}
 			keypad={{ text, currency, kind: "money", onChange: setText }}
 			keypadOpen={pad.padOpen}
+			note={save}
 			onPageChange={(next) => pad.goTo(next)}
 			onScrollDrag={() => {
 				if (pad.system) pad.setPadOpen(false);
 			}}
 			page={pad.page}
 			panels={panels}
-			preview={
-				<LinePreview
-					failed={flow.commitFailed}
-					preview={flow.preview}
-					status={flow.status}
-					unsure={flow.unsure}
-				/>
-			}
+			preview={<LinePreview preview={flow.preview} status={flow.status} />}
 			summary={parts}
 			surface
 			tabs={tabs}
@@ -416,32 +414,19 @@ function keyOf(f: Frequency): FrequencyKey {
 	return FREQUENCIES.find((x) => x.value === f)?.key ?? "monthly";
 }
 
-/** The one-line preview: what the dry run says, or that it could not be saved. */
+/** The one-line preview: what the dry run says. */
 function LinePreview({
 	status,
 	preview,
-	failed,
-	unsure,
 }: {
 	status: PreviewStatus;
 	preview: FigureDiff | null;
-	failed: Failed;
-	unsure: Unsure;
 }) {
 	const say = useFailureText();
 	const tcc = useTranslations("mobile.composer.changes");
-	const tr = useTranslations("mobile.recurring");
 	const tp = useTranslations("mobile.budget.preview");
 	const money = useMoneyText();
 	const label = useFigureLabel();
-	const save = useSaveText({ unsure, failed, words: tr("add.error") });
-	if (save) {
-		return (
-			<Text numberOfLines={unsure ? 2 : 1} tone="attention" variant="small">
-				{save}
-			</Text>
-		);
-	}
 	// Nothing to show while it is asked, before it can be, or when no figure moves.
 	if (status === "idle" || status === "loading") return null;
 	let words: string;

@@ -1,16 +1,14 @@
 import { useState } from "react";
-import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
 import { minorOf, readAmount } from "@/features/write/amount";
-import { Note, SaveNote, useAmountLocale } from "@/features/write/parts";
+import { Note, useAmountLocale } from "@/features/write/parts";
 import { useSentWrite } from "@/features/write/useSentWrite";
+import { WriteFrame } from "@/features/write/WriteFrame";
 import { openingOf, useWriteIds } from "@/features/write/writeKeys";
 import { type Failed, failureOf, useFailureText } from "@/lib/failure";
-import { useTheme } from "@/theme";
 import { AmountField } from "@/ui/AmountField";
-import { Button } from "@/ui/Button";
 import { Segmented } from "@/ui/Segmented";
 import { useToast } from "@/ui/Toast";
 import { TextField } from "./fields";
@@ -40,7 +38,6 @@ export function RuleAddForm({
 	const toast = useToast();
 	const say = useFailureText();
 	const locale = useAmountLocale();
-	const { space } = useTheme();
 	const currency = data.book.currency;
 	const [name, setName] = useState("");
 	const [kind, setKind] = useState<RuleKind>("PERCENT");
@@ -110,7 +107,15 @@ export function RuleAddForm({
 	}
 
 	return (
-		<View style={{ gap: space[4] }}>
+		<WriteFrame
+			busy={isBusy}
+			changes={<Note>{t("note")}</Note>}
+			failed={failed}
+			onSubmit={() => void save()}
+			ready={body !== null || rule.canAsk}
+			submitLabel={t("add")}
+			unsure={rule.unsure}
+		>
 			<TextField
 				label={t("name")}
 				maxLength={64}
@@ -152,14 +157,6 @@ export function RuleAddForm({
 				placeholder={tp("envelope")}
 				value={envelopeId}
 			/>
-			<Note>{t("note")}</Note>
-			<SaveNote failed={failed} unsure={rule.unsure} words={tw("error")} />
-			<Button
-				busy={isBusy}
-				disabled={(!body && !rule.canAsk) || isBusy}
-				label={isBusy ? tc("saving") : t("add")}
-				onPress={() => void save()}
-			/>
-		</View>
+		</WriteFrame>
 	);
 }

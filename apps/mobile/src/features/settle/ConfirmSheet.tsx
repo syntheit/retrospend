@@ -121,6 +121,7 @@ export function ConfirmSheet({
 					onPress={confirm}
 				/>
 			}
+			note={confirmFailed ? say(confirmFailed, t("confirmError")) : null}
 			onClose={onClose}
 			title={t("confirmTitle", { name: first })}
 			visible={visible}
@@ -139,11 +140,6 @@ export function ConfirmSheet({
 							{failed ? say(failed, t("previewError")) : t("checking")}
 						</Text>
 					)}
-					{confirmFailed ? (
-						<Text tone="attention">
-							{say(confirmFailed, t("confirmError"))}
-						</Text>
-					) : null}
 				</ScrollView>
 			</View>
 		</Sheet>

@@ -66,7 +66,6 @@ export function EnableBody({
 				<PasswordStep
 					confirm={next.again}
 					disabled={busy}
-					error={error}
 					next={next.value}
 					onConfirm={next.setAgain}
 					onNext={next.set}
@@ -79,7 +78,6 @@ export function EnableBody({
 		case "saveKey":
 			return keyText ? (
 				<SaveKeyStep
-					error={error}
 					keyText={keyText}
 					onCopy={keyActions.copy}
 					onSave={keyActions.save}
@@ -99,7 +97,6 @@ export function EnableBody({
 				<ConfirmYouStep
 					code={code}
 					disabled={busy}
-					error={error}
 					notReady={notReady}
 					onCode={setCode}
 					onPassword={setPassword}

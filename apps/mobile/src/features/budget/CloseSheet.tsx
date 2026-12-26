@@ -110,6 +110,7 @@ export function CloseSheet({
 	return (
 		<Sheet
 			detents={[unclosed ? "medium" : detent]}
+			note={failed && !carry ? tw("error") : null}
 			onClose={onClose}
 			title={
 				sum
@@ -221,7 +222,6 @@ export function CloseSheet({
 										))}
 									</View>
 								) : null}
-								{failed ? <Note tone="attention">{tw("error")}</Note> : null}
 								<Button label={t("done")} onPress={() => void done()} />
 							</>
 						) : null}

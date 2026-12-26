@@ -1,4 +1,5 @@
 import { Pressable } from "react-native";
+import { BarNote } from "@/ui/BarNote";
 
 // Stand-ins for the native widgets that have no JS to press in a test (not a
 // test itself). A file opts in per module:
@@ -8,17 +9,26 @@ import { Pressable } from "react-native";
 
 type Props = Record<string, unknown>;
 
-/** The sheet shows its body and footer while it is visible. */
+/** The sheet shows its body, its note and its footer while it is visible. */
 export const sheetMock = {
 	Sheet: ({
 		visible,
 		children,
 		footer,
+		note,
 	}: {
 		visible?: boolean;
 		children?: unknown;
 		footer?: unknown;
-	}) => (visible === false ? null : ([children, footer] as never)),
+		note?: string | null;
+	}) =>
+		visible === false ? null : (
+			<>
+				{children as never}
+				<BarNote text={note} />
+				{footer as never}
+			</>
+		),
 	useSheetBodySize: () => ({}),
 };
 

@@ -3,7 +3,7 @@ import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { deviceFlagOn } from "@/data/deviceWrites";
 import { PreviewChanges } from "@/features/read/PreviewChanges";
-import { Note } from "@/features/write/parts";
+import { WriteKept } from "@/features/write/useMoneyWrite";
 import { WriteSheet } from "@/features/write/WriteForm";
 import { useDayText } from "./ConfirmSheet";
 import { templateHasWrites } from "./deviceTemplate";
@@ -53,9 +53,7 @@ export function DeleteRecurringSheet({
 	return (
 		<WriteSheet
 			changes={({ preview, status }) =>
-				syncFirst ? (
-					<Note tone="attention">{t("syncFirst")}</Note>
-				) : (
+				syncFirst ? null : (
 					<PreviewChanges
 						lead={[
 							{
@@ -89,6 +87,7 @@ export function DeleteRecurringSheet({
 			family="recurringDelete"
 			input={syncFirst ? null : { id: item.id }}
 			message={() => t("toast", { title: item.title })}
+			note={syncFirst ? t("syncFirst") : null}
 			onClose={onClose}
 			onDone={onDone}
 			preview={(api, body) => api.recurring.previewDelete(body)}
@@ -98,7 +97,7 @@ export function DeleteRecurringSheet({
 				// Checked again at the write: an entry may have been queued since the sheet opened.
 				if (guarded && (await templateHasWrites(outbox, body.id))) {
 					setSyncFirst(true);
-					throw new Error("Sync first");
+					throw new WriteKept();
 				}
 				return api.recurring.delete(body, { context: { idempotencyKey: key } });
 			}}

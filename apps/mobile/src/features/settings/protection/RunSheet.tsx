@@ -11,7 +11,6 @@ import { Text } from "@/ui/Text";
 import { TextField } from "@/ui/TextField";
 import { useToast } from "@/ui/Toast";
 import { ElsewhereWords } from "./ElsewhereSheet";
-import { StepError } from "./EnableSteps";
 import { RunSteps } from "./RunSteps";
 import { protectionRun, type Reason, type Run, targetOf } from "./run";
 import { StoppingExpenses } from "./StoppingExpenses";
@@ -207,9 +206,6 @@ export function RunSheet({
 				</Text>
 			);
 		if (needsExport) return <WithoutChanges preview={preview} />;
-		// Said until the person types the next one.
-		const refused =
-			current.refused && pw.password === "" ? t("reason.password") : null;
 		return (
 			<View style={{ gap: space[4] }}>
 				{current.direction === "send" ? (
@@ -242,7 +238,6 @@ export function RunSheet({
 					secure
 					value={pw.password}
 				/>
-				<StepError text={pw.error ?? refused} />
 			</View>
 		);
 	}
@@ -386,6 +381,11 @@ export function RunSheet({
 		return done;
 	}
 
+	// Said until the person types the next one.
+	const refused =
+		run.phase === "confirm" && run.refused && pw.password === ""
+			? t("reason.password")
+			: null;
 	const back = () => setOpen(null);
 	if (open?.of === run)
 		return (
@@ -400,6 +400,7 @@ export function RunSheet({
 			detents={["large"]}
 			footer={footer(run)}
 			locked={run.phase === "running" || pw.busy}
+			note={pw.error ?? refused}
 			onClose={protectionRun.close}
 			title={title(run)}
 			visible

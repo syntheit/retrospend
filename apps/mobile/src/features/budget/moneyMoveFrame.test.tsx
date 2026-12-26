@@ -22,6 +22,7 @@ jest.mock(
 	() => require("../../../test/native").segmentedMock,
 );
 interface FrameProps {
+	note?: string | null;
 	header: unknown;
 	panels: unknown;
 	add: { label: string; off: boolean; onPress: () => void };
@@ -32,6 +33,7 @@ interface FrameProps {
 const mockFrame = { props: {} as FrameProps };
 jest.mock("@/features/entry/ComposerFrame", () => {
 	const { Pressable } = require("react-native");
+	const { BarNote } = require("@/ui/BarNote");
 	return {
 		SYSTEM_PAD_SCALE: 1.5,
 		ComposerFrame: (props: FrameProps) => {
@@ -40,6 +42,7 @@ jest.mock("@/features/entry/ComposerFrame", () => {
 				<>
 					{props.header}
 					{props.panels}
+					<BarNote text={props.note} />
 					<Pressable
 						accessibilityLabel={props.add.label}
 						accessibilityState={{ disabled: props.add.off }}

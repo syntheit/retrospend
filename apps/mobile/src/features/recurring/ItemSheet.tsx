@@ -166,6 +166,7 @@ export function ItemSheet({
 	return (
 		<Sheet
 			detents={["medium"]}
+			note={failed ? t("error") : null}
 			onClose={close}
 			title={item.title}
 			visible={visible}
@@ -178,7 +179,6 @@ export function ItemSheet({
 						onChange={(autoPay) => change({ autoPay })}
 						value={item.autoPay}
 					/>
-					{failed ? <Note tone="attention">{t("error")}</Note> : null}
 					<Button
 						disabled={busy}
 						label={item.paused ? t("resume") : t("pause")}

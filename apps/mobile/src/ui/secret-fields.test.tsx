@@ -21,7 +21,6 @@ const nothing = () => undefined;
 const keyFields = (
 	<EnterKeyStep
 		dispatch={nothing}
-		error={null}
 		locked={false}
 		state={{ groups: Array.from({ length: 9 }, () => "") } as never}
 	/>
@@ -38,7 +37,6 @@ const youFields = (
 	<ConfirmYouStep
 		code=""
 		disabled={false}
-		error={null}
 		notReady={false}
 		onCode={nothing}
 		onPassword={nothing}
