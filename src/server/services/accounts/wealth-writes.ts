@@ -9,5 +9,5 @@
  */
 export const WEALTH_WRITES = true;
 
-/** Whether an account edit may leave out the name and the balance (contract 1.24.0). Told to apps as features.accountEdits. */
+/** Whether an account edit may leave out the name and the balance (contract 1.25.0). Told to apps as features.accountEdits. */
 export const ACCOUNT_EDITS = true;

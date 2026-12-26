@@ -53,7 +53,7 @@ export function serverWealthWrites(info: {
 
 /**
  * Whether an account edit may leave out the name and the balance
- * (features.accountEdits, contract 1.24.0). A server before that refuses such a
+ * (features.accountEdits, contract 1.25.0). A server before that refuses such a
  * body, so absent counts as off: the phone sends both, as before.
  */
 export function serverAccountEdits(info: {
