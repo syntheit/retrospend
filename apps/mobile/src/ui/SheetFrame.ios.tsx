@@ -1,6 +1,7 @@
 import { BottomSheet, Group, Host, RNHostView } from "@expo/ui/swift-ui";
 import {
 	frame,
+	ignoreSafeArea,
 	interactiveDismissDisabled,
 	padding,
 	presentationBackground,
@@ -10,6 +11,7 @@ import {
 import { Platform, StyleSheet, View } from "react-native";
 import { useTheme } from "@/theme";
 import type { SheetFrameProps } from "./types";
+import { useKeyboardShown } from "./useKeyboardShown";
 import { useRePresent } from "./useRePresent";
 
 /**
@@ -22,6 +24,10 @@ import { useRePresent } from "./useRePresent";
  * is given the room above it.
  * The iPad sheet floats at one height: its medium is half of a sheet sized
  * from the content, too short for a form, so an iPad sheet is always large.
+ * After a keyboard in portrait and a turn to landscape, SwiftUI goes on
+ * keeping its room free in every sheet opened from then on, with no keyboard
+ * up: the footer sits mid-card over an empty half. So on iPad the keyboard's
+ * room is ignored while there is none.
  */
 export function SheetFrame({
 	visible,
@@ -38,6 +44,7 @@ export function SheetFrame({
 		detents?.length && pad ? ["large"] : detents;
 	const fills = Boolean(shown?.length);
 	const [again, represent] = useRePresent();
+	const keyboard = useKeyboardShown();
 	return (
 		<Host pointerEvents="none" style={{ position: "absolute" }}>
 			<BottomSheet
@@ -66,6 +73,17 @@ export function SheetFrame({
 							trailing: space[4],
 							bottom: 0,
 						}),
+						// The keyboard covers from the bottom only, so "top" ignores
+						// nothing. The modifier stays in place either way: taking it off
+						// would rebuild the content and close the keyboard.
+						...(pad
+							? [
+									ignoreSafeArea({
+										regions: "keyboard",
+										edges: keyboard ? "top" : "bottom",
+									}),
+								]
+							: []),
 						presentationDragIndicator("visible"),
 						...(locked ? [interactiveDismissDisabled()] : []),
 						...(shown?.length ? [presentationDetents(shown)] : []),

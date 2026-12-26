@@ -1,4 +1,4 @@
-import { BackHandler, Platform, Text } from "react-native";
+import { BackHandler, Keyboard, Platform, Text } from "react-native";
 import { sheetsOpen } from "./openSheets";
 import { Sheet } from "./Sheet";
 
@@ -44,7 +44,7 @@ jest.mock("@expo/ui/swift-ui/modifiers", () => ({
 	presentationDetents: () => ({ id: "detents" }),
 	presentationDragIndicator: () => ({ id: "indicator" }),
 	interactiveDismissDisabled: () => ({ id: "interactiveDismissDisabled" }),
-	ignoreSafeArea: () => ({ id: "ignoreSafeArea" }),
+	ignoreSafeArea: (params: object) => ({ id: "ignoreSafeArea", ...params }),
 }));
 jest.mock("@expo/ui/swift-ui", () => ({
 	Host: ({ children }: { children: unknown }) => children,
@@ -239,6 +239,49 @@ it("counts a sheet while it is up, and only then", async () => {
 	await act(async () => tree.update(at(true)));
 	await act(async () => tree.unmount());
 	expect(sheetsOpen()).toBe(before);
+});
+
+// SwiftUI can go on keeping the room of a keyboard that is gone (an iPad
+// turned after one in portrait), which left the footer mid-card.
+it("ignores the keyboard's room on iPad while no keyboard is up", async () => {
+	Platform.OS = "ios";
+	const heard: Record<string, () => void> = {};
+	const listen = jest.spyOn(Keyboard, "addListener").mockImplementation(((
+		name: string,
+		run: () => void,
+	) => {
+		heard[name] = run;
+		return { remove: () => undefined };
+	}) as never);
+	const ignored = () =>
+		(mockFrame.modifiers as { id: string }[]).filter(
+			(m) => m.id === "ignoreSafeArea",
+		);
+	const open = () =>
+		act(async () => {
+			create(
+				<Sheet detents={["large"]} onClose={() => undefined} visible>
+					<Text>body</Text>
+				</Sheet>,
+			);
+		});
+	const pad = jest
+		.spyOn(Platform as unknown as { isPad: boolean }, "isPad", "get")
+		.mockReturnValue(true);
+	const keyboardRoom = { id: "ignoreSafeArea", regions: "keyboard" };
+	await open();
+	expect(ignored()).toEqual([{ ...keyboardRoom, edges: "bottom" }]);
+	// While it is up the system makes the room, and the modifier stays in place.
+	await act(async () => heard.keyboardWillShow?.());
+	expect(ignored()).toEqual([{ ...keyboardRoom, edges: "top" }]);
+	await act(async () => heard.keyboardWillHide?.());
+	expect(ignored()).toEqual([{ ...keyboardRoom, edges: "bottom" }]);
+
+	pad.mockReturnValue(false);
+	await open();
+	expect(ignored()).toEqual([]);
+	pad.mockRestore();
+	listen.mockRestore();
 });
 
 it("passes on the system's word that the sheet has left", async () => {
