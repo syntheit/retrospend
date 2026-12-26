@@ -303,6 +303,29 @@ export function historicBalance(
 	return account.balance * factor;
 }
 
+/**
+ * The balances an account's history holds: at the start of each of the last six
+ * months, and today. A past one was recorded on its own day, as one typed then
+ * is. Today's keeps the time it is written: what a test does later comes after.
+ */
+export function balanceHistory(
+	account: SeedAccount,
+	index: number,
+	anchor: Anchor,
+) {
+	return [0, 1, 2, 3, 4, 5, 6].map((monthsBack) => {
+		if (monthsBack === 0)
+			return {
+				monthsBack,
+				date: new Date(Date.UTC(anchor.year, anchor.month, anchor.day)),
+				balance: account.balance,
+			};
+		const date = new Date(Date.UTC(anchor.year, anchor.month - monthsBack, 1));
+		const balance = historicBalance(account, monthsBack, index);
+		return { monthsBack, date, balance, recordedAt: date };
+	});
+}
+
 export interface SeedRecurring {
 	key: string;
 	name: string;
