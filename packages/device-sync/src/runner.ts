@@ -30,6 +30,7 @@ import {
 import { type Payload, rowIdOf } from "./records";
 import type { Rows } from "./rows";
 import type { Action, Clash, FullRow, Host, Outcome, RowChange } from "./types";
+import { standInsFor, unreadCategoryOf } from "./unread";
 
 export const refuse = (code: string, status: number): Outcome => ({
 	ok: false,
@@ -100,6 +101,7 @@ export function createRunner(
 		idOf(table: string, rowId: string): string;
 		timesOf(recordId: string): Times | undefined;
 		isUnknown(recordId: string): boolean;
+		isOpenLoss(recordId: string): boolean;
 	},
 ) {
 	const p = host.crypto;
@@ -135,10 +137,21 @@ export function createRunner(
 		}
 	}
 
+	const recordOf = (table: string, key: FullRow["row"]) =>
+		records.idOf(table, rowIdOf(table as RecordModel, key as WireRow));
 	const isUnknown = (table: string, key: FullRow["row"]) =>
-		records.isUnknown(
-			records.idOf(table, rowIdOf(table as RecordModel, key as WireRow)),
-		);
+		records.isUnknown(recordOf(table, key));
+
+	/** Nobody here can read this row. One that was given up is gone, whoever may still put it back. */
+	const isLost = async (table: string, id: string) =>
+		records.isOpenLoss(recordOf(table, { id })) &&
+		!(await areThere(rows.db(), [{ table, key: { id } }]));
+
+	/** Rows for the time of one run, in place of ones nobody here can read. */
+	const standIn = (input: unknown, undoes: Entry["undoes"]) => {
+		const undone = undoes && log.entries.get(undoes.key)?.names;
+		return standInsFor(rows.db(), input, undone, userId(), isLost);
+	};
 
 	const nameOf = (c: RowChange) => `${c.table}:${c.id}`;
 	const printOf = (row: FullRow["row"] | null) =>
@@ -309,6 +322,8 @@ export function createRunner(
 		const db = rows.db();
 		const tx = rows.begin();
 		const isOwn = isKeep(action.route) || isUndoKeep(action.route);
+		const standIns = isOwn ? [] : await standIn(input, undoes);
+		db.load(standIns);
 		const kept = keepInputOf(action.route, input);
 		const { outcome: done, clashes } = isOwn
 			? await keepRows(db, kept, action.at, {
@@ -324,6 +339,7 @@ export function createRunner(
 					outcome: await handle({ ...action, input }, zone, action.key),
 					clashes: fit.clashes,
 				};
+		db.unload(standIns);
 		const changes = done.ok ? db.changesSince(tx) : [];
 		const outcome: Outcome =
 			done.ok && isKeep(action.route)
@@ -397,6 +413,10 @@ export function createRunner(
 		targetOf,
 		withNewestToken,
 		undoneBy,
+		isLost,
+		standIn,
+		unreadCategoryOf: (model: "expense" | "sharedTransaction", id: string) =>
+			unreadCategoryOf(rows.db(), model, id, isLost),
 		run,
 	};
 }

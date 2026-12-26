@@ -15,6 +15,7 @@ import { TOO_LARGE } from "./prepare";
 import { BrokenRun, refuse } from "./runner";
 import { createSync } from "./sync";
 import type { Action, Host, Issue, Outcome, ProtectedStore } from "./types";
+import { namesTakenBy, sayingUnread } from "./unread";
 
 const NOT_READY = refuse("not_ready", 503);
 const DONE: Outcome = { ok: true, value: null };
@@ -55,16 +56,33 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		return null;
 	}
 
+	const unreadCategoryOf: ProtectedStore["unreadCategoryOf"] = async (
+		model,
+		id,
+	) => {
+		const outcome = await answer(async () => {
+			const closed = await open(true);
+			if (closed) return closed;
+			return { ok: true, value: await runner.unreadCategoryOf(model, id) };
+		});
+		return outcome.ok ? (outcome.value as string | null) : null;
+	};
+
 	const read: ProtectedStore["read"] = (call) =>
 		answer(async () => {
 			const closed = await open(true);
 			if (closed) return closed;
 			const tx = rows.begin();
 			try {
-				if (core.isPartial()) rows.loosen();
-				const at = new Date(host.now()).toISOString();
 				const undoes = runner.undoneBy(call.input);
 				const input = runner.withNewestToken(call.input, undoes, core.onView());
+				if (core.isPartial()) {
+					// As the write has them that a preview is of.
+					const standIns = await runner.standIn(input, undoes);
+					rows.loosen();
+					rows.db().load(standIns);
+				}
+				const at = new Date(host.now()).toISOString();
 				const seed = toBase64Url(core.p.randomBytes(32));
 				return await runner.handle(
 					{ route: call.route, input, at, seed },
@@ -97,10 +115,12 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			if (again) await log.setAside(again);
 			const saw = made.saw ?? runner.prints(made.undoes, changes);
 			const put = made.made ?? runner.madeBy(changes);
+			const names = made.names ?? namesTakenBy(changes);
 			kept = await log.add({
 				...made,
 				...(saw ? { saw } : {}),
 				...(put ? { made: put } : {}),
+				...(names ? { names } : {}),
 				outcome,
 			});
 			if (!kept) {
@@ -150,8 +170,12 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 				const base =
 					edit && (await fieldsNow(edit, rows.db(), action.input, zone));
 				const undoes = runner.undoneBy(action.input);
+				// Stored with it: the row may be readable by the time this is sent.
+				const input = base
+					? await sayingUnread(edit, action.input, base, runner.isLost)
+					: action.input;
 				return {
-					action,
+					action: { ...action, input },
 					zone,
 					...(base ? { base } : {}),
 					...(undoes ? { undoes } : {}),
@@ -339,6 +363,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 
 	return {
 		read,
+		unreadCategoryOf,
 		write,
 		sync,
 		report: async (action, error) => {

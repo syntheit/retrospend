@@ -189,6 +189,14 @@ export interface Accepted {
 export interface ProtectedStore {
 	/** Over confirmed rows plus pending actions. */
 	read(call: { route: readonly string[]; input: unknown }): Promise<Outcome>;
+	/**
+	 * The id of the category an entry names, when nobody here can read it: `read`
+	 * answers that entry without one. A write that says none leaves it as it is.
+	 */
+	unreadCategoryOf(
+		model: "expense" | "sharedTransaction",
+		id: string,
+	): Promise<string | null>;
 	/** Durable before it answers; the same key gives the same outcome. */
 	write(action: Action): Promise<Outcome>;
 	/** Always one that starts after the call: a sync already on its way may have read before a write it should show. */

@@ -45,6 +45,8 @@ export function sharedWorld() {
 		notes,
 		/** The person's links, as the phone's sealed records hold them. */
 		linked: new Map<string, string | null>(),
+		/** Categories nobody can read. */
+		unread: new Set<string>(),
 		/** Every body of a write that arrived to be run. */
 		bodies: [] as Row[],
 		/** Stored answers that can still be asked for before the network fails. */
@@ -154,6 +156,10 @@ export function sharedWorld() {
 		const store: PersonalStore = {
 			notes: memoryNotes(notes),
 			isPartial: async () => false,
+			unreadCategoryOf: async (_model, id) => {
+				const linked = world.linked.get(id);
+				return linked && world.unread.has(linked) ? linked : null;
+			},
 			report: async (action, error) => {
 				world.reported.push({ action, error });
 			},
@@ -182,7 +188,9 @@ export function sharedWorld() {
 					const name = Object.hasOwn(waiting, id)
 						? waiting[id]
 						: world.linked.get(id);
-					return name ? [[id, { id: name, name }]] : [];
+					return name && !world.unread.has(name)
+						? [[id, { id: name, name }]]
+						: [];
 				});
 				return {
 					ok: true,

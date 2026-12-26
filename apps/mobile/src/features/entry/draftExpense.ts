@@ -93,7 +93,7 @@ export interface ExpenseEdit {
 	split: SavedSplit | null;
 	/** The project it is in; an edit never moves it out. */
 	projectId: string | null;
-	/** The saved category, which may not be in your catalog. */
+	/** The saved category, which may not be in your catalog. No name: this phone cannot read it. */
 	category: { id: string; name: string } | null;
 	/** The `updatedAt` the saved expense was read at: what a queued edit is based on. */
 	updatedAt?: string;
@@ -144,6 +144,8 @@ export function expenseFromEntry(
 		rate?: string | null;
 		date: string;
 		categoryId: string | null;
+		/** This phone cannot read it (device-server, withUnreadCategory). */
+		unreadCategory?: boolean;
 		location: string | null;
 		description: string | null;
 		amortizeOver: number | null;
@@ -182,7 +184,10 @@ export function expenseFromEntry(
 			home: entry.home ?? null,
 			split: null,
 			projectId: null,
-			category: null,
+			category:
+				entry.unreadCategory && entry.categoryId
+					? { id: entry.categoryId, name: "" }
+					: null,
 			...(entry.updatedAt ? { updatedAt: entry.updatedAt } : {}),
 		},
 	};

@@ -82,6 +82,8 @@ export interface LinkParts {
 	/** Lists a link for the person, who can store it or let it go. */
 	report(key: string, link: SetLinks, error: Refusal): Promise<void>;
 	readLinks: ReadLinks;
+	/** The category a shared expense is filed under, when nobody here can read it. */
+	unreadCategoryOf(id: string): Promise<string | null>;
 	now(): number;
 }
 
@@ -287,10 +289,18 @@ export function createLinkNotes(parts: LinkParts) {
 	const ownLinks = linksOver(parts, store);
 
 	/** The category an expense has now, once it is known what every earlier write of it did. */
-	async function categoryBefore(id: string): Promise<string | null> {
+	async function categoryBefore(
+		id: string,
+	): Promise<{ category: string | null; isUnread: boolean }> {
 		await ask(id);
 		const { categories } = await ownLinks({ expenseIds: [id] });
-		return categories[id]?.id ?? null;
+		const shown = categories[id]?.id ?? null;
+		// One that was picked and waits for its row counts, not what the row says.
+		const isPicked = (await store.all()).some(
+			([, { state, link }]) => state === "taken" && rowOf(link) === id,
+		);
+		const unread = shown || isPicked ? null : await parts.unreadCategoryOf(id);
+		return { category: shown ?? unread, isUnread: unread !== null };
 	}
 
 	/** A shared write that gives a row a link, or its undo; null for any other route. */
@@ -306,8 +316,14 @@ export function createLinkNotes(parts: LinkParts) {
 		const { sent, link } = made;
 		if (!link) return unlinked(sent);
 		let before = held?.before;
-		if (!held && route !== "shared-expenses.create" && "expense" in link)
-			before = await categoryBefore(link.expense.id);
+		if (!held && route !== "shared-expenses.create" && "expense" in link) {
+			const { id, categoryId } = link.expense;
+			const now = await categoryBefore(id);
+			// Nobody can say what it is: it stays, unless another one was picked.
+			if (now.isUnread && (categoryId ?? now.category) === now.category)
+				return unlinked(sent);
+			before = now.category;
+		}
 		const note: Note = {
 			...(before === undefined ? {} : { before }),
 			route,

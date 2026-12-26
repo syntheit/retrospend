@@ -6,16 +6,12 @@
  */
 import { randomInt } from "node:crypto";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
-import { recordKey } from "@retrospend/api-contract/protection-rows";
 import { expect, it, vi } from "vitest";
 import {
 	personalReads,
 	type Read,
 } from "../../../packages/device-account/src/reads";
-import {
-	memoryStore,
-	openProtectedStore,
-} from "../../../packages/device-sync/src";
+import { nameOf, type World, without } from "./lost-record-support";
 import { stamps } from "./phone-kit";
 import { on, switchSuite } from "./protection-switch-support";
 
@@ -35,36 +31,6 @@ vi.mock("~/env", async (importOriginal) => {
 		}),
 	};
 });
-
-type World = Awaited<ReturnType<typeof on>>;
-const nameOf = (r: WireRecord) => recordKey(r).join(":");
-
-/** The phone as it starts again with these records unreadable: another app opened on a copy of its stores. */
-async function without(w: World, lost: ReadonlySet<string>) {
-	const [cache, actions] = [memoryStore(), memoryStore()];
-	for (const [key, value] of await w.phone.actions.entries(""))
-		await actions.set(key, value);
-	const entries = (await w.phone.cache.entries("")).flatMap(
-		([key, value]): [string, string][] => {
-			if (!key.startsWith("record:")) return [[key, value]];
-			const held = JSON.parse(value);
-			if (!held.p?.row || !lost.has(nameOf(held.p))) return [[key, value]];
-			const id = key.slice("record:".length);
-			const bad = { v: 0, s: held.s, p: null, bad: "altered" };
-			return [
-				[key, JSON.stringify(bad)],
-				[`problem:${id}`, JSON.stringify({ id, kind: "altered" })],
-			];
-		},
-	);
-	await cache.commit(entries, 1);
-	const store = await openProtectedStore({ ...w.phone.host, cache, actions });
-	const kept = async () => [
-		await cache.entries("record:"),
-		await actions.entries("action:"),
-	];
-	return { store, kept };
-}
 
 /** One call of every route a screen reads. */
 function screenReads(rows: readonly WireRecord[], zone: string): Read[] {

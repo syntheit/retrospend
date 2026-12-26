@@ -132,6 +132,7 @@ interface Phone {
 	stamps: Stamps;
 	catchUp: CatchUp;
 	read(route: readonly string[], input: unknown): Promise<unknown>;
+	unreadCategoryOf: PersonalStore["unreadCategoryOf"];
 	write(
 		route: readonly string[],
 		input: unknown,
@@ -166,6 +167,7 @@ function openPhone(
 		report: async (key, link, error) =>
 			store.report(await actionOf(SET_LINKS, link, key), error),
 		readLinks: (input) => read(READ_LINKS, input) as Promise<OwnLinks>,
+		unreadCategoryOf: (id) => store.unreadCategoryOf("sharedTransaction", id),
 		now: () => stamps.now().getTime(),
 	});
 	return {
@@ -173,6 +175,7 @@ function openPhone(
 		stamps,
 		catchUp,
 		read,
+		unreadCategoryOf: store.unreadCategoryOf,
 		write: async (route, input, key) =>
 			answerOf(await store.write(await actionOf(route, input, key))),
 	};
@@ -231,6 +234,27 @@ async function previewHere(
 	return run();
 }
 
+/**
+ * One expense, for the screen that edits it: the category it names is said also
+ * when nobody here can read it, under no name. A list goes without.
+ */
+async function withUnreadCategory(
+	phone: Phone,
+	route: string,
+	answer: unknown,
+): Promise<unknown> {
+	const row = answer as Fields & { id: string };
+	if (route === "expenses.get" && row.categoryId === null) {
+		const categoryId = await phone.unreadCategoryOf("expense", row.id);
+		// Said apart: a category the person does not know may also be somebody else's.
+		return categoryId ? { ...row, categoryId, unreadCategory: true } : row;
+	}
+	if (route !== "shared-expenses.get" || row.category) return answer;
+	const id = await phone.unreadCategoryOf("sharedTransaction", row.id);
+	return id ? { ...row, category: { ...UNREAD_CATEGORY, id } } : answer;
+}
+const UNREAD_CATEGORY = { name: "", icon: null, color: "", tone: 0 };
+
 /** Sends a call that stores nothing, and lays the phone's part over the answer. */
 async function readFromServer(
 	phone: Phone,
@@ -254,7 +278,11 @@ async function readFromServer(
 			await previewHere(phone, name, input, answer as PreviewResult),
 			joined.detail,
 		);
-	return overlayLinks(name, answer, catchUp.links.ownLinks);
+	return withUnreadCategory(
+		phone,
+		name,
+		await overlayLinks(name, answer, catchUp.links.ownLinks),
+	);
 }
 
 /** Sends a write under one key, with its link noted before it leaves. */
@@ -319,7 +347,12 @@ async function answerHere(
 	if (route?.serverPart === "token" && isServerToken(token))
 		return send(phone, path, input, options);
 	await phone.catchUp.settled();
-	if (!route?.writes) return phone.read(path, input);
+	if (!route?.writes)
+		return withUnreadCategory(
+			phone,
+			path.join("."),
+			await phone.read(path, input),
+		);
 
 	const key = options.context.idempotencyKey ?? phone.stamps.key();
 	if (route.serverPart !== "columns") return phone.write(path, input, key);

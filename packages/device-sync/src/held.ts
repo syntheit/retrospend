@@ -54,6 +54,10 @@ export const isUnread = (held: Held | undefined) =>
 export const isUnknown = (held: Held | undefined) =>
 	isUnread(held) || isGivenUp(held?.p);
 
+/** Nobody here can read it, and the person has not given it up: what it is may still be told. */
+export const isOpenLoss = (held: Held | undefined) =>
+	isUnread(held) && held?.fix !== "put_back" && held?.fix !== "give_up";
+
 /** What the server has under version `s`, whatever this phone holds or is about to write; undefined when that could not be read. */
 export const onServer = (held: Held | undefined) =>
 	isUnread(held) ? undefined : (held?.theirs ?? held?.p ?? undefined);

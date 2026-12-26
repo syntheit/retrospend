@@ -155,8 +155,9 @@ export function useExpenseFrame({
 	// The summary line: the answers so far, each a way into its panel.
 	const category =
 		catalog.categories.find((c) => c.id === draft.categoryId)?.name ??
-		draft.editing?.category?.name ??
-		null;
+		(draft.editing?.category
+			? draft.editing.category.name || t("categoryUnreadable")
+			: null);
 	const project = catalog.projects.find((p) => p.id === draft.projectId);
 	const members = split ? split.rows.length : 1;
 	const payer = split

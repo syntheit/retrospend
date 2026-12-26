@@ -132,6 +132,7 @@ function openStore(owner = scope) {
 			delete: async () => undefined,
 		},
 		isPartial: async () => false,
+		unreadCategoryOf: async () => null,
 		report: async () => undefined,
 		onChange: () => () => undefined,
 	};

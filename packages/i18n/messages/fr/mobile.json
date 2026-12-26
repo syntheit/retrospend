@@ -200,6 +200,7 @@
 		},
 		"more": "Plus",
 		"categoriesMore": "Plus",
+		"categoryUnreadable": "Catégorie illisible",
 		"actions": "Actions",
 		"undoChanges": "Annuler les modifications",
 		"options": "Options",
