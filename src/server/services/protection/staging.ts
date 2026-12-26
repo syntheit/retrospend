@@ -25,6 +25,7 @@ import { userTransaction, withOwnerRole } from "~/server/db-tx";
 import type { Prisma } from "~prisma";
 import { lockUser } from "./commit";
 import { ProtectionSwitchError } from "./errors";
+import { requireStoredPictures } from "./pictures";
 
 export const STAGED_TTL_MS = 24 * 60 * 60 * 1000;
 const READ_BATCH = 1000;
@@ -124,6 +125,12 @@ export async function stageRows(
 		throw new ProtectionSwitchError("rows_invalid");
 	const texts = [...records].map(
 		([key, record]) => [key, textOf(record)] as const,
+	);
+	// Before anything waits: a turn-off then never takes its turn for one of these.
+	requireStoredPictures(
+		[...records.values()]
+			.filter((r) => r.table === "AccountPicture")
+			.map((r) => String(r.row.image)),
 	);
 	const expiresAt = new Date(now.getTime() + STAGED_TTL_MS);
 	return userTransaction(userDb, userId, async (tx) => {
