@@ -107,8 +107,10 @@ export function CategoriesScreen() {
 				message: t("saved", { name: category.name }),
 				undo: {
 					label: tc("undo"),
-					onUndo: () => {
-						void write(category.excludeByDefault).then(() => void reload());
+					onUndo: async () => {
+						await write(category.excludeByDefault);
+						void reload();
+						return false;
 					},
 				},
 			});

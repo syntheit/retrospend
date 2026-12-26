@@ -51,7 +51,7 @@ export function ForgotPasswordScreen({
 	const tc = useTranslations("mobile.common");
 	const ts = useTranslations("mobile.signIn");
 	const p = useTranslations("protection");
-	const { space } = useTheme();
+	const { size, space } = useTheme();
 	const router = useRouter();
 	const toast = useToast();
 	const { connection } = useServerConnection();
@@ -242,60 +242,63 @@ export function ForgotPasswordScreen({
 					<Text tone="fg2">
 						{p(`recover.choose.${protectionOn ? "bodyOn" : "bodyOff"}`)}
 					</Text>
-					<ListGroup>
-						<ListRow
-							end={
-								<Button
-									disabled={!hasKey}
-									label={p("recover.choose.useKey")}
-									onPress={() => setSheet(true)}
-									size="small"
-									variant="outlined"
+					{/* The page keeps the gutter already, so the group gives its own up. */}
+					<View style={{ marginHorizontal: -size.gutter.phone }}>
+						<ListGroup>
+							<ListRow
+								end={
+									<Button
+										disabled={!hasKey}
+										label={p("recover.choose.useKey")}
+										onPress={() => setSheet(true)}
+										size="small"
+										variant="outlined"
+									/>
+								}
+								sub={hasKey ? undefined : p("recover.errors.unavailable")}
+								title={p("methods.key")}
+							/>
+							<ListRow
+								end={
+									<Text tone="fg3" variant="small">
+										{p("methods.reason")}
+									</Text>
+								}
+								title={p("methods.device")}
+							/>
+							{protectionOn ? (
+								<ListRow
+									end={
+										<TextAction
+											disabled
+											label={p("recover.choose.resetAccount")}
+											onPress={() => undefined}
+											tone="danger"
+										/>
+									}
+									sub={p("methods.reason")}
+									title={p("recover.choose.nothingWorks")}
 								/>
-							}
-							sub={hasKey ? undefined : p("recover.errors.unavailable")}
-							title={p("methods.key")}
-						/>
-						<ListRow
-							end={
-								<Text tone="fg3" variant="small">
-									{p("methods.reason")}
-								</Text>
-							}
-							title={p("methods.device")}
-						/>
-						{protectionOn ? (
-							<ListRow
-								end={
-									<TextAction
-										disabled
-										label={p("recover.choose.resetAccount")}
-										onPress={() => undefined}
-										tone="danger"
-									/>
-								}
-								sub={p("methods.reason")}
-								title={p("recover.choose.nothingWorks")}
-							/>
-						) : (
-							<ListRow
-								end={
-									<TextAction
-										label={p("recover.choose.reset")}
-										link
-										onPress={() =>
-											baseUrl
-												? void openWebPage(baseUrl, "/auth/forgot-password")
-												: undefined
-										}
-										tone="danger"
-									/>
-								}
-								sub={p("recover.choose.resetMeta")}
-								title={p("recover.choose.nothingWorks")}
-							/>
-						)}
-					</ListGroup>
+							) : (
+								<ListRow
+									end={
+										<TextAction
+											label={p("recover.choose.reset")}
+											link
+											onPress={() =>
+												baseUrl
+													? void openWebPage(baseUrl, "/auth/forgot-password")
+													: undefined
+											}
+											tone="danger"
+										/>
+									}
+									sub={p("recover.choose.resetMeta")}
+									title={p("recover.choose.nothingWorks")}
+								/>
+							)}
+						</ListGroup>
+					</View>
 				</View>
 			) : null}
 			{callbacks ? (

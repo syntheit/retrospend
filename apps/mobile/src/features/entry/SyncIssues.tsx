@@ -87,7 +87,14 @@ function lineOf(
  * Home, Activity and the composer can all put it at their top. It also says
  * there that records of a protected account may be missing.
  */
-export function SyncIssues({ padded }: { padded?: boolean }) {
+export function SyncIssues({
+	padded,
+	noted = true,
+}: {
+	padded?: boolean;
+	/** False where the screen already says above that records may be missing. */
+	noted?: boolean;
+}) {
 	const t = useTranslations("mobile.composer");
 	const td = useTranslations("mobile.composer.delete");
 	const tr = useTranslations("mobile.recurring");
@@ -106,7 +113,7 @@ export function SyncIssues({ padded }: { padded?: boolean }) {
 	// The entry being sent again: Android shows the loading indicator beside it.
 	const [retrying, setRetrying] = useState<string | null>(null);
 	const issues = useProtectionIssues();
-	const partial = usePartial();
+	const partial = usePartial() && noted;
 	const tp = useTranslations("protection.issues");
 	const hasRows = entries.length > 0 || issues.length > 0;
 	if (!hasRows && !partial) return null;

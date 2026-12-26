@@ -340,13 +340,28 @@ describe("POST /me/protection/keys/open", () => {
 		expect(Number(sixth.headers.get("retry-after"))).toBeGreaterThan(0);
 	}, 120_000);
 
-	it("counts a right key too: the sixth call of one session is 429", async () => {
+	it("gives the try back for a right key: more than five in a row pass", async () => {
 		stayInWindow(TRIES_WINDOW_MS);
 		const u = await passwordUser();
 		const k = await keyed(u.id);
 		const me = await mobile(u.id);
-		for (let i = 0; i < 5; i++)
+		for (let i = 0; i < 7; i++)
 			await expectBody(await open(me, k.authKeyText), route.openKeys);
+	}, 120_000);
+
+	it("locks after five wrong keys, also with right ones between them", async () => {
+		stayInWindow(TRIES_WINDOW_MS);
+		const u = await passwordUser();
+		const k = await keyed(u.id);
+		const me = await mobile(u.id);
+		for (let i = 0; i < 5; i++) {
+			await expectBody(await open(me, k.authKeyText), route.openKeys);
+			await expectProblem(
+				await open(me, signInSecret(p.randomBytes(32))),
+				400,
+				"wrong_password",
+			);
+		}
 		await expectProblem(await open(me, k.authKeyText), 429, "rate_limited");
 	}, 120_000);
 
@@ -358,7 +373,11 @@ describe("POST /me/protection/keys/open", () => {
 		for (let s = 0; s < 4; s++) {
 			const other = await mobile(u.id);
 			for (let i = 0; i < 5; i++)
-				await expectBody(await open(other, k.authKeyText), route.openKeys);
+				await expectProblem(
+					await open(other, signInSecret(p.randomBytes(32))),
+					400,
+					"wrong_password",
+				);
 		}
 		await expectProblem(
 			await open(await mobile(u.id), k.authKeyText),

@@ -209,6 +209,10 @@ it("says each step's state in words, and announces the step and not the constant
 		]),
 	);
 	expect(said.mock.calls).toEqual([["Reading your data"], ["Sealing records"]]);
+	// iOS draws no indicator, so the running step is marked in words.
+	expect(
+		JSON.stringify((tree as never as { toJSON(): unknown }).toJSON()),
+	).toContain('"In progress"');
 	expect(
 		tree.root.findAll((n) => n.props.accessibilityLiveRegion !== undefined),
 	).toHaveLength(0);

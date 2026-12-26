@@ -15,7 +15,7 @@ import { useTheme } from "@/theme";
 import { Sheet, useSheetBodySize } from "@/ui/Sheet";
 import { useToast } from "@/ui/Toast";
 import { EnableBody } from "./EnableBody";
-import { EnableFooter } from "./EnableFooter";
+import { backOf, EnableFooter } from "./EnableFooter";
 import { confirmYouReady, passwordStepReady } from "./EnableSteps";
 import { confirmMatches } from "./KeySteps";
 import type { EnableStep } from "./types";
@@ -94,7 +94,7 @@ export function EnableSheet({
 	const t = useTranslations("protection");
 	const toast = useToast();
 	const { space } = useTheme();
-	const body = useSheetBodySize({ footer: true });
+	const body = useSheetBodySize();
 	useSecretCover(visible);
 	const [step, setStep] = useState<EnableStep>("what");
 	const [next, setNext] = useState("");
@@ -280,13 +280,18 @@ export function EnableSheet({
 			footerApart={false}
 			locked={busy}
 			onClose={close}
+			systemBack={backOf(step, {
+				final,
+				go,
+				onBackToPassword: backToPassword,
+			})}
 			title={t(TITLES[step])}
 			visible={visible}
 		>
 			<ScrollView
 				contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
 				keyboardShouldPersistTaps="handled"
-				style={{ height: body.height }}
+				style={body}
 			>
 				<EnableBody
 					busy={busy}

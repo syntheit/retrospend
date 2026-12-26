@@ -32,7 +32,10 @@ import { GALLERY_ENABLED } from "@/lib/flags";
 import { AppIntlProvider } from "@/lib/intl";
 import { MoneyPrefsProvider } from "@/lib/money";
 import { holdSplash, releaseSplash, SPLASH_CAP_MS } from "@/lib/splash";
+import { AfterUrlCache } from "@/lib/url-cache";
 import { useLock } from "@/protection/useLock";
+// A router no navigator holds does nothing instead of throwing.
+import "@/layout/quietRouter";
 // Defines the Android background poll (a no-op elsewhere); it has to exist
 // before the app starts for the system to run it headless.
 import "@/push/background";
@@ -154,24 +157,26 @@ export default function RootLayout() {
 				<SafeAreaProvider>
 					<AppIntlProvider>
 						<ThemeProvider value={navigationTheme(scheme)}>
-							<ServerConnectionProvider>
-								<SessionProvider>
-									<MoneyPrefsProvider>
-										<PushProvider>
-											<ToastProvider>
-												<FeedbackProvider>
-													<Routes />
-													<ErrorReportsFlusher />
-													<AlertHost />
-													<SetAsideNotice />
-													{DevAutoSignIn ? <DevAutoSignIn /> : null}
-													{E2eLink ? <E2eLink /> : null}
-												</FeedbackProvider>
-											</ToastProvider>
-										</PushProvider>
-									</MoneyPrefsProvider>
-								</SessionProvider>
-							</ServerConnectionProvider>
+							<AfterUrlCache>
+								<ServerConnectionProvider>
+									<SessionProvider>
+										<MoneyPrefsProvider>
+											<PushProvider>
+												<ToastProvider>
+													<FeedbackProvider>
+														<Routes />
+														<ErrorReportsFlusher />
+														<AlertHost />
+														<SetAsideNotice />
+														{DevAutoSignIn ? <DevAutoSignIn /> : null}
+														{E2eLink ? <E2eLink /> : null}
+													</FeedbackProvider>
+												</ToastProvider>
+											</PushProvider>
+										</MoneyPrefsProvider>
+									</SessionProvider>
+								</ServerConnectionProvider>
+							</AfterUrlCache>
 							<StatusBar style="auto" />
 						</ThemeProvider>
 					</AppIntlProvider>

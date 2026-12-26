@@ -1,4 +1,5 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import { shortPersonName } from "@retrospend/domain/person-name";
 import { type PersonRef, refOfKey } from "@/features/people/source";
 import type { GlyphName } from "@/ui/Glyph";
 
@@ -59,7 +60,7 @@ export function needsLine(item: NeedsYouItem, list: NeedsYouList): NeedsLine {
 	const name = (first ? list.people[first]?.name : undefined) ?? "";
 	return {
 		message: WORDED.has(item.type) ? item.type.replace(".", "_") : "generic",
-		name: name.split(/\s+/)[0] ?? "",
+		name: shortPersonName(name),
 		title: item.title ?? "",
 		count: item.count ?? item.entityIds.length,
 		currencies: item.currencies.join(", "),

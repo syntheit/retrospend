@@ -494,7 +494,7 @@ export interface KeyHolder {
 	status(): KeyStatus;
 	/** Reads the stored keys once; later calls answer from memory. */
 	load(): Promise<KeyStatus>;
-	/** One Argon2id run and one counted try. Throws KeyFlowError (`wrongPassword`, and `notFound` when the server has no key set) and keeps nothing. */
+	/** One Argon2id run, and a password try that a right one gets back. Throws KeyFlowError (`wrongPassword`, and `notFound` when the server has no key set) and keeps nothing. */
 	unlock(password: string, api: KeysApi): Promise<void>;
 	/** The password was proved another way, for an account without a key set (prove-password.ts). */
 	proved(secret: string): void;

@@ -65,6 +65,7 @@ export function useMethodWrites(
 									onUndo: async () => {
 										await replace(all.map(inputOf));
 										onDone();
+										return false;
 									},
 								},
 							});

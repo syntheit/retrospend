@@ -1,6 +1,6 @@
 import {
-	currencyMoved,
 	type EditFields,
+	isOtherCurrency,
 	type Merge,
 	savesDifferently,
 } from "@retrospend/domain/edit-rebase";
@@ -63,7 +63,7 @@ export const ACCOUNT: Merge<AccountForm, AccountField> = {
 	fields: FIELDS,
 	// Each of these is in the account's currency.
 	together: (forms) =>
-		currencyMoved(forms) ? [["balance", "rateType", "minimumMinor"]] : [],
+		isOtherCurrency(forms) ? [["balance", "rateType", "minimumMinor"]] : [],
 };
 
 /** What Save would replace of the change made elsewhere, or that the rest of the form is the newer account's. */

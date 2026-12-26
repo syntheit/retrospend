@@ -17,7 +17,12 @@ import {
 	it,
 	vi,
 } from "vitest";
-import { adminDb, createTestUser } from "~/test/pg-harness";
+import {
+	adminDb,
+	createTestUser,
+	openTransactionsEnded,
+} from "~/test/pg-harness";
+import { fanOutEvents } from "./fanout";
 import {
 	PER_HOST_ATTEMPTS,
 	PER_USER_ATTEMPTS,
@@ -198,8 +203,9 @@ describe("webhook worker limits", () => {
 			// An event that is written while the sweep runs.
 			const { user: late } = await createTestUser();
 			const lateHook = await hook(late.id, "late.site.test");
+			let written: Promise<unknown> | undefined;
 			const writeLate = setTimeout(() => {
-				adminDb.apiEvent
+				written = adminDb.apiEvent
 					.create({
 						data: {
 							userId: late.id,
@@ -212,7 +218,18 @@ describe("webhook worker limits", () => {
 			}, 100);
 
 			const started = Date.now();
-			await runWebhookWorker(real());
+			await runWebhookWorker({
+				...real(),
+				fanOut: async () => {
+					// An event goes out once every older transaction has ended, and other
+					// test files keep some open. The server asks again two seconds later.
+					if (written) {
+						await written;
+						await openTransactionsEnded();
+					}
+					return fanOutEvents();
+				},
+			});
 			clearTimeout(writeLate);
 
 			const fast = answered.filter((a) => a.host.startsWith("fast"));

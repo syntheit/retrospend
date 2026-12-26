@@ -90,6 +90,7 @@ describe("POST /api/import/process", () => {
 		mocks.enabled.mockResolvedValue(true);
 		const res = await POST(upload());
 		expect(res.status).toBe(200);
+		expect(res.headers.get("cache-control")).toBe("no-store");
 		const init = mocks.fetch.mock.calls[0]?.[1] as RequestInit;
 		expect((init.body as FormData).get("provider")).toBe("local");
 	});

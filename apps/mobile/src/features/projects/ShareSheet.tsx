@@ -123,6 +123,8 @@ export function ShareSheet({
 				onUndo: async () => {
 					const undone = await writeVisibility(on ? "PRIVATE" : "PUBLIC");
 					if (!undone) toast.show({ message: t("publicError") });
+					// Its words are its own, never the busy ones.
+					return false;
 				},
 			},
 		});

@@ -1,3 +1,4 @@
+import { shortPersonName } from "@retrospend/domain/person-name";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
@@ -136,7 +137,7 @@ export function MemberDatesPane({
 	const range = useDayRange();
 	const { space } = useTheme();
 	const [dates, setDates] = useState<MemberDates>(datesOf(member));
-	const first = member.name.split(/\s+/)[0] ?? member.name;
+	const first = shortPersonName(member.name);
 	const who = member.isMe ? t("you") : first;
 
 	const body = datesBody(projectId, member, dates);
@@ -173,6 +174,7 @@ export function MemberDatesPane({
 						announceEntryChange();
 						onSaved();
 					}
+					return failed;
 				},
 			},
 		});

@@ -1,3 +1,4 @@
+import { shortPersonName } from "@retrospend/domain/person-name";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useTranslations } from "use-intl";
@@ -110,7 +111,7 @@ export function FaceRow({
 								variant="meta"
 								weight={on ? "semibold" : "normal"}
 							>
-								{person.name.split(/\s+/)[0] ?? person.name}
+								{shortPersonName(person.name)}
 							</Text>
 						</Pressable>
 					);

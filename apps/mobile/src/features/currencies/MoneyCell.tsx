@@ -10,6 +10,7 @@ import { useTranslations } from "use-intl";
 import { type Money, useFormatMoney, useMoneyLocale } from "@/lib/money";
 import { useTheme } from "@/theme";
 import { HAIRLINE } from "@/ui/metrics";
+import { useHoldForTyping } from "@/ui/sheetContext";
 import { Text, typeStyle } from "@/ui/Text";
 
 /**
@@ -92,6 +93,8 @@ export function MoneyCell({
 				parseMoneyInput(value, locale, currency),
 				touched || showErrors,
 			);
+	// A half sheet on Android stays where it is under the keyboard.
+	useHoldForTyping(!readOnly);
 	const bad = invalid || error !== null;
 	const homeText = home ? format(home) : null;
 	return (

@@ -1,13 +1,12 @@
 import { File } from "expo-file-system";
 import { useRef, useState } from "react";
 import { useTranslations } from "use-intl";
-import { usePartial } from "@/features/read/PartialNote";
 import { saveFile } from "@/lib/share";
 import { useLifecycle } from "@/protection/lifecycle-context";
 import { useProtected } from "@/protection/useProtected";
-import { showAlert } from "@/ui/alert";
 import { useToast } from "@/ui/Toast";
 import { shareThenDelete } from "../security/exportFiles";
+import { useReadableQuestion } from "./useReadableQuestion";
 
 /**
  * Export your data for a protected account: the phone's own readable copy,
@@ -24,11 +23,10 @@ export function useProtectedExport({
 	onTried?: () => void;
 } = {}) {
 	const t = useTranslations("protection.page");
-	const tc = useTranslations("mobile.common");
 	const toast = useToast();
 	const lifecycle = useLifecycle();
 	const protectedNow = useProtected();
-	const partial = usePartial();
+	const ask = useReadableQuestion();
 	const [busy, setBusy] = useState(false);
 	const making = useRef(false);
 	if (!lifecycle || !protectedNow) return null;
@@ -55,13 +53,8 @@ export function useProtectedExport({
 		}
 	}
 	const run = () =>
-		showAlert(
-			t("exportTitle"),
-			t(partial ? "exportPartialBody" : "exportBody"),
-			[
-				{ text: tc("cancel"), style: "cancel" },
-				{ text: t("exportConfirm"), onPress: () => void exportCopy() },
-			],
-		);
+		void ask().then((yes) => {
+			if (yes) void exportCopy();
+		});
 	return { busy, run };
 }

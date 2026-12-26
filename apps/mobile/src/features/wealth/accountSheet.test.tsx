@@ -646,6 +646,33 @@ describe("a save nobody can tell of", () => {
 		]);
 	}, 20_000);
 
+	it("a save the server refused leaves no names: a setting put back follows the other device", async () => {
+		const other = guarded({ ...current, isLiquid: false });
+		const tree = await open();
+		await edit(tree);
+		const { accounts } = session.api as { accounts: { update: unknown } };
+		const store = accounts.update;
+		accounts.update = async () => {
+			throw Object.assign(new Error("bad_request"), {
+				status: 400,
+				code: "bad_request",
+				data: { status: 400, code: "bad_request" },
+			});
+		};
+		await save(tree);
+		accounts.update = store;
+		press(tree, "Liquid");
+		typeInto(tree, "Name", "Galicia main");
+		await wait(400);
+		other.state.now = { ...other.state.now, isLiquid: true, version: 5 };
+		await save(tree);
+		expect(said(tree)).not.toContain("Liquid");
+		await save(tree);
+		expect(other.written).toMatchObject([
+			{ name: "Galicia main", isLiquid: true, expectedVersion: 5 },
+		]);
+	});
+
 	it("a found add starts over: its typed name is not a change of the account that was found", async () => {
 		const other = guarded({ id: undefined });
 		const onClose = jest.fn();

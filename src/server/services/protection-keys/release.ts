@@ -179,16 +179,14 @@ export async function proveRecovery(
  * keys/open, rotate begin and turning protection on and off (services/protection)
  * use it. Throws `ReleaseError` (`no_keys` before a try is spent, then
  * `no_password`, `wrong_proof`) and `PasswordTriesExceededError`.
+ *
+ * The try is spent before the check and given back for a right secret
+ * (`returnPasswordTry`, the one owner of that), so wrong ones alone add up and
+ * the person's own repeats never lock them out.
  */
 export async function proveSignInSecret(
 	userId: string,
 	proof: { authKey: string; sessionId: string },
-	/**
-	 * Gives the try back when the secret is right, so the person's own repeats
-	 * never lock them out. Only for a caller with a limit of its own on what the
-	 * secret opens (protection/commit.ts): everywhere else a right one counts too.
-	 */
-	{ returnTry = false }: { returnTry?: boolean } = {},
 ): Promise<string> {
 	if (!isSignInSecret(proof.authKey)) invalid();
 	// A keyless account has nothing to release; answered before a try is spent.
@@ -202,7 +200,7 @@ export async function proveSignInSecret(
 		if (!(await hasKeySet(db, userId))) throw new ReleaseError("no_keys");
 		throw new ReleaseError("wrong_proof");
 	}
-	if (returnTry) await returnPasswordTry(spent);
+	await returnPasswordTry(spent);
 	return checked;
 }
 

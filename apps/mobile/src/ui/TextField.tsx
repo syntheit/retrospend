@@ -4,6 +4,7 @@ import { quietKeyboard } from "@/protection/app-cover";
 import { useSecretCover } from "@/protection/useSecretCover";
 import { useTheme } from "@/theme";
 import { HAIRLINE } from "./metrics";
+import { useHoldForTyping } from "./sheetContext";
 import { TEXT_SCALE_CAP, Text, typeStyle } from "./Text";
 
 /** What a ref to the field's input points at. */
@@ -119,6 +120,8 @@ export function TextField({
 	/** A key press, by its name ("Backspace"): a form that steps back a field on Backspace in an empty one. */
 	onKeyPress?: (key: string) => void;
 }) {
+	// A half sheet on Android stays where it is under the keyboard.
+	useHoldForTyping();
 	const theme = useTheme();
 	const isSecret = secure === true || secret === true;
 	useSecretCover(isSecret);

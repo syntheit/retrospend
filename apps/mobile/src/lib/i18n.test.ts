@@ -130,6 +130,8 @@ describe("loadMessages", () => {
 			"run.count",
 			"issues.keepTitle",
 			"issues.kept",
+			"issues.deleteTitle",
+			"issues.deleted",
 			"issues.check_balance",
 			"issues.check_balance_budget",
 		]);

@@ -121,8 +121,12 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 					? "upload"
 					: "record",
 		);
-	const put =
-		actions.away === "dismiss"
+	// Keeping a set-aside removal deletes, so letting go of it keeps the record.
+	const removal =
+		issue.kind === "set_aside" && wordsOf(issue).lost === "removed";
+	const put = removal
+		? t("keep")
+		: actions.away === "dismiss"
 			? tc("dismiss")
 			: actions.away === "confirm"
 				? t("balanceRight")
@@ -153,11 +157,18 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 		setBusy(false);
 		announceEntryChange();
 		// Settled already, by the tap before this one or elsewhere: the row goes.
-		if (result.ok || result.detail === "not_listed") return;
+		if (result.ok) {
+			if (removal)
+				toast.show({
+					message: ownName ? t("kept", { name: ownName }) : t("keptIt"),
+				});
+			return;
+		}
+		if (result.detail === "not_listed") return;
 		// A change that was refused is sent again, and the code is then the
 		// server's: only the others are answered by the store itself.
 		const isStores = kind !== "refused";
-		const refusal = isStores ? refusalOf(result.detail) : null;
+		const refusal = isStores ? refusalOf(result.detail, removal) : null;
 		toast.show({ message: refusal ? t(refusal) : ts("sync.retryFailed") });
 	}
 	const discard = () =>
@@ -178,10 +189,22 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 	 * balance keeps the old figure, so that is said of every record.
 	 */
 	const askToGiveUp = () =>
-		showAlert(t("giveUp"), isSetAside ? undefined : t("giveUpBalance"), [
-			{ text: tc("cancel"), style: "cancel" },
-			{ text: put, style: "destructive", onPress: discard },
-		]);
+		showAlert(
+			!removal
+				? t("giveUp")
+				: ownName
+					? t("keepTitle", { name: ownName })
+					: t("keepIt"),
+			isSetAside ? undefined : t("giveUpBalance"),
+			[
+				{ text: tc("cancel"), style: "cancel" },
+				{
+					text: put,
+					style: removal ? "default" : "destructive",
+					onPress: discard,
+				},
+			],
+		);
 
 	return (
 		<View style={{ gap: space[1] }}>
@@ -202,7 +225,12 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 					<UpdateBalanceAction account={issue.account} disabled={busy} />
 				) : null}
 				{isSetAside && isProtected ? (
-					<KeepAction disabled={busy} id={issue.id} name={ownName} />
+					<KeepAction
+						disabled={busy}
+						id={issue.id}
+						name={ownName}
+						removal={removal}
+					/>
 				) : null}
 				{actions.retry && !isSetAside ? (
 					<TextAction
@@ -227,7 +255,9 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 						label={put}
 						onPress={actions.away === "giveUp" ? askToGiveUp : discard}
 						tone={
-							actions.away === "dismiss" || actions.away === "confirm"
+							removal ||
+							actions.away === "dismiss" ||
+							actions.away === "confirm"
 								? "brand"
 								: "danger"
 						}

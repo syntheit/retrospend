@@ -17,6 +17,7 @@ import { HomeSkeleton } from "@/features/home/HomeSkeleton";
 import { NeedsYou } from "@/features/home/NeedsYou";
 import { fetchHome, HOME_CACHE, RECENT_COUNT } from "@/features/home/source";
 import { useUnreadNotifications } from "@/features/notifications/useUnreadCount";
+import { PartialNote } from "@/features/read/PartialNote";
 import { useCachedRead } from "@/features/read/useCachedRead";
 import { useReloadOnEntryChange } from "@/features/read/useReloadOnEntryChange";
 import { entryHref } from "@/layout/detailRoutes";
@@ -92,12 +93,14 @@ export default function HomeScreen() {
 								{dates.weekday(state.data.glance.today)}
 							</Text>
 							<StaleNote since={state.staleSince} />
+							{/* Above the figures it warns about. */}
+							<PartialNote />
 							<Glance
 								approx={state.data.approx}
 								glance={state.data.glance}
 								owers={state.data.owers}
 							/>
-							<SyncIssues padded />
+							<SyncIssues noted={false} padded />
 						</View>
 						<View style={{ flex: 1, minWidth: 0 }}>
 							<NeedsYou list={state.data.needs} />

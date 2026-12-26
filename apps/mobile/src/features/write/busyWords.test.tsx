@@ -10,7 +10,9 @@ import { DeleteProjectSheet } from "@/features/projects/DeleteProjectSheet";
 import { useArchiveProject } from "@/features/projects/useArchiveProject";
 import { useSettleAll } from "@/features/projects/useSettleAll";
 import { ConfirmSheet } from "@/features/settle/ConfirmSheet";
+import { useSettle } from "@/features/settle/useSettle";
 import { useMoneyWrite } from "@/features/write/useMoneyWrite";
+import { ASK_AGAIN_MS } from "@/lib/useAskAgain";
 import { ChangeList } from "@/ui/ChangeList";
 import {
 	act,
@@ -174,6 +176,104 @@ it.each(["busy", "preview_busy"])(
 		expect(review.result.current.previewFailed).toBe("busy");
 	},
 );
+
+// A busy dry run left Save or Confirm off until the sheet was opened anew.
+it("asks a busy dry run again after a pause", async () => {
+	jest.useFakeTimers();
+	const busyOnce = () => {
+		let asked = 0;
+		return jest.fn(async () => {
+			if (asked++ === 0) return refuses();
+			return nothing;
+		});
+	};
+	const later = async (ms: number) => {
+		await act(async () => void jest.advanceTimersByTime(ms));
+		await act(async () => undefined);
+	};
+	const api = world.api as never as Record<string, Record<string, unknown>>;
+	const confirms = busyOnce();
+	const deletes = busyOnce();
+	const settles = busyOnce();
+	const reviews = busyOnce();
+	const writes = busyOnce();
+	Object.assign(api.payments as object, { previewConfirm: confirms });
+	Object.assign(api.projects as object, {
+		previewDelete: deletes,
+		previewSettleAll: settles,
+	});
+	Object.assign(api["shared-expenses"] as object, { previewAccept: reviews });
+	await mount(
+		<ConfirmSheet
+			onClose={none}
+			onDone={none}
+			payment={{ id: "p", amount: { minor: 100, currency: "ARS" } }}
+			person={{ name: "Bob Ray" } as never}
+			visible
+		/>,
+	);
+	await mount(
+		<DeleteProjectSheet
+			onClose={none}
+			onDeleted={none}
+			projectId="p"
+			projectName="Trip"
+			visible
+		/>,
+	);
+	const all = await renderHook(() => useSettleAll("p", true));
+	const review = await renderHook(() => useReview("e", "accept", "", true));
+	const form = await renderHook(() =>
+		useMoneyWrite({
+			input: {},
+			idempotencyKey: "k",
+			preview: writes,
+			write: refuses,
+			debounceMs: 0,
+		}),
+	);
+	await later(1);
+	await later(ASK_AGAIN_MS);
+	await later(1);
+	for (const asked of [confirms, deletes, settles, reviews, writes])
+		expect(asked).toHaveBeenCalledTimes(2);
+	expect(all.result.current.previewFailed).toBe(false);
+	expect(review.result.current.preview).toBe(nothing);
+	expect(form.result.current.status).toBe("ready");
+	// Answered: it is not asked any more.
+	await later(ASK_AGAIN_MS * 3);
+	expect(confirms).toHaveBeenCalledTimes(2);
+	jest.useRealTimers();
+});
+
+it("asks a busy settle-up dry run again", async () => {
+	jest.useFakeTimers();
+	const previewRecord = jest
+		.fn(async () => nothing as never)
+		.mockImplementationOnce(refuses);
+	Object.assign(world.api as object, {
+		people: {
+			settle: async () => ({
+				currency: "ARS",
+				direction: "incoming",
+				lines: [],
+				parts: [],
+				rates: [],
+				rateTypes: [],
+			}),
+		},
+		payments: { previewRecord },
+	});
+	await renderHook(() => useSettle({ type: "user", id: "p" }, true));
+	const later = async (ms: number) => {
+		await act(async () => void jest.advanceTimersByTime(ms));
+		await act(async () => undefined);
+	};
+	await later(1);
+	await later(ASK_AGAIN_MS);
+	expect(previewRecord).toHaveBeenCalledTimes(2);
+	jest.useRealTimers();
+});
 
 it("a form's dry run", async () => {
 	const { result } = await renderHook(() =>

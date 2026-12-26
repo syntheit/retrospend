@@ -5,7 +5,7 @@ import { deviceWrites } from "@/data/deviceWrites";
 import { newClientId } from "@/data/ids";
 import { transportFor } from "@/data/transport";
 import { useUnsure } from "@/features/write/useUnsure";
-import { outcomeOf, useFailureText } from "@/lib/failure";
+import { type Failed, outcomeOf, useFailureText } from "@/lib/failure";
 import { useToast } from "@/ui/Toast";
 import { type PendingWrite, sentBody } from "./draft";
 import { saveExpenseEdit } from "./edit";
@@ -116,6 +116,7 @@ export function useEntrySave({
 								? t("toast.undone", { title: write.label })
 								: say(result === "busy" && "busy", t("toast.undoFailed")),
 					});
+					return result === "busy" && "busy";
 				},
 			},
 		});
@@ -142,6 +143,7 @@ export function useEntrySave({
 	/** Sends the edit, and settles what the server refused; the answer of one it took. */
 	async function sendEdit(sent: PendingWrite, body: string) {
 		if (!api) return null;
+		const takeBack = form.markSent();
 		const outcome = await saveExpenseEdit(api, sent, keyFor(body));
 		if (outcome.status === "saved") return outcome;
 		// A replay that failed says nothing of the edit before it.
@@ -149,6 +151,7 @@ export function useEntrySave({
 			void unsure.run();
 			return null;
 		}
+		takeBack();
 		const end = outcome.status === "changed" ? await saved?.reread() : null;
 		// The composer says so, and shows what Save would change now.
 		if (end === "moved") return null;
@@ -166,7 +169,6 @@ export function useEntrySave({
 		const body = write && JSON.stringify(sentBody(write));
 		if (unsure.state && body !== editKey.current.body) return unsure.run();
 		if (!write || !body || (!unsure.state && (await queueEdit()))) return;
-		form.markSent();
 		setBusy(true);
 		const outcome = await sendEdit(write, body).finally(() => setBusy(false));
 		if (!outcome) return;
@@ -186,13 +188,18 @@ export function useEntrySave({
 							? say(failed, t("toast.undoFailed"))
 							: t("toast.restored", { title: write.label }),
 					});
+					return failed;
 				},
 			},
 		});
 		onDone();
 	}
 
-	function showSaved(outcome: SaveOutcome, title: string, onUndo: () => void) {
+	function showSaved(
+		outcome: SaveOutcome,
+		title: string,
+		onUndo: () => Promise<Failed>,
+	) {
 		const message =
 			outcome.status === "synced"
 				? t("toast.added", { title })
@@ -254,6 +261,7 @@ export function useEntrySave({
 						? t("toast.undone", { title: write.label })
 						: say(result === "busy" && "busy", t("toast.undoFailed")),
 			});
+			return result === "busy" && "busy";
 		});
 		form.setDrafts(form.fresh());
 		form.setTried(false);

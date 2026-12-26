@@ -4,6 +4,7 @@ import { useFormatter, useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
 import { useTheme } from "@/theme";
+import { showAlert } from "@/ui/alert";
 import { Button } from "@/ui/Button";
 import { ListGroup, ListRow } from "@/ui/List";
 import { Sheet, useSheetBodySize } from "@/ui/Sheet";
@@ -12,7 +13,6 @@ import { TextField } from "@/ui/TextField";
 import { useToast } from "@/ui/Toast";
 import type { AdminFeedback } from "./types";
 import { detailOf } from "./useAdminRead";
-import { showAlert } from "@/ui/alert";
 
 type Status = AdminFeedback["status"];
 
@@ -36,7 +36,7 @@ export function FeedbackSheet({
 	const { api } = useSession();
 	const toast = useToast();
 	const { space } = useTheme();
-	const body = useSheetBodySize({ footer: true });
+	const body = useSheetBodySize();
 	const [note, setNote] = useState(item?.adminNote ?? "");
 	const [busy, setBusy] = useState(false);
 
@@ -77,13 +77,14 @@ export function FeedbackSheet({
 			message: t(`moved.${to}`),
 			undo: {
 				label: tc("undo"),
-				onUndo: () => {
-					void guard(async () => {
+				onUndo: async () => {
+					await guard(async () => {
 						await api?.admin.setFeedbackStatus(
 							{ id: entry.id, status: from },
 							key(),
 						);
 					});
+					return false;
 				},
 			},
 		});
@@ -153,7 +154,7 @@ export function FeedbackSheet({
 			<ScrollView
 				contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
 				keyboardShouldPersistTaps="handled"
-				style={{ height: body.height }}
+				style={body}
 			>
 				<Text selectable>{entry.message}</Text>
 				<ListGroup>

@@ -51,12 +51,15 @@ export function useArchiveProject(onChanged: () => void) {
 		}
 	}
 
-	/** Takes it back, and what to say about that. */
+	/** Takes it back, says how that went, and answers how it went. */
 	async function restored(project: { id: string; name: string }) {
 		const failed = await setStatus(project.id, "ACTIVE");
-		return failed
-			? say(failed, t("restoreError"))
-			: t("restored", { name: project.name });
+		toast.show({
+			message: failed
+				? say(failed, t("restoreError"))
+				: t("restored", { name: project.name }),
+		});
+		return failed;
 	}
 
 	async function doArchive(project: { id: string; name: string }) {
@@ -69,9 +72,7 @@ export function useArchiveProject(onChanged: () => void) {
 			message: t("archived", { name: project.name }),
 			undo: {
 				label: tc("undo"),
-				onUndo: async () => {
-					toast.show({ message: await restored(project) });
-				},
+				onUndo: () => restored(project),
 			},
 		});
 	}
@@ -88,7 +89,7 @@ export function useArchiveProject(onChanged: () => void) {
 			]);
 		},
 		async restore(project: { id: string; name: string }) {
-			toast.show({ message: await restored(project) });
+			await restored(project);
 		},
 	};
 }

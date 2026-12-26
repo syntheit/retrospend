@@ -1,4 +1,5 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import { ASK_AGAIN_MS } from "@/lib/useAskAgain";
 import { SetupSheet } from "./SetupSheet";
 import {
 	EXTRA_DEBT_KEY,
@@ -423,6 +424,34 @@ describe("Set up your budget", () => {
 		expect(calls.filter((c) => c.route === "setup")).toHaveLength(1);
 		act(() => tree.unmount());
 	});
+
+	// The Budget screen keeps the closed sheet mounted: it went on asking a busy
+	// server for as long as the screen was up.
+	it("asks a busy dry run no more once the sheet is closed", async () => {
+		const { api } = fakeApi(0);
+		const previewSetup = jest.fn(async () => {
+			throw Object.assign(new Error("busy"), { status: 503, code: "busy" });
+		});
+		Object.assign(api.budget, { previewSetup });
+		mockSession.api = api;
+		const sheet = (visible: boolean) => (
+			<SetupSheet onClose={jest.fn()} onDone={jest.fn()} visible={visible} />
+		);
+		let tree!: Tree & { update(next: unknown): void };
+		await act(async () => {
+			tree = create(sheet(true));
+		});
+		await wait(10);
+		await walkToEnvelopes(tree);
+		expect(previewSetup).toHaveBeenCalledTimes(1);
+		await act(async () => tree.update(sheet(false)));
+		// Two waits: what a timer changes is rendered when its wait ends, and the
+		// dry run then has its own debounce.
+		await wait(ASK_AGAIN_MS + 500);
+		await wait(500);
+		expect(previewSetup).toHaveBeenCalledTimes(1);
+		act(() => tree.unmount());
+	}, 20_000);
 
 	it("writes nothing for Just track", async () => {
 		const { api, calls } = fakeApi(0);

@@ -146,8 +146,11 @@ export function PlanSheet({
 						);
 						toast.show({ message: tw("undone") });
 						read.reload();
+						return false;
 					} catch (error) {
-						toast.show({ message: say(failureOf(error), tw("undoError")) });
+						const failed = failureOf(error);
+						toast.show({ message: say(failed, tw("undoError")) });
+						return failed;
 					}
 				},
 			},

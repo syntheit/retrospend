@@ -7,6 +7,7 @@ import { ChangesBlock } from "@/features/entry/ChangesBlock";
 import { announceEntryChange } from "@/features/entry/events";
 import type { PreviewState } from "@/features/entry/preview";
 import { useFailureText } from "@/lib/failure";
+import { useAskAgain } from "@/lib/useAskAgain";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { Sheet } from "@/ui/Sheet";
@@ -59,7 +60,12 @@ export function BulkSheet({
 
 	const open = action !== null;
 	const key = action ? JSON.stringify([action, ids]) : "";
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for `action` and `ids`
+	const asked = useAskAgain(
+		open && preview.status === "refused" && preview.reason === "busy",
+		undefined,
+		key,
+	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for `action` and `ids`, `asked` asks again
 	useEffect(() => {
 		if (!action || !api) return;
 		let cancelled = false;
@@ -88,7 +94,7 @@ export function BulkSheet({
 		return () => {
 			cancelled = true;
 		};
-	}, [key, api]);
+	}, [key, api, asked]);
 
 	async function save() {
 		if (!action || !api || busy) return;
@@ -120,6 +126,7 @@ export function BulkSheet({
 						toast.show({
 							message: failed ? say(failed, t("undoError")) : t("undone"),
 						});
+						return failed;
 					},
 				},
 			});

@@ -35,13 +35,12 @@ function useSyncStatus(lifecycle: ProtectionLifecycle) {
 	return status;
 }
 
-/** The rows that only a protected account has. */
-function OnRows({ lifecycle }: { lifecycle: ProtectionLifecycle }) {
+// Each is a row of the group, so the group draws the line between them: one
+// component drawing several would count as one row.
+function LastSyncRow({ lifecycle }: { lifecycle: ProtectionLifecycle }) {
 	const t = useTranslations("protection.page");
 	const format = useFormatter();
-	const { space } = useTheme();
 	const status = useSyncStatus(lifecycle);
-	const exporter = useProtectedExport();
 	const synced = status.lastSyncedAt
 		? format.dateTime(new Date(status.lastSyncedAt), {
 				dateStyle: "medium",
@@ -49,28 +48,26 @@ function OnRows({ lifecycle }: { lifecycle: ProtectionLifecycle }) {
 			})
 		: t("never");
 	return (
-		<>
-			<ListRow
-				sub={status.sync === "ok" ? synced : t(status.sync)}
-				title={t("lastSync")}
-			/>
-			<ListRow
-				end={
-					<Text tabular tone="fg2">
-						{format.number(status.issues)}
-					</Text>
-				}
-				title={t("issues")}
-			/>
-			{exporter ? (
-				<ListRow
-					end={exporter.busy ? <LoadingIndicator size={space[6]} /> : undefined}
-					disabled={exporter.busy}
-					onPress={exporter.run}
-					title={t("export")}
-				/>
-			) : null}
-		</>
+		<ListRow
+			sub={status.sync === "ok" ? synced : t(status.sync)}
+			title={t("lastSync")}
+		/>
+	);
+}
+
+function IssuesRow({ lifecycle }: { lifecycle: ProtectionLifecycle }) {
+	const t = useTranslations("protection.page");
+	const format = useFormatter();
+	const status = useSyncStatus(lifecycle);
+	return (
+		<ListRow
+			end={
+				<Text tabular tone="fg2">
+					{format.number(status.issues)}
+				</Text>
+			}
+			title={t("issues")}
+		/>
 	);
 }
 
@@ -163,6 +160,9 @@ export function ProtectionScreen() {
 	const known = useProtected();
 	const newKey = useNewKey();
 	const { scope } = useProtectionRun();
+	const exporter = useProtectedExport();
+	const tp = useTranslations("protection.page");
+	const { space } = useTheme();
 	// Without the wiring there is nothing to do here: fails closed.
 	if (!lifecycle) return null;
 	return (
@@ -183,7 +183,20 @@ export function ProtectionScreen() {
 							/>
 						) : null}
 						{/* What this phone knows, so an unconfirmed turn-off hides no export. */}
-						{known ? <OnRows lifecycle={lifecycle} /> : null}
+						{known ? <LastSyncRow lifecycle={lifecycle} /> : null}
+						{known ? <IssuesRow lifecycle={lifecycle} /> : null}
+						{known && exporter ? (
+							<ListRow
+								disabled={exporter.busy}
+								end={
+									exporter.busy ? (
+										<LoadingIndicator size={space[6]} />
+									) : undefined
+								}
+								onPress={exporter.run}
+								title={tp("export")}
+							/>
+						) : null}
 					</ListGroup>
 					<GroupNote>{t("enable.what.shared")}</GroupNote>
 				</Block>

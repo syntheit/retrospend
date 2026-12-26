@@ -295,6 +295,13 @@
 		"keepThis": "Manter esta alteração?",
 		"kept": "Mantido: {name}",
 		"keptThis": "Alteração mantida",
+		"delete": "Excluir",
+		"deleteTitle": "Excluir {name}?",
+		"deleteThis": "Excluir este item?",
+		"deleted": "{name} excluído",
+		"deletedThis": "Excluído",
+		"keepIt": "Manter este item?",
+		"keptIt": "Mantido",
 		"more": "{count, plural, one {mais #} many {mais #} other {mais #}}",
 		"check_balance": "Confira o saldo de {account}",
 		"check_balance_budget": "O dinheiro em {budget} também pode estar desatualizado.",
@@ -313,7 +320,11 @@
 			"record_unreadable": "Este celular não consegue ler agora algo de que isto precisa.",
 			"not_listed": "Outro celular já resolveu isso.",
 			"undo_not_valid": "Não dá mais para desfazer.",
-			"discard": "Isto não pode ser descartado agora."
+			"discard": "Isto não pode ser descartado agora.",
+			"month_closed_removal": "Esse mês está fechado, por isso não dá para excluir.",
+			"make_again_removal": "Esta mudança no orçamento não pode ser refeita. Confira em Orçamento.",
+			"cannot_keep_removal": "Não dá para excluir isto.",
+			"discard_removal": "Não dá para manter isto agora."
 		},
 		"partial": "Pode haver registros faltando aqui."
 	},

@@ -105,10 +105,11 @@ function ProfileBody({
 				label: tc("undo"),
 				onUndo: async () => {
 					setName(before);
-					if (await update({ name: before })) return;
+					if (await update({ name: before })) return false;
 					// The server still has the new name: show it, and say so.
 					setName(next);
 					toast.show({ message: t("error") });
+					return false;
 				},
 			},
 		});

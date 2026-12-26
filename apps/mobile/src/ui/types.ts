@@ -12,6 +12,11 @@ import type { MenuIcon } from "./menuIcons";
 export interface SheetFrameProps {
 	visible: boolean;
 	onClose: () => void;
+	/**
+	 * The step before this one, where the sheet shows a way back: Android's Back
+	 * does that instead of closing.
+	 */
+	onBack?: () => void;
 	/** The sheet has left the screen, where the platform says so (iOS). */
 	onDismissed?: () => void;
 	/** A job is running that must not be cut off: the platform's own ways to dismiss are off (see Sheet). */
@@ -20,10 +25,10 @@ export interface SheetFrameProps {
 	/** The sheet's own color. */
 	background: string;
 	/**
-	 * Draws the content. `height` is the height the content takes when the
-	 * sheet sets it (iOS with detents), or null when the content sizes itself.
+	 * Draws the content. `fills` is true where the content takes the room the
+	 * sheet gives it (a sheet with detents) and false where it sizes itself.
 	 */
-	children: (height: number | null) => ReactElement;
+	children: (fills: boolean) => ReactElement;
 }
 
 export interface MenuItem {

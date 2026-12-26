@@ -67,7 +67,7 @@ export function CategorySheet({
 	const end = useCategoryEnd();
 	const toast = useToast();
 	const { color, size, space } = useTheme();
-	const body = useSheetBodySize({ footer: true });
+	const body = useSheetBodySize();
 	const [draft, setDraft] = useState<CategoryDraft>(draftOf(category));
 	const [busy, setBusy] = useState(false);
 	const [failed, setFailed] = useState(false);
@@ -196,7 +196,7 @@ export function CategorySheet({
 			<ScrollView
 				contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
 				keyboardShouldPersistTaps="handled"
-				style={{ height: body.height }}
+				style={body}
 			>
 				<TextField
 					autoCapitalize="sentences"

@@ -18,17 +18,22 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
+import type { Failed } from "@/lib/failure";
 import { TEST_IDS } from "@/lib/testIds";
 import { useTheme } from "@/theme";
-import { tabBarFootprint } from "./tabBarMetrics";
 import { Text } from "./Text";
+import { tabBarFootprint } from "./tabBarMetrics";
 import { toastColors } from "./toastColors";
 
 export interface ToastOptions {
 	/** "Expense added": object plus past participle (GUIDELINE §12). */
 	message: string;
 	/** Money actions end with Undo (R15). */
-	undo?: { label: string; onUndo: () => void };
+	/**
+	 * `onUndo` says how its job went, after saying so itself in a toast. A
+	 * `busy` one undid nothing, so this Undo goes on that toast and on no other.
+	 */
+	undo?: { label: string; onUndo: () => Promise<Failed> };
 }
 
 interface ToastApi {
@@ -38,7 +43,9 @@ interface ToastApi {
 
 const ToastContext = createContext<ToastApi | null>(null);
 /** How far the floating Add button moves up for the toast on screen (a negative translateY). */
-const ToastLiftContext = createContext<Animated.AnimatedInterpolation<number> | number>(0);
+const ToastLiftContext = createContext<
+	Animated.AnimatedInterpolation<number> | number
+>(0);
 const UNDO_MS = 6000;
 const PLAIN_MS = 4000;
 
@@ -59,6 +66,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 	const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	/** The toast whose Undo ran: it can still be pressed while it fades, and what it undoes is undone. */
 	const undone = useRef<ToastOptions | null>(null);
+	/** The toast said last, which a busy Undo's job says just before it ends. */
+	const said = useRef<ToastOptions | null>(null);
 	const [reduceMotion, setReduceMotion] = useState(false);
 	// A screen reader needs time to read the toast and reach Undo, so with one
 	// on, a toast that carries Undo stays until it is used, replaced or
@@ -94,6 +103,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 	const show = useCallback(
 		(options: ToastOptions) => {
+			said.current = options;
 			if (timer.current) clearTimeout(timer.current);
 			setCurrent(options);
 			AccessibilityInfo.announceForAccessibility(options.message);
@@ -108,6 +118,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 		},
 		[dismiss, duration.sheet, progress],
 	);
+
+	async function run(undo: NonNullable<ToastOptions["undo"]>) {
+		const before = said.current;
+		if ((await undo.onUndo()) !== "busy") return;
+		// Onto the words its own job said, not onto what was up before it.
+		const words = said.current;
+		if (words && words !== before && !words.undo) show({ ...words, undo });
+	}
 
 	const api = useMemo(() => ({ show, dismiss }), [show, dismiss]);
 	// The Add button rides up with the toast (the Material snackbar rule, the
@@ -130,93 +148,93 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 	return (
 		<ToastContext.Provider value={api}>
 			<ToastLiftContext.Provider value={lift}>
-			{children}
-			{current ? (
-				<Animated.View
-					pointerEvents="box-none"
-					style={{
-						position: "absolute",
-						left: space[4],
-						right: space[4],
-						bottom:
-							insets.bottom +
-							(Platform.OS === "android"
-								? tabBarFootprint(theme) + space[2]
-								: space[12] + space[4]),
-						opacity: progress,
-						transform: reduceMotion
-							? []
-							: [
-									{
-										translateY: progress.interpolate({
-											inputRange: [0, 1],
-											outputRange: [space[4], 0],
-										}),
-									},
-								],
-					}}
-				>
-					<View
-						onLayout={(event) =>
-							setToastHeight(Math.round(event.nativeEvent.layout.height))
-						}
-						accessibilityActions={[{ name: "dismiss", label: t("dismiss") }]}
-						accessibilityLiveRegion="polite"
-						onAccessibilityAction={(event) => {
-							if (event.nativeEvent.actionName === "dismiss") dismiss();
-						}}
-						onAccessibilityEscape={dismiss}
+				{children}
+				{current ? (
+					<Animated.View
+						pointerEvents="box-none"
 						style={{
-							minHeight: size.touchMin.phone,
-							flexDirection: "row",
-							alignItems: "center",
-							gap: space[3],
-							paddingLeft: space[4],
-							paddingRight: space[2],
-							borderRadius: radius.panel,
-							backgroundColor: toastColors(color).fill,
+							position: "absolute",
+							left: space[4],
+							right: space[4],
+							bottom:
+								insets.bottom +
+								(Platform.OS === "android"
+									? tabBarFootprint(theme) + space[2]
+									: space[12] + space[4]),
+							opacity: progress,
+							transform: reduceMotion
+								? []
+								: [
+										{
+											translateY: progress.interpolate({
+												inputRange: [0, 1],
+												outputRange: [space[4], 0],
+											}),
+										},
+									],
 						}}
 					>
-						<Text
-							testID={TEST_IDS.toast.message}
+						<View
+							accessibilityActions={[{ name: "dismiss", label: t("dismiss") }]}
+							accessibilityLiveRegion="polite"
+							onAccessibilityAction={(event) => {
+								if (event.nativeEvent.actionName === "dismiss") dismiss();
+							}}
+							onAccessibilityEscape={dismiss}
+							onLayout={(event) =>
+								setToastHeight(Math.round(event.nativeEvent.layout.height))
+							}
 							style={{
-								flex: 1,
-								color: toastColors(color).text,
-								paddingVertical: space[3],
+								minHeight: size.touchMin.phone,
+								flexDirection: "row",
+								alignItems: "center",
+								gap: space[3],
+								paddingLeft: space[4],
+								paddingRight: space[2],
+								borderRadius: radius.panel,
+								backgroundColor: toastColors(color).fill,
 							}}
 						>
-							{current.message}
-						</Text>
-						{current.undo ? (
-							<Pressable
-								accessibilityRole="button"
-								testID={TEST_IDS.toast.undo}
-								onPress={() => {
-									if (undone.current === current) return;
-									undone.current = current;
-									current.undo?.onUndo();
-									dismiss();
-								}}
+							<Text
 								style={{
-									minHeight: size.touchMin.phone,
-									justifyContent: "center",
-									paddingHorizontal: space[3],
+									flex: 1,
+									color: toastColors(color).text,
+									paddingVertical: space[3],
 								}}
+								testID={TEST_IDS.toast.message}
 							>
-								<Text
-									style={{
-										color: toastColors(color).undo,
-										textDecorationLine: "underline",
+								{current.message}
+							</Text>
+							{current.undo ? (
+								<Pressable
+									accessibilityRole="button"
+									onPress={() => {
+										if (undone.current === current) return;
+										undone.current = current;
+										if (current.undo) void run(current.undo);
+										dismiss();
 									}}
-									weight="semibold"
+									style={{
+										minHeight: size.touchMin.phone,
+										justifyContent: "center",
+										paddingHorizontal: space[3],
+									}}
+									testID={TEST_IDS.toast.undo}
 								>
-									{current.undo.label}
-								</Text>
-							</Pressable>
-						) : null}
-					</View>
-				</Animated.View>
-			) : null}
+									<Text
+										style={{
+											color: toastColors(color).undo,
+											textDecorationLine: "underline",
+										}}
+										weight="semibold"
+									>
+										{current.undo.label}
+									</Text>
+								</Pressable>
+							) : null}
+						</View>
+					</Animated.View>
+				) : null}
 			</ToastLiftContext.Provider>
 		</ToastContext.Provider>
 	);
@@ -227,7 +245,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
  * toast, the toast's height (and a gap) upward while one shows. Use it on an
  * `Animated.View`; without a ToastProvider it is 0.
  */
-export function useToastLift(): Animated.AnimatedInterpolation<number> | number {
+export function useToastLift():
+	| Animated.AnimatedInterpolation<number>
+	| number {
 	return useContext(ToastLiftContext);
 }
 

@@ -1,3 +1,4 @@
+import { shortPersonName } from "@retrospend/domain/person-name";
 import { Stack } from "expo-router";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
@@ -65,14 +66,14 @@ export function EntryDetail({
 	if (state.status === "missing")
 		return (
 			<>
-				{titled ? <PartialNote /> : null}
+				{titled ? <PartialNote flush /> : null}
 				<EmptyState title={t("gone")} />
 			</>
 		);
 	if (state.status === "error") {
 		return (
 			<>
-				{titled ? <PartialNote /> : null}
+				{titled ? <PartialNote flush /> : null}
 				<EmptyState
 					actionLabel={tc("retry")}
 					detail={t("loadErrorDetail")}
@@ -142,7 +143,7 @@ export function EntryView({
 	const note = detail.personal?.description ?? detail.shared?.notes ?? null;
 	const addedBy =
 		detail.shared && !detail.shared.createdBy.you
-			? detail.shared.createdBy.name.trim().split(/\s+/)[0]
+			? shortPersonName(detail.shared.createdBy.name)
 			: null;
 
 	return (
@@ -158,6 +159,8 @@ export function EntryView({
 			) : (
 				<PaneBar title={heading} trailing={header} />
 			)}
+			{/* Above what it warns about. A shared expense is read from the server; in a pane the list says it. */}
+			{titled && item.source !== "shared" ? <PartialNote flush /> : null}
 			<EntryHead item={item} />
 			<EntryFacts extra={detail.personal} item={item} />
 			{detail.shared ? <EntryShares detail={detail.shared} /> : null}
@@ -168,8 +171,6 @@ export function EntryView({
 				</Text>
 			) : null}
 			<StaleNote since={staleSince ?? detail.staleSince} />
-			{/* A shared expense is read from the server; in a pane the list says it. */}
-			{titled && item.source !== "shared" ? <PartialNote /> : null}
 			{actions.sheets}
 		</View>
 	);

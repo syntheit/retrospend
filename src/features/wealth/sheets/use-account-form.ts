@@ -2,8 +2,8 @@
 
 import { isLiability } from "@retrospend/domain/accounts/places";
 import {
-	currencyMoved,
 	type EditFields,
+	isOtherCurrency,
 	type Merge,
 } from "@retrospend/domain/edit-rebase";
 import { draftFromMinor } from "@retrospend/domain/parse";
@@ -114,7 +114,7 @@ export const accountMerge = (
 	fields: fieldsIn(locale, isNew),
 	// Each of these is in the account's currency.
 	together: (forms) =>
-		currencyMoved(forms) ? [["balance", "rateType", "minimum"]] : [],
+		isOtherCurrency(forms) ? [["balance", "rateType", "minimum"]] : [],
 });
 
 /** The state of Add and Edit account, over the account it was opened with (lib/use-saved-row.ts). */

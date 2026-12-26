@@ -129,6 +129,7 @@ export function useSettleToast() {
 											: say(result === "busy" && "busy", tq("undoFailed")),
 								});
 								if (result === "undone") done.onChanged();
+								return result === "busy" && "busy";
 							},
 						}
 					: undefined,

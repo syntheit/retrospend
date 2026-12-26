@@ -4,12 +4,13 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AffordSheet } from "@/features/budget/AffordSheet";
 import { EnvelopeSheet } from "@/features/budget/EnvelopeSheet";
 import type { BudgetEnvelope, BudgetMonth } from "@/features/budget/source";
-import type { PersonIdentity } from "@/features/people/source";
+import { MoneyCell } from "@/features/currencies/MoneyCell";
 import type { Account, CurrencyInfo } from "@/features/wealth/source";
 import { UpdateBalanceSheet } from "@/features/wealth/UpdateBalanceSheet";
+import { MoneyKeypad } from "./MoneyKeypad";
 import { PickerSheet } from "./PickerSheet";
 import { Sheet, type SheetDetent } from "./Sheet";
-import { SHEET_PAD_TOP, sheetContentHeight } from "./sheetContext";
+import { TextField } from "./TextField";
 
 // Build 15 clipped every sheet whose content was sized from a guess at its
 // detent: a medium sheet was given a large body, and a long list grew past
@@ -193,11 +194,6 @@ interface Case {
 	fields: string[];
 	/** The footer's buttons, pinned under the body; none for a read-only sheet. */
 	footer: string[];
-	/**
-	 * The body comes from SheetBody, which knows the detent; a body from
-	 * useSheetBodySize takes most of the window on Android at any detent.
-	 */
-	sheetBody: boolean;
 	render: () => ReactElement;
 }
 
@@ -209,8 +205,6 @@ const CASES: Case[] = [
 		// balance key are the foot. Both stay outside the scrolling middle.
 		fields: [],
 		footer: ["Update balance", "1", "0"],
-		// Its body is the keypad form (useSheetBodySize), like the composer's.
-		sheetBody: false,
 		render: () => (
 			<UpdateBalanceSheet
 				account={account}
@@ -227,7 +221,6 @@ const CASES: Case[] = [
 		title: "Cafe",
 		fields: ["Limit", "Spent", "Left"],
 		footer: [],
-		sheetBody: true,
 		render: () => (
 			<EnvelopeSheet
 				data={month}
@@ -245,7 +238,6 @@ const CASES: Case[] = [
 		title: "Can I afford it?",
 		fields: ["Which envelope?", "Any envelope"],
 		footer: [],
-		sheetBody: true,
 		render: () => (
 			<AffordSheet data={month} onClose={noop} onMove={noop} visible />
 		),
@@ -255,7 +247,6 @@ const CASES: Case[] = [
 		title: "Envelope",
 		fields: ["Everyday", "Cafe", "Everything else"],
 		footer: [],
-		sheetBody: false,
 		render: () => (
 			<PickerSheet
 				clear="Clear"
@@ -368,11 +359,24 @@ function setFontScale(fontScale: number) {
 	});
 }
 
+/** The window's width: the jest default (750) is a tablet on Android. */
+const PHONE = 400;
+const DEFAULT_WIDTH = require("react-native").Dimensions.get("window").width;
+function setWidth(width: number) {
+	const { Dimensions } = require("react-native");
+	const now = Dimensions.get("window");
+	Dimensions.set({
+		window: { ...now, width },
+		screen: { ...now, width },
+	});
+}
+
 describe.each(CASES)("$name", (c) => {
 	const os = Platform.OS;
 	beforeEach(() => setFontScale(1));
 	afterEach(() => {
 		Platform.OS = os;
+		setWidth(DEFAULT_WIDTH);
 	});
 
 	it.each(DETENTS)(
@@ -381,87 +385,52 @@ describe.each(CASES)("$name", (c) => {
 			Platform.OS = "ios";
 			const tree = mount(c, detents);
 			checkContent(tree, c);
-			// The content is a column the height of the detent the sheet rests
-			// at, pinned to the top of the sheet. Nothing between it and the
-			// body claims a height of its own, so the body flexes into the room
-			// between the header and the footer and scrolls the rest.
+			// The content takes whatever room the sheet gives it: the host fills
+			// the sheet and nothing down to the body claims a height worked out
+			// from the window, which is not the room a sheet inside the Settings
+			// card has.
 			const host = tree.root.findAll((n) => n.type === "RNHost")[0] as Node;
-			const rest = detents.includes("medium") ? "medium" : "large";
-			const expected =
-				sheetContentHeight(rest, {
-					window: window(),
-					top: METRICS.insets.top,
-					bottom: METRICS.insets.bottom,
-				}) - SHEET_PAD_TOP;
-			expect(expected).toBeLessThan(
-				rest === "medium" ? window() / 2 : window() - METRICS.insets.top,
-			);
+			expect(host.props.matchContents).toBe(false);
 			const group = tree.root.findAll((n) => n.type === "SwiftGroup")[0];
 			expect(JSON.stringify(group?.props.modifiers)).toContain("topLeading");
 			const body = bodyOf(tree);
-			let column: Node | null = body;
-			while (
-				column &&
-				column !== host &&
-				styleOf(column).height === undefined
-			) {
-				const style = styleOf(column);
+			for (let n = body.parent; n && n !== host; n = n.parent) {
+				const style = styleOf(n);
+				expect(style.height).toBeUndefined();
 				expect(style.maxHeight).toBeUndefined();
-				expect(style.minHeight ?? 0).toBe(0);
-				column = column.parent;
+				if (n.type === "View" && style.position !== "absolute")
+					expect(style.flex).toBe(1);
 			}
-			expect(column && column !== host).toBe(true);
-			expect(styleOf(column as Node).height).toBe(expected);
 			expect(styleOf(body.parent as Node).flex ?? 1).toBe(1);
-			if (detents.length > 1) {
-				// Pulled up to large, the content follows the sheet.
-				const modifiers = group?.props.modifiers as {
-					$type: string;
-					eventListener?: (args: { detent: string }) => void;
-				}[];
-				const track = modifiers.find((m) => m.$type === "presentationDetents");
-				act(() => track?.eventListener?.({ detent: "large" }));
-				const large =
-					sheetContentHeight("large", {
-						window: window(),
-						top: METRICS.insets.top,
-						bottom: METRICS.insets.bottom,
-					}) - SHEET_PAD_TOP;
-				const tall = tree.root.findAll(
-					(n) => styleOf(n).height === large && inside(bodyOf(tree), n),
-				);
-				expect(tall.length).toBeGreaterThan(0);
-				checkContent(tree, c);
-			}
 			act(() => tree.unmount());
 		},
 	);
 
 	it.each(DETENTS)(
-		"keeps the Android body inside the sheet at $at",
+		"gives the Android body the sheet's room at $at, keyboard included",
 		({ detents }) => {
 			Platform.OS = "android";
+			setWidth(PHONE);
 			const tree = mount(c, detents);
 			checkContent(tree, c);
+			// The host fills the sheet, which Compose shrinks for the keyboard,
+			// and nothing under it claims a height worked out from the window.
+			// A sheet that only rests at half gets half a window to lay out in.
 			const host = tree.root.findAll((n) => n.type === "RNHost")[0] as Node;
-			// Never taller than most of the window, and never taller than half
-			// of it when medium is the only height.
-			// The body is bounded (a height or a max height), so a long list
-			// scrolls instead of pushing the footer off the sheet.
+			expect(host.props.matchContents).toBe(false);
+			const heights: number[] = [];
 			const body = bodyOf(tree);
-			let bound = Number.POSITIVE_INFINITY;
-			let tallest = 0;
-			for (let n: Node | null = body; n && n !== host; n = n.parent) {
+			for (let n = body.parent; n && n !== host; n = n.parent) {
 				const style = styleOf(n);
-				const cap = style.height ?? style.maxHeight;
-				if (typeof cap === "number") bound = Math.min(bound, cap);
-				tallest = Math.max(tallest, Number(style.minHeight ?? 0));
+				expect(style.maxHeight).toBeUndefined();
+				if (typeof style.height === "number") heights.push(style.height);
 			}
-			expect(bound).toBeLessThan(Number.POSITIVE_INFINITY);
-			tallest = Math.max(tallest, bound);
-			expect(tallest).toBeLessThan(
-				detents.includes("large") || !c.sheetBody ? window() : window() / 2,
-			);
+			// Not the detents asked for: a keypad in the body holds it at large.
+			const sheet = tree.root.findAll((n) => n.type === "NativeSheet")[0];
+			const points = sheet?.parent?.props.snapPoints as string[];
+			const half = !points.includes("full");
+			expect(heights.length > 0).toBe(half);
+			for (const height of heights) expect(height).toBeLessThan(window() / 2);
 			act(() => tree.unmount());
 		},
 	);
@@ -564,13 +533,14 @@ describe("sheet without detents", () => {
 		act(() => tree.unmount());
 	});
 
-	it("bounds the body to the window at a big size on Android", () => {
+	it("fills the sheet at large at a big size on Android", () => {
+		setWidth(PHONE);
 		const tree = mountPlain(2, "android");
-		const body = bodyOf(tree);
-		const max = styleOf(body).maxHeight;
-		expect(typeof max).toBe("number");
-		expect(max as number).toBeLessThan(window());
+		expect(styleOf(bodyOf(tree)).flex).toBe(1);
+		const host = tree.root.findAll((n) => n.type === "RNHost")[0] as Node;
+		expect(host.props.matchContents).toBe(false);
 		act(() => tree.unmount());
+		setWidth(DEFAULT_WIDTH);
 	});
 });
 
@@ -604,76 +574,238 @@ describe("grouped sheet", () => {
 	});
 });
 
-describe("an iOS sheet under the keyboard", () => {
+// Change limit opened at half the window and cut the keypad's last row.
+describe("a sheet with a keypad", () => {
 	const os = Platform.OS;
-	const KEYBOARD = 336;
-	const listeners = new Map<string, (event: unknown) => void>();
-	let spy: jest.SpyInstance;
-	beforeEach(() => {
-		setFontScale(1);
-		Platform.OS = "ios";
-		const { Keyboard } = require("react-native");
-		spy = jest
-			.spyOn(Keyboard, "addListener")
-			.mockImplementation((...args: unknown[]) => {
-				const [name, listen] = args as [string, (event: unknown) => void];
-				listeners.set(name, listen);
-				return { remove: () => listeners.delete(name) };
-			});
-	});
 	afterEach(() => {
-		spy.mockRestore();
 		Platform.OS = os;
 	});
 
-	const contentHeight = (tree: Tree) => {
-		const host = tree.root.findAll((n) => n.type === "RNHost")[0] as Node;
-		return styleOf(host.findAll((n) => n.props.style !== undefined)[0] as Node)
-			.height as number;
+	const resting = (body: ReactElement) => {
+		setFontScale(1);
+		Platform.OS = "ios";
+		const tree = mount(
+			{
+				render: () => (
+					<Sheet onClose={noop} title="Limit" visible>
+						{body}
+					</Sheet>
+				),
+			} as unknown as Case,
+			["medium", "large"],
+		);
+		const group = tree.root.findAll((n) => n.type === "SwiftGroup")[0];
+		const modifiers = group?.props.modifiers as { $type: string }[];
+		const set = modifiers.find((m) => m.$type === "presentationDetents");
+		act(() => tree.unmount());
+		return JSON.stringify(set);
 	};
-	const at = (detent: "medium" | "large") =>
-		sheetContentHeight(detent, {
-			window: window(),
-			top: METRICS.insets.top,
-			bottom: METRICS.insets.bottom,
-		}) - SHEET_PAD_TOP;
-	const up = () =>
-		act(() => {
-			listeners.get("keyboardWillChangeFrame")?.({
-				endCoordinates: { screenY: window() - KEYBOARD },
-			});
-		});
 
-	it.each([
-		["large", at("large") - (KEYBOARD - METRICS.insets.bottom)],
-		["medium", at("medium") + METRICS.insets.bottom],
-	] as const)(
-		"gives a %s sheet a height that stays above it",
-		(detent, height) => {
-			const tree = mount(
-				{
-					render: () => (
-						<Sheet onClose={noop} title="Form" visible>
-							<Text>Field</Text>
-						</Sheet>
-					),
-				} as unknown as Case,
-				[detent],
-			);
-			up();
-			// A medium sheet is moved up whole, never past what a large one has.
-			expect(contentHeight(tree)).toBe(
-				Math.min(height, at("large") - (KEYBOARD - METRICS.insets.bottom)),
-			);
-			const group = tree.root.findAll((n) => n.type === "SwiftGroup")[0];
-			expect(JSON.stringify(group?.props.modifiers)).toContain("keyboard");
-			act(() => {
-				listeners.get("keyboardWillHide")?.({});
-			});
-			expect(contentHeight(tree)).toBe(at(detent));
-			act(() => tree.unmount());
-		},
-	);
+	it("rests at large, and only then", () => {
+		const keypad = <MoneyKeypad currency="ARS" draft="" onDraftChange={noop} />;
+		expect(resting(keypad)).not.toContain("medium");
+		expect(resting(keypad)).toContain("large");
+		expect(resting(<Text>Facts</Text>)).toContain("medium");
+	});
+});
+
+// A half sheet on Android stays where it is under the keyboard.
+describe("an Android sheet with a text field", () => {
+	const os = Platform.OS;
+	afterEach(() => {
+		Platform.OS = os;
+		setWidth(DEFAULT_WIDTH);
+	});
+
+	const snap = (body: ReactElement) => {
+		setFontScale(1);
+		Platform.OS = "android";
+		setWidth(PHONE);
+		const tree = mount(
+			{
+				render: () => (
+					<Sheet onClose={noop} title="Add person" visible>
+						{body}
+					</Sheet>
+				),
+			} as unknown as Case,
+			["medium"],
+		);
+		const sheet = tree.root.findAll((n) => n.type === "NativeSheet")[0];
+		const points = sheet?.parent?.props.snapPoints;
+		act(() => tree.unmount());
+		return points;
+	};
+
+	it("opens at full height, where the keyboard can take its room", () => {
+		const field = <TextField label="Name" onChangeText={noop} value="" />;
+		expect(snap(field)).toEqual(["full"]);
+		expect(snap(<Text>Facts</Text>)).toEqual(["half"]);
+	});
+
+	// The currency sheets type into a field of their own.
+	it("does the same for a money cell, unless it only shows", () => {
+		const cell = (readOnly: boolean) => (
+			<MoneyCell
+				currency="ARS"
+				label="Amount"
+				onChange={noop}
+				readOnly={readOnly}
+				value=""
+			/>
+		);
+		expect(snap(cell(false))).toEqual(["full"]);
+		expect(snap(cell(true))).toEqual(["half"]);
+	});
+});
+
+// Half of a two-height Android sheet is the top of the large one: the footer
+// was below the screen with nothing to say so.
+describe("an Android sheet with a main action", () => {
+	const os = Platform.OS;
+	afterEach(() => {
+		Platform.OS = os;
+		setWidth(DEFAULT_WIDTH);
+	});
+
+	const snap = (footer: ReactElement | undefined) => {
+		setFontScale(1);
+		Platform.OS = "android";
+		setWidth(PHONE);
+		const tree = mount(
+			{
+				render: () => (
+					<Sheet footer={footer} onClose={noop} title="Cover" visible>
+						<Text>Field</Text>
+					</Sheet>
+				),
+			} as unknown as Case,
+			["medium", "large"],
+		);
+		const sheet = tree.root.findAll((n) => n.type === "NativeSheet")[0];
+		const points = sheet?.parent?.props.snapPoints;
+		act(() => tree.unmount());
+		return points;
+	};
+
+	it("opens where the action shows", () => {
+		expect(snap(<Text>Save</Text>)).toEqual(["full"]);
+		expect(snap(undefined)).toEqual(["half", "full"]);
+	});
+});
+
+// Back closed the whole sheet where the sheet's own Back goes one step back.
+describe("Android's Back on a sheet with a way back", () => {
+	const os = Platform.OS;
+	afterEach(() => {
+		Platform.OS = os;
+		setWidth(DEFAULT_WIDTH);
+	});
+
+	const dismiss = (back: (() => void) | undefined, close: () => void) => {
+		setFontScale(1);
+		Platform.OS = "android";
+		setWidth(PHONE);
+		const tree = mount(
+			{
+				render: () => (
+					<Sheet onClose={close} systemBack={back} title="Key" visible>
+						<Text>Key</Text>
+					</Sheet>
+				),
+			} as unknown as Case,
+			["large"],
+		);
+		const sheet = () =>
+			tree.root.findAll((n) => n.type === "NativeSheet")[0]?.parent;
+		const dismissed = sheet()?.props.onDismiss as () => void;
+		act(() => dismissed());
+		// Still up where it only went back.
+		expect(sheet()).toBeDefined();
+		act(() => tree.unmount());
+	};
+
+	it("goes back, and closes only where there is no way back", () => {
+		const back = jest.fn();
+		const close = jest.fn();
+		dismiss(back, close);
+		expect(back).toHaveBeenCalledTimes(1);
+		expect(close).not.toHaveBeenCalled();
+		dismiss(undefined, close);
+		expect(close).toHaveBeenCalledTimes(1);
+	});
+
+	it("in the wide dialog, puts the keyboard away before anything", () => {
+		setFontScale(1);
+		Platform.OS = "android";
+		const { Modal, TextInput } = require("react-native");
+		const back = jest.fn();
+		const blur = jest.fn();
+		const focused = jest
+			.spyOn(TextInput.State, "currentlyFocusedInput")
+			.mockReturnValue({ blur });
+		const tree = mount(
+			{
+				render: () => (
+					<Sheet onClose={noop} systemBack={back} title="Key" visible>
+						<Text>Key</Text>
+					</Sheet>
+				),
+			} as unknown as Case,
+			["large"],
+		);
+		const press = () => {
+			const request = tree.root.findAll((n) => n.type === Modal)[0]?.props
+				.onRequestClose as () => void;
+			act(() => request());
+		};
+		press();
+		expect(blur).toHaveBeenCalledTimes(1);
+		expect(back).not.toHaveBeenCalled();
+		focused.mockReturnValue(null);
+		press();
+		expect(back).toHaveBeenCalledTimes(1);
+		focused.mockRestore();
+		act(() => tree.unmount());
+	});
+});
+
+// The system sizes the content, keyboard included, only while the content has
+// no height of its own to push back with: a long body in the flow grew the
+// sheet past its edge and lost the footer (Change limit).
+describe("an iOS sheet's content", () => {
+	const os = Platform.OS;
+	beforeEach(() => {
+		setFontScale(1);
+		Platform.OS = "ios";
+	});
+	afterEach(() => {
+		Platform.OS = os;
+	});
+
+	it("is out of the flow, and leaves the keyboard to the system", () => {
+		const tree = mount(
+			{
+				render: () => (
+					<Sheet onClose={noop} title="Form" visible>
+						<Text>Field</Text>
+					</Sheet>
+				),
+			} as unknown as Case,
+			["large"],
+		);
+		const host = tree.root.findAll((n) => n.type === "RNHost")[0] as Node;
+		const views = host.findAll((n) => n.type === "View");
+		expect(styleOf(views[0] as Node)).toEqual({ flex: 1 });
+		expect(styleOf(views[1] as Node)).toMatchObject({
+			position: "absolute",
+			top: 0,
+			bottom: 0,
+		});
+		const group = tree.root.findAll((n) => n.type === "SwiftGroup")[0];
+		expect(JSON.stringify(group?.props.modifiers)).not.toContain("keyboard");
+		act(() => tree.unmount());
+	});
 });
 
 describe("a sheet's footer", () => {

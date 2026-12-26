@@ -5,6 +5,7 @@ import { newClientId } from "@/data/ids";
 import { screenChoices } from "@/data/sqlite-store";
 import type { PersonRef, SettleContext } from "@/features/people/source";
 import { type Failed, type Failure, failureOf, outcomeOf } from "@/lib/failure";
+import { useAskAgain } from "@/lib/useAskAgain";
 import {
 	type AmountChoice,
 	allocationDetail,
@@ -210,11 +211,17 @@ export function useSettle(person: PersonRef, active: boolean) {
 	}
 	const input = draft ? { ...draft, id: write.current.id } : null;
 
+	const asked = useAskAgain(
+		active && answerFor(settled, inputKey)?.failed === "busy",
+		undefined,
+		inputKey,
+	);
 	// The preview is a dry run of this very input; it follows every change.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `inputKey` stands for `input`
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `inputKey` stands for `input`, `asked` asks again
 	useEffect(() => {
 		if (!api || !input || inputKey === null || status !== "ready") return;
 		let cancelled = false;
+		setSettled(null);
 		api.payments
 			.previewRecord(input)
 			.then((result) => {
@@ -257,7 +264,7 @@ export function useSettle(person: PersonRef, active: boolean) {
 		return () => {
 			cancelled = true;
 		};
-	}, [api, inputKey, status]);
+	}, [api, inputKey, status, asked]);
 
 	const current = answerFor(settled, inputKey);
 	const preview = current?.preview ?? null;
