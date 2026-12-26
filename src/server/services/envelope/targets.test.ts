@@ -332,6 +332,15 @@ describe("savingsNeed (SPEC §5.4 savings table)", () => {
 			out: { need: m(50_000), totalAtDue: m(150_000) },
 		},
 		{
+			// 11,676 months of 99,999,999,999.00 are more than an amount can say.
+			name: "monthly and date: a total past the largest amount is left out",
+			t: { monthly: m(9_999_999_999_900), dueMonth: 299912 },
+			month: 202612,
+			progress: 0,
+			assigned: 0,
+			out: { need: m(9_999_999_999_900), totalAtDue: null },
+		},
+		{
 			name: "amount only: progress bar, no need",
 			t: { amount: m(10_000) },
 			month: 202610,

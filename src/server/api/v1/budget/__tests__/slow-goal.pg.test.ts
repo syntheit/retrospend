@@ -88,4 +88,18 @@ describe("a savings goal that takes longer than months go", () => {
 		] as const)
 			await expectBody(await call(path, { headers: as }), route);
 	});
+
+	it("99,999,999,999 a month until 2999, whose total no amount can say", async () => {
+		const { month, create } = await setup();
+		const { id, response } = await create({
+			kind: "SAVINGS",
+			monthly: "99999999999",
+			dueDate: "2999-12-31",
+		});
+		expect(response.status).toBe(201);
+		const shown = (await month()).groups
+			.flatMap((g) => g.envelopes)
+			.find((e) => e.id === id);
+		expect(shown?.target).toMatchObject({ totalAtDue: null });
+	});
 });

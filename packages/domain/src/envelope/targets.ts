@@ -111,8 +111,8 @@ export interface SavingsResult {
 	need: Minor;
 	/** AMOUNT_MONTHLY: the month the goal is reached at this pace; null when it never is (0 a month), or not in a month there is. */
 	projectedMonth?: MonthKey | null;
-	/** MONTHLY_DATE: what the goal holds at its date at this pace. */
-	totalAtDue?: Minor;
+	/** MONTHLY_DATE: what the goal holds at its date at this pace; null when that is more than an amount can say. */
+	totalAtDue?: Minor | null;
 }
 
 /** Savings goal need this month and the solved variable (SPEC §5.4 table). */
@@ -135,7 +135,8 @@ export function savingsNeed(
 	if (shape === "MONTHLY_DATE") {
 		const need = pastDue ? 0 : Math.max(0, monthly - s.assigned);
 		const later = pastDue ? 0 : monthsBetween(s.month, t.dueMonth as MonthKey);
-		return { need, totalAtDue: s.progress + need + monthly * later };
+		const total = s.progress + need + monthly * later;
+		return { need, totalAtDue: Number.isSafeInteger(total) ? total : null };
 	}
 	const toGo = (t.amount as Minor) - start;
 	const need = Math.max(0, Math.min(monthly, toGo) - s.assigned);
