@@ -1,8 +1,9 @@
 // A write over an account that lost records for good: the person gave them up.
 // The handlers count on every row an entry names, so the write runs on the rows
 // that are left, made to hold together, as every read does. What it changed of
-// them is then made of the rows as they are: what was cleared, left out or made
-// again only for the run is stored nowhere.
+// them is then laid on the rows as they are: a row it did not touch still names
+// the lost one, and nothing that was made up for the run is stored. A row it did
+// change is stored as the run had it, without the name: the record is gone.
 import {
 	isRecordModel,
 	SEALED_MODELS,
