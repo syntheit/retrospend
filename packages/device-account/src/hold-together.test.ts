@@ -71,19 +71,22 @@ const editsOf = (...lost: FullRow[]) =>
 	);
 
 it("changes nothing when nothing is lost", () => {
-	expect(editsOf()).toEqual({ put: [], drop: [] });
+	expect(editsOf()).toEqual({ put: [], drop: [], made: [] });
 });
 
 it("a row stays without the lost one it names, or goes with it", () => {
 	expect(editsOf(food)).toEqual({
 		put: [{ ...moved, row: { ...moved.row, toEnvelopeId: null } }],
 		drop: [{ table: "IncomeRule", id: "rule" }],
+		made: [],
 	});
 });
 
 it("a budget gets a default envelope, a member and a first month in place of lost ones, in the person's words and rate type", () => {
-	const { put, drop } = editsOf(rest, member, period);
+	const { put, drop, made } = editsOf(rest, member, period);
 	expect(drop).toEqual([]);
+	// No record is behind any of them (device-sync, left.ts).
+	expect(made).toEqual(put);
 	expect(put.map((r) => [r.table, r.id])).toEqual([
 		["Envelope", "rest"],
 		["BudgetMember", "book"],
@@ -97,5 +100,6 @@ it("a row others see too stays whole, and only the person's own part of it goes"
 	expect(editsOf(out)).toEqual({
 		put: [{ ...dinner, row: { ...dinner.row, categoryId: null } }],
 		drop: [],
+		made: [],
 	});
 });
