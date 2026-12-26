@@ -34,12 +34,13 @@ async function clear(
 	clearRecents();
 	await sweepEngineDbs(null);
 	RetrospendSurfaces?.clearShared?.();
-	// Their amounts are from before.
-	await dismissShown();
 	// Exported files, picked pictures and the pictures of screens taken for a report.
 	sweepExports({ evenInUse: true });
 	// Pictures the app showed, and on iOS answers of an older server.
-	if (!(await emptyUrlCache())) throw new Error("The cache was not emptied");
+	const emptied = await emptyUrlCache();
+	// Their amounts are from before. Last: the system may refuse it.
+	await dismissShown();
+	if (!emptied) throw new Error("The cache was not emptied");
 	await durable.set(markOf(scope), "1");
 }
 

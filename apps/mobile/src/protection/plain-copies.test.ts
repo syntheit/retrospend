@@ -74,8 +74,10 @@ jest.mock("../../modules/surfaces", () => ({
 
 /** Notifications the system shows. */
 let mockNotices: string[] = [];
+let mockRefuses = false;
 jest.mock("@/push/shown", () => ({
 	dismissShown: async () => {
+		if (mockRefuses) throw new Error("not now");
 		mockNotices = [];
 	},
 }));
@@ -202,6 +204,26 @@ it("runs once, goes on at the next start when it was cut short, and again after 
 	expect((await left()).shown).toEqual(["bank.webp"]);
 	mockIsStuck = false;
 	warn.mockRestore();
+	await clearPlainCopies(SCOPE);
+	expect(await left()).toEqual(NOTHING);
+});
+
+it("a system that does not take the notifications away keeps nothing else, and is asked again", async () => {
+	await forgetCleared(SCOPE);
+	await seed();
+	const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+	mockRefuses = true;
+	await clearPlainCopies(SCOPE);
+	expect(await left()).toEqual({ ...NOTHING, notices: ["$1,200.00 is due"] });
+	mockRefuses = false;
+	warn.mockRestore();
+	// The cache that is not emptied keeps no notification either.
+	mockIsStuck = true;
+	const quiet = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+	await clearPlainCopies(SCOPE);
+	mockIsStuck = false;
+	quiet.mockRestore();
+	expect((await left()).notices).toEqual([]);
 	await clearPlainCopies(SCOPE);
 	expect(await left()).toEqual(NOTHING);
 });
