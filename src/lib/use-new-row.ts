@@ -14,10 +14,10 @@ import { api } from "~/trpc/react";
  * a corrected amount is refused beside a first one that got no answer, and the
  * form ends on the first one with the words of the press that sent it.
  *
- * It must be mounted anew for each opening. `isOpen`: for a sheet that stays
- * mounted while it is closed.
+ * It must be mounted anew for each opening. For guests, who have no key: a
+ * signed-in person's sheet uses `useSentWrite`.
  */
-export function useNewRow(isOpen = true) {
+export function useNewRow() {
 	const t = useTranslations("moved");
 	const [id] = useState(generateId);
 	/** What was sent and not answered, with its words. */
@@ -30,12 +30,11 @@ export function useNewRow(isOpen = true) {
 		router.refresh();
 	};
 	useEffect(() => {
-		if (!isOpen) return;
 		// Left without knowing: the page behind shows the row if it is there.
 		return () => {
 			if (lost.current.size > 0) readAgain.current();
 		};
-	}, [isOpen]);
+	}, []);
 	return {
 		id,
 		/** `words`: the toast of this save. No `answer` when it was stored by an earlier press. */

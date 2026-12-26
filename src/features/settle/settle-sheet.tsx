@@ -3,17 +3,19 @@
 import { CircleCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { formatMoney } from "~/components/money/format";
 import { useMoneyLocale } from "~/components/money/use-money-locale";
 import { Empty } from "~/components/ui/empty-state";
 import { Sheet } from "~/components/ui/sheet";
 import { SkeletonRows } from "~/components/ui/skeleton";
 import { useToast } from "~/components/ui/toast";
+import { Unsure } from "~/features/entry/moved";
 import { firstName } from "~/features/people/filter";
 import type { PersonIdentityDTO } from "~/features/people/types";
 import { useSession } from "~/hooks/use-session";
-import { useNewRow } from "~/lib/use-new-row";
+import { generateId } from "~/lib/id";
+import { useSentWrite } from "~/lib/use-sent-write";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { Changes } from "./settle-changes";
 import { SettleForm } from "./settle-form";
@@ -40,7 +42,7 @@ export function SettleSheet({
 }) {
 	// The last person stays rendered while the sheet animates closed. The page
 	// keeps this mounted, so each opening is counted: it starts anew, with an id
-	// of its own, whichever way the one before it ended.
+	// and a key of its own, whichever way the one before it ended.
 	const isOpen = person !== null;
 	const [shown, setShown] = useState({ person, isOpen, opening: 0 });
 	if (isOpen !== shown.isOpen || (person && person !== shown.person))
@@ -87,8 +89,16 @@ function SettleSheetFor({
 	// settlement reads, and a preview of the old input would only be refused.
 	const [recording, setRecording] = useState(false);
 	const s = useSettle(person, scope, recording || done !== null);
-	const record = api.settlement.paymentRecord.useMutation();
-	const payment = useNewRow(open);
+	const [id] = useState(generateId);
+	const sent = useSentWrite({
+		isOpen: open,
+		typed: s.typed,
+		onStored: ({ words, undo }) => {
+			toast.saved(words, { undo });
+			onClose();
+		},
+	});
+	const record = api.settlement.paymentRecord.useMutation(sent.options);
 	const undoRecord = api.people.undoPayment.useMutation();
 	const unconfirm = api.settlement.paymentUnconfirm.useMutation();
 	const methods = api.paymentMethod.match.useQuery(
@@ -109,8 +119,8 @@ function SettleSheetFor({
 		s.input && c ? (s.preview?.value.allocation?.amount ?? null) : null;
 
 	const onSubmit = async () => {
-		if (!s.input) return false;
-		const input = s.input;
+		if (sent.isAsking() || !s.input) return false;
+		const input = { ...s.input, id };
 		const wordsOf = (paid: typeof amount | undefined) =>
 			input.matchClaimId
 				? t("toast.confirmed", { name: person.name })
@@ -118,40 +128,36 @@ function SettleSheetFor({
 						amount: paid ? formatMoney(paid, { locale }) : "",
 						name: person.name,
 					});
+		const undo = async () => {
+			if (input.matchClaimId)
+				await unconfirm.mutateAsync({ paymentId: input.matchClaimId });
+			else await undoRecord.mutateAsync({ paymentId: id });
+			router.refresh();
+		};
 		setRecording(true);
-		const { answer: result, words } = await payment
-			.send(input, wordsOf(amount), (row) => record.mutateAsync(row))
+		const end = await sent
+			.send(record, input, { words: wordsOf(amount), undo })
 			.finally(() => setRecording(false));
+		if (!end) return false;
 		router.refresh();
-		if (!result) {
-			// An earlier press got through: the sheet ends on that payment.
-			toast.saved(words, {
-				undo: async () => {
-					await undoRecord.mutateAsync({ paymentId: payment.id });
-					router.refresh();
-				},
-			});
-			onClose();
-			return false;
-		}
-		setDone(result);
-		toast.saved(
-			wordsOf(result.value.recorded ? result.value.allocation?.amount : null),
-			{
-				undo: async () => {
-					if (!result.value.recorded) return;
-					if (input.matchClaimId)
-						await unconfirm.mutateAsync({ paymentId: result.value.paymentId });
-					else
-						await undoRecord.mutateAsync({ paymentId: result.value.paymentId });
-					router.refresh();
-				},
-			},
-		);
+		const { value } = end.answer;
+		setDone(end.answer);
+		toast.saved(wordsOf(value.recorded ? value.allocation?.amount : null), {
+			undo,
+		});
 		return false;
 	};
 
 	const nothing = c && !c.lines.length && !done;
+	// The debt that is gone, or too small now, may be what a press that got no
+	// answer paid. Save is off then, so nobody would ask.
+	const { preview, previewError } = s;
+	const refused = useRef(sent.refused);
+	refused.current = sent.refused;
+	useEffect(() => {
+		if (nothing || previewError || preview?.value.recorded === false)
+			refused.current(nothing ? undefined : previewError);
+	}, [nothing, preview, previewError]);
 	const rule = ruleOf(t, s, person);
 	return (
 		<Sheet
@@ -162,7 +168,9 @@ function SettleSheetFor({
 			}}
 			onSubmit={done || nothing ? undefined : onSubmit}
 			open={open}
-			submitDisabled={!ready}
+			submitDisabled={
+				sent.unsure !== "waiting" && (sent.unsure !== null || !ready)
+			}
 			submitLabel={
 				done || nothing
 					? undefined
@@ -172,6 +180,11 @@ function SettleSheetFor({
 			}
 			title={t("title", { name: person.name })}
 		>
+			{sent.unsure ? (
+				<div className="pb-4">
+					<Unsure state={sent.unsure} />
+				</div>
+			) : null}
 			{s.loading || !c ? (
 				<SkeletonRows count={4} />
 			) : done ? (

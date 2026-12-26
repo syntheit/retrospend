@@ -1,17 +1,19 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useMoneyLocale } from "~/components/money/use-money-locale";
 import { useMemo, useState } from "react";
 import { minorOf } from "~/components/money/money-cell";
 import { MoneyInput } from "~/components/money/money-input";
+import { useMoneyLocale } from "~/components/money/use-money-locale";
 import { Input } from "~/components/ui/input";
 import { Segmented } from "~/components/ui/segmented";
 import { Sheet } from "~/components/ui/sheet";
+import { Unsure } from "~/features/entry/moved";
 import { Field } from "~/features/entry/shared-ui";
 import { api, type RouterInputs } from "~/trpc/react";
 import { EnvelopeSelect, type Place } from "./envelope-select";
 import { useAmount } from "./use-amount";
+import { useSheetKey } from "./use-money-write";
 import type { EnvelopeInGroup } from "./use-month";
 import { newId, useBudgetWrite } from "./use-write";
 
@@ -38,7 +40,6 @@ export function RuleEditor({
 	const locale = useMoneyLocale();
 	const { saved } = useBudgetWrite();
 	const utils = api.useUtils();
-	const create = api.envelope.createRule.useMutation();
 	const archive = api.envelope.archiveRule.useMutation();
 	const [name, setName] = useState("");
 	const [kind, setKind] = useState<Kind>("PERCENT");
@@ -74,15 +75,18 @@ export function RuleEditor({
 			? { id, name, match: { kind: "ANY" }, action, envelopeId }
 			: null;
 
+	const sent = useSheetKey(input, onClose);
+	const create = api.envelope.createRule.useMutation(sent.options);
 	const onSubmit = async () => {
-		if (!input) return false;
-		await create.mutateAsync(input);
-		await utils.envelope.rules.invalidate();
-		saved(t("toast", { name: input.name }), () =>
+		if (sent.isAsking() || !input) return false;
+		const words = t("toast", { name: input.name });
+		const undo = () =>
 			archive
 				.mutateAsync({ id: input.id })
-				.then(() => utils.envelope.rules.invalidate()),
-		);
+				.then(() => utils.envelope.rules.invalidate());
+		if (!(await sent.send(create, input, { words, undo }))) return false;
+		await utils.envelope.rules.invalidate();
+		saved(words, undo);
 	};
 	return (
 		<Sheet
@@ -90,11 +94,12 @@ export function RuleEditor({
 			onOpenChange={(o) => !o && onClose()}
 			onSubmit={onSubmit}
 			open={open}
-			submitDisabled={!input}
+			submitDisabled={!input || sent.unsure === "checking"}
 			submitLabel={t("add")}
 			title={t("title")}
 		>
 			<div className="flex flex-col gap-4 pb-4">
+				{sent.unsure ? <Unsure state={sent.unsure} /> : null}
 				<Field label={t("name")}>
 					<Input
 						aria-label={t("name")}

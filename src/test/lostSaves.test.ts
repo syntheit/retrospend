@@ -9,6 +9,7 @@ import { MoveSheet } from "~/features/budget/sheets/move-sheet";
 import { PayDebtSheet } from "~/features/budget/sheets/pay-debt-sheet";
 import { PlanSheet } from "~/features/budget/sheets/plan-sheet";
 import { ReconcileSheet } from "~/features/budget/sheets/reconcile-sheet";
+import { RuleEditor } from "~/features/budget/sheets/rule-editor";
 import { WelcomeBackSheet } from "~/features/budget/sheets/welcome-back-sheet";
 import { GuestAddSheet } from "~/features/project/shared/guest-add-sheet";
 import { SettleSheet } from "~/features/settle/settle-sheet";
@@ -47,6 +48,8 @@ const m = vi.hoisted(() => ({
 	data: {} as Record<string, unknown>,
 	/** What a budget sheet's dry run answers. */
 	dry: (_input: never): unknown => ({}),
+	/** The server says no to every dry run of a budget sheet. */
+	isRefused: false,
 	/** The Undo of the last toast. */
 	undo: undefined as (() => Promise<unknown>) | undefined,
 }));
@@ -177,12 +180,23 @@ vi.mock("~/features/budget/sheets/use-month", () => ({
 	},
 }));
 vi.mock("~/features/budget/sheets/pool", () => ({ usePoolName: () => "Pool" }));
-vi.mock("~/features/budget/sheets/use-dry-run", () => ({
-	useDryRun: (_run: unknown, input: never) =>
-		input === null
-			? { status: "idle", preview: null }
-			: { status: "ready", preview: m.dry(input) },
-}));
+vi.mock("~/features/budget/sheets/use-dry-run", async () => {
+	const { useEffect, useRef } = await import("react");
+	return {
+		useDryRun: (run: (input: never) => Promise<unknown>, input: never) => {
+			const latest = useRef(run);
+			latest.current = run;
+			const refused = m.isRefused ? JSON.stringify(input) : null;
+			useEffect(() => {
+				if (refused)
+					latest.current(JSON.parse(refused) as never).catch(() => {});
+			}, [refused]);
+			if (input === null) return { status: "idle", preview: null };
+			if (refused) return { status: "error", preview: null, code: null };
+			return { status: "ready", preview: m.dry(input) };
+		},
+	};
+});
 vi.mock("~/features/budget/sheets/movement-changes", () => ({
 	MovementChanges: () => null,
 }));
@@ -230,6 +244,7 @@ beforeEach(() => {
 	m.keyed = keyedServer();
 	m.data = {};
 	m.undo = undefined;
+	m.isRefused = false;
 	root = createRoot(document.createElement("div"));
 });
 afterEach(async () => {
@@ -476,77 +491,188 @@ it("two saves that got no answer: nobody can say which one is there, so it is no
 	expect(amounts(server)).toEqual([5000]);
 });
 
+const pesos = (minor: number) => ({ minor, currency: "ARS" });
+/** What the Undo of the last toast sends. */
+async function undone() {
+	const sent: unknown[] = [];
+	m.write = async (name, input) => sent.push(name, input);
+	await act(async () => void (await m.undo?.()));
+	return sent;
+}
+const choose = (value: string) => act(async () => m.choose(value));
+
 /** The Settle up sheet of a page that keeps it mounted, as the People page does. */
 function settleSheet() {
 	const ana = { key: "ana", type: "shadow", id: "ana", name: "Ana" };
 	const onClose = vi.fn();
 	const render = (person: typeof ana | null) =>
 		show(createElement(SettleSheet, { person: person as never, onClose }));
+	m.keyed.answer = (_path, { amount }: { amount: string }) => paid(amount);
+	const paid = (amount: string) => ({
+		value: {
+			recorded: true,
+			allocation: { amount: pesos(Number(amount) * 100) },
+		},
+	});
 	return {
 		onClose,
 		close: () => render(null),
-		/** Opens it, or types over what is there. */
-		async type(amount: string) {
-			const paid = { minor: Number(amount) * 100, currency: "ARS" };
-			const answer = { recorded: true, allocation: { amount: paid } };
+		/** Opens it, or types over what is there. `refusal`: what the dry run answers instead. */
+		async type(amount: string, refusal?: "overpay" | "nothing_owed") {
 			m.settle = {
+				typed: [amount],
 				ctx: { lines: [{}], direction: "incoming" },
 				input: { direction: "incoming", amount },
-				preview: { value: answer },
+				preview: refusal
+					? { value: { recorded: false, reason: refusal } }
+					: paid(amount),
 			};
 			await render(ana);
 		},
+		/** The balance is read again, with nothing in it. */
+		async even() {
+			m.settle = {
+				...m.settle,
+				ctx: { lines: [] },
+				input: null,
+				preview: null,
+			};
+			await render(ana);
+		},
+		stored: () =>
+			m.keyed.stored.map(({ input }: { input: { amount: string } }) =>
+				Number(input.amount),
+			),
 	};
+}
+/** Ends the opening on the first press: its words, and an Undo of the id that was sent. */
+async function endsOnPayment(
+	sheet: ReturnType<typeof settleSheet>,
+	words: RegExp,
+) {
+	expect(m.toasts.at(-1)).toMatch(words);
+	expect(sheet.onClose).toHaveBeenCalledTimes(1);
+	const [id] = m.keyed.stored.map(
+		({ input }: { input: { id: string } }) => input.id,
+	);
+	expect(id).toEqual(expect.any(String));
+	expect(await undone()).toEqual(["people.undoPayment", { paymentId: id }]);
 }
 
 it("Settle up: one payment is stored, and the sheet ends on it", async () => {
-	const server = rowsById();
 	const sheet = settleSheet();
 	await sheet.type("500");
-	server.next = "lost";
-	await save();
+	m.keyed.next = "late";
+	await save(8_000);
 	await sheet.type("5000");
+	m.keyed.late[0]?.();
 	await save();
-	expect(amounts(server)).toEqual([500]);
-	expect(m.toasts).toHaveLength(1);
-	expect(m.toasts[0]).toMatch(/^earlier toast\.from .*500/);
-	expect(sheet.onClose).toHaveBeenCalledTimes(1);
+	expect(sheet.stored()).toEqual([500]);
+	expect(m.toasts).toHaveLength(2);
+	await endsOnPayment(sheet, /^earlier toast\.from .*500/);
+});
+
+describe("Settle up, Ana owes 1,000 and a payment lands late", () => {
+	it.each([
+		{ first: "1000", next: "1000", refusal: "nothing_owed" as const },
+		{ first: "600", next: "600", refusal: "overpay" as const },
+		{ first: "600", next: "700", refusal: "overpay" as const },
+	])("$first, then $next: $refusal, and the payment is named", async (o) => {
+		const sheet = settleSheet();
+		await sheet.type(o.first);
+		m.keyed.next = "late";
+		await save(8_000);
+		m.keyed.late[0]?.();
+		// Save is off now, so the refused dry run has to ask.
+		await sheet.type(o.next, o.refusal);
+		await endsOnPayment(
+			sheet,
+			o.first === o.next ? /^toast\.from / : /^earlier toast\.from .*600/,
+		);
+		expect(sheet.stored()).toEqual([Number(o.first)]);
+	});
+
+	it("1000, and the balance is read again before anything is typed", async () => {
+		const sheet = settleSheet();
+		await sheet.type("1000");
+		m.keyed.next = "late";
+		await save(8_000);
+		m.keyed.late[0]?.();
+		await sheet.even();
+		await endsOnPayment(sheet, /^toast\.from .*1,000/);
+	});
+
+	it("a refusal with nothing lost is only a refusal", async () => {
+		const sheet = settleSheet();
+		await sheet.type("1001", "overpay");
+		expect(m.keyed.asked).toBe(0);
+		expect(m.toasts).toEqual([]);
+	});
 });
 
 describe("Settle up, opened again for the same person, records another payment", () => {
 	it.each([
-		{ after: "a payment that was found", next: "lost" as const, presses: 2 },
-		{ after: "a payment", next: "answered" as const, presses: 1 },
-	])("after $after", async ({ next, presses }) => {
-		const server = rowsById();
+		{ after: "a payment that was found", next: "lost" as const, rereads: 1 },
+		{ after: "a payment", next: "answered" as const, rereads: 0 },
+	])("after $after", async ({ next, rereads }) => {
 		const sheet = settleSheet();
 		await sheet.type("500");
-		server.next = next;
-		for (let i = 0; i < presses; i++) await save();
+		m.keyed.next = next;
+		await save();
 		await sheet.close();
-		// It is known how each of them ended.
-		expect(m.rereads).toBe(0);
+		// It is known how it ended.
+		expect(m.rereads).toBe(rereads);
 		await sheet.type("3000");
 		await save();
-		expect(amounts(server)).toEqual([500, 3000]);
+		expect(sheet.stored()).toEqual([500, 3000]);
 		expect(m.toasts).toHaveLength(2);
 		expect(m.toasts[1]).toMatch(/^toast\.from .*3,000/);
 	});
 
 	it("after one that was left without an answer, and the page reads again", async () => {
-		const server = rowsById();
 		const sheet = settleSheet();
 		await sheet.type("500");
-		server.next = "late";
+		m.keyed.next = "late";
 		await save();
 		expect(m.rereads).toBe(0);
 		await sheet.close();
 		expect(m.rereads).toBe(1);
 		await sheet.type("3000");
 		await save();
-		expect(amounts(server)).toEqual([3000]);
+		expect(sheet.stored()).toEqual([3000]);
 		expect(m.toasts.at(-1)).toMatch(/^toast\.from .*3,000/);
 	});
+});
+
+it("New rule: the first one is stored, and Undo archives it", async () => {
+	const onClose = vi.fn();
+	await show(
+		createElement(RuleEditor, {
+			envelopes: [],
+			currency: "ARS",
+			open: true,
+			onClose,
+		}),
+	);
+	// A share in percent has a text field after the name.
+	await choose("AMOUNT");
+	await act(async () => m.title("Save"));
+	await act(async () => m.pick("food"));
+	await type("500");
+	m.keyed.next = "late";
+	await save(8_000);
+	await type("5000");
+	m.keyed.late[0]?.();
+	await save();
+	expect(m.keyed.stored).toMatchObject([
+		{ input: { action: { kind: "AMOUNT", amountMinor: 50_000 } } },
+	]);
+	expect(m.toasts).toEqual(["failed", "earlier toast Save"]);
+	expect(onClose).toHaveBeenCalledTimes(1);
+	const [id] = m.keyed.stored.map(
+		({ input }: { input: { id: string } }) => input.id,
+	);
+	expect(await undone()).toEqual(["envelope.archiveRule", { id }]);
 });
 
 it("Move money: the row of an assign and of a move is one", async () => {
@@ -575,7 +701,6 @@ it("Move money: the row of an assign and of a move is one", async () => {
 	expect(move?.[1]).toBe(assign?.[1]);
 });
 
-const pesos = (minor: number) => ({ minor, currency: "ARS" });
 /** What the budget sheets are opened with. */
 const shell = { open: true, month: 202610 };
 
@@ -738,15 +863,6 @@ describe("a budget sheet that sends the same thing twice", () => {
 	});
 });
 
-/** What the Undo of the last toast sends. */
-async function undone() {
-	const sent: unknown[] = [];
-	m.write = async (name, input) => sent.push(name, input);
-	await act(async () => void (await m.undo?.()));
-	return sent;
-}
-const choose = (value: string) => act(async () => m.choose(value));
-
 describe("Move from Wealth sends both of its writes under one key", () => {
 	const onClose = vi.fn();
 	const open = () => {
@@ -847,6 +963,26 @@ it("Welcome back: what I have now is stored, so start fresh is not", async () =>
 		"envelope.removeAdjustment",
 		{ expenseId: id },
 	]);
+});
+
+it("a budget sheet whose dry run is refused looks for the save that got no answer", async () => {
+	const onClose = vi.fn();
+	m.dry = () => ({ value: { limit: pesos(50_000) } });
+	await show(
+		createElement(RaiseLimitSheet, { ...shell, onClose, envelopeId: "food" }),
+	);
+	await type("500");
+	m.keyed.next = "late";
+	await save(8_000);
+	m.keyed.late[0]?.();
+	m.isRefused = true;
+	m.write = async () => {
+		throw refused("budget_id_reused");
+	};
+	await type("5000");
+	expect(m.toasts.at(-1)).toMatch(/^earlier toastMonth food .*500/);
+	expect(m.keyed.presses).toBe(1);
+	expect(onClose).toHaveBeenCalledTimes(1);
 });
 
 it("a budget sheet that saves as ever says what the server answered, and sends its key once", async () => {
