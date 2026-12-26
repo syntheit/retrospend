@@ -14,7 +14,6 @@ import type { Marker, StagedMark } from "./durable-part";
 import {
 	commit,
 	patient,
-	type Reason,
 	report,
 	resultOf,
 	run,
@@ -24,33 +23,13 @@ import {
 	stateOnServer,
 	WAIT_MS,
 } from "./switch";
-import type { TurnResult } from "./turn";
+import { KEEPS_ON, type Reason, type TurnResult } from "./turn";
 import { withoutUnshownPictures } from "./without-lost";
 
 const STAGED_PAGE = 250;
 /** The server's proxy takes 12 MB of a body and drops the rest; pictures are the only rows that get near it. */
 const STAGED_PAGE_CHARS = 8_000_000;
 const FEED_TRIES = 15;
-/**
- * Why an issue keeps protection on; null for news. The phone alone can tell that
- * the rows it gives back are the vault's: a record it has no good copy of, or
- * a choice nobody made yet, would be lost with the vault.
- */
-const KEEPS_ON: Readonly<Record<Issue["kind"], Reason | null>> = {
-	overwritten: null,
-	dropped: null,
-	refused: "sync_issues",
-	held: "sync_issues",
-	set_aside: "sync_issues",
-	altered: "sync_issues",
-	older: "sync_issues",
-	forked: "sync_issues",
-	missing: "sync_issues",
-	check_balance: "sync_issues",
-	// A newer app may have made it, which an update can read.
-	unreadable: "app_update",
-	withheld: "server_incomplete",
-};
 /** With several, the one the person can do something about here is said first. */
 const KEPT_ON_ORDER: readonly Reason[] = [
 	"sync_issues",
@@ -78,7 +57,7 @@ export async function keptOnBy({
 		if (!issue) continue;
 		const without =
 			open.every(isForGood) && (!open.some(isNewer) || (await isAppCurrent()));
-		return new Stop(reason, issue.kind, without);
+		return new Stop(reason, { said: issue.kind }, without);
 	}
 	return null;
 }

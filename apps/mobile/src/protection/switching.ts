@@ -3,6 +3,7 @@
 // does once one is known to have happened.
 
 import { callOn, clientOver } from "@retrospend/api-client";
+import type { StopWord } from "@retrospend/device-account/turn";
 import {
 	type Account,
 	type AccountSession,
@@ -58,8 +59,8 @@ export function createSwitching(
 		work: (account: Account, run: Run) => Promise<TurnResult>,
 	): Promise<TurnResult> {
 		const account = session.holder();
-		if (!account) return failed("signed_out");
-		if (session.isSwitching()) return failed("busy");
+		if (!account) return failed("signed_out" satisfies StopWord);
+		if (session.isSwitching()) return failed("busy" satisfies StopWord);
 		const stop = new AbortController();
 		const onStop = () => stop.abort();
 		if (asked.aborted) onStop();

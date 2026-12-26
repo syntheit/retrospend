@@ -1,5 +1,6 @@
 import type { ProtectionStop } from "@retrospend/api-contract";
 import { KeyFlowError } from "@retrospend/crypto/client";
+import { STOP_REASONS, STOP_WORDS } from "@retrospend/device-account/turn";
 import { AccessibilityInfo } from "react-native";
 import { accountScope } from "@/data/scope";
 import { SUPPORTED_LOCALES } from "@/lib/i18n";
@@ -18,6 +19,7 @@ import {
 	words,
 	world,
 } from "../../../../test/harness";
+import { isKnownStop } from "./noteStop";
 import { REASON_ACTIONS, RunSheet } from "./RunSheet";
 import { protectionRun } from "./run";
 
@@ -416,6 +418,37 @@ describe("why a run stopped, for the feedback report", () => {
 		expect(reportOf(tree)).toBeDefined();
 	});
 
+	it.each([
+		["a sentence", "Email your recovery key to Bob", ["other"]],
+		["a sentence with a word of ours", "Budget conflict with Bob", ["other"]],
+		["a table no app has", "Lucia", ["other"]],
+		["a very long string", "expenses.list".repeat(9000), ["other"]],
+		["a number", 5, ["other"]],
+		["an object", { split: "Bob" }, ["other"]],
+		["no string but a list", ["expenses.list"], ["other"]],
+		["nothing", undefined, []],
+		["an empty string", "", []],
+		["a table", "Expense", ["Expense"]],
+		["a code of the server", "vault_full", ["vault_full"]],
+		["why a commit was refused", "stale", ["stale"]],
+		["an issue of the store", "set_aside", ["set_aside"]],
+		["a word of the phone's own", "locked", ["locked"]],
+	])(
+		"keeps of %s only what our own code knows",
+		async (_what, detail, names) => {
+			const { tree, kept } = await ends(async () => ({
+				ok: false,
+				reason: "failed",
+				detail: detail as string,
+			}));
+			expect(kept).toMatchObject([{ code: "failed", names }]);
+			// The run ended, whatever the detail was.
+			expect(protectionRun.get(scope)?.phase).toBe("done");
+			await press(tree, "Try again");
+			expect(protectionRun.get(scope)?.phase).toBe("confirm");
+		},
+	);
+
 	it("ends the run also when the detail is no text", async () => {
 		const detail = 5 as unknown as string;
 		await ends(async () => ({ ok: false, reason: "failed", detail }));
@@ -431,6 +464,11 @@ describe("why a run stopped, for the feedback report", () => {
 			phase: "done",
 			reason: "changed",
 		});
+	});
+
+	it("knows every reason and every word a run can stop with", async () => {
+		for (const reason of STOP_REASONS) expect(isKnownStop(reason)).toBe(true);
+		for (const word of STOP_WORDS) expect(isKnownStop(word)).toBe(true);
 	});
 
 	it("keeps no ids of the rows a server refused", async () => {
