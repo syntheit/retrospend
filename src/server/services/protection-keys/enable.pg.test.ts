@@ -533,6 +533,26 @@ describe("POST /me/protection/enable", () => {
 		await expectProblem(await wrong(), 429, "rate_limited");
 	}, 120_000);
 
+	it("may make keys twenty times in the window, and each one counts", async () => {
+		stayInWindow(TRIES_WINDOW_MS);
+		const u = await passwordUser();
+		const me = await mobile(u.id);
+		const first = made(u.id);
+		expect((await enable(me.headers, bodyOf(first))).status).toBe(200);
+		const { countProvedRun } = await import("../account-security.service");
+		for (let i = 0; i < 19; i++)
+			await countProvedRun("protection-enable", u.id);
+		const res = await enable(
+			me.headers,
+			bodyOf(made(u.id), {
+				currentPassword: first.authKeyText,
+				replace: true,
+			}),
+		);
+		await expectProblem(res, 429, "rate_limited");
+		expect(await signsInWith(u.email, first.authKeyText)).toBe(true);
+	}, 120_000);
+
 	it("leaves an account the person signs in to by typing the new password", async () => {
 		const u = await passwordUser();
 		const me = await mobile(u.id);
@@ -714,6 +734,28 @@ describe("POST /me/protection/enable", () => {
 				route.enable,
 			);
 			expect(await keyRows(u.id)).toEqual({ sets: 1, wraps: 4 });
+		});
+
+		// Behind a right password the code has no counter but the password tries.
+		it("stops codes after five wrong ones, the right one too", async () => {
+			stayInWindow(TRIES_WINDOW_MS);
+			const u = await twoFactorUser();
+			const me = await mobile(u.id);
+			const m = made(u.id);
+			const right = await codeNow();
+			const wrong = right === "000000" ? "000001" : "000000";
+			for (let i = 0; i < 5; i++)
+				await expectProblem(
+					await enable(me.headers, bodyOf(m, { totpCode: wrong })),
+					400,
+					"wrong_two_factor_code",
+				);
+			await expectProblem(
+				await enable(me.headers, bodyOf(m, { totpCode: await codeNow() })),
+				429,
+				"rate_limited",
+			);
+			expect(await keyRows(u.id)).toEqual({ sets: 0, wraps: 0 });
 		});
 
 		it("accepts one step of clock drift and not two", async () => {

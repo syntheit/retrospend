@@ -58,6 +58,25 @@ export class PasswordTriesExceededError extends TRPCError {
 export type PasswordTry = readonly { key: string; windowStart: Date }[];
 
 /**
+ * What a proved secret may start, per account. A right secret gets its password
+ * try back, so what is heavy or sends mail needs a limit of its own.
+ */
+const PROVED_RUNS = { limit: 20, windowMs: 15 * 60_000 } as const;
+
+/** Counts one such run; throws `PasswordTriesExceededError` past the limit. */
+export async function countProvedRun(
+	kind: "protection-switch" | "protection-enable",
+	userId: string,
+): Promise<void> {
+	const { allowed, retryAfterSeconds } = await consumeRateLimit(
+		`${kind}:${userId}`,
+		PROVED_RUNS.limit,
+		PROVED_RUNS.windowMs,
+	);
+	if (!allowed) throw new PasswordTriesExceededError(retryAfterSeconds);
+}
+
+/**
  * Counts one try at the current password for this session and user. The
  * password change and the Advanced protection turn-on share the counters:
  * both are what a stolen session would guess with.

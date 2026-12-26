@@ -36,6 +36,7 @@ import { db } from "~/server/db";
 import { emailSubject } from "~/server/email-copy";
 import { getProtectionEnabledAlertTemplate } from "~/server/email-templates";
 import {
+	countProvedRun,
 	returnPasswordTry,
 	spendPasswordTry,
 } from "../account-security.service";
@@ -150,6 +151,8 @@ export async function enableProtection(
 	}
 	// Only now: behind a right password, each two-factor code tried still counts.
 	await returnPasswordTry(spent);
+	// It writes a key set and sends mail, so a right secret has a limit too.
+	await countProvedRun("protection-enable", userId);
 	const hashed = keyedCredential(body.authKey);
 
 	const done = await db.$transaction(async (tx) => {

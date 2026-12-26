@@ -1,9 +1,10 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { env } from "~/env";
 import { refuseProtected } from "~/server/api/protection/refuse";
+import { getWebSession } from "~/server/better-auth/web-session";
 import { db } from "~/server/db";
 import { errorCode } from "~/server/error-code";
-import { getWebSession } from "~/server/better-auth/web-session";
+import { noStore } from "~/server/no-store";
 import {
 	AI_IMPORT_OFF_MESSAGE,
 	isAiImportEnabled,
@@ -226,12 +227,15 @@ export async function POST(request: NextRequest) {
 			},
 		});
 
-		return new Response(stream, {
-			headers: {
-				"Content-Type": "application/x-ndjson",
-				"X-Content-Type-Options": "nosniff",
-			},
-		});
+		// A person's bank lines: no client may keep them.
+		return noStore(
+			new Response(stream, {
+				headers: {
+					"Content-Type": "application/x-ndjson",
+					"X-Content-Type-Options": "nosniff",
+				},
+			}),
+		);
 	} catch (error) {
 		if (error instanceof Error && error.name === "AbortError") {
 			// Note: startLogging might not work here as we don't have all constants in scope or they might fail.
