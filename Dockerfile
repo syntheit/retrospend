@@ -67,8 +67,8 @@ RUN apk add --no-cache netcat-openbsd && \
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs
 
-# Create uploads directory owned by nextjs user
-RUN mkdir -p /data/uploads && chown nextjs:nodejs /data/uploads
+# The data volumes take the owner of these folders
+RUN mkdir -p /data/uploads /data/exports && chown nextjs:nodejs /data/uploads /data/exports
 
 # Copy the public folder
 COPY --from=builder /app/public ./public
