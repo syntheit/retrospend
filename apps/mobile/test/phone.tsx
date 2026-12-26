@@ -107,6 +107,8 @@ function fresh() {
 		unregister: jest.fn(async () => undefined),
 		sweep: jest.fn(async (_keep: string | null) => undefined),
 		wipeEngine: jest.fn(async () => undefined),
+		/** What the app recorded of its errors, and of a stopped turn-on. */
+		log: [] as string[],
 		record: jest.fn(async (_kind: string, _error: unknown) => undefined),
 		alert: jest.fn(
 			(_title: string, _text?: string, _b?: Button[]) => undefined,
@@ -204,7 +206,9 @@ jest.mock("@/auth/auth-api", () => ({
 }));
 jest.mock("@/features/feedback/runtime", () => ({
 	getErrorLog: () => ({
-		clear: async () => undefined,
+		clear: async () => {
+			mockWorld().log = [];
+		},
 		record: (kind: string, error: unknown) => mockWorld().record(kind, error),
 	}),
 }));

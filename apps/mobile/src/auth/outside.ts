@@ -5,6 +5,7 @@
 // of the pictures it showed. None is bound to an account's key, so an account
 // that leaves the phone, or gives way to another one, takes them with it here.
 import { deviceStore } from "@/data/sqlite-store";
+import { getErrorLog } from "@/features/feedback/runtime";
 import { sweepExports } from "@/features/settings/security/exportFiles";
 import { emptyUrlCache } from "@/lib/url-cache";
 import { apns } from "@/push/apns";
@@ -56,7 +57,9 @@ export async function takeOver(
 	const was = owner ?? before;
 	if (was === scope && owner) return;
 	try {
-		if (was && was !== scope) await clearOutside();
+		if (was && was !== scope)
+			// What the app recorded goes with the reports of whoever is signed in.
+			await Promise.all([clearOutside(), getErrorLog().clear()]);
 	} finally {
 		await deviceStore.set(OWNER, scope);
 	}

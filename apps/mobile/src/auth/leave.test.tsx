@@ -423,6 +423,39 @@ describe("what the system keeps outside the app", () => {
 		expect(world.outside).toMatchObject(nothing);
 	});
 
+	it("somebody else who signs in after the server ended that session finds none of what the app recorded, the same person does", async () => {
+		await signedIn();
+		world.log = ["Ana's"];
+		await doing(async () => live.endSession());
+		await doing(async () => {
+			await live.signIn("ana@example.com", "typed");
+		});
+		expect(live.state).toMatchObject({ me: ME });
+		expect(world.log).toEqual(["Ana's"]);
+		await doing(async () => live.endSession());
+		world.me = async () => ({ id: "u3", name: "Bo" });
+		world.newToken = "bos-token";
+		await doing(async () => {
+			await live.signIn("bo@example.com", "typed");
+		});
+		expect(live.state).toMatchObject({ me: { id: "u3" } });
+		expect(world.log).toEqual([]);
+	});
+
+	it("what the app recorded goes with a sign-out, also one the app died in", async () => {
+		await signedIn();
+		world.log = ["Ana's"];
+		expect(await signOut(true)).toBe("done");
+		expect(world.log).toEqual([]);
+
+		await signedIn();
+		await world.store.noteLeft(MINE);
+		world.log = ["Ana's"];
+		await launch();
+		expect(live.state.status).toBe("signedOut");
+		expect(world.log).toEqual([]);
+	});
+
 	it("the same person who signs in again keeps both", async () => {
 		await signedIn();
 		kept();

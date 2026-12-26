@@ -30,6 +30,7 @@ jest.mock("@/data/sqlite-store", () => ({
 let mockBuild = "1";
 jest.mock("@/features/feedback/runtime", () => ({
 	appFacts: () => ({ appVersion: "0.5.0", build: mockBuild }),
+	getErrorLog: () => ({ clear: async () => undefined }),
 }));
 
 beforeEach(() => {

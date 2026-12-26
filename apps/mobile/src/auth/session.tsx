@@ -39,7 +39,6 @@ import {
 	type KeyValueStore,
 	StoreNotReady,
 } from "@/data/store";
-import { getErrorLog } from "@/features/feedback/runtime";
 import { invalidateReads } from "@/features/read/readLedger";
 import { protectionRun } from "@/features/settings/protection/run";
 import { useRunOwner } from "@/features/settings/protection/useRunOwner";
@@ -602,9 +601,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 						epoch.current += 1;
 						void screenChoices.show(null);
 						left();
-						// What the app recorded belongs to the person who was using it. Before
-						// the rest, so what fails there is still there to report.
-						await clearAll([getErrorLog().clear()]);
 					},
 				);
 				if (end === "unsent") goOn();
