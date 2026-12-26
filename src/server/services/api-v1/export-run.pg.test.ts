@@ -9,6 +9,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { sweepPendingFiles } from "~/server/services/protection/pending-files";
+import { holdLock } from "~/test/locks";
 import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
 import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { runExportJob } from "./export-run";
@@ -154,6 +155,47 @@ describe("runExportJob", () => {
 		expect(
 			await fixtureDb.exportJob.findUniqueOrThrow({ where: { id: jobId } }),
 		).toMatchObject({ status: "FAILED", storagePath: null });
+	});
+
+	it("an export that ends while a turn-on commits waits for it, is refused and leaves no file", async () => {
+		const { userId, jobId } = await queuedJob();
+		const file = `${userId}/${jobId}/file`;
+		// The turn-on (turn-on.ts): it holds the account, has looked for files
+		// before this one was named, and now deletes the jobs.
+		await holdLock(
+			(tx) =>
+				tx.$queryRaw`SELECT 1 FROM "user" WHERE "id" = ${userId} FOR NO KEY UPDATE`,
+			async (tx) => {
+				expect(storage.puts).toEqual([file]);
+				await tx.exportJob.deleteMany({ where: { userId } });
+				await tx.user.update({
+					where: { id: userId },
+					data: { protectionState: "ON" },
+				});
+			},
+			() => runExportJob(jobId, userId),
+		);
+		expect(storage.removed).toEqual([file]);
+		expect(await listed(jobId)).toEqual([]);
+		expect(await adminDb.exportJob.count({ where: { userId } })).toBe(0);
+	});
+
+	it("says why when protection is on by the time the file is named", async () => {
+		const { userId, jobId } = await queuedJob();
+		storage.onPut = () =>
+			adminDb.user.update({
+				where: { id: userId },
+				data: { protectionState: "ON" },
+			});
+		await runExportJob(jobId, userId);
+		expect(storage.removed).toEqual([`${userId}/${jobId}/file`]);
+		expect(
+			await fixtureDb.exportJob.findUniqueOrThrow({ where: { id: jobId } }),
+		).toMatchObject({
+			status: "FAILED",
+			error: "protected_account",
+			storagePath: null,
+		});
 	});
 
 	it("P22: refuses a job queued while unprotected once protection is on: not claimed, no file", async () => {

@@ -8,7 +8,9 @@ import {
 import { TRPCError } from "@trpc/server";
 import * as z from "zod";
 import { after } from "next/server";
+import { userTransaction, WRITE_TRANSACTION } from "~/server/db-tx";
 import { errorCode } from "~/server/error-code";
+import { holdUnprotected } from "~/server/services/protection/hold-unprotected";
 import { exportExists, openExport } from "~/server/export-storage";
 import type { ExportJobStatus, Prisma } from "~prisma";
 import type { Caller } from "./caller";
@@ -126,15 +128,24 @@ export async function requestExport(
 		});
 
 	const { kind, ...params } = input;
-	const row = await caller.db.exportJob.create({
-		data: {
-			userId,
-			kind,
-			params,
-			timeZone: caller.timeZone,
-			expiresAt: new Date(Date.now() + EXPORT_RETENTION_MS),
+	const row = await userTransaction(
+		caller.db,
+		userId,
+		async (tx) => {
+			// Turning protection on deletes the jobs there are: none may come after.
+			await holdUnprotected(tx, userId);
+			return tx.exportJob.create({
+				data: {
+					userId,
+					kind,
+					params,
+					timeZone: caller.timeZone,
+					expiresAt: new Date(Date.now() + EXPORT_RETENTION_MS),
+				},
+			});
 		},
-	});
+		WRITE_TRANSACTION,
+	);
 	// The request is answered now; the document is built after it.
 	afterResponse(() =>
 		runExportJob(row.id, userId).catch((error) => {

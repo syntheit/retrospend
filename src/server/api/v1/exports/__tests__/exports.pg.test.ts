@@ -20,6 +20,7 @@ import { sweepExpiredExports } from "~/server/services/api-v1/export-sweep";
 import { sweepPendingFiles } from "~/server/services/protection/pending-files";
 import { anonymizeAndDeleteUser } from "~/server/services/user-deletion.service";
 import { holdLock } from "~/test/locks";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import {
 	adminDb,
 	asMobile,
@@ -62,6 +63,8 @@ type Job = {
 	download: { url: string; expiresAt: string } | null;
 	error: string | null;
 };
+
+endsWithProtectionOff();
 
 describe("/api/v1/exports", () => {
 	let alice: string;
@@ -179,7 +182,11 @@ describe("/api/v1/exports", () => {
 			force: true,
 		});
 		const url = (ready.download?.url ?? "").replace("/api/v1", "");
-		await expectProblem(await call(url, { headers: asAlice }), 404, "not_found");
+		await expectProblem(
+			await call(url, { headers: asAlice }),
+			404,
+			"not_found",
+		);
 		const after = await expectBody<Job>(
 			await call(`/exports/jobs/${made.id}`, { headers: asAlice }),
 			e.getJob,
@@ -297,7 +304,9 @@ describe("/api/v1/exports", () => {
 	});
 
 	it("replays a repeated request key without starting a second job", async () => {
-		const before = await fixtureDb.exportJob.count({ where: { userId: alice } });
+		const before = await fixtureDb.exportJob.count({
+			where: { userId: alice },
+		});
 		const first = await request(asAlice, { kind: "data" }, "export-key-1");
 		const again = await request(asAlice, { kind: "data" }, "export-key-1");
 		expect(again.headers.get("idempotent-replayed")).toBe("true");
@@ -443,6 +452,24 @@ describe("/api/v1/exports", () => {
 		expect(onDisk(keep.storagePath ?? "")).toBe(true);
 	});
 
+	it("creates no job after a turn-on that was committing when it was asked for", async () => {
+		const carol = (await createTestUser()).user.id;
+		const headers = await asMobile(carol);
+		const res = await holdLock(
+			(tx) =>
+				tx.$queryRaw`SELECT 1 FROM "user" WHERE "id" = ${carol} FOR NO KEY UPDATE`,
+			async (tx) => {
+				await tx.user.update({
+					where: { id: carol },
+					data: { protectionState: "ON" },
+				});
+			},
+			() => request(headers, { kind: "data" }),
+		);
+		await expectProblem(res, 403, "protected_account");
+		expect(await adminDb.exportJob.count({ where: { userId: carol } })).toBe(0);
+	});
+
 	describe("a file that cannot be deleted with its job", () => {
 		/** A finished export of Alice's whose folder lets nothing be removed. */
 		async function stuck(tag: string, expiresAt: Date) {
@@ -483,20 +510,26 @@ describe("/api/v1/exports", () => {
 				async () => void (await request(asAlice, { kind: "data" })),
 			],
 			["the sweep drops", past, async () => void (await sweepExpiredExports())],
-		])("stays listed when %s it, and goes at a later sweep", async (name, expiresAt, drop) => {
-			const { id, path } = await stuck(name.replaceAll(" ", "-"), expiresAt());
-			await drop(id);
-			expect(await adminDb.exportJob.count({ where: { id } })).toBe(0);
-			expect(onDisk(path)).toBe(true);
-			expect(
-				await adminDb.pendingFile.findMany({ where: { path } }),
-			).toMatchObject([{ store: "export", path }]);
+		])(
+			"stays listed when %s it, and goes at a later sweep",
+			async (name, expiresAt, drop) => {
+				const { id, path } = await stuck(
+					name.replaceAll(" ", "-"),
+					expiresAt(),
+				);
+				await drop(id);
+				expect(await adminDb.exportJob.count({ where: { id } })).toBe(0);
+				expect(onDisk(path)).toBe(true);
+				expect(
+					await adminDb.pendingFile.findMany({ where: { path } }),
+				).toMatchObject([{ store: "export", path }]);
 
-			chmodSync(dirname(join(exportDir, path)), 0o755);
-			await sweepPendingFiles();
-			expect(onDisk(path)).toBe(false);
-			expect(await adminDb.pendingFile.count({ where: { path } })).toBe(0);
-		});
+				chmodSync(dirname(join(exportDir, path)), 0o755);
+				await sweepPendingFiles();
+				expect(onDisk(path)).toBe(false);
+				expect(await adminDb.pendingFile.count({ where: { path } })).toBe(0);
+			},
+		);
 
 		it("is found also when the job got its file while the person deleted it", async () => {
 			const path = `${alice}/late/job`;

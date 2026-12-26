@@ -1,7 +1,13 @@
 import type { ExportRequest } from "@retrospend/api-contract";
+import { ProtectedAccountError } from "~/server/api/protection/guard";
 import { dayKey } from "@retrospend/domain/time-zone";
 import { db as ownerDb } from "~/server/db";
-import { userTransaction, withOwnerRole } from "~/server/db-tx";
+import {
+	userTransaction,
+	WRITE_TRANSACTION,
+	withOwnerRole,
+} from "~/server/db-tx";
+import { holdUnprotected } from "~/server/services/protection/hold-unprotected";
 import { isProtectedNow } from "~/server/services/protection/now";
 import {
 	deletePendingFilesById,
@@ -92,6 +98,7 @@ async function build(
 const PROTECTED_CODE = "protected_account";
 
 function messageOf(error: unknown): string {
+	if (error instanceof ProtectedAccountError) return PROTECTED_CODE;
 	const text = error instanceof Error ? error.message : "The export failed";
 	return text.slice(0, 500);
 }
@@ -126,24 +133,32 @@ async function storeFile(
 	);
 	try {
 		await putExport(path, built.bytes);
-		await userTransaction(scopedDbFor(userId), userId, async (tx) => {
-			// update by id, not updateMany: the file name is user text, sealed under
-			// its row id. A job deleted while it ran is not there anymore (P2025).
-			await tx.exportJob.update({
-				where: { id, userId },
-				data: {
-					status: "READY",
-					fileName: built.fileName.slice(0, 255),
-					contentType: built.contentType,
-					sizeBytes: built.bytes.length,
-					storagePath: path,
-					completedAt: new Date(),
-				},
-				select: { id: true },
-			});
-			if (!(await withOwnerRole(tx, () => keepPendingFiles(tx, listed))))
-				throw new Error("The export took too long");
-		});
+		await userTransaction(
+			scopedDbFor(userId),
+			userId,
+			async (tx) => {
+				// First: a turn-on lists the files that are named, then deletes the jobs.
+				// Between the two this would name one that nothing deletes anymore.
+				await holdUnprotected(tx, userId);
+				// update by id, not updateMany: the file name is user text, sealed under
+				// its row id. A job deleted while it ran is not there anymore (P2025).
+				await tx.exportJob.update({
+					where: { id, userId },
+					data: {
+						status: "READY",
+						fileName: built.fileName.slice(0, 255),
+						contentType: built.contentType,
+						sizeBytes: built.bytes.length,
+						storagePath: path,
+						completedAt: new Date(),
+					},
+					select: { id: true },
+				});
+				if (!(await withOwnerRole(tx, () => keepPendingFiles(tx, listed))))
+					throw new Error("The export took too long");
+			},
+			WRITE_TRANSACTION,
+		);
 	} catch (error) {
 		await deletePendingFilesById(listed);
 		throw error;
