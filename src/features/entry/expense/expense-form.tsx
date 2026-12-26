@@ -249,7 +249,7 @@ export function ExpenseForm(p: {
 							{failed ? <FieldError text={t("error.save")} /> : null}
 						</>
 					}
-					duplicate={dup}
+					duplicate={dup && !row.unsure}
 					errors={errors}
 					favorites={p.favorites}
 					notice={
@@ -259,6 +259,7 @@ export function ExpenseForm(p: {
 							<MovedExpense
 								both={row.moved}
 								catalog={p.catalog}
+								dropped={row.dropped}
 								projects={projects}
 								saved={initial.draft}
 							/>

@@ -15,11 +15,13 @@ import type { DraftField } from "./rebase-draft";
 /** The expense changed elsewhere while it was edited: what Save would replace of that, by its value. */
 export function MovedExpense({
 	both,
+	dropped,
 	saved,
 	catalog,
 	projects,
 }: {
 	both: readonly DraftField[];
+	dropped: readonly DraftField[];
 	saved: ExpenseDraft;
 	catalog: EntryCatalog;
 	projects: readonly Project[];
@@ -51,5 +53,11 @@ export function MovedExpense({
 				: t("spreadMonths", { count: Number(spread) }),
 		exclude: () => t("exclude"),
 	};
-	return <Moved row="expense" what={both.map((f) => words[f]())} />;
+	return (
+		<Moved
+			isSplitDropped={dropped.length > 0}
+			row="expense"
+			what={both.map((f) => words[f]())}
+		/>
+	);
 }

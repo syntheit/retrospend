@@ -41,6 +41,7 @@ export function useSavedRow<R, D extends object, F extends string>(o: {
 		draft: o.draftOf(o.opened),
 	}));
 	const [both, setBoth] = useState<readonly F[] | null>(null);
+	const [dropped, setDropped] = useState<readonly F[]>([]);
 	const [unsure, setUnsure] = useState<Unsure>(null);
 	/** Reads of the row that ended with the form still open. */
 	const [reads, setReads] = useState(0);
@@ -77,6 +78,7 @@ export function useSavedRow<R, D extends object, F extends string>(o: {
 		}
 		setBase({ row, draft: now });
 		on.setDraft(end.draft);
+		setDropped(end.dropped);
 		// Before anything was changed here, the newer one is simply the row.
 		if (isUnsure || end.kept.length + end.dropped.length > 0)
 			setBoth((m) => [...new Set([...(m ?? []), ...end.both])]);
@@ -106,6 +108,8 @@ export function useSavedRow<R, D extends object, F extends string>(o: {
 		moved:
 			both?.filter((f) => savesDifferently(o.fields[f], o.draft, base.draft)) ??
 			null,
+		/** Changed here, and not kept as the row was last read: it does not fit it. */
+		dropped,
 		unsure,
 		reads,
 		/** Reads the row again after a save nobody can tell of: nothing else may be sent until then. False when nothing was saved. */

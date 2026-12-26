@@ -291,3 +291,48 @@ test("Account: a new name leaves the balance a transfer moved", async ({
 	for (const id of [cash, bank, jars[0].id])
 		await api(page, "POST", `/accounts/${id}/delete`, {});
 });
+
+test("Expense: a new one nobody answered is looked for, and what was typed since is an edit of it", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await gotoReady(page, "/activity");
+	await page.keyboard.press("n");
+	const sheet = page.getByRole("dialog", { name: "New expense" });
+	const amount = sheet.getByRole("textbox", { name: "Amount" });
+	await amount.fill("30");
+	await sheet.getByRole("textbox", { name: "Title" }).fill("Fern stale");
+	await sheet
+		.getByRole("group", { name: "Category" })
+		.getByRole("button", { name: "Cafe" })
+		.click();
+	const CREATE = "**/api/trpc/entry.expense.create.save**";
+	const READ = "**/api/trpc/entry.expense.get**";
+	await page.route(CREATE, async (route) => {
+		await route.fetch();
+		await route.abort();
+	});
+	await page.route(READ, (route) => route.abort());
+	await sheet.getByRole("button", { name: "Add expense", exact: true }).click();
+	await expect(sheet.getByRole("status")).toContainText("Couldn't tell");
+	await amount.fill("40");
+	await page.unroute(CREATE);
+	await page.unroute(READ);
+	await page.evaluate(() => window.dispatchEvent(new Event("online")));
+	// The 30 is there: the sheet edits it, and says what the 40 replaces.
+	const edit = page.getByRole("dialog", { name: "Edit expense" });
+	await expect(edit.getByRole("status")).toContainText(
+		/^Saving replaces what changed since you opened it: .*30/,
+	);
+	await untilSaved(page, "entry.expense.update.save", () =>
+		edit.getByRole("button", { name: "Save", exact: true }).click(),
+	);
+	await expect(edit).toBeHidden();
+	const { items } = await api(page, "GET", "/expenses?limit=50");
+	const ferns = items.filter(
+		(e: { title: string }) => e.title === "Fern stale",
+	);
+	expect(ferns).toMatchObject([{ amount: { minor: 4000, currency: "ARS" } }]);
+	await api(page, "DELETE", `/expenses/${ferns[0].id}`);
+});

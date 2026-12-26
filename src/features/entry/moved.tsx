@@ -12,19 +12,27 @@ import type { Unsure as UnsureState } from "~/lib/use-saved-row";
 export function Moved({
 	row,
 	what,
+	isSplitDropped = false,
 }: {
 	row: "expense" | "account" | "recurring";
 	what: readonly string[];
+	/** The person's split could not be kept. */
+	isSplitDropped?: boolean;
 }) {
 	const t = useTranslations("moved");
 	const format = useFormatter();
 	return (
 		<Notice tone="attention">
-			{what.length === 0
-				? t(row)
-				: t("replaces", {
+			{isSplitDropped ? <span className="block">{t("split")}</span> : null}
+			{what.length > 0 ? (
+				<span className="block">
+					{t("replaces", {
 						what: format.list([...what], { type: "conjunction" }),
 					})}
+				</span>
+			) : isSplitDropped ? null : (
+				t(row)
+			)}
 		</Notice>
 	);
 }

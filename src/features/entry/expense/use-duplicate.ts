@@ -22,5 +22,5 @@ export function useDuplicate(d: ExpenseDraft) {
 		q ?? { title: "x", amount: 1, currency: "USD", date: new Date() },
 		{ enabled: !!q },
 	);
-	return !!q && !!data?.isDuplicate;
+	return d.editing === null && !!q && !!data?.isDuplicate;
 }
