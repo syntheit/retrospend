@@ -62,6 +62,8 @@ export function BulkSheet({
 	const key = action ? JSON.stringify([action, ids]) : "";
 	const asked = useAskAgain(
 		open && preview.status === "refused" && preview.reason === "busy",
+		undefined,
+		key,
 	);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for `action` and `ids`, `asked` asks again
 	useEffect(() => {
@@ -124,6 +126,7 @@ export function BulkSheet({
 						toast.show({
 							message: failed ? say(failed, t("undoError")) : t("undone"),
 						});
+						return failed;
 					},
 				},
 			});

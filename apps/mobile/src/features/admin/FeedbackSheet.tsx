@@ -77,13 +77,15 @@ export function FeedbackSheet({
 			message: t(`moved.${to}`),
 			undo: {
 				label: tc("undo"),
-				onUndo: () =>
-					guard(async () => {
+				onUndo: async () => {
+					await guard(async () => {
 						await api?.admin.setFeedbackStatus(
 							{ id: entry.id, status: from },
 							key(),
 						);
-					}),
+					});
+					return false;
+				},
 			},
 		});
 	}

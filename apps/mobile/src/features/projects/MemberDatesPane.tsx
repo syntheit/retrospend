@@ -174,6 +174,7 @@ export function MemberDatesPane({
 						announceEntryChange();
 						onSaved();
 					}
+					return failed;
 				},
 			},
 		});

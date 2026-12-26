@@ -161,6 +161,7 @@ export function ProjectSettingsSheet({
 						announceEntryChange();
 						onDone();
 					}
+					return failed;
 				},
 			},
 		});

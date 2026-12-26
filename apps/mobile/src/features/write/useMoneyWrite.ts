@@ -91,7 +91,11 @@ export function useMoneyWrite<I, P, W>(options: {
 	const busy = useRef(false);
 	const bodyKey =
 		input === null ? null : `${JSON.stringify(input)}|${previewKey}`;
-	const asked = useAskAgain(status === "busy" && answeredKey === bodyKey);
+	const asked = useAskAgain(
+		status === "busy" && answeredKey === bodyKey,
+		undefined,
+		bodyKey,
+	);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `bodyKey` stands for the body, `asked` asks again
 	useEffect(() => {

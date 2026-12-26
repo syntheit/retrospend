@@ -111,10 +111,11 @@ export function BackgroundSheet({
 					label: tc("undo"),
 					onUndo: async () => {
 						setSettings(before);
-						if (await write(before)) return;
+						if (await write(before)) return false;
 						// The server still has the new look: show it, and say so.
 						setSettings(next);
 						toast.show({ message: t("error") });
+						return false;
 					},
 				},
 			});

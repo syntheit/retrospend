@@ -157,10 +157,11 @@ export function AddMemberSheet({
 							announceEntryChange();
 							onDone();
 							toast.show({ message: t("undone", { name: who.name }) });
+							return false;
 						} catch (error) {
-							toast.show({
-								message: say(failureOf(error), t("undoError")),
-							});
+							const failed = failureOf(error);
+							toast.show({ message: say(failed, t("undoError")) });
+							return failed;
 						}
 					},
 				},

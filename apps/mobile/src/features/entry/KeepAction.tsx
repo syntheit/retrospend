@@ -139,6 +139,8 @@ export function KeepAction({
 		announceEntryChange();
 		if (answer?.ok) toast.show({ message: tw("undone") });
 		else sayWhy(answer?.detail, tw("undoError"));
+		// The store's refusals have words of their own; none of them is busy.
+		return false as const;
 	}
 
 	return (

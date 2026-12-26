@@ -101,7 +101,10 @@ export function UserSheet({
 			message: active ? t("enabled", { name }) : t("disabled", { name }),
 			undo: {
 				label: tc("undo"),
-				onUndo: () => undoActive(active),
+				onUndo: async () => {
+					await undoActive(active);
+					return false;
+				},
 			},
 		});
 	}

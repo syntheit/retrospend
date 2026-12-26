@@ -76,9 +76,10 @@ export function useUndoToast(family: UndoFamily) {
 								toast.show({
 									message: failed ? say(failed, tw("undoError")) : tw("undone"),
 								});
-								if (failed) return;
+								if (failed) return failed;
 								done.onChanged();
 								announceEntryChange();
+								return false;
 							},
 						}
 					: undefined,

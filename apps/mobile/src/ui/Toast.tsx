@@ -18,6 +18,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
+import type { Failed } from "@/lib/failure";
 import { TEST_IDS } from "@/lib/testIds";
 import { useTheme } from "@/theme";
 import { Text } from "./Text";
@@ -28,8 +29,11 @@ export interface ToastOptions {
 	/** "Expense added": object plus past participle (GUIDELINE §12). */
 	message: string;
 	/** Money actions end with Undo (R15). */
-	/** `onUndo` returns its job, so a busy one can be offered again (see `show`). */
-	undo?: { label: string; onUndo: () => unknown };
+	/**
+	 * `onUndo` says how its job went, after saying so itself in a toast. A
+	 * `busy` one undid nothing, so this Undo goes on that toast and on no other.
+	 */
+	undo?: { label: string; onUndo: () => Promise<Failed> };
 }
 
 interface ToastApi {
@@ -55,7 +59,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 	const { color, duration, radius, size, space } = theme;
 	const insets = useSafeAreaInsets();
 	const t = useTranslations("mobile.common");
-	const busyText = useTranslations("errors")("busy");
 	const [current, setCurrent] = useState<ToastOptions | null>(null);
 	// The toast's height once laid out: the Add button clears it.
 	const [toastHeight, setToastHeight] = useState(size.touchMin.phone);
@@ -63,8 +66,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 	const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	/** The toast whose Undo ran: it can still be pressed while it fades, and what it undoes is undone. */
 	const undone = useRef<ToastOptions | null>(null);
-	/** The Undo that is running: if the server was too busy for it, it is offered again. */
-	const undoing = useRef<ToastOptions["undo"]>(undefined);
+	/** The toast said last, which a busy Undo's job says just before it ends. */
+	const said = useRef<ToastOptions | null>(null);
 	const [reduceMotion, setReduceMotion] = useState(false);
 	// A screen reader needs time to read the toast and reach Undo, so with one
 	// on, a toast that carries Undo stays until it is used, replaced or
@@ -99,9 +102,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 	}, [duration.state, progress]);
 
 	const show = useCallback(
-		(given: ToastOptions) => {
-			const again = given.message === busyText ? undoing.current : undefined;
-			const options = again ? { ...given, undo: again } : given;
+		(options: ToastOptions) => {
+			said.current = options;
 			if (timer.current) clearTimeout(timer.current);
 			setCurrent(options);
 			AccessibilityInfo.announceForAccessibility(options.message);
@@ -114,8 +116,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 			if (options.undo && screenReader.current) return;
 			timer.current = setTimeout(dismiss, options.undo ? UNDO_MS : PLAIN_MS);
 		},
-		[busyText, dismiss, duration.sheet, progress],
+		[dismiss, duration.sheet, progress],
 	);
+
+	async function run(undo: NonNullable<ToastOptions["undo"]>) {
+		const before = said.current;
+		if ((await undo.onUndo()) !== "busy") return;
+		// Onto the words its own job said, not onto what was up before it.
+		const words = said.current;
+		if (words && words !== before && !words.undo) show({ ...words, undo });
+	}
 
 	const api = useMemo(() => ({ show, dismiss }), [show, dismiss]);
 	// The Add button rides up with the toast (the Material snackbar rule, the
@@ -201,12 +211,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 									onPress={() => {
 										if (undone.current === current) return;
 										undone.current = current;
-										const { undo } = current;
-										if (!undo) return;
-										undoing.current = undo;
-										void Promise.resolve(undo.onUndo()).finally(() => {
-											if (undoing.current === undo) undoing.current = undefined;
-										});
+										if (current.undo) void run(current.undo);
 										dismiss();
 									}}
 									style={{

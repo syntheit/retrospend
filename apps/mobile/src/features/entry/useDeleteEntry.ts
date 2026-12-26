@@ -94,6 +94,7 @@ export function useDeleteEntry(
 								? t("restored", { title })
 								: say(result === "busy" && "busy", t("undoFailed")),
 					});
+					return result === "busy" && "busy";
 				},
 			},
 		});
@@ -132,6 +133,7 @@ export function useDeleteEntry(
 									? say(failed, t("undoFailed"))
 									: t("restored", { title }),
 							});
+							return failed;
 						},
 					}
 				: undefined,

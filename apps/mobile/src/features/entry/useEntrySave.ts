@@ -4,7 +4,7 @@ import { useSession } from "@/auth/session";
 import { deviceWrites } from "@/data/deviceWrites";
 import { newClientId } from "@/data/ids";
 import { transportFor } from "@/data/transport";
-import { outcomeOf, useFailureText } from "@/lib/failure";
+import { type Failed, outcomeOf, useFailureText } from "@/lib/failure";
 import { useToast } from "@/ui/Toast";
 import type { PendingWrite } from "./draft";
 import { saveExpenseEdit } from "./edit";
@@ -105,6 +105,7 @@ export function useEntrySave({
 								? t("toast.undone", { title: write.label })
 								: say(result === "busy" && "busy", t("toast.undoFailed")),
 					});
+					return result === "busy" && "busy";
 				},
 			},
 		});
@@ -146,13 +147,18 @@ export function useEntrySave({
 							? say(failed, t("toast.undoFailed"))
 							: t("toast.restored", { title: write.label }),
 					});
+					return failed;
 				},
 			},
 		});
 		onDone();
 	}
 
-	function showSaved(outcome: SaveOutcome, title: string, onUndo: () => void) {
+	function showSaved(
+		outcome: SaveOutcome,
+		title: string,
+		onUndo: () => Promise<Failed>,
+	) {
 		const message =
 			outcome.status === "synced"
 				? t("toast.added", { title })
@@ -214,6 +220,7 @@ export function useEntrySave({
 						? t("toast.undone", { title: write.label })
 						: say(result === "busy" && "busy", t("toast.undoFailed")),
 			});
+			return result === "busy" && "busy";
 		});
 		form.setDrafts(form.fresh());
 		form.setTried(false);

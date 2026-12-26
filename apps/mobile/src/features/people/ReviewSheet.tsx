@@ -79,6 +79,7 @@ export function ReviewSheet({
 						message: failed ? say(failed, t("undoError")) : t("undone"),
 					});
 					if (!failed) onDone();
+					return failed;
 				},
 			},
 		});

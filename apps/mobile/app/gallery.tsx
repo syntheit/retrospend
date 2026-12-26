@@ -69,7 +69,10 @@ export default function GalleryScreen() {
 	// The long gallery is two pages; page 2 holds the lower sections.
 	const second = useLocalSearchParams<{ page?: string }>().page === "2";
 	const note = (text: string) =>
-		toast.show({ message: text, undo: { label: "Undo", onUndo: () => {} } });
+		toast.show({
+			message: text,
+			undo: { label: "Undo", onUndo: async () => false },
+		});
 
 	return (
 		<>
