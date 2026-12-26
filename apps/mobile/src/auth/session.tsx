@@ -61,7 +61,7 @@ import { clearAll } from "./clearAll";
 import { isSessionEnded } from "./errors";
 import { clearStaleSession, markRun } from "./first-run";
 import { finishLeaving, leave, type SignedOut } from "./leave";
-import { clearOutside } from "./outside";
+import { takeOver } from "./outside";
 import {
 	dropReplaced,
 	endReplaced,
@@ -242,9 +242,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				}
 				// Last: a start that finds the account without its key ends the session.
 				await phoneStore.setSignedIn(who);
-				// Someone else's place: what the system still holds is theirs.
-				if (before && accountScope(before.baseUrl, before.meId) !== scope)
-					await clearAll([clearOutside()]);
+				await clearAll([
+					takeOver(scope, before && accountScope(before.baseUrl, before.meId)),
+				]);
 				await screenChoices.show(store);
 				await profileOf(store, scope).write(ME_CACHE.name, ME_CACHE.schema, me);
 				return true;

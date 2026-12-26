@@ -2,6 +2,7 @@
 // reminders it scheduled, which fire without the app, and what was shared into
 // it and not taken in yet. Neither is bound to an account's key, so an account
 // that leaves the phone, or gives way to another one, takes them with it here.
+import { deviceStore } from "@/data/sqlite-store";
 import { apns } from "@/push/apns";
 import { RetrospendSurfaces } from "../../modules/surfaces";
 
@@ -15,11 +16,36 @@ export function dropShared(): void {
 	else native?.consumePending();
 }
 
-/** Both, at once. What was shared while nobody is signed in is not theirs: this runs as they leave, never at a sign-in to an empty phone. */
+/** Whose they are: the account that was signed in last, kept when the server ends its session. Gone once it left the phone. */
+const OWNER = "outside.owner";
+
+/** Both, at once, as their account leaves. What is shared after that, while nobody is signed in, is for whoever signs in next. */
 export async function clearOutside(): Promise<void> {
 	try {
 		dropShared();
 	} finally {
+		// On a full disk it stays, and at worst a later share is dropped.
+		await deviceStore.delete(OWNER).catch(() => undefined);
 		await cancelReminders();
+	}
+}
+
+/**
+ * `scope` is signed in from here on. Anybody but the one before finds nothing
+ * of theirs, also when that one's session ended long ago; an owner that cannot
+ * be read counts as somebody else. `before`: who was signed in until now, for a
+ * phone that did not write it down yet.
+ */
+export async function takeOver(
+	scope: string,
+	before: string | null,
+): Promise<void> {
+	const owner = await deviceStore.get(OWNER).catch(() => "unknown");
+	const was = owner ?? before;
+	if (was === scope && owner) return;
+	try {
+		if (was && was !== scope) await clearOutside();
+	} finally {
+		await deviceStore.set(OWNER, scope);
 	}
 }

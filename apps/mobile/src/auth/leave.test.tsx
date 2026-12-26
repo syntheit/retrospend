@@ -382,12 +382,39 @@ describe("what the system keeps outside the app", () => {
 		expect(world.outside).toMatchObject(nothing);
 	});
 
-	it("the same person who signs in again keeps both", async () => {
+	it("somebody else who signs in after the server ended that session finds no share, the same person does", async () => {
 		await signedIn();
+		await doing(async () => live.endSession());
+		expect(live.state.status).toBe("signedOut");
+		// Ana's, not opened, and nobody can say so any more.
 		kept();
+		await launch();
 		await doing(async () => {
 			await live.signIn("ana@example.com", "typed");
 		});
+		expect(world.outside.share).toContain("Ana");
+
+		await doing(async () => live.endSession());
+		await launch();
+		world.me = async () => ({ id: "u3", name: "Bo" });
+		await doing(async () => {
+			await live.signIn("bo@example.com", "typed");
+		});
+		expect(live.state).toMatchObject({ me: { id: "u3" } });
+		expect(world.outside).toMatchObject(nothing);
+	});
+
+	it("the same person who signs in again keeps both", async () => {
+		await signedIn();
+		kept();
+		const again = () =>
+			doing(async () => {
+				await live.signIn("ana@example.com", "typed");
+			});
+		await again();
+		// Also on a phone that did not write down yet whose they are.
+		await world.store.device.delete("outside.owner");
+		await again();
 		expect(world.outside.reminders).toHaveLength(1);
 		expect(world.outside.share).not.toBeNull();
 	});
