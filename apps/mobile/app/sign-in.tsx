@@ -116,6 +116,7 @@ export default function SignInScreen() {
 							onChangeText={setCode}
 							onSubmitEditing={submit}
 							returnKeyType="go"
+							secret
 							textContentType="oneTimeCode"
 							value={code}
 						/>

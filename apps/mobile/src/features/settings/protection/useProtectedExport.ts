@@ -3,6 +3,7 @@ import * as Sharing from "expo-sharing";
 import { useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { usePartial } from "@/features/read/PartialNote";
+import { behindAnother } from "@/protection/app-cover";
 import { useLifecycle } from "@/protection/lifecycle-context";
 import { useProtected } from "@/protection/useProtected";
 import { showAlert } from "@/ui/alert";
@@ -41,7 +42,7 @@ export function useProtectedExport({
 			await shareThenDelete(new File(uri), async (file) => {
 				if (!(await Sharing.isAvailableAsync()))
 					throw new Error("no share sheet");
-				await Sharing.shareAsync(file.uri);
+				await behindAnother(() => Sharing.shareAsync(file.uri));
 			});
 		} catch {
 			toast.show({ message: t("exportFailed") });

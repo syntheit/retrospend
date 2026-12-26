@@ -7,6 +7,7 @@ import { useSession } from "@/auth/session";
 import { createTokenStore } from "@/auth/token-store";
 import { newClientId } from "@/data/ids";
 import { dayKey } from "@/lib/days";
+import { behindAnother } from "@/protection/app-cover";
 import { useLockedReason } from "@/protection/locked";
 import { useToast } from "@/ui/Toast";
 import { webUrl } from "../webPages";
@@ -48,7 +49,7 @@ export function useDataExport() {
 		await shareThenDelete(file, async (f) => {
 			if (!(await Sharing.isAvailableAsync()))
 				throw new Error("no share sheet");
-			await Sharing.shareAsync(f.uri, { mimeType, UTI });
+			await behindAnother(() => Sharing.shareAsync(f.uri, { mimeType, UTI }));
 		});
 	}
 

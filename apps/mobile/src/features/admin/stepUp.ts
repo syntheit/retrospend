@@ -1,4 +1,5 @@
 import * as LocalAuthentication from "expo-local-authentication";
+import { behindAnother } from "@/protection/app-cover";
 
 /**
  * Whether this phone has a screen lock or biometrics set up, so it can ask
@@ -24,11 +25,14 @@ export async function confirmWithDevice(
 	cancelLabel: string,
 ): Promise<boolean> {
 	try {
-		const result = await LocalAuthentication.authenticateAsync({
-			promptMessage,
-			cancelLabel,
-			disableDeviceFallback: false,
-		});
+		// The device credential is an activity of the system's on older Androids.
+		const result = await behindAnother(() =>
+			LocalAuthentication.authenticateAsync({
+				promptMessage,
+				cancelLabel,
+				disableDeviceFallback: false,
+			}),
+		);
 		return result.success;
 	} catch {
 		return false;

@@ -89,6 +89,7 @@ export function ConfirmKeyStep({
 				label={t("group", { number })}
 				maxLength={12}
 				onChangeText={(value) => onType(index, value)}
+				secret
 				value={typed[index]}
 			/>
 			{wrong[index] ? <FieldError>{t("mismatch")}</FieldError> : null}

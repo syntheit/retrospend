@@ -94,6 +94,7 @@ export function EnterKeyStep({
 									onSubmitEditing={() => inputs.current[index + 1]?.focus()}
 									placeholder={group("group", { number: index + 1 })}
 									returnKeyType={index < GROUP_COUNT - 1 ? "next" : "done"}
+									secret
 									value={state.groups[index] ?? ""}
 								/>
 							</View>

@@ -6,7 +6,9 @@ import { pickAvatar, readAvatar } from "./avatar";
 jest.mock("@retrospend/api-contract", () => ({
 	AVATAR_MAX_BYTES: 5 * 1024 * 1024,
 }));
+let mockGranted = false;
 jest.mock("expo-image-picker", () => ({
+	getCameraPermissionsAsync: jest.fn(async () => ({ granted: mockGranted })),
 	requestCameraPermissionsAsync: jest.fn(),
 	launchCameraAsync: jest.fn(),
 	launchImageLibraryAsync: jest.fn(),
@@ -22,7 +24,13 @@ function picked(fileSize?: number) {
 }
 
 describe("pickAvatar", () => {
-	beforeEach(() => jest.resetAllMocks());
+	beforeEach(() => {
+		jest.resetAllMocks();
+		mockGranted = false;
+		picker.getCameraPermissionsAsync.mockImplementation(
+			async () => ({ granted: mockGranted }) as ImagePicker.PermissionResponse,
+		);
+	});
 
 	it("crops square from the library without asking for a permission", async () => {
 		picker.launchImageLibraryAsync.mockResolvedValue(picked(120_000));
@@ -50,6 +58,13 @@ describe("pickAvatar", () => {
 		} as ImagePicker.PermissionResponse);
 		picker.launchCameraAsync.mockResolvedValue(picked());
 		expect((await pickAvatar("camera")).status).toBe("picked");
+	});
+
+	it("asks nothing when the camera is allowed already", async () => {
+		mockGranted = true;
+		picker.launchCameraAsync.mockResolvedValue(picked());
+		expect((await pickAvatar("camera")).status).toBe("picked");
+		expect(picker.requestCameraPermissionsAsync).not.toHaveBeenCalled();
 	});
 
 	it("reports a canceled pick", async () => {

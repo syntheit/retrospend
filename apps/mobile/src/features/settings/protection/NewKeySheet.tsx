@@ -23,7 +23,6 @@ import { TextField } from "@/ui/TextField";
 import { useToast } from "@/ui/Toast";
 import { StepError } from "./EnableSteps";
 import { ConfirmKeyStep, SaveKeyStep } from "./KeySteps";
-import { PrivacyCover } from "./PrivacyCover";
 import { useEnableLifecycle } from "./useEnableLifecycle";
 import { useKeyActions } from "./useKeyActions";
 
@@ -223,7 +222,6 @@ export function NewKeySheet(props: NewKeySheetProps) {
 					</View>
 				) : null}
 			</ScrollView>
-			<PrivacyCover />
 		</Sheet>
 	);
 }

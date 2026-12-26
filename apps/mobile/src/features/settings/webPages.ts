@@ -1,4 +1,5 @@
 import * as WebBrowser from "expo-web-browser";
+import { behindAnother } from "@/protection/app-cover";
 
 // Pages that open in the in-app browser on the connected server, where the web
 // asks you to sign in (the phone's session is a token, not a cookie). Only
@@ -12,5 +13,7 @@ export function webUrl(baseUrl: string, path: string): string {
 }
 
 export function openWebPage(baseUrl: string, path: string) {
-	return WebBrowser.openBrowserAsync(webUrl(baseUrl, path));
+	return behindAnother(() =>
+		WebBrowser.openBrowserAsync(webUrl(baseUrl, path)),
+	);
 }

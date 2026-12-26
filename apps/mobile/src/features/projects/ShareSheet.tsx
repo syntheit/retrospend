@@ -7,6 +7,7 @@ import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
 import { announceEntryChange } from "@/features/entry/events";
 import { Note, SheetBody } from "@/features/write/parts";
+import { behindAnother } from "@/protection/app-cover";
 import { useTheme } from "@/theme";
 import { showAlert } from "@/ui/alert";
 import { Button } from "@/ui/Button";
@@ -28,7 +29,9 @@ import { useMagicLinks } from "./useMagicLinks";
 
 /** The system share sheet with one address: iOS sends it as a link, Android as text. */
 async function sendAddress(url: string) {
-	await Share.share(Platform.OS === "ios" ? { url } : { message: url });
+	await behindAnother(() =>
+		Share.share(Platform.OS === "ios" ? { url } : { message: url }),
+	);
 }
 
 /**

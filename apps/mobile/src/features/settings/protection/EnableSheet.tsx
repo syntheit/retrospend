@@ -10,6 +10,7 @@ import { useRef, useState } from "react";
 import { ScrollView } from "react-native";
 import { useTranslations } from "use-intl";
 import { getPrimitives } from "@/crypto/native";
+import { useSecretCover } from "@/protection/useSecretCover";
 import { useTheme } from "@/theme";
 import { Sheet, useSheetBodySize } from "@/ui/Sheet";
 import { useToast } from "@/ui/Toast";
@@ -17,7 +18,6 @@ import { EnableBody } from "./EnableBody";
 import { EnableFooter } from "./EnableFooter";
 import { confirmYouReady, passwordStepReady } from "./EnableSteps";
 import { confirmMatches } from "./KeySteps";
-import { PrivacyCover } from "./PrivacyCover";
 import type { EnableStep } from "./types";
 import { useEnableLifecycle } from "./useEnableLifecycle";
 import { useKeyActions } from "./useKeyActions";
@@ -95,6 +95,7 @@ export function EnableSheet({
 	const toast = useToast();
 	const { space } = useTheme();
 	const body = useSheetBodySize({ footer: true });
+	useSecretCover(visible);
 	const [step, setStep] = useState<EnableStep>("what");
 	const [next, setNext] = useState("");
 	const [again, setAgain] = useState("");
@@ -312,7 +313,6 @@ export function EnableSheet({
 					wrong={wrong}
 				/>
 			</ScrollView>
-			<PrivacyCover />
 		</Sheet>
 	);
 }

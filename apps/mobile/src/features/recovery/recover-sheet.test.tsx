@@ -18,6 +18,15 @@ import { focusAfterKey, focusAfterTyping } from "./RecoverSteps";
 // a paste, the proof before a password is asked for, and that what the proof
 // opened is wiped on every way out. The sheet only calls back; the proof and
 // the commit are the shared core's (packages/crypto/test).
+jest.mock("@/protection/app-cover", () => ({
+	holdCover: (...given: unknown[]) => {
+		mockCover(...given);
+		return () => undefined;
+	},
+	quietKeyboard: () => undefined,
+	behindAnother: (open: () => Promise<unknown>) => open(),
+}));
+const mockCover = jest.fn();
 jest.mock("@retrospend/api-contract", () =>
 	jest.requireActual(
 		"../../../../../packages/api-contract/src/account/password-rules",
@@ -34,7 +43,9 @@ jest.mock("@/ui/Sheet", () => ({
 		footer?: unknown;
 	}) => {
 		mockSheetProps(props);
-		return props.visible === false ? null : ([props.children, props.footer] as never);
+		return props.visible === false
+			? null
+			: ([props.children, props.footer] as never);
 	},
 }));
 const lastSheet = () =>
@@ -80,7 +91,8 @@ const show = (over: Partial<RecoverSheetProps> = {}) =>
 	mount(<Host {...over} />);
 const closeFromOutside = () => act(async () => setVisible(false));
 const ENTER = "Enter the 9 groups, or paste the whole key.";
-const NEW_PASSWORD = "Your recovery key opened your data. Choose a new password.";
+const NEW_PASSWORD =
+	"Your recovery key opened your data. Choose a new password.";
 
 const group = (tree: Tree, n: number) =>
 	tree.root.findAll(
@@ -160,12 +172,16 @@ describe("RecoverSheet, the key", () => {
 		expect(disabled(tree, "Continue")).toBe(false);
 		// Typing a group clears the line.
 		typeGroup(tree, 1, "ZZZZZZ");
-		expect(words(tree)).not.toContain("That is not this account's recovery key.");
+		expect(words(tree)).not.toContain(
+			"That is not this account's recovery key.",
+		);
 	});
 
 	it("asks for the new password only after the key was proven", async () => {
 		const tree = await show();
-		expect(tree.root.findAll((n) => n.props.accessibilityLabel === "New password")).toHaveLength(0);
+		expect(
+			tree.root.findAll((n) => n.props.accessibilityLabel === "New password"),
+		).toHaveLength(0);
 		await toPassword(tree);
 		expect(words(tree)).toContain(NEW_PASSWORD);
 		expect(begin).toHaveBeenCalledTimes(1);
@@ -221,7 +237,9 @@ describe("RecoverSheet, the new password", () => {
 		expect(words(tree)).toContain(ENTER);
 		// What the proof opened is wiped, and no password is left in the sheet.
 		expect(handles[0]?.wipe).toHaveBeenCalledTimes(1);
-		expect(tree.root.findAll((n) => n.props.accessibilityLabel === "New password")).toHaveLength(0);
+		expect(
+			tree.root.findAll((n) => n.props.accessibilityLabel === "New password"),
+		).toHaveLength(0);
 	});
 
 	it("locks both password fields once a commit may have gone through, and the retry sends through the same handle", async () => {
@@ -246,7 +264,9 @@ describe("RecoverSheet, the new password", () => {
 		fillPasswords(tree);
 		finish.mockRejectedValueOnce(new KeyFlowError("rateLimited"));
 		await pressAsync(tree, "Set password");
-		expect(words(tree)).toContain("Too many tries, wait a minute and try again.");
+		expect(words(tree)).toContain(
+			"Too many tries, wait a minute and try again.",
+		);
 		expect(group2(tree, "New password")?.props.editable).not.toBe(false);
 	});
 
@@ -257,7 +277,9 @@ describe("RecoverSheet, the new password", () => {
 		finish.mockRejectedValueOnce(new KeyFlowError("tokenExpired"));
 		await pressAsync(tree, "Set password");
 		expect(words(tree)).toContain("This link has expired or was already used.");
-		expect(tree.root.findAll((n) => n.props.accessibilityLabel === "Set password")).toHaveLength(0);
+		expect(
+			tree.root.findAll((n) => n.props.accessibilityLabel === "Set password"),
+		).toHaveLength(0);
 		expect(handles[0]?.wipe).toHaveBeenCalledTimes(1);
 		await pressAsync(tree, "Close");
 		expect(onClose).toHaveBeenCalledTimes(1);
@@ -375,30 +397,10 @@ describe("RecoverSheet, a running job is not cut off", () => {
 });
 
 describe("RecoverSheet, the app switcher", () => {
-	it("covers the sheet while the app is not in front, and shows it again on return", async () => {
-		const listeners: ((state: string) => void)[] = [];
-		const { AppState } = require("react-native");
-		jest
-			.spyOn(AppState, "addEventListener")
-			.mockImplementation((_event: unknown, listener: unknown) => {
-				listeners.push(listener as (state: string) => void);
-				return { remove: () => undefined };
-			});
-		const tree = await show();
-		const cover = () =>
-			tree.root.findAll(
-				(n) => typeof n.type === "string" && n.props.testID === "privacy-cover",
-			);
-		expect(cover()).toHaveLength(0);
-		await act(async () => {
-			for (const l of listeners) l("inactive");
-		});
-		expect(cover().length).toBeGreaterThan(0);
-		await act(async () => {
-			for (const l of listeners) l("active");
-		});
-		expect(cover()).toHaveLength(0);
-		jest.restoreAllMocks();
+	it("covers the app from the moment it opens", async () => {
+		mockCover.mockClear();
+		await show();
+		expect(mockCover).toHaveBeenCalledWith(expect.any(String), true);
 	});
 });
 

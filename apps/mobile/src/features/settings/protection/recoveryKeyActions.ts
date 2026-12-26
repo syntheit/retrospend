@@ -6,6 +6,7 @@ import {
 import * as Clipboard from "expo-clipboard";
 import * as Sharing from "expo-sharing";
 import { AppState, Platform } from "react-native";
+import { behindAnother } from "@/protection/app-cover";
 import {
 	exportFile,
 	removeFile,
@@ -94,10 +95,12 @@ export async function saveRecoveryKeyFile(
 		target.create({ overwrite: true });
 		target.write(text);
 		await shareThenDelete(target, async (f) => {
-			await Sharing.shareAsync(f.uri, {
-				mimeType: "text/plain",
-				UTI: "public.plain-text",
-			});
+			await behindAnother(() =>
+				Sharing.shareAsync(f.uri, {
+					mimeType: "text/plain",
+					UTI: "public.plain-text",
+				}),
+			);
 		});
 		return true;
 	} catch (error) {

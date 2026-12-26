@@ -1,6 +1,7 @@
 import { AVATAR_MAX_BYTES } from "@retrospend/api-contract";
 import * as ImagePicker from "expo-image-picker";
 import { asFile } from "@/lib/asFile";
+import { behindAnother } from "@/protection/app-cover";
 
 export type AvatarSource = "camera" | "library";
 
@@ -19,7 +20,11 @@ export type AvatarPick =
  */
 export async function pickAvatar(source: AvatarSource): Promise<AvatarPick> {
 	if (source === "camera") {
-		const allowed = await ImagePicker.requestCameraPermissionsAsync();
+		// Whether there is anything to ask comes first: a question covers the app.
+		const known = await ImagePicker.getCameraPermissionsAsync();
+		const allowed = known.granted
+			? known
+			: await behindAnother(() => ImagePicker.requestCameraPermissionsAsync());
 		if (!allowed.granted) return { status: "denied" };
 	}
 	const options: ImagePicker.ImagePickerOptions = {
@@ -28,10 +33,11 @@ export async function pickAvatar(source: AvatarSource): Promise<AvatarPick> {
 		aspect: [1, 1],
 		quality: 0.9,
 	};
-	const result =
+	const result = await behindAnother(() =>
 		source === "camera"
-			? await ImagePicker.launchCameraAsync(options)
-			: await ImagePicker.launchImageLibraryAsync(options);
+			? ImagePicker.launchCameraAsync(options)
+			: ImagePicker.launchImageLibraryAsync(options),
+	);
 	const asset = result.canceled ? null : result.assets[0];
 	if (!asset) return { status: "canceled" };
 	if ((asset.fileSize ?? 0) > AVATAR_MAX_BYTES) return { status: "tooLarge" };

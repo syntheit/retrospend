@@ -6,6 +6,7 @@ import { useOptionalAddEntry } from "@/features/entry/AddEntryProvider";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { useDataExport } from "@/features/settings/security/useDataExport";
 import { failureOf, useFailureText } from "@/lib/failure";
+import { behindAnother } from "@/protection/app-cover";
 import { menuOf } from "@/ui/actionRegistry";
 import { useToast } from "@/ui/Toast";
 import type { MenuItem } from "@/ui/types";
@@ -35,20 +36,19 @@ export function useRemind() {
 		if (!onRetrospend) {
 			const first = person.name.split(/\s+/)[0] ?? person.name;
 			try {
-				await Share.share({
-					message: t("remindMessage", {
-						name: first,
-						amount: parts
-							.filter((p) => p.amount.minor !== 0)
-							.map((p) =>
-								money({
-									minor: Math.abs(p.amount.minor),
-									currency: p.amount.currency,
-								}),
-							)
-							.join(" + "),
-					}),
+				const message = t("remindMessage", {
+					name: first,
+					amount: parts
+						.filter((p) => p.amount.minor !== 0)
+						.map((p) =>
+							money({
+								minor: Math.abs(p.amount.minor),
+								currency: p.amount.currency,
+							}),
+						)
+						.join(" + "),
 				});
+				await behindAnother(() => Share.share({ message }));
 			} catch {
 				toast.show({ message: t("remindFailed") });
 			}

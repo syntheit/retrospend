@@ -1,6 +1,7 @@
 import { recoveryKeyGroups } from "@retrospend/crypto/client";
 import { Platform, View } from "react-native";
 import { useTranslations } from "use-intl";
+import { useSecretCover } from "@/protection/useSecretCover";
 import { useTheme } from "@/theme";
 import { Text } from "@/ui/Text";
 
@@ -22,6 +23,7 @@ const MONO = Platform.select({ ios: "Menlo", default: "monospace" });
 export function RecoveryKeyGrid({ keyText }: { keyText: string }) {
 	const t = useTranslations("protection.recoveryKey");
 	const { space } = useTheme();
+	useSecretCover(true);
 	const groups = recoveryKeyGroups(keyText);
 	const rows: string[][] = [];
 	for (let i = 0; i < groups.length; i += COLUMNS)

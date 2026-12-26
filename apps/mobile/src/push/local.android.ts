@@ -1,4 +1,5 @@
 import { PermissionsAndroid, Platform } from "react-native";
+import { behindAnother } from "@/protection/app-cover";
 import { RetrospendNotify } from "../../modules/notify";
 import type { Local } from "./platform";
 
@@ -10,9 +11,11 @@ export const local: Local = {
 	async requestPermission() {
 		// Below Android 13 notifications need no runtime permission.
 		if (Platform.OS === "android" && Number(Platform.Version) >= 33) {
-			const answer = await PermissionsAndroid.request(
-				"android.permission.POST_NOTIFICATIONS",
-			);
+			const NOTIFY = "android.permission.POST_NOTIFICATIONS";
+			// Whether there is anything to ask comes first: a question covers the app.
+			const answer = (await PermissionsAndroid.check(NOTIFY))
+				? PermissionsAndroid.RESULTS.GRANTED
+				: await behindAnother(() => PermissionsAndroid.request(NOTIFY));
 			if (answer !== PermissionsAndroid.RESULTS.GRANTED) return false;
 		}
 		return RetrospendNotify?.enabled() ?? false;
