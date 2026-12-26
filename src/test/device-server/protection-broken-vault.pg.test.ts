@@ -42,13 +42,14 @@ vi.mock("~/env", async (importOriginal) => {
 });
 
 describe("turning off, and the export", () => {
-	/** Damages one record in the vault, as a broken disk or a server that meddles would. */
+	/** Damages one record in the vault, as a broken disk or a server that meddles would. Not the head: what is lost with that one nobody can tell (without-lost.ts). */
 	async function damaged() {
 		const w = await on();
+		const { head } = JSON.parse((await w.phone.actions.get("vault")) ?? "{}");
 		await adminDb.$executeRaw`
 			UPDATE "vault_record" SET "version" = "version" + 1,
 				"ciphertext" = set_byte("ciphertext", length("ciphertext") - 1, 255 - get_byte("ciphertext", length("ciphertext") - 1))
-			WHERE "id" = (SELECT "id" FROM "vault_record" WHERE "userId" = ${w.userId} ORDER BY "id" LIMIT 1)
+			WHERE "id" = (SELECT "id" FROM "vault_record" WHERE "userId" = ${w.userId} AND "id" <> ${head} ORDER BY "id" LIMIT 1)
 			  AND "userId" = ${w.userId}`;
 		await openTransactionsEnded();
 		return w;
