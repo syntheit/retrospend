@@ -6,6 +6,8 @@ import { MoveSheet } from "~/features/budget/sheets/move-sheet";
 import { GuestAddSheet } from "~/features/project/shared/guest-add-sheet";
 import { SettleSheet } from "~/features/settle/settle-sheet";
 import { UpdateBalanceSheet } from "~/features/wealth/sheets/update-balance-sheet";
+import { useAccountActions } from "~/features/wealth/use-account-actions";
+import { useNewRow } from "~/lib/use-new-row";
 
 // A save on the web that gets no answer, with 5000 typed over the 500 that was
 // sent: what each sheet sends then, and what it says. ARS.
@@ -190,12 +192,14 @@ const account = (balance: number, version = 1) => ({
 async function openBalance() {
 	const server = {
 		now: account(1000),
-		next: "answered" as "answered" | "lost" | "late" | "offline",
+		next: "answered" as "answered" | "lost" | "late",
+		isOffline: false,
+		presses: 0,
 		late: [] as (() => void)[],
 		stored: [] as number[],
 	};
 	m.read = async () => {
-		if (server.next === "offline") throw noAnswer();
+		if (server.isOffline) throw noAnswer();
 		return server.now;
 	};
 	const onSaved = vi.fn();
@@ -211,6 +215,7 @@ async function openBalance() {
 					server.stored.push(value.minor / 100);
 					server.now = account(value.minor / 100);
 				};
+				server.presses += 1;
 				const end = server.next;
 				server.next = "answered";
 				if (end === "late") {
@@ -258,6 +263,57 @@ it("Update balance: a 500 that lands before the 5000 is named, and the 5000 wait
 	expect(server.stored).toEqual([500]);
 	await save();
 	expect(server.stored).toEqual([500, 5000]);
+});
+
+it("Update balance: nothing else is sent until the account could be read", async () => {
+	const { server } = await openBalance();
+	await type("500");
+	server.next = "late";
+	server.isOffline = true;
+	await save();
+	await type("5000");
+	await save();
+	expect(server.presses).toBe(1);
+	// The press above asked again; with the connection back the next one knows.
+	server.isOffline = false;
+	server.late[0]?.();
+	await save();
+	expect(server.presses).toBe(1);
+	expect(server.stored).toEqual([500]);
+	await save();
+	expect(server.stored).toEqual([500, 5000]);
+});
+
+it("Update balance: the save carries the balance the sheet showed", async () => {
+	const sent: unknown[] = [];
+	m.write = async (_name, input) => {
+		sent.push(input);
+		return { undo: null };
+	};
+	const actions = {
+		current: null as ReturnType<typeof useAccountActions> | null,
+	};
+	const Page = () => {
+		actions.current = useAccountActions(
+			{ groups: [], closed: [] } as never,
+			() => {},
+		);
+		return null;
+	};
+	await show(createElement(Page));
+	await actions.current?.updateBalance(
+		account(1000, 3) as never,
+		{ minor: 50_000, currency: "ARS" },
+		null,
+	);
+	expect(sent).toMatchObject([
+		{
+			assetId: "a",
+			newBalance: 500,
+			expectedVersion: 3,
+			expectedBalance: "1000",
+		},
+	]);
 });
 
 it("Update balance: a count stands over a transfer the page did not see, as ever", async () => {
@@ -327,6 +383,27 @@ it("a guest's expense: one is stored, and the sheet ends on it", async () => {
 	await save();
 	expect(amounts(server)).toEqual([500]);
 	expect(m.toasts).toEqual(["earlier added Kiosk"]);
+});
+
+it("two saves that got no answer: nobody can say which one is there, so it is not said", async () => {
+	const server = rowsById();
+	const settle = { current: null as ReturnType<typeof useNewRow> | null };
+	const Form = () => {
+		settle.current = useNewRow();
+		return null;
+	};
+	await show(createElement(Form));
+	const send = (amount: string) =>
+		settle.current?.send({ amount }, amount, (row) =>
+			m.write("x", row as never),
+		);
+	server.next = "late";
+	await expect(send("500")).rejects.toThrow("Failed to fetch");
+	server.next = "late";
+	await expect(send("5000")).rejects.toThrow("Failed to fetch");
+	server.late[1]?.();
+	await expect(send("6000")).rejects.toThrow("id_taken");
+	expect(amounts(server)).toEqual([5000]);
 });
 
 it("Settle up: one payment is stored, and the sheet ends on it", async () => {
