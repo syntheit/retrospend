@@ -19,13 +19,13 @@ How a Retrospend version goes out. The maintainer runs every step that publishes
    - `pnpm --filter @retrospend/mobile test`
    - `cd sidecar && go test ./...`
 4. **Rehearse migrations** on a restored copy of a production backup, never on production itself. Note how long they take: that is the downtime.
-5. **Record applied migrations.** Add the new migration folders to `src/test/migrations/applied.json`, so they can never change after they ship.
-6. **Tag and push** `main` and `v<version>`.
-7. **Images.** Build and push `synzeit/retrospend:<version>` and `synzeit/retrospend-sidecar:<version>`, then move `:latest` to them.
-8. **GitHub release** for the tag:
+5. **Tag and push** `main` and `v<version>`.
+6. **Images.** Build and push `synzeit/retrospend:<version>` and `synzeit/retrospend-sidecar:<version>`, then move `:latest` to them.
+7. **GitHub release** for the tag:
    - Notes in plain words, grouped by **New**, **Fixed**, **Changed**, and **Before you update** (migrations, new settings, anything a self-hoster must do).
    - Attach the signed Android APK, so Obtainium can follow the releases.
-9. **Deploy** the hosted instance: back up first, then restart on the new image. Migrations run on start.
+8. **Deploy** the hosted instance: back up first, then restart on the new image. Migrations run on start.
+9. **Record applied migrations.** Add the folders production just applied to `src/test/migrations/applied.json`, so they can never change.
 10. **Mobile.** Upload to TestFlight and the store tracks, and publish the APK to the F-Droid repo. See `apps/mobile/README.md`.
 
 ## Release notes
@@ -36,7 +36,7 @@ Agents can draft notes from `git log v<previous>..main`, but the maintainer edit
 
 ## Rolling back
 
-Keep the previous image tagged before each deploy. A migration is not undone by rolling back the image: restore the backup taken in step 9 if a migration must be reversed. Some migrations ship a snippet in `prisma/rollback/` for rolling back the image alone; its header says when to run it. The account icon kinds (`20261211100000_account_icon_glyph_flag`) need it: run `prisma/rollback/20261211100000_account_icon_glyph_flag.sql` before starting an older image once any account has a glyph or flag icon. On a sealed server the snippet cannot clear the icon inside a sealed undo stash: Undelete of an account with a glyph or flag icon that was deleted in the last 24 hours fails on the older image until that stash expires.
+Keep the previous image tagged before each deploy. A migration is not undone by rolling back the image: restore the backup taken in step 8 if a migration must be reversed. From 0.5.0 back to 0.4 the backup is the only way, restored into a new, empty database: 0.4 cannot run on what the first start of 0.5.0 leaves behind. Some migrations ship a snippet in `prisma/rollback/` for rolling back the image alone; its header says when to run it. The account icon kinds (`20261211100000_account_icon_glyph_flag`) need it: run `prisma/rollback/20261211100000_account_icon_glyph_flag.sql` before starting an older image once any account has a glyph or flag icon. On a sealed server the snippet cannot clear the icon inside a sealed undo stash: Undelete of an account with a glyph or flag icon that was deleted in the last 24 hours fails on the older image until that stash expires.
 
 Once a server has run with `DATA_KEYS_WRITE` on, never roll back to an image from before the sealing floor (`SEALING_FLOOR` in `src/server/crypto/release.ts`), and never retag an older image over `:latest` or a previous-version tag you may restart from. The server refuses to start below the floor, but an image from before the check cannot. See [encryption-at-rest.md](encryption-at-rest.md).
 
