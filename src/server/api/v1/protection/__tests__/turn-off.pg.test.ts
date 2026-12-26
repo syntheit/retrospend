@@ -45,7 +45,7 @@ import {
 	expectProblem,
 	fixtureDb,
 } from "../../core/__tests__/harness";
-import { givePicture, picture, uploadExists } from "./switch-copies";
+import { givePicture, storedPicture, uploadExists } from "./switch-copies";
 import {
 	exportAll,
 	newPhone,
@@ -57,7 +57,7 @@ import {
 	turnOff,
 	upload,
 } from "./switch-phone";
-import { ENVELOPE, protectedSmall } from "./switch-small";
+import { account, ENVELOPE, protectedSmall } from "./switch-small";
 
 endsWithProtectionOff();
 
@@ -428,34 +428,14 @@ describe("what the phone did while protection was on", () => {
 });
 
 describe("what a hostile phone sends back", () => {
-	const account = (userId: string, row: object) => ({
-		table: "AssetAccount",
-		row: {
-			id: randomUUID(),
-			userId,
-			name: "Cash",
-			type: "CASH",
-			currency: "ARS",
-			balance: "1",
-			exchangeRate: null,
-			exchangeRateType: null,
-			isLiquid: false,
-			interestRate: null,
-			minimumPayment: null,
-			dueDate: null,
-			inBudget: null,
-			countedUnits: "0",
-			closedAt: null,
-			iconKind: null,
-			iconValue: null,
-			version: 0,
-			createdAt: "2026-01-01T00:00:00.000Z",
-			updatedAt: "2026-01-01T00:00:00.000Z",
-			...row,
-		},
-	});
-
-	const image = async () => (await picture()).toString("base64");
+	/** A stored picture with almost nothing of its frame left. */
+	const cutShort = (file: Buffer) => {
+		const kept = Buffer.from(file.subarray(0, file.indexOf("VP8 ") + 8 + 12));
+		kept.writeUInt32LE(kept.length - 8, 4);
+		kept.writeUInt32LE(12, file.indexOf("VP8 ") + 4);
+		return kept;
+	};
+	const image = async () => (await storedPicture()).toString("base64");
 
 	it("gets no picture stored for a turn-off that fails, or for an account id that would leave the folder", async () => {
 		const s = await protectedSmall();
@@ -496,7 +476,8 @@ describe("what a hostile phone sends back", () => {
 					table: "AccountPicture",
 					row: {
 						accountId: good.row.id,
-						image: Buffer.from("no image").toString("base64"),
+						// Good headers and half a picture: it may wait, and fails to decode.
+						image: cutShort(await storedPicture()).toString("base64"),
 					},
 				},
 			],

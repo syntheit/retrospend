@@ -4,12 +4,23 @@
  * (protection-switch-support.ts).
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { handleV1Request } from "~/server/api/v1/handler";
+import { secretOf } from "~/server/services/protection/switch-test-support";
+import { holdLock } from "~/test/locks";
 import { turnOn } from "../../../packages/device-account/src/switch";
 import type { TurnResult } from "../../../packages/device-account/src/turn";
 import { confirmedIn } from "../../../packages/device-sync/src";
+import { call } from "../../server/api/v1/core/__tests__/harness";
+import {
+	newKnows,
+	newTag,
+	stage,
+	turnOff as turnOffDirectly,
+} from "../../server/api/v1/protection/__tests__/switch-phone";
+import { protectedSmall } from "../../server/api/v1/protection/__tests__/switch-small";
 import { adminDb, openTransactionsEnded } from "../pg-harness";
 import { hostFor, type Net, openPhone, remote } from "./phone-kit";
 import {
@@ -343,4 +354,59 @@ describe("turning off, and the export", () => {
 		await fresh.store.sync();
 		expect(await titles(fresh)).toContain("Made while away");
 	}, 400_000);
+});
+
+describe("turning off", () => {
+	it("a phone waits while an earlier turn-off of its account is at work, and then goes on", async () => {
+		const p = await on();
+		// Another account, whose turn-off holds the line.
+		const other = await protectedSmall();
+		await stage(other.phone, other.rows);
+		// Requests sent while the lock is held must not count as inside its transaction.
+		const asRequest = AsyncLocalStorage.snapshot();
+		const headers = await sessionOf(p.userId);
+		// A turn-off of this account whose answer nobody waits for any more. It
+		// is refused when its turn comes: it names rows that nothing staged.
+		const lost = () =>
+			call("/me/protection/off", {
+				method: "POST",
+				headers,
+				idempotent: true,
+				body: {
+					authKey: secretOf(p.userId),
+					head: { id: randomUUID(), version: 1 },
+					digest: "A".repeat(43),
+					receipt: { head: 1, tag: newTag(), knows: newKnows() },
+				},
+			});
+		const answers: number[] = [];
+		// The earlier one arrives just before the phone's own commit.
+		p.net.before = async (request) => {
+			if (!request.url.endsWith("/me/protection/off") || earlier) return;
+			earlier = asRequest(lost);
+			await new Promise((r) => setTimeout(r, 1_000));
+		};
+		p.net.after = (request, response) => {
+			if (request.url.endsWith("/me/protection/off"))
+				answers.push(response.status);
+		};
+		let earlier: Promise<Response> | undefined;
+		let mine: Promise<TurnResult> | undefined;
+		const first = await holdLock(
+			(tx) =>
+				tx.$queryRaw`SELECT 1 FROM "user" WHERE "id" = ${other.userId} FOR NO KEY UPDATE`,
+			async () => {
+				mine = asRequest(() => p.off());
+				for (let i = 0; i < 600 && answers.length === 0; i++)
+					await new Promise((r) => setTimeout(r, 100));
+				expect(answers[0]).toBe(409);
+			},
+			() => turnOffDirectly(other.phone, other.rows),
+		);
+		expect(first.status).toBe(200);
+		expect((await earlier)?.status).toBe(409);
+		expect(await mine).toEqual({ ok: true });
+		expect(answers.at(-1)).toBe(200);
+		expect(await stateOf(p.userId)).toBe("OFF");
+	}, 240_000);
 });
