@@ -38,27 +38,26 @@ describe("figure lines", () => {
 				{ id: "budget.leftToSpend" },
 				{ id: "budget.holds" },
 			],
-			unavailable: [
-				{ id: "netWorth", before: [ars(1)], after: null },
-				{ id: "netWorth", before: [ars(1)], after: null },
-			],
+			unavailable: [{ id: "netWorth" }, { id: "netWorth" }],
 		});
 		expect(lines.stays).toEqual(["budget.leftToSpend", "budget.holds"]);
 		expect(lines.unavailable).toEqual(["netWorth"]);
 	});
 
-	it("a style-only figure that is null on both sides is not applicable, not unknown", () => {
+	it("says every figure the server could not compute, also one that only some styles have", () => {
+		// The server leaves out a figure the style does not have (NOT_APPLICABLE).
 		const lines = figureLines({
 			changes: [],
 			unchanged: [],
 			unavailable: [
-				{ id: "budget.leftInLimits", before: null, after: null },
-				{ id: "budget.leftThisWeek", before: null, after: null },
-				// The same figure with a real side is a real gap (a missing rate).
-				{ id: "budget.leftInLimits", before: [ars(5)], after: null },
+				{ id: "budget.leftInLimits" },
+				{ id: "budget.leftToSpend" },
 			],
 		});
-		expect(lines.unavailable).toEqual(["budget.leftInLimits"]);
+		expect(lines.unavailable).toEqual([
+			"budget.leftInLimits",
+			"budget.leftToSpend",
+		]);
 	});
 
 	it("a missing side stays null (said as Not available), never 0", () => {

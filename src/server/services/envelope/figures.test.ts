@@ -4,7 +4,7 @@
  * A fake store here, ARS book: expected values by hand.
  */
 import { describe, expect, it } from "vitest";
-import type { FigureScope } from "~/server/figures/registry";
+import { type FigureScope, NOT_APPLICABLE } from "~/server/figures/registry";
 import { type BudgetReads, createBudgetFigures } from "./figures";
 import type { MonthRead } from "./month-read";
 
@@ -18,7 +18,7 @@ const env = (id: string, left: number, weekly?: number) => ({
 
 const view = {
 	dto: {
-		book: { currency: "ARS" },
+		book: { currency: "ARS", style: "FLEX", defaultEnvelopeId: "c" },
 		toAssign: { amount: ars(70_000_000), terms: { moneyIn: ars(100_000_000) } },
 		leftToSpend: { left: ars(12_345_678) },
 		owed: { held: ars(0) },
@@ -75,13 +75,9 @@ describe("budget figures over a fake store", () => {
 			"budget.notPlannedYet",
 			"budget.moneyIn",
 			"budget.leftToSpend",
-			"budget.leftThisWeek",
 			"budget.heldForOthers",
 		])
 			expect(await figure(id, null).compute(null, scope())).toBeNull();
-		expect(
-			await figure("envelope.left", null).compute(null, scope("a")),
-		).toBeNull();
 		expect(
 			await figure("budget.planCost", view).compute(null, scope()),
 		).toBeNull();
@@ -90,9 +86,46 @@ describe("budget figures over a fake store", () => {
 		).toBeNull();
 	});
 
-	it("an envelope figure without an envelope is unavailable", async () => {
-		expect(
-			await figure("envelope.left", view).compute(null, scope()),
-		).toBeNull();
+	it("do not apply where there is no such number: no budget, no limits, no weekly envelope, no envelope named", async () => {
+		const plain = {
+			dto: { ...view.dto, groups: [{ envelopes: [env("c", 250_000)] }] },
+		} as unknown as MonthRead;
+		for (const [id, month, envelopeId] of [
+			["budget.leftThisWeek", null],
+			["budget.leftThisWeek", plain],
+			["budget.leftInLimits", null],
+			["budget.leftInLimits", view],
+			["envelope.left", null, "a"],
+			["envelope.left", view],
+			["envelope.spent", view],
+		] as const)
+			expect(await figure(id, month).compute(null, scope(envelopeId)), id).toBe(
+				NOT_APPLICABLE,
+			);
+	});
+
+	it("are unavailable with a rate missing, but only the ones the style has", async () => {
+		const missing = (style: string) =>
+			({
+				dto: {
+					...view.dto,
+					book: { ...view.dto.book, style },
+					incomplete: true,
+				},
+			}) as unknown as MonthRead;
+		for (const id of [
+			"budget.notPlannedYet",
+			"budget.leftToSpend",
+			"budget.leftThisWeek",
+			"envelope.left",
+		])
+			expect(
+				await figure(id, missing("FLEX")).compute(null, scope("a")),
+				id,
+			).toBeNull();
+		const limits = (style: string) =>
+			figure("budget.leftInLimits", missing(style)).compute(null, scope());
+		expect(await limits("LIMITS")).toBeNull();
+		expect(await limits("FLEX")).toBe(NOT_APPLICABLE);
 	});
 });

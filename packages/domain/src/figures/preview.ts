@@ -156,7 +156,7 @@ async function runMeasured<Tx, Input, Value, Undo>(
 		value,
 		undo,
 		approx: [...new Set([...estimatedBefore, ...estimatedAfter])].sort(),
-		...diffSnapshots(before, after),
+		...diffSnapshots(before, after, { before: beforePass, after: afterPass }),
 	};
 }
 

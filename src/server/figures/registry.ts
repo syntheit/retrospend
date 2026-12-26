@@ -52,6 +52,7 @@ export {
 	type FigureScope,
 	FigureUnavailable,
 	type FigureValue,
+	NOT_APPLICABLE,
 	narrowScope,
 	readFigure,
 	readFiguresIn,

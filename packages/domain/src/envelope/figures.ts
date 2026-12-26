@@ -26,12 +26,19 @@
  *   it is judged against (SPEC §5.13, §12.3).
  *
  * Every one is unavailable (null) without a book or while a rate is
- * missing (R14: "Incomplete", never a guess).
+ * missing (R14: "Incomplete", never a guess). Left in your limits, Left this
+ * week and an envelope's figures do not apply (NOT_APPLICABLE) where there is
+ * no such number: another style, no weekly envelope, no envelope named.
  */
-import type { FigureDefinition, FigurePass } from "../figures/registry";
+import {
+	type FigureDefinition,
+	type FigurePass,
+	type FigureScope,
+	NOT_APPLICABLE,
+} from "../figures/registry";
 import type { Money } from "../money-minor";
 import { budgetHoldsOf } from "./budget-holds";
-import type { PayoffProjection, PlanCostDto } from "./dto";
+import type { EnvelopeRowDto, PayoffProjection, PlanCostDto } from "./dto";
 import type { MonthRead } from "./month-read";
 import {
 	FIGURE_LEFT_IN_LIMITS,
@@ -47,11 +54,13 @@ export const FIGURE_TYPICAL_INCOME = "budget.typicalIncome";
 export const FIGURE_TOTAL_DEBT = "budget.totalDebt";
 
 /**
- * What the budget figures read, once per pass; each is null without a book or
- * while a rate is missing (R14). The server answers from Postgres
- * (prismaBudgetReads in server/services/envelope/figures.ts); a device answers
- * from its own store. The figure definitions only pick a number out of what
- * these return, so a figure means the same thing wherever it is computed.
+ * What the budget figures read, once per pass; each is null without a book.
+ * While a rate is missing (R14) `plan` and `debt` are null too, and `month`
+ * says so in `dto.incomplete`: the book's style is known all the same. The
+ * server answers from Postgres (prismaBudgetReads in
+ * server/services/envelope/figures.ts); a device answers from its own store.
+ * The figure definitions only pick a number out of what these return, so a
+ * figure means the same thing wherever it is computed.
  */
 export interface BudgetReads<Db> {
 	month(db: Db, userId: string, pass?: FigurePass): Promise<MonthRead | null>;
@@ -71,11 +80,34 @@ const inBook = (minor: number, currency: string): Money => ({
 export function createBudgetFigures<Db>(
 	reads: BudgetReads<Db>,
 ): FigureDefinition<Db>[] {
+	/** The month with every rate it needs, or null. */
+	const complete = async (
+		db: Db,
+		userId: string,
+		pass?: FigurePass,
+	): Promise<MonthRead | null> => {
+		const v = await reads.month(db, userId, pass);
+		return v && !v.dto.incomplete ? v : null;
+	};
+
+	/** One number of the envelope the scope names. */
+	const ofEnvelope =
+		(pick: (row: EnvelopeRowDto) => Money) =>
+		async (db: Db, scope: FigureScope, pass?: FigurePass) => {
+			const v = await reads.month(db, scope.userId, pass);
+			if (!v || !scope.envelopeId) return NOT_APPLICABLE;
+			if (v.dto.incomplete) return null;
+			const row = v.dto.groups
+				.flatMap((g) => g.envelopes)
+				.find((e) => e.id === scope.envelopeId);
+			return row ? pick(row) : null;
+		};
+
 	const notPlannedYetFigure: FigureDefinition<Db> = {
 		id: FIGURE_NOT_PLANNED_YET,
 		scope: [],
 		compute: async (db, scope, pass) => {
-			const v = await reads.month(db, scope.userId, pass);
+			const v = await complete(db, scope.userId, pass);
 			return v ? v.dto.toAssign.amount : null;
 		},
 	};
@@ -84,7 +116,7 @@ export function createBudgetFigures<Db>(
 		id: FIGURE_LEFT_TO_SPEND,
 		scope: [],
 		compute: async (db, scope, pass) => {
-			const v = await reads.month(db, scope.userId, pass);
+			const v = await complete(db, scope.userId, pass);
 			return v ? v.dto.leftToSpend.left : null;
 		},
 	};
@@ -94,11 +126,12 @@ export function createBudgetFigures<Db>(
 		scope: [],
 		compute: async (db, scope, pass) => {
 			const v = await reads.month(db, scope.userId, pass);
-			if (!v) return null;
+			if (!v) return NOT_APPLICABLE;
+			if (v.dto.incomplete) return null;
 			const weekly = v.dto.groups
 				.flatMap((g) => g.envelopes)
 				.filter((e) => e.leftThisWeek);
-			if (weekly.length === 0) return null;
+			if (weekly.length === 0) return NOT_APPLICABLE;
 			return inBook(
 				weekly.reduce((t, e) => t + (e.leftThisWeek?.amount.minor ?? 0), 0),
 				v.dto.book.currency,
@@ -109,14 +142,7 @@ export function createBudgetFigures<Db>(
 	const envelopeLeftFigure: FigureDefinition<Db> = {
 		id: "envelope.left",
 		scope: ["envelopeId"],
-		compute: async (db, scope, pass) => {
-			if (!scope.envelopeId) return null;
-			const v = await reads.month(db, scope.userId, pass);
-			const row = v?.dto.groups
-				.flatMap((g) => g.envelopes)
-				.find((e) => e.id === scope.envelopeId);
-			return row ? row.left : null;
-		},
+		compute: ofEnvelope((row) => row.left),
 	};
 
 	/** Money in this month: what came into the budget (income, starting money, moves from Wealth), the rail's Money in. */
@@ -124,7 +150,7 @@ export function createBudgetFigures<Db>(
 		id: "budget.moneyIn",
 		scope: [],
 		compute: async (db, scope, pass) => {
-			const v = await reads.month(db, scope.userId, pass);
+			const v = await complete(db, scope.userId, pass);
 			return v ? v.dto.toAssign.terms.moneyIn : null;
 		},
 	};
@@ -132,33 +158,29 @@ export function createBudgetFigures<Db>(
 	const envelopeSpentFigure: FigureDefinition<Db> = {
 		id: "envelope.spent",
 		scope: ["envelopeId"],
-		compute: async (db, scope, pass) => {
-			if (!scope.envelopeId) return null;
-			const v = await reads.month(db, scope.userId, pass);
-			const row = v?.dto.groups
-				.flatMap((g) => g.envelopes)
-				.find((e) => e.id === scope.envelopeId);
-			return row ? row.spent : null;
-		},
+		compute: ofEnvelope((row) => row.spent),
 	};
 
 	const heldForOthersFigure: FigureDefinition<Db> = {
 		id: FIGURE_HELD_FOR_OTHERS,
 		scope: [],
 		compute: async (db, scope, pass) => {
-			const v = await reads.month(db, scope.userId, pass);
+			const v = await complete(db, scope.userId, pass);
 			return v ? v.dto.owed.held : null;
 		},
 	};
 
-	/** Limits (SPEC §6.1): Σ Left of the envelopes with a limit; null in other styles. */
+	/** Limits (SPEC §6.1): Σ Left of the envelopes with a limit; other styles have none. */
 	const leftInLimitsFigure: FigureDefinition<Db> = {
 		id: FIGURE_LEFT_IN_LIMITS,
 		scope: [],
 		compute: async (db, scope, pass) => {
 			const v = await reads.month(db, scope.userId, pass);
-			const lead = v?.dto.verdict.lead;
-			return lead?.kind === "LEFT_IN_LIMITS" ? lead.amount : null;
+			if (v?.dto.book.style !== "LIMITS") return NOT_APPLICABLE;
+			const { lead } = v.dto.verdict;
+			return !v.dto.incomplete && lead.kind === "LEFT_IN_LIMITS"
+				? lead.amount
+				: null;
 		},
 	};
 
@@ -167,7 +189,7 @@ export function createBudgetFigures<Db>(
 		id: FIGURE_BUDGET_HOLDS,
 		scope: [],
 		compute: async (db, scope, pass) => {
-			const v = await reads.month(db, scope.userId, pass);
+			const v = await complete(db, scope.userId, pass);
 			return v
 				? inBook(budgetHoldsOf(v.loaded.input), v.dto.book.currency)
 				: null;

@@ -220,8 +220,9 @@ function monthViewReader(clock: () => Date, sealed?: SealedFrozenSource) {
 
 /**
  * The device's budget reads, each loaded once per pass. Like the server's,
- * each is null without a book or while a rate is missing (R14). Not stale: the
- * figure definitions in `budgetDeviceFigures` answer that before they read.
+ * each is null without a book, and says so while a rate is missing
+ * (BudgetReads). Not stale: the figure definitions in `budgetDeviceFigures`
+ * answer that before they read.
  */
 export function deviceBudgetReads(
 	clock: () => Date,
@@ -229,10 +230,7 @@ export function deviceBudgetReads(
 ): BudgetReads<Reader> {
 	const view = monthViewReader(clock, sealed);
 	return {
-		async month(db, userId, pass) {
-			const v = await view(db, userId, pass);
-			return v && !v.dto.incomplete ? v : null;
-		},
+		month: (db, userId, pass) => view(db, userId, pass),
 
 		async plan(db, userId, pass) {
 			const read = async () => {

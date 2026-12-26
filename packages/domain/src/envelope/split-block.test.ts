@@ -246,8 +246,8 @@ function deviceSource(block: SplitBlock): BookSource {
 
 async function figuresOf(src: BookSource) {
 	const defs = createBudgetFigures<null>({
-		month: async () => {
-			const v = await monthViewFrom(
+		month: () =>
+			monthViewFrom(
 				{
 					loadBook: async (ctx) =>
 						(await loadBookFrom(src, ctx))?.loaded ?? null,
@@ -255,9 +255,7 @@ async function figuresOf(src: BookSource) {
 					startingBalanceEntry: async () => undefined,
 				},
 				NOW,
-			);
-			return v && !v.dto.incomplete ? v : null;
-		},
+			),
 		plan: async () => null,
 		debt: async () => null,
 	});

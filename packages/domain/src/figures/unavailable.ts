@@ -14,3 +14,11 @@ export class FigureUnavailable {
 		this.missingRates = [...new Set(missingRates)].sort();
 	}
 }
+
+/**
+ * What a figure answers when there is no such number here: Left in your limits
+ * in a style without limits, an envelope's Left when the write names none. It
+ * reads null as an unavailable figure does, but nothing went wrong, so a
+ * preview leaves it out instead of saying it could not be checked.
+ */
+export const NOT_APPLICABLE = Symbol("the figure does not apply here");

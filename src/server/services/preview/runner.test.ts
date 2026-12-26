@@ -6,6 +6,7 @@ import {
 	FigureError,
 	FigureRegistryError,
 	type Money,
+	NOT_APPLICABLE,
 } from "~/server/figures/registry";
 import { createPreviewRunner } from "./runner";
 import type {
@@ -284,6 +285,50 @@ describe("figure failures", () => {
 		});
 		expect(database.book()).toEqual(START);
 		expect(database.commits()).toBe(0);
+	});
+});
+
+describe("a figure that does not apply", () => {
+	type Side = Awaited<ReturnType<FigureDefinition<FakeTx>["compute"]>>;
+	/** What a preview says of a figure that answers this before the write, and this after it. */
+	const said = async (before: Side, after: Side) => {
+		const answers: Side[] = [before, after];
+		const { runner } = setup(
+			createFiguresRegistry([
+				{
+					id: "limits",
+					scope: [],
+					compute: async () => answers.shift() ?? null,
+				},
+			]),
+		);
+		return runner.preview(
+			{ ...settle, touches: ["limits"] },
+			{ personId: "martin", minor: 1 },
+		);
+	};
+
+	it("is left out where the write brings it, takes it away or never had it", async () => {
+		for (const [before, after] of [
+			[ars(500), NOT_APPLICABLE],
+			[NOT_APPLICABLE, ars(500)],
+			[NOT_APPLICABLE, NOT_APPLICABLE],
+		] as const)
+			expect(await said(before, after)).toMatchObject({
+				changes: [],
+				unchanged: [],
+				unavailable: [],
+			});
+	});
+
+	it("still says so when a side could not be computed", async () => {
+		const unknown = { id: "limits", before: null, after: null };
+		expect((await said(null, null)).unavailable).toEqual([unknown]);
+		expect((await said(NOT_APPLICABLE, null)).unavailable).toEqual([unknown]);
+		expect((await said(null, NOT_APPLICABLE)).unavailable).toEqual([unknown]);
+		expect((await said(ars(500), null)).unavailable).toEqual([
+			{ ...unknown, before: [ars(500)] },
+		]);
 	});
 });
 

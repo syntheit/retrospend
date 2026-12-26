@@ -14,7 +14,7 @@ export interface FigureDiff {
 		after: { minor: number; currency: string } | null;
 	}[];
 	unchanged: readonly { id: string }[];
-	unavailable: readonly { id: string; before?: unknown; after?: unknown }[];
+	unavailable: readonly { id: string }[];
 }
 
 export interface FigureChange {
@@ -32,9 +32,6 @@ export interface FigureLines {
 	/** Figure ids that could not be read, once each. */
 	unavailable: string[];
 }
-
-/** Figures only some styles have: null on both sides means not applicable here, not unknown. */
-const STYLE_ONLY = new Set(["budget.leftInLimits", "budget.leftThisWeek"]);
 
 /** The figure an envelope's own lines already name. */
 export const ENVELOPE_LEFT = "envelope.left";
@@ -68,12 +65,7 @@ export function figureLines(
 			preview.unchanged.filter((u) => !skip.has(u.id)).map((u) => u.id),
 		),
 		unavailable: unique(
-			preview.unavailable
-				.filter((u) => !skip.has(u.id))
-				.filter(
-					(u) => !(STYLE_ONLY.has(u.id) && u.before == null && u.after == null),
-				)
-				.map((u) => u.id),
+			preview.unavailable.filter((u) => !skip.has(u.id)).map((u) => u.id),
 		),
 	};
 }

@@ -14,7 +14,7 @@
 import { MissingRateError } from "../money";
 import type { Money } from "../money-minor";
 import { FigureNarrowingError } from "./narrowing";
-import { FigureUnavailable } from "./unavailable";
+import { FigureUnavailable, NOT_APPLICABLE } from "./unavailable";
 
 /**
  * What a figure computes: one amount, or a per-currency list (at most one
@@ -84,16 +84,25 @@ export interface FigureDefinition<Db> {
 	 * Left out, it counts as reading personal rows.
 	 */
 	readonly shared?: true;
-	/** Returns null when the number is unavailable (for example a missing rate, R14). Throws only on bugs. */
+	/**
+	 * Returns null when the number is unavailable (for example a missing rate,
+	 * R14), NOT_APPLICABLE when there is no such number here. Throws only on bugs.
+	 */
 	readonly compute: (
 		db: Db,
 		scope: FigureScope,
 		/** The read pass; readFigure always passes one. */
 		pass?: FigurePass,
-	) => Promise<FigureValue | FigureUnavailable | null>;
+	) => Promise<FigureAnswer>;
 }
 
-export { FigureNarrowingError, FigureUnavailable };
+type FigureAnswer =
+	| FigureValue
+	| FigureUnavailable
+	| typeof NOT_APPLICABLE
+	| null;
+
+export { FigureNarrowingError, FigureUnavailable, NOT_APPLICABLE };
 
 /**
  * One read pass (one `readFiguresIn` call): figures computed from the same
@@ -104,6 +113,17 @@ export { FigureNarrowingError, FigureUnavailable };
 export class FigurePass {
 	private readonly loads = new Map<string, Promise<unknown>>();
 	private readonly missing = new Map<string, readonly string[]>();
+	private readonly notApplicable = new Set<string>();
+
+	/** Notes that there is no figure `id` here. */
+	noteNotApplicable(id: string) {
+		this.notApplicable.add(id);
+	}
+
+	/** Whether figure `id` read null because there is none here, not because it could not be computed. */
+	isNotApplicable(id: string): boolean {
+		return this.notApplicable.has(id);
+	}
 
 	/** Notes the currencies that kept figure `id` unavailable. */
 	noteMissing(id: string, currencies: readonly string[]) {
@@ -241,7 +261,7 @@ export async function readFigure<Db>(
 	scope: FigureScope,
 	pass: FigurePass = new FigurePass(),
 ): Promise<FigureReading> {
-	let value: FigureValue | FigureUnavailable | null;
+	let value: FigureAnswer;
 	try {
 		value = await definition.compute(
 			db,
@@ -256,6 +276,10 @@ export async function readFigure<Db>(
 	}
 	if (value instanceof FigureUnavailable) {
 		pass.noteMissing(definition.id, value.missingRates);
+		return null;
+	}
+	if (value === NOT_APPLICABLE) {
+		pass.noteNotApplicable(definition.id);
 		return null;
 	}
 	return toReading(definition.id, value);
