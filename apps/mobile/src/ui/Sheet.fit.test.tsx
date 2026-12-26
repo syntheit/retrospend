@@ -358,11 +358,24 @@ function setFontScale(fontScale: number) {
 	});
 }
 
+/** The window's width: the jest default (750) is a tablet on Android. */
+const PHONE = 400;
+const DEFAULT_WIDTH = require("react-native").Dimensions.get("window").width;
+function setWidth(width: number) {
+	const { Dimensions } = require("react-native");
+	const now = Dimensions.get("window");
+	Dimensions.set({
+		window: { ...now, width },
+		screen: { ...now, width },
+	});
+}
+
 describe.each(CASES)("$name", (c) => {
 	const os = Platform.OS;
 	beforeEach(() => setFontScale(1));
 	afterEach(() => {
 		Platform.OS = os;
+		setWidth(DEFAULT_WIDTH);
 	});
 
 	it.each(DETENTS)(
@@ -396,6 +409,7 @@ describe.each(CASES)("$name", (c) => {
 		"gives the Android body the sheet's room at $at, keyboard included",
 		({ detents }) => {
 			Platform.OS = "android";
+			setWidth(PHONE);
 			const tree = mount(c, detents);
 			checkContent(tree, c);
 			// The host fills the sheet, which Compose shrinks for the keyboard,
@@ -519,11 +533,13 @@ describe("sheet without detents", () => {
 	});
 
 	it("fills the sheet at large at a big size on Android", () => {
+		setWidth(PHONE);
 		const tree = mountPlain(2, "android");
 		expect(styleOf(bodyOf(tree)).flex).toBe(1);
 		const host = tree.root.findAll((n) => n.type === "RNHost")[0] as Node;
 		expect(host.props.matchContents).toBe(false);
 		act(() => tree.unmount());
+		setWidth(DEFAULT_WIDTH);
 	});
 });
 
@@ -597,11 +613,13 @@ describe("an Android sheet with a text field", () => {
 	const os = Platform.OS;
 	afterEach(() => {
 		Platform.OS = os;
+		setWidth(DEFAULT_WIDTH);
 	});
 
 	const snap = (body: ReactElement) => {
 		setFontScale(1);
 		Platform.OS = "android";
+		setWidth(PHONE);
 		const tree = mount(
 			{
 				render: () => (
@@ -631,11 +649,13 @@ describe("an Android sheet with a main action", () => {
 	const os = Platform.OS;
 	afterEach(() => {
 		Platform.OS = os;
+		setWidth(DEFAULT_WIDTH);
 	});
 
 	const snap = (footer: ReactElement | undefined) => {
 		setFontScale(1);
 		Platform.OS = "android";
+		setWidth(PHONE);
 		const tree = mount(
 			{
 				render: () => (
@@ -663,11 +683,13 @@ describe("Android's Back on a sheet with a way back", () => {
 	const os = Platform.OS;
 	afterEach(() => {
 		Platform.OS = os;
+		setWidth(DEFAULT_WIDTH);
 	});
 
 	const dismiss = (back: (() => void) | undefined, close: () => void) => {
 		setFontScale(1);
 		Platform.OS = "android";
+		setWidth(PHONE);
 		const tree = mount(
 			{
 				render: () => (
@@ -695,6 +717,40 @@ describe("Android's Back on a sheet with a way back", () => {
 		expect(close).not.toHaveBeenCalled();
 		dismiss(undefined, close);
 		expect(close).toHaveBeenCalledTimes(1);
+	});
+
+	it("in the wide dialog, puts the keyboard away before anything", () => {
+		setFontScale(1);
+		Platform.OS = "android";
+		const { Modal, TextInput } = require("react-native");
+		const back = jest.fn();
+		const blur = jest.fn();
+		const focused = jest
+			.spyOn(TextInput.State, "currentlyFocusedInput")
+			.mockReturnValue({ blur });
+		const tree = mount(
+			{
+				render: () => (
+					<Sheet onClose={noop} systemBack={back} title="Key" visible>
+						<Text>Key</Text>
+					</Sheet>
+				),
+			} as unknown as Case,
+			["large"],
+		);
+		const press = () => {
+			const request = tree.root.findAll((n) => n.type === Modal)[0]?.props
+				.onRequestClose as () => void;
+			act(() => request());
+		};
+		press();
+		expect(blur).toHaveBeenCalledTimes(1);
+		expect(back).not.toHaveBeenCalled();
+		focused.mockReturnValue(null);
+		press();
+		expect(back).toHaveBeenCalledTimes(1);
+		focused.mockRestore();
+		act(() => tree.unmount());
 	});
 });
 
