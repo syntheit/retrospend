@@ -4,8 +4,11 @@ import { userText } from "../common/user-text";
 import { idSchema, okSchema } from "../core";
 
 import {
+	CODE_NAME,
+	CODE_NAME_MAX,
 	ERROR_REPORT_BATCH_MAX,
 	FEEDBACK_SCREENSHOT_MAX_BYTES,
+	STOP_NAMES_MAX,
 } from "./client";
 
 export * from "./client";
@@ -45,6 +48,25 @@ export const submitErrorReportsSchema = z
 	})
 	.meta({ id: "SubmitErrorReports" });
 
+const codeName = z.string().max(CODE_NAME_MAX).regex(CODE_NAME);
+
+/**
+ * Why the phone's last try to turn Advanced protection on or off stopped:
+ * names of the app's own code and nothing of the person's.
+ */
+export const protectionStopSchema = z
+	.object({
+		/** `send`: the phone's own changes, after it was turned off elsewhere. `without`: off, without lost records. */
+		flow: z.enum(["on", "off", "send", "without"]),
+		code: codeName,
+		/** Which routes' answers differed, or the table, issue or code it stopped at. */
+		names: z.array(codeName).max(STOP_NAMES_MAX),
+		occurredAt: z.iso.datetime({ offset: true }),
+	})
+	.meta({ id: "ProtectionStop" });
+
+export type ProtectionStop = z.infer<typeof protectionStopSchema>;
+
 /** What the person chose to include with their feedback. */
 export const feedbackDiagnosticsSchema = z
 	.object({
@@ -55,6 +77,7 @@ export const feedbackDiagnosticsSchema = z
 		locale: z.string().max(32).optional(),
 		serverVersion: z.string().max(32).optional(),
 		recentErrors: z.array(errorReportSchema).max(10).optional(),
+		protection: protectionStopSchema.optional(),
 	})
 	.meta({ id: "FeedbackDiagnostics" });
 

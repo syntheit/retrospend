@@ -32,7 +32,27 @@ describe("prepareRows text", () => {
 			[4, "Fine"],
 		]);
 		expect(out.badText).toBe(3);
-		expect(out.badDates).toBe(0);
+		expect(out.badFields).toBe(0);
+	});
+
+	it.each([
+		{ currency: "$" },
+		{ currency: "US$" },
+		{ date: "12026-10-05" },
+		{ date: "3000-01-01" },
+		{ date: "0026-10-05" },
+		{ date: "2026-02-30" },
+	])("leaves out %j, which no entry can have", (over) => {
+		const out = prepareRows([row(over), row({ currency: "usd" })], {});
+		expect(out.rows.map((r) => [r.index, r.rate.currency])).toEqual([
+			[1, "USD"],
+		]);
+		expect(out.badFields).toBe(1);
+	});
+
+	it("takes a row by the currency chosen for the file, not the one in it", () => {
+		const out = prepareRows([row({ currency: "$" })], { currency: "ARS" });
+		expect(out.rows.map((r) => r.rate.currency)).toEqual(["ARS"]);
 	});
 
 	it("counts a bad date and sealed text separately", () => {
@@ -40,7 +60,7 @@ describe("prepareRows text", () => {
 			[row({ date: "not a day" }), row({ title: "\u0001k1:AAAA" })],
 			{},
 		);
-		expect(out).toMatchObject({ badDates: 1, badText: 1 });
+		expect(out).toMatchObject({ badFields: 1, badText: 1 });
 		expect(out.rows).toEqual([]);
 	});
 });

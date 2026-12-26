@@ -290,6 +290,32 @@ describe("savingsNeed (SPEC §5.4 savings table)", () => {
 			out: { need: m(200), projectedMonth: 202703 },
 		},
 		{
+			// By hand: January 2925 is the first of 75 years to December 2999, 900
+			// months in all, one of 1 each.
+			name: "a goal reached in the last month there is",
+			t: { amount: m(900), monthly: m(1) },
+			month: 292501,
+			progress: 0,
+			assigned: 0,
+			out: { need: m(1), projectedMonth: 299912 },
+		},
+		{
+			name: "a goal reached one month later has no month",
+			t: { amount: m(901), monthly: m(1) },
+			month: 292501,
+			progress: 0,
+			assigned: 0,
+			out: { need: m(1), projectedMonth: null },
+		},
+		{
+			name: "20,000 at 1 a month has no month it is reached in",
+			t: { amount: m(20_000), monthly: m(1) },
+			month: 202612,
+			progress: 0,
+			assigned: 0,
+			out: { need: m(1), projectedMonth: null },
+		},
+		{
 			name: "B13 the last 100 is reached this month",
 			t: { amount: m(6_000), monthly: m(200) },
 			month: 202611,
@@ -304,6 +330,15 @@ describe("savingsNeed (SPEC §5.4 savings table)", () => {
 			progress: 0,
 			assigned: 0,
 			out: { need: m(50_000), totalAtDue: m(150_000) },
+		},
+		{
+			// 11,676 months of 99,999,999,999.00 are more than an amount can say.
+			name: "monthly and date: a total past the largest amount is left out",
+			t: { monthly: m(9_999_999_999_900), dueMonth: 299912 },
+			month: 202612,
+			progress: 0,
+			assigned: 0,
+			out: { need: m(9_999_999_999_900), totalAtDue: null },
 		},
 		{
 			name: "amount only: progress bar, no need",

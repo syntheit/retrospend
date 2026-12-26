@@ -1,4 +1,5 @@
 export * from "./conventions";
+export { entryDateSchema, entryDaySchema } from "./day";
 export * from "./errors";
 export * from "./events";
 export * from "./filter";

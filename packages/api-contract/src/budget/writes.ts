@@ -1,6 +1,6 @@
 /** Results and inputs of setup, splits and close writes. The web re-exports the outputs; the inputs it writes itself are kept equal by a test. */
 import * as z from "zod";
-import { moneySchema } from "../common/money";
+import { currencyCodeSchema, moneySchema } from "../common/money";
 import { idSchema } from "../core";
 import {
 	clientIdSchema,
@@ -120,7 +120,7 @@ export const forgiveInputSchema = z.object({
 	id: clientIdSchema,
 	participant: participantRefSchema,
 	/** The balance's currency. */
-	currency: z.string().min(3).max(10),
+	currency: currencyCodeSchema,
 	/** In `currency`, at most what they owe you there. */
 	amount: positiveAmount,
 	/** The envelope it is charged to; null: Everything else. */

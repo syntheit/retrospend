@@ -209,6 +209,7 @@ jest.mock("@/features/feedback/runtime", () => ({
 		clear: async () => {
 			mockWorld().log = [];
 		},
+		keepStop: async () => undefined,
 		record: (kind: string, error: unknown) => mockWorld().record(kind, error),
 	}),
 }));

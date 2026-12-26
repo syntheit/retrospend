@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { amountTextSchema } from "../common/amount-text";
-import { daySchema } from "../common/day";
+import { entryDaySchema } from "../common/day";
 import { currencyCodeSchema } from "../common/money";
 import { userText } from "../common/user-text";
 import { idSchema } from "../core";
@@ -58,7 +58,7 @@ export const createTransferSchema = z
 				"Exchange: what arrived, as typed. Omitted: at the reference rate.",
 		}),
 		kind: transferKindSchema.nullish(),
-		date: daySchema.nullish().meta({ description: "Today when omitted." }),
+		date: entryDaySchema.nullish().meta({ description: "Today when omitted." }),
 		note: userText("transfer.note", 500).nullish(),
 		fee: z
 			.object({ amount: amountTextSchema, accountId: idSchema.nullish() })

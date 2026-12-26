@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { entryDaySchema } from "../common/day";
 import { v1 } from "../common/meta";
 import {
 	currencyCodeSchema,
@@ -176,7 +177,7 @@ export const confirmRecurringSchema = z
 			description:
 				"The real amount, required when amountMode is ask and refused when it is fixed.",
 		}),
-		paidOn: daySchema.optional().meta({
+		paidOn: entryDaySchema.optional().meta({
 			description:
 				"The day it was really paid or received, never in the future and not before the item's paidOnFrom. The entry and its rate use this day; the template still moves on from the due date. Default: the due date.",
 		}),

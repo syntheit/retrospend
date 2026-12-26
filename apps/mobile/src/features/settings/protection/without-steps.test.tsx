@@ -26,6 +26,9 @@ jest.mock("@/ui/Sheet", () => require("../../../../test/native").sheetMock);
 jest.mock("@/ui/Button", () => require("../../../../test/native").buttonMock);
 jest.mock("@/ui/Glyph", () => ({ Glyph: () => null }));
 jest.mock("@/ui/LoadingIndicator", () => ({ LoadingIndicator: () => null }));
+jest.mock("@/features/feedback/runtime", () => ({
+	getErrorLog: () => ({ keepStop: async () => undefined }),
+}));
 jest.mock("@/crypto/native", () => ({ getPrimitives: jest.fn() }));
 jest.mock("@/lib/secure-store", () => ({
 	secureStore: {

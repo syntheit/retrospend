@@ -1,5 +1,8 @@
 /** Inputs shared by the budget writes: targets, rules, setup, movements. The web re-exports the outputs; the inputs it writes itself are kept equal by a test. */
+
 import * as z from "zod";
+import { entryDaySchema } from "../common/day";
+import { currencyCodeSchema } from "../common/money";
 import { userText } from "../common/user-text";
 import { idSchema } from "../core";
 import {
@@ -7,7 +10,6 @@ import {
 	clientIdSchema,
 	envelopeKindSchema,
 	groupRoleSchema,
-	isoDateSchema,
 	monthKeySchema,
 	nonNegativeAmount,
 	positiveAmount,
@@ -24,14 +26,14 @@ export const targetInputSchema = z.discriminatedUnion("kind", [
 		amount: nonNegativeAmount,
 		mode: targetModeSchema.default("REFILL"),
 		cadence: targetCadenceSchema.default("MONTH"),
-		currency: z.string().min(3).max(10).optional(),
+		currency: currencyCodeSchema.optional(),
 	}),
 	z.object({
 		kind: z.literal("BILL"),
 		amount: positiveAmount,
-		dueDate: isoDateSchema,
+		dueDate: entryDaySchema,
 		repeat: billRepeatSchema.nullable(),
-		currency: z.string().min(3).max(10).optional(),
+		currency: currencyCodeSchema.optional(),
 	}),
 	z.object({
 		kind: z.literal("BILL_TEMPLATE"),
@@ -45,9 +47,9 @@ export const targetInputSchema = z.discriminatedUnion("kind", [
 	z.object({
 		kind: z.literal("SAVINGS"),
 		amount: positiveAmount.optional(),
-		dueDate: isoDateSchema.optional(),
+		dueDate: entryDaySchema.optional(),
 		monthly: positiveAmount.optional(),
-		currency: z.string().min(3).max(10).optional(),
+		currency: currencyCodeSchema.optional(),
 	}),
 ]);
 
@@ -72,7 +74,7 @@ export const ruleMatchSchema = z.discriminatedUnion("kind", [
 	}),
 	z.object({
 		kind: z.literal("CURRENCY"),
-		currency: z.string().min(3).max(10),
+		currency: currencyCodeSchema,
 	}),
 ]);
 
@@ -112,7 +114,7 @@ export const payFrequencySchema = z.enum([
 export const setupPaySchema = z
 	.object({
 		frequency: payFrequencySchema,
-		nextPay: isoDateSchema.nullable(),
+		nextPay: entryDaySchema.nullable(),
 	})
 	.refine(
 		(p) => (p.frequency === "VARIES") === (p.nextPay === null),
@@ -131,7 +133,7 @@ export const setupPayoffSchema = z.object({
 export const setupInputSchema = z
 	.object({
 		style: setupStyleSchema,
-		currency: z.string().min(3).max(10).optional(),
+		currency: currencyCodeSchema.optional(),
 		weekStartDay: z.number().int().min(0).max(6).optional(),
 		/** "How much money do you have right now?" in the book currency (D34). */
 		startingMoney: nonNegativeAmount.optional(),

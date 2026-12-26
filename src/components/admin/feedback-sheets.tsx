@@ -1,6 +1,6 @@
 "use client";
 
-import type { FeedbackDiagnostics } from "@retrospend/api-contract";
+import { type FeedbackDiagnostics, stopCodes } from "@retrospend/api-contract";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
@@ -118,6 +118,7 @@ export function FeedbackSheet({
 	onSaveNote: (note: string) => Promise<void>;
 }) {
 	const t = useTranslations("feedbackInbox");
+	const tp = useTranslations("protection.row");
 	const format = useFormatter();
 	const [note, setNote] = useState(item.adminNote ?? "");
 	const [saving, setSaving] = useState(false);
@@ -189,6 +190,17 @@ export function FeedbackSheet({
 						[t("device"), diagnostics?.device],
 						[t("locale"), diagnostics?.locale],
 						[t("serverVersion"), diagnostics?.serverVersion],
+						[
+							tp("title"),
+							diagnostics?.protection &&
+								[
+									stopCodes(diagnostics.protection),
+									format.dateTime(new Date(diagnostics.protection.occurredAt), {
+										dateStyle: "medium",
+										timeStyle: "short",
+									}),
+								].join(" · "),
+						],
 						[t("viewport"), item.viewportSize],
 						[t("userAgent"), item.userAgent],
 					]}

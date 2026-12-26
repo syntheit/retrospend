@@ -196,7 +196,7 @@ export const refusalVectors: AccountVector[] = [
 						rateTypeId: uuid(145),
 					},
 				},
-				expect: refused("Invalid ISO date"),
+				expect: refused("Pick a valid date"),
 			},
 		],
 	},

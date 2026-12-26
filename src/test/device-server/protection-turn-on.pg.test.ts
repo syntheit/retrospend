@@ -375,6 +375,20 @@ describe("turning on", () => {
 		expect(await stateOf(w.userId)).toBe("ON");
 	}, 240_000);
 
+	it("an account with a goal that takes longer than months go turns on", async () => {
+		const w = await withLimits();
+		await w.input.api.budget.createEnvelope({
+			id: randomUUID(),
+			name: "Boat",
+			groupId: null,
+			kind: "SAVINGS",
+			target: { kind: "SAVINGS", amount: "20000", monthly: "1" },
+			categoryIds: [],
+		});
+		expect(await w.on()).toEqual({ ok: true });
+		expect(await stateOf(w.userId)).toBe("ON");
+	}, 240_000);
+
 	it("an account whose newest rows have a title too long to ask about, or none, turns on", async () => {
 		const w = await withLimits();
 		const { userId } = w;
@@ -398,7 +412,7 @@ describe("turning on", () => {
 				transactions: [
 					["\u0002", "2098-01-02"],
 					["y".repeat(600), "2098-01-03"],
-					["\u{1F355}", "0026-12-01"],
+					["\u{1F355}", "2097-12-01"],
 				].map(([title, date]) => ({
 					title,
 					amount: 10,
@@ -420,6 +434,14 @@ describe("turning on", () => {
 				categoryId: null,
 				kind: "expense" as const,
 			})),
+		});
+		// A mistyped year, as a file could bring one in before it was refused.
+		await adminDb.expense.updateMany({
+			where: {
+				userId,
+				date: { gte: new Date("2097-11-30"), lt: new Date("2098-01-01") },
+			},
+			data: { date: new Date("0026-12-01T03:00:00.000Z") },
 		});
 		const titles = (await newestFirst(userId)).map((e) => e.title.length);
 		expect(titles).toHaveLength(17);
@@ -593,7 +615,11 @@ describe("turning on", () => {
 			if (request.url.endsWith("/me/protection/on") && edits++ < 99)
 				await edit();
 		};
-		expect(await w.on()).toEqual({ ok: false, reason: "changed" });
+		expect(await w.on()).toEqual({
+			ok: false,
+			reason: "changed",
+			detail: "stale",
+		});
 		expect(edits).toBe(3);
 		expect(await stateOf(w.userId)).toBe("OFF");
 		edits = 98;

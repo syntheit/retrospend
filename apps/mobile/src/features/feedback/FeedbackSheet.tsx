@@ -1,4 +1,7 @@
-import type { ErrorReportInput } from "@retrospend/api-contract";
+import type {
+	ErrorReportInput,
+	ProtectionStop,
+} from "@retrospend/api-contract";
 import { type ReactNode, useEffect, useState } from "react";
 import {
 	Image,
@@ -7,7 +10,7 @@ import {
 	useWindowDimensions,
 	View,
 } from "react-native";
-import { useLocale, useTranslations } from "use-intl";
+import { useFormatter, useLocale, useTranslations } from "use-intl";
 import { useServerBaseUrl } from "@/auth/server-connection";
 import { useSession } from "@/auth/session";
 import { useTheme } from "@/theme";
@@ -92,9 +95,11 @@ export function FeedbackSheet({
 }) {
 	const t = useTranslations("mobile.feedback");
 	const tc = useTranslations("mobile.common");
+	const tp = useTranslations("protection.row");
 	const { api } = useSession();
 	const toast = useToast();
 	const locale = useLocale();
+	const format = useFormatter();
 	const baseUrl = useServerBaseUrl();
 	const window = useWindowDimensions();
 	const { radius, size, space } = useTheme();
@@ -105,10 +110,11 @@ export function FeedbackSheet({
 	const [withDiagnostics, setWithDiagnostics] = useState(false);
 	const [serverVersion, setServerVersion] = useState<string | undefined>();
 	const [recent, setRecent] = useState<ErrorReportInput[]>([]);
+	const [stop, setStop] = useState<ProtectionStop | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [problem, setProblem] = useState<string | null>(null);
 
-	// Each opening starts empty and reads the two things diagnostics need.
+	// Each opening starts empty and reads what diagnostics need.
 	useEffect(() => {
 		if (!visible) return;
 		let cancelled = false;
@@ -119,9 +125,15 @@ export function FeedbackSheet({
 		setProblem(null);
 		setServerVersion(undefined);
 		setRecent([]);
-		getErrorLog()
+		setStop(null);
+		const log = getErrorLog();
+		log
 			.recent(DIAGNOSTIC_ERRORS)
 			.then((entries) => !cancelled && setRecent(entries.map(toReport)))
+			.catch(() => undefined);
+		log
+			.lastStop()
+			.then((last) => !cancelled && setStop(last))
 			.catch(() => undefined);
 		api?.platform
 			.serverInfo()
@@ -138,6 +150,7 @@ export function FeedbackSheet({
 				locale,
 				serverVersion,
 				recentErrors: recent,
+				protection: stop,
 			})
 		: null;
 	const rows: DiagnosticRow[] = diagnostics ? diagnosticRows(diagnostics) : [];
@@ -318,13 +331,30 @@ export function FeedbackSheet({
 								value={t("preview.notIncluded")}
 							/>
 						) : (
-							rows.map((row) => (
-								<PreviewRow
-									key={row.key}
-									title={t(`diagnosticRows.${row.key}`)}
-									value={row.value}
-								/>
-							))
+							rows.map((row) =>
+								"at" in row ? (
+									// Under its title, where every name can be read.
+									<ListRow
+										end={
+											<Text tone="fg2">
+												{format.dateTime(new Date(row.at), {
+													dateStyle: "medium",
+													timeStyle: "short",
+												})}
+											</Text>
+										}
+										key={row.key}
+										sub={row.value}
+										title={tp("title")}
+									/>
+								) : (
+									<PreviewRow
+										key={row.key}
+										title={t(`diagnosticRows.${row.key}`)}
+										value={row.value}
+									/>
+								),
+							)
 						)}
 					</Group>
 					{shot ? (

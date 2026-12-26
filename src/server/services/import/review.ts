@@ -249,7 +249,7 @@ export async function importReview(
 ): Promise<ImportReview> {
 	const job = await loadReviewableJob(db, userId, jobId);
 	const stored = storedRows(job.transactions);
-	const { rows, badDates, badText } = prepareRows(stored, options);
+	const { rows, badFields, badText } = prepareRows(stored, options);
 	const rates = cachedRates(db);
 	const [ctx, categories, matches] = await Promise.all([
 		loadRateContext(rates, userId),
@@ -322,7 +322,7 @@ export async function importReview(
 		expenseIds,
 		options.keyring,
 	);
-	const unreadable = unreadableCount(job.warnings) + badDates + badText;
+	const unreadable = unreadableCount(job.warnings) + badFields + badText;
 	return {
 		jobId: job.id,
 		fileName: job.fileName,

@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { amountTextSchema } from "../common/amount-text";
-import { daySchema } from "../common/day";
+import { entryDaySchema } from "../common/day";
 import { currencyCodeSchema } from "../common/money";
 import { userText } from "../common/user-text";
 
@@ -31,7 +31,7 @@ export const isActiveOfWire = (paused: boolean | undefined) =>
 export const templateName = userText("recurring.name", 191);
 export const templateAmount = amountTextSchema;
 export const templateCurrency = currencyCodeSchema;
-export const templateDueDay = daySchema;
+export const templateDueDay = entryDaySchema;
 export const templateWebsiteUrl = userText("recurring.websiteUrl", 512);
 export const templatePaymentSource = userText("recurring.paymentSource", 191);
 

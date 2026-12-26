@@ -27,7 +27,15 @@ import type { Marker, MarkerStore } from "./durable-part";
 import type { AccountHost, Timed } from "./host";
 import { namedZone } from "./named-zone";
 import { personalReads, type Read } from "./reads";
-import type { Progress, Refused, TurnOnStep, TurnResult } from "./turn";
+import {
+	NO_ANSWER,
+	type Progress,
+	type Reason,
+	type Refused,
+	type StopWord,
+	type TurnOnStep,
+	type TurnResult,
+} from "./turn";
 
 export interface SwitchParts {
 	api: RetrospendClient;
@@ -49,21 +57,26 @@ export interface SwitchParts {
 	signal: AbortSignal;
 }
 
-/** Ends a flow with its result. `detail` is a code or names of tables and routes. */
+/** Ends a flow with its result. `detail` is a word of our own, or what something else is called or answered (`said`). */
 export class Stop extends Error {
 	readonly result: Refused;
-	constructor(reason: Refused["reason"], detail?: string, without = false) {
+	constructor(
+		reason: Reason,
+		detail?: StopWord | { said: string },
+		without = false,
+	) {
 		super(reason);
 		this.result = {
 			ok: false,
 			reason,
-			...(detail && { detail }),
+			...(detail && {
+				detail: typeof detail === "string" ? detail : detail.said,
+			}),
 			...(without && { without }),
 		};
 	}
 }
 
-export type Reason = Refused["reason"];
 /** What a refused commit means to the person. */
 const REFUSALS: Readonly<Record<ProtectionSwitchReason, Reason>> = {
 	recovery_missing: "no_recovery_key",
@@ -98,22 +111,14 @@ export function resultOf(error: unknown): Refused {
 	const reason = { ...CODES, ...REFUSALS }[why];
 	const { rows } = (data ?? {}) as Pick<Refused, "rows">;
 	if (reason === "rows_invalid" && rows) return { ok: false, reason, rows };
-	if (reason) return new Stop(reason).result;
+	// Several refusals come to this one, so it says which.
+	if (reason)
+		return new Stop(reason, reason === "changed" ? { said: why } : undefined)
+			.result;
 	return status === undefined && NO_ANSWER.has(code ?? name ?? "")
 		? new Stop("offline").result
-		: new Stop("failed", why).result;
+		: new Stop("failed", { said: why }).result;
 }
-/**
- * How a call that got no answer fails: fetch's own error, device-sync's
- * wrapping of one, and the app's time limit (withTimeout). Anything else
- * without a status is a mistake of ours and must not read as a lost connection.
- */
-const NO_ANSWER: ReadonlySet<string> = new Set([
-	"TypeError",
-	"AbortError",
-	"VaultFailure",
-	"unavailable",
-]);
 
 const EXPORT_PAGE = 1000;
 const TRIES = 3;
@@ -317,8 +322,10 @@ export async function run(
 /** An answer as a screen gets it, or the refusal's reason. */
 type Answer = { value: unknown } | { refused: string };
 /** The stable reason where a refusal has one: a budget's come under a general code. */
-const reasonOf = (code: string, data: unknown): string =>
-	(data as { reason?: string } | undefined)?.reason ?? code;
+const reasonOf = (code: string, data: unknown): string => {
+	const { reason } = (data ?? {}) as { reason?: unknown };
+	return typeof reason === "string" ? reason : code;
+};
 
 async function askServer(
 	{ api, timed }: SwitchParts,
@@ -369,10 +376,10 @@ function printOf(answer: Answer, { leaveOut = [] }: Read): string {
 
 /** A table or column of a newer server: this app would leave it behind. */
 function requireKnown({ table, row }: { table: string; row: object }) {
-	if (!isRecordModel(table)) throw new Stop("app_update", table);
+	if (!isRecordModel(table)) throw new Stop("app_update", { said: table });
 	const { columns } = recordSpec(table);
 	if (Object.keys(row).some((column) => !Object.hasOwn(columns, column)))
-		throw new Stop("app_update", table);
+		throw new Stop("app_update", { said: table });
 }
 
 async function exported({ api, timed }: SwitchParts): Promise<WireRecord[]> {
@@ -509,7 +516,8 @@ export function turnOn(given: OnParts): Promise<TurnResult> {
 
 		const reads = personalReads(rows, host.now(), host.timeZone());
 		const wrong = await differing(parts, copy.store, reads);
-		if (wrong.length > 0) throw new Stop("figures_differ", wrong.join(" "));
+		if (wrong.length > 0)
+			throw new Stop("figures_differ", { said: wrong.join(" ") });
 
 		const { head, digest } = copy;
 		const isDone = await commit(parts, "on", (options) =>

@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { entryDaySchema } from "../common/day";
 import { v1 } from "../common/meta";
 import {
 	currencyCodeSchema,
@@ -10,7 +11,6 @@ import { userText } from "../common/user-text";
 import { idSchema } from "../core";
 import {
 	amountTextSchema,
-	daySchema,
 	previewTwin,
 	rateTextSchema,
 	undoField,
@@ -98,7 +98,9 @@ export const recordPaymentSchema = z
 					"A typed rate: `rate` units of `currency` (the payment currency) per 1 unit of the debt currency named here.",
 			}),
 		paymentMethod: userText("payment.method", 191).nullish(),
-		paidOn: daySchema.nullish().meta({ description: "Today when omitted." }),
+		paidOn: entryDaySchema
+			.nullish()
+			.meta({ description: "Today when omitted." }),
 		note: userText("payment.note", 500).nullish(),
 		applyTo: z
 			.array(
@@ -145,7 +147,7 @@ export const confirmPaymentSchema = z
 	.object({
 		id: idSchema,
 		paymentMethod: userText("payment.method", 191).nullish(),
-		paidOn: daySchema.nullish().meta({
+		paidOn: entryDaySchema.nullish().meta({
 			description: "Left out: the payer's date stands.",
 		}),
 		amount: amountTextSchema.nullish().meta({

@@ -1,4 +1,9 @@
-import { userText, userTextOrEmpty } from "@retrospend/api-contract/common";
+import {
+	currencyCodeSchema,
+	entryDateSchema,
+	userText,
+	userTextOrEmpty,
+} from "@retrospend/api-contract/common";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { categoryIdSchema, projectIdSchema } from "~/lib/schemas/row-ids";
@@ -32,10 +37,10 @@ export const sharedTransactionRouter = createTRPCRouter({
 				/** Client-made, so a second try is refused beside the first (id_taken). */
 				id: z.uuid().optional(),
 				amount: z.number().positive("Amount must be positive"),
-				currency: z.string().min(1).max(10),
+				currency: currencyCodeSchema,
 				description: userText("shared_expense.description", 500),
 				categoryId: categoryIdSchema.optional(),
-				date: z.date(),
+				date: entryDateSchema,
 				paidBy: participantRefSchema,
 				splitWith: z
 					.array(splitParticipantSchema)
@@ -59,10 +64,10 @@ export const sharedTransactionRouter = createTRPCRouter({
 			z.object({
 				id: z.string().min(1),
 				amount: z.number().positive("Amount must be positive").optional(),
-				currency: z.string().min(1).max(10).optional(),
+				currency: currencyCodeSchema.optional(),
 				description: userText("shared_expense.description", 500).optional(),
 				categoryId: categoryIdSchema.nullish(),
-				date: z.date().optional(),
+				date: entryDateSchema.optional(),
 				paidBy: participantRefSchema.optional(),
 				splitWith: z
 					.array(splitParticipantSchema)

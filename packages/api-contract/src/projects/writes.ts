@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { v1 } from "../common/meta";
+import { entryDaySchema } from "../common/day";
 import { currencyCodeSchema, moneySchema } from "../common/money";
 import { pageOf } from "../common/pagination";
 import { userText } from "../common/user-text";
@@ -122,7 +123,7 @@ export const addMemberSchema = z
 		id: idSchema,
 		person: personRefSchema,
 		role: roleSchema.default("CONTRIBUTOR"),
-		joinedOn: daySchema.optional().meta({
+		joinedOn: entryDaySchema.optional().meta({
 			description: "When they join. Left out: the project's default.",
 		}),
 	})
@@ -134,10 +135,10 @@ export const memberRoleSchema = memberParamsSchema
 
 export const memberDatesSchema = memberParamsSchema
 	.extend({
-		joinedOn: daySchema.nullish().meta({
+		joinedOn: entryDaySchema.nullish().meta({
 			description: "Left out: kept. Null: from the start.",
 		}),
-		leftOn: daySchema.nullish().meta({
+		leftOn: entryDaySchema.nullish().meta({
 			description: "Left out: kept. Null: still a member.",
 		}),
 	})

@@ -9,6 +9,8 @@ import {
 	accountRateTextSchema,
 } from "@retrospend/api-contract";
 import {
+	currencyCodeSchema,
+	entryDaySchema,
 	restoreText,
 	userText,
 	userTextOrEmpty,
@@ -31,15 +33,13 @@ const positive = decimal.refine(
 	(v) => !v.startsWith("-"),
 	"Enter an amount above zero",
 );
-const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a valid date");
-const currency = z.string().min(3).max(10);
 const id = z.string().min(1);
 const rateType = z.string().min(1).max(32);
 
 const accountFields = {
 	name: userText("account.name", 191),
 	type: z.enum(AssetType),
-	currency: z.string().length(3),
+	currency: currencyCodeSchema.length(3),
 	balance: z.number(),
 	/** A custom rate as decimal text (never a float), within the column: DECIMAL(18,6). */
 	exchangeRate: accountRateTextSchema.optional(),
@@ -90,7 +90,7 @@ export const importAccountsSchema = z.object({
 			z.object({
 				name: userText("account.name", 191),
 				type: z.enum(AssetType),
-				currency: z.string().length(3),
+				currency: currencyCodeSchema.length(3),
 				balance: z.number(),
 				isLiquid: z.boolean(),
 				interestRate: z.number().optional().nullable(),
@@ -128,11 +128,11 @@ export const revertBalanceUpdateSchema = z.object({
 export const setRateTypeSchema = z.object({
 	accountId: id,
 	rateType: rateType.nullable(),
-	from: isoDay.nullish(),
+	from: entryDaySchema.nullish(),
 });
 
 export const setDefaultAccountSchema = z.object({
-	currency,
+	currency: currencyCodeSchema,
 	accountId: id.nullable(),
 });
 
@@ -141,12 +141,12 @@ export const createTransferSchema = z.object({
 	id: z.uuid().optional(),
 	fromAccountId: id.nullable(),
 	toAccountId: id.nullable(),
-	fromCurrency: currency.nullish(),
-	toCurrency: currency.nullish(),
+	fromCurrency: currencyCodeSchema.nullish(),
+	toCurrency: currencyCodeSchema.nullish(),
 	fromAmount: positive,
 	toAmount: positive.nullish(),
 	kind: z.enum(TransferKind).nullish(),
-	date: isoDay.nullish(),
+	date: entryDaySchema.nullish(),
 	note: userTextOrEmpty("transfer.note", 500).nullish(),
 	fee: z.object({ amount: positive, accountId: id.nullish() }).nullish(),
 	envelopeId: id.nullish(),
@@ -170,17 +170,20 @@ export const addIncomeSchema = z.object({
 	id: z.uuid().optional(),
 	title: userText("income.title", 191),
 	amount: positive,
-	currency,
+	currency: currencyCodeSchema,
 	rateType: rateType.nullish(),
 	/** A typed rate: 1 unit of `currency` = this much home (up to 12 decimals). */
 	customRate: customRateSchema.nullish(),
 	categoryId: id.nullish(),
 	description: userTextOrEmpty("income.description", 1000).nullish(),
-	date: isoDay.nullish(),
+	date: entryDaySchema.nullish(),
 	into: id.nullish(),
 	keep: z.boolean().nullish(),
 	repeats: z
-		.object({ frequency: z.enum(RecurringFrequency), next: isoDay.nullish() })
+		.object({
+			frequency: z.enum(RecurringFrequency),
+			next: entryDaySchema.nullish(),
+		})
 		.nullish(),
 	usePlan: z.boolean().optional(),
 	/** Where Use my plan puts the rest; Leave it when omitted. */
@@ -206,14 +209,18 @@ export const deleteIncomeSchema = z.object({
 });
 
 export const moveInSchema = z.union([
-	z.object({ expenseId: id, putIn: id.nullish(), date: isoDay.nullish() }),
+	z.object({
+		expenseId: id,
+		putIn: id.nullish(),
+		date: entryDaySchema.nullish(),
+	}),
 	z.object({
 		/** Client id of the move: its undo removes exactly this one. */
 		id: z.string().uuid(),
 		accountId: id,
 		units: positive,
 		putIn: id.nullish(),
-		date: isoDay.nullish(),
+		date: entryDaySchema.nullish(),
 	}),
 ]);
 

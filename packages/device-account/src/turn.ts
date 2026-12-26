@@ -1,5 +1,6 @@
 // How turning protection on or off goes on and ends, for the flow and the screens.
 import type { PreviewResult } from "@retrospend/api-contract";
+import type { Issue } from "@retrospend/device-sync/types";
 
 export type TurnOnStep =
 	| "checking"
@@ -16,40 +17,90 @@ export interface Progress {
 	total: number;
 }
 
+export const STOP_REASONS = [
+	"unsent_changes",
+	"offline",
+	"changed",
+	"figures_differ",
+	"no_recovery_key",
+	/** This phone did not make the account's keys, so it does not turn protection on with them. */
+	"foreign_keys",
+	/** The account has no time zone yet, and the server does not take this phone's. */
+	"time_zone",
+	"app_update",
+	/** The password is wrong, was changed elsewhere, or nobody typed it for this run. */
+	"password",
+	/** The person is in a budget with someone else, which cannot be protected yet. */
+	"shared_budget",
+	/** An import is not over yet, and turning on would delete it. */
+	"import_waiting",
+	/** The server says OFF and shows no proof that it has this phone's rows: everything stays here. */
+	"server_incomplete",
+	/** Something among the sync issues has to be settled first; `detail` is its kind. */
+	"sync_issues",
+	/** A record is lost for good, so no turn-off can say that it gave everything back. */
+	"records_lost",
+	/** Of an account that lost records, no row but its settings can be read. */
+	"nothing_left",
+	/** The server cannot store a row as it is, so trying again changes nothing. */
+	"rows_invalid",
+	/** The account was turned on and off as many times as it can be. */
+	"too_many_switches",
+	"failed",
+] as const;
+export type Reason = (typeof STOP_REASONS)[number];
+
+/** What this phone's own code says a run stopped at, beside the store's issues, the tables and the routes. */
+export const STOP_WORDS = [
+	"stopped",
+	"locked",
+	"offline",
+	"syncing",
+	"time_zone",
+	"signed_out",
+	"busy",
+] as const;
+export type StopWord = (typeof STOP_WORDS)[number];
+
+/**
+ * How a call that got no answer fails: fetch's own error, device-sync's
+ * wrapping of one, and the app's time limit (withTimeout). Anything else
+ * without a status is a mistake of ours and must not read as a lost connection.
+ */
+export const NO_ANSWER: ReadonlySet<string> = new Set([
+	"TypeError",
+	"AbortError",
+	"VaultFailure",
+	"unavailable",
+]);
+
+/**
+ * Why an issue keeps protection on; null for news. The phone alone can tell that
+ * the rows it gives back are the vault's: a record it has no good copy of, or
+ * a choice nobody made yet, would be lost with the vault.
+ */
+export const KEEPS_ON: Readonly<Record<Issue["kind"], Reason | null>> = {
+	overwritten: null,
+	dropped: null,
+	refused: "sync_issues",
+	held: "sync_issues",
+	set_aside: "sync_issues",
+	altered: "sync_issues",
+	older: "sync_issues",
+	forked: "sync_issues",
+	missing: "sync_issues",
+	check_balance: "sync_issues",
+	// A newer app may have made it, which an update can read.
+	unreadable: "app_update",
+	withheld: "server_incomplete",
+};
+
 export type TurnResult =
 	| { ok: true }
 	| {
 			ok: false;
-			reason:
-				| "unsent_changes"
-				| "offline"
-				| "changed"
-				| "figures_differ"
-				| "no_recovery_key"
-				/** This phone did not make the account's keys, so it does not turn protection on with them. */
-				| "foreign_keys"
-				/** The account has no time zone yet, and the server does not take this phone's. */
-				| "time_zone"
-				| "app_update"
-				/** The password is wrong, was changed elsewhere, or nobody typed it for this run. */
-				| "password"
-				/** The person is in a budget with someone else, which cannot be protected yet. */
-				| "shared_budget"
-				/** An import is not over yet, and turning on would delete it. */
-				| "import_waiting"
-				/** The server says OFF and shows no proof that it has this phone's rows: everything stays here. */
-				| "server_incomplete"
-				/** Something among the sync issues has to be settled first; `detail` is its kind. */
-				| "sync_issues"
-				/** A record is lost for good, so no turn-off can say that it gave everything back. */
-				| "records_lost"
-				/** Of an account that lost records, no row but its settings can be read. */
-				| "nothing_left"
-				/** The server cannot store a row as it is, so trying again changes nothing. */
-				| "rows_invalid"
-				/** The account was turned on and off as many times as it can be. */
-				| "too_many_switches"
-				| "failed";
+			reason: Reason;
+			/** Names of code: what it stopped at. One of a server's making can be any text. */
 			detail?: string;
 			/** What stopped a turn-off can't be settled any more: all that is left is turning it off without those records. */
 			without?: true;

@@ -1,4 +1,7 @@
-import { userTextOrEmpty } from "@retrospend/api-contract/common";
+import {
+	currencyCodeSchema,
+	userTextOrEmpty,
+} from "@retrospend/api-contract/common";
 import { z } from "zod";
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
 import {
@@ -66,7 +69,7 @@ export const settlementRouter = createTRPCRouter({
 				toParticipant: participantRefSchema,
 				direction: settlementDirectionSchema.optional(),
 				amount: z.number().positive("Amount must be positive"),
-				currency: z.string().min(1).max(10),
+				currency: currencyCodeSchema,
 				paymentMethod: userTextOrEmpty("payment.method", 191).nullish(),
 				note: userTextOrEmpty("payment.note", 500).nullish(),
 				// Scope of the settle-up:
@@ -99,7 +102,7 @@ export const settlementRouter = createTRPCRouter({
 				toParticipant: participantRefSchema,
 				// See create.direction.
 				direction: settlementDirectionSchema.optional(),
-				paymentCurrency: z.string().min(1).max(10),
+				paymentCurrency: currencyCodeSchema,
 				paymentMethod: userTextOrEmpty("payment.method", 191).nullish(),
 				note: userTextOrEmpty("payment.note", 500).nullish(),
 				// See create.projectId: same scoping and allocation rules.

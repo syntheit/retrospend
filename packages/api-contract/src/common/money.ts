@@ -11,7 +11,7 @@ import * as z from "zod";
  */
 export const currencyCodeSchema = z
 	.string()
-	.regex(/^[A-Z0-9]{2,10}$/)
+	.regex(/^[A-Z0-9]{2,10}$/, "Pick a currency")
 	.meta({
 		id: "CurrencyCode",
 		description: "ISO 4217 code, or the app's code for a crypto asset.",

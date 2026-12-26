@@ -11,6 +11,7 @@ import type {
 	WayOut,
 } from "@/protection/lifecycle-context";
 import type { Protection } from "@/protection/state";
+import { noteEnd } from "./noteStop";
 
 /**
  * `send`: turned off elsewhere, so this phone sends what it had not. `without`:
@@ -159,10 +160,12 @@ export function createRunStore() {
 				onProgress,
 				mine.signal,
 			)) ?? { ok: false, reason: "failed" };
-		} catch {
-			result = { ok: false, reason: "failed" };
+		} catch (error) {
+			const detail = (error as Error | null)?.name;
+			result = { ok: false, reason: "failed", detail };
 		}
 		if (abort !== mine) return;
+		noteEnd(direction, result, mine.signal.aborted);
 		const { rows } = result.ok ? {} : result;
 		const more = rows && hadRows ? true : undefined;
 		hadRows = rows !== undefined;

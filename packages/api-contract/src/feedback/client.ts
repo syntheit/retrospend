@@ -115,6 +115,23 @@ export function scrubScreen(route: string): string {
 		.slice(0, 200);
 }
 
+/**
+ * A name of the app's own code: a route, a table or a code. Without a digit,
+ * a space or a quote no id, amount, date or sentence fits in it.
+ */
+export const CODE_NAME = /^[A-Za-z][A-Za-z_-]*(\.[A-Za-z][A-Za-z_-]*)*$/;
+export const CODE_NAME_MAX = 64;
+export const isCodeName = (text: string): boolean =>
+	text.length <= CODE_NAME_MAX && CODE_NAME.test(text);
+/** More than there are routes to name. */
+export const STOP_NAMES_MAX = 200;
+/** All that is sent of a stop but its time, as the person and the admin read it. */
+export const stopCodes = (stop: {
+	flow: string;
+	code: string;
+	names: readonly string[];
+}): string => [stop.flow, stop.code, ...stop.names].join(" ");
+
 interface ReportLike {
 	message: string;
 	stack?: string | null;

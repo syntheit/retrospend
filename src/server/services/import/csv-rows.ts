@@ -4,6 +4,7 @@
  * read is skipped with a warning that names it ("Row 3: ..."). Moved out of
  * import-queue.service.ts unchanged.
  */
+import { currencyCodeSchema } from "@retrospend/api-contract/common";
 import { formatDateOnly, parseDateOnly } from "~/lib/date";
 import {
 	computeAmountInUSDDec,
@@ -55,7 +56,7 @@ export async function readCsvRows(
 				continue;
 			}
 
-			if (!currency || !/^[A-Z0-9]{3,10}$/.test(currency)) {
+			if (!currency || !currencyCodeSchema.safeParse(currency).success) {
 				warnings.push(`Row ${i + 1}: Invalid currency "${currency}", skipping`);
 				continue;
 			}

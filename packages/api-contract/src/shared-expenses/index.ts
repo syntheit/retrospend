@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { entryDaySchema } from "../common/day";
 import { v1 } from "../common/meta";
 import { currencyCodeSchema } from "../common/money";
 import { undoTokenSchema } from "../common/preview";
@@ -7,7 +8,6 @@ import { idSchema } from "../core";
 import { expectedUpdatedAtSchema } from "../expenses/schemas";
 import {
 	amountTextSchema,
-	daySchema,
 	previewTwin,
 	undoField,
 	undoInputSchema,
@@ -54,7 +54,7 @@ const sharedFields = {
 	currency: currencyCodeSchema,
 	description: userText("shared_expense.description", 500),
 	categoryId: idSchema.optional(),
-	date: daySchema,
+	date: entryDaySchema,
 	notes: userText("shared_expense.notes", 5000).nullish(),
 	paidBy: personRefSchema,
 	splitWith: z.array(splitShareSchema).min(1).max(200),

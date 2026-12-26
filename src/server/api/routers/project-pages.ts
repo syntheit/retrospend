@@ -3,6 +3,7 @@
  * reads, and the previewed money actions (R30). Thin: access checks and a
  * call into src/server/services/project. Spread into projectRouter.
  */
+import { currencyCodeSchema } from "@retrospend/api-contract/common";
 import { z } from "zod";
 import { protectedProcedure } from "~/server/api/trpc";
 import { projectInput } from "~/server/services/project/inputs";
@@ -75,7 +76,7 @@ export const projectPageProcedures = {
 					.array(
 						z.object({
 							person: z.string().min(1),
-							currency: z.string().min(1).max(10),
+							currency: currencyCodeSchema,
 							minor: z.number().int(),
 						}),
 					)

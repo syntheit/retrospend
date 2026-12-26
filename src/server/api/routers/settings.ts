@@ -1,3 +1,4 @@
+import { currencyCodeSchema } from "@retrospend/api-contract/common";
 import { z } from "zod";
 import { SUPPORTED_LOCALES } from "~/i18n/locales";
 import {
@@ -40,13 +41,9 @@ export const settingsRouter = createTRPCRouter({
 			z.object({
 				// Optional like every field here: a write names only what changed,
 				// so a late Undo of another field can never put an old currency back.
-				homeCurrency: z
-					.string()
-					.length(3, "Currency must be 3 characters")
+				homeCurrency: currencyCodeSchema.length(3, "Currency must be 3 characters")
 					.optional(),
-				defaultCurrency: z
-					.string()
-					.length(3, "Currency must be 3 characters")
+				defaultCurrency: currencyCodeSchema.length(3, "Currency must be 3 characters")
 					.optional(),
 				categoryClickBehavior: z.enum(["navigate", "toggle"]).optional(),
 
@@ -60,7 +57,7 @@ export const settingsRouter = createTRPCRouter({
 					.number()
 					.min(0, "Monthly income must be non-negative")
 					.optional(),
-				monthlyIncomeCurrency: z.string().length(3).optional(),
+				monthlyIncomeCurrency: currencyCodeSchema.length(3).optional(),
 				smartCurrencyFormatting: z.boolean().optional(),
 				defaultPrivacyMode: z.boolean().optional(),
 				fiscalMonthStartDay: z.number().int().min(1).max(28).optional(),

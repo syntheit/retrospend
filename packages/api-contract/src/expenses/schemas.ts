@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { entryDaySchema } from "../common/day";
 import {
 	currencyCodeSchema,
 	moneySchema,
@@ -58,7 +59,7 @@ export const expenseFieldsSchema = z.object({
 	title: userText("expense.title", 500),
 	amount: amountTextSchema,
 	currency: currencyCodeSchema,
-	date: daySchema,
+	date: entryDaySchema,
 	categoryId: idSchema.optional(),
 	rateType: rateTypeSchema.optional(),
 	customRate: rateTextSchema.optional().meta({

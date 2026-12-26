@@ -37,7 +37,7 @@ jest.mock("@/auth/server-connection", () => ({
 jest.mock("./runtime", () => ({
 	appFacts: () => ({}),
 	currentScreen: () => "/",
-	getErrorLog: () => ({ recent: async () => [] }),
+	getErrorLog: () => ({ recent: async () => [], lastStop: async () => null }),
 }));
 
 function Open() {
