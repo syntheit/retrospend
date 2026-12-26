@@ -403,6 +403,8 @@ async function act(
 			// It may be kept: nobody was told.
 			if (target) target.unsure = true;
 			r.never.delete(String((action.input as { id?: string }).id));
+			// Nobody uses an app that died.
+			if (!through) await start(phone);
 			return;
 		}
 		if (!lives) await start(phone);
