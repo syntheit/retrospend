@@ -18,12 +18,16 @@
  * --rollback deletes the books of a run (or of every first-read move, "lazy")
  * and hides the answered review expenses again. It keeps a book the
  * person changed since; --force removes it too and prints what that loses.
- * The next budget read moves a person with old budgets in again.
+ * The next budget read moves a person with old limits for this month in again.
+ * So roll back and run again within the same month: once it turns, the limits
+ * are last month's, and nobody moves.
  *
  * Dry run is the default and writes nothing: each person's move runs in its
  * own transaction and rolls back, so the report is exactly what --apply
- * would write. A person with a book, without budgets, or needing a currency
- * that has no rate is left alone and listed; the old rows are never changed.
+ * would write. A person with a book, with no old limits for this month, or
+ * needing a currency that has no rate is left alone and listed; the old rows
+ * are never changed. Limits from other months do not move: the old budget page
+ * showed nothing for a month without its own (legacy-month.ts).
  * Run `prisma migrate deploy` first (this needs the P7 migration).
  *
  * Accounts with Advanced protection on are skipped by every mode, --rollback
@@ -77,7 +81,7 @@ function line(r: MigrationReport): string {
 	const head = `${r.userId}  ${r.status.padEnd(18)}`;
 	if (r.status === "MIGRATED") {
 		const kinds = `fixed ${r.fixed}, peg-actual ${r.pegToActual}, peg-last ${r.pegToLastMonth}${r.global ? ", global" : ""}`;
-		return `${head} ${r.envelopes} envelopes (${kinds}); before ${money(r.beforeMinor, r.currency)}, after ${money(r.fundedMinor, r.currency)}; hidden rows ${r.hiddenRows}; invariant ${r.invariantOk ? "ok" : "FAILED"}${r.sourceIsEarlier ? `; structure from ${r.sourceMonth}` : ""}`;
+		return `${head} ${r.envelopes} envelopes (${kinds}); before ${money(r.beforeMinor, r.currency)}, after ${money(r.fundedMinor, r.currency)}; hidden rows ${r.hiddenRows}; invariant ${r.invariantOk ? "ok" : "FAILED"}`;
 	}
 	if (r.status === "MISSING_RATE")
 		return `${head} no rate for ${r.missingRates.join(", ")} (not migrated)`;
@@ -99,6 +103,7 @@ function summarize(reports: readonly MigrationReport[], apply: boolean) {
 	);
 	console.log(`  migrated:                  ${moved.length}`);
 	console.log(`  already had a book:        ${by("HAS_BOOK").length}`);
+	console.log(`  no limits this month:      ${by("NOT_THIS_MONTH").length}`);
 	console.log(
 		`  nothing worth moving:      ${by("NOTHING_TO_MIGRATE").length}`,
 	);

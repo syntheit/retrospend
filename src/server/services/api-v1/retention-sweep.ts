@@ -1,5 +1,6 @@
 import { env } from "~/env";
 import { db } from "~/server/db";
+import { errorCode } from "~/server/error-code";
 import { sweepPendingFiles } from "~/server/services/protection/pending-files";
 import { sweepStagedRows } from "~/server/services/protection/staging";
 import { sweepSyncTombstones } from "~/server/services/sync/tombstones";
@@ -116,7 +117,7 @@ export function startRetentionSweep(everyMs = EVERY_MS) {
 	if (g[started]) return;
 	const timer = setInterval(() => {
 		sweepSupportData().catch((error) => {
-			console.error("Retention sweep failed", error);
+			console.error("Retention sweep failed:", errorCode(error));
 		});
 	}, everyMs);
 	// A pending sweep must not keep the process alive.

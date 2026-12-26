@@ -160,7 +160,8 @@
 		"key": "Sin tu contraseña, la clave de recuperación es la única forma de volver a entrar.",
 		"confirm": "Activar",
 		"running": "Protegiendo tus datos",
-		"done": "La protección avanzada está activada"
+		"done": "La protección avanzada está activada",
+		"named": "Un registro de otra persona usa una de tus categorías, cuentas o sobres."
 	},
 	"turnOff": {
 		"title": "Desactivar la protección avanzada",
@@ -246,6 +247,7 @@
 		"syncing": "Sincronizando",
 		"offline": "Sin conexión",
 		"locked": "Bloqueado",
+		"full": "Tu cuenta está llena, así que los cambios nuevos se quedan en este teléfono.",
 		"issues": "Problemas de sincronización",
 		"export": "Exportar tus datos",
 		"exportFailed": "No se pudo exportar.",

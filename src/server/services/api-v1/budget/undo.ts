@@ -25,13 +25,13 @@ import type { MoneyMutation } from "~/server/services/preview/types";
 import { deleteTransfer } from "~/server/services/transfers/delete.mutation";
 import { type AnyMutation, createUndoer } from "../money-op";
 import { accountChangeDto } from "../money-write";
+import { readUndo } from "../undo";
 import { draftResultOut, fromEngine, v1Mutation } from "./amounts";
 import {
 	revertPayoffPlanMutation,
 	setDebtTermsMutation,
 	setGroupTargetMutation,
 } from "./plan-mutations";
-import { readUndo } from "../undo";
 import type { BudgetCaller } from "./serve";
 import type { UndoOp } from "./write";
 
@@ -111,7 +111,9 @@ const INVERSES: Record<UndoOp, AnyMutation> = {
 	"setup.undo": undoSetupEnvelopeBook,
 };
 
-const undoer = createUndoer<UndoOp, BudgetCaller>("budget", INVERSES);
+const undoer = createUndoer<UndoOp, BudgetCaller>("budget", INVERSES, {
+	"setup.undo": (caller) => ({ timeZone: caller.timeZone }),
+});
 
 /** The inverses that write shared rows only, so a protected account's token may run them here. */
 const SHARED_INVERSES: readonly string[] = ["forgive.undo" satisfies UndoOp];

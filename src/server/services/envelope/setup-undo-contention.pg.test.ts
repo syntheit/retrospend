@@ -38,7 +38,10 @@ describe("the undo meets a writer on the book", () => {
 			await expect(
 				userTransaction(adminDb, s.user.id, async (tx) => {
 					await tx.$executeRaw`SET LOCAL lock_timeout = '200ms'`;
-					await undoSetup(tx, s.user.id, { token: start.token });
+					await undoSetup(tx, s.user.id, {
+						token: start.token,
+						timeZone: null,
+					});
 				}),
 			).rejects.toMatchObject({
 				code: "BOOK_IN_USE",

@@ -14,6 +14,7 @@
  */
 import { type RateRow, rateLookup, USD } from "./money";
 import type { Money } from "./money-minor";
+import { shortPersonName } from "./person-name";
 import type { DecimalInput } from "./precise-decimal";
 import { dec } from "./precise-decimal";
 import { deriveCanModify } from "./project-roles";
@@ -97,7 +98,7 @@ export type Who = { name: string; imageUrl: string | null };
 
 /** The name rows use for a payer or the other side of a payment ("Martín paid"). */
 export const firstName = (who: Who | undefined) =>
-	who?.name.trim().split(/\s+/)[0] ?? "";
+	shortPersonName(who?.name ?? "");
 
 export const personKeyOf = (type: string, id: string) => `${type}:${id}`;
 

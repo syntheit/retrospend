@@ -285,6 +285,35 @@ export function pushSuite(newWorld: NewWorld) {
 		expect(await a.sync()).toMatchObject({ sent: 1 });
 	});
 
+	it("an account that is full keeps every change on the phone, asks once a sync, and sends them once there is room", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		ok(await b.store.write(spend(w, "Tea", "50")));
+		await b.sync();
+		ok(await a.store.write(spend(w, "Taxi", "100")));
+		let tries = 0;
+		a.faults.writes = async () => {
+			tries++;
+			throw Object.assign(new Error(), { status: 409, code: "vault_full" });
+		};
+		const full = { status: "full", sent: 0, issues: 0 };
+		expect(await a.sync()).toMatchObject(full);
+		expect(tries).toBe(1);
+		// What the server has came in all the same.
+		expect(await cash(w, a)).toBe("850");
+		await a.restart();
+		ok(await a.store.write(spend(w, "Pie", "1")));
+		expect(await a.sync()).toMatchObject(full);
+		expect(tries).toBe(2);
+		expect(await countUnsent(a.actions)).toBe(2);
+		expect(await cash(w, a)).toBe("849");
+
+		a.faults.writes = undefined;
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 2, issues: 0 });
+		expect(await countUnsent(a.actions)).toBe(0);
+		expect(await cash(w, await w.fresh())).toBe("849");
+	});
+
 	it("a version the server lied about does not block the phone for good", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);

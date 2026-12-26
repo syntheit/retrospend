@@ -114,6 +114,7 @@ describe("undo of a Flex set-up in ARS at the blue rate", () => {
 		// The preview is the same delete rolled back: it answers and leaves the book.
 		const preview = await forUser(s.user.id).preview(undoSetupEnvelopeBook, {
 			token: start.token,
+			timeZone: null,
 		});
 		expect(preview.value).toEqual({
 			bookId: start.bookId,

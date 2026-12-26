@@ -1,8 +1,7 @@
 import { formatCurrency } from "@retrospend/domain/currency-format";
 import type { PrismaClient } from "~prisma";
+import { guestNameOf } from "~/server/services/deleted-sentinels";
 import {
-	DELETED_GUEST_NAME,
-	DELETED_GUEST_SENTINEL,
 	DELETED_SHADOW_NAME,
 	isDeletedShadow,
 	DELETED_USER_NAME,
@@ -89,7 +88,6 @@ export async function resolveActorName(
 ): Promise<string> {
 	if (actorId === SYSTEM_SENTINEL) return "System";
 	if (actorId === DELETED_USER_SENTINEL) return DELETED_USER_NAME;
-	if (actorId === DELETED_GUEST_SENTINEL) return DELETED_GUEST_NAME;
 	if (isDeletedShadow(actorId)) return DELETED_SHADOW_NAME;
 
 	const key = `${actorType}:${actorId}`;
@@ -109,7 +107,7 @@ export async function resolveActorName(
 				where: { id: actorId },
 				select: { name: true },
 			});
-			name = g?.name ?? null;
+			name = guestNameOf(g);
 		} else if (actorType === "shadow") {
 			const s = await db.shadowProfile.findUnique({
 				where: { id: actorId },

@@ -368,9 +368,14 @@ describe("two writers on one record", () => {
 describe("commit order", () => {
 	it("a write that commits late is not skipped by a reader that paged in between", async () => {
 		const u = await newUser();
-		// A starts first and stays open; B starts later and commits first.
-		const slow = held(u.run, (tx) =>
-			applyVaultWrites(tx, u.id, [u.put("slow", 0)]),
+		// A starts first and stays open; B starts later and commits first. A is
+		// written by hand: two batches of one account wait for each other (room.ts).
+		const { collectionId, entity, ciphertext } = u.put("slow", 0);
+		const slow = held(
+			u.run,
+			(tx) => tx.$executeRaw`
+				INSERT INTO "vault_record" ("userId", "id", "collectionId", "entity", "version", "ciphertext")
+				VALUES (${u.id}, 'slow', ${collectionId}, ${entity}, 1, ${Buffer.from(ciphertext as Uint8Array)})`,
 		);
 		await slow.opened;
 		await u.apply([u.put("fast", 0)]);

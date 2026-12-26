@@ -75,6 +75,8 @@ const REFUSALS: Readonly<Record<ProtectionSwitchReason, Reason>> = {
 	receipt_mismatch: "changed",
 	rows_invalid: "rows_invalid",
 	receipts_full: "too_many_switches",
+	// No row of a vault comes to this: a vault holds less.
+	rows_full: "failed",
 };
 /** And a refusal that has a code of its own. `conflict`: another phone uploaded at the same time. */
 const CODES: Readonly<Record<string, Reason>> = {

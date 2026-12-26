@@ -141,6 +141,8 @@ describe("every writer of an envelope row", () => {
 		"src/server/services/envelope/style.service.ts": ["update", "update"],
 		// setTarget and its undo (restoreTarget).
 		"src/server/services/envelope/target.service.ts": ["update", "update"],
+		// Turning protection on empties both account links in one statement, before the rows go (the sync log stamps a row once a statement).
+		"src/server/services/protection/turn-on.ts": ["updateMany"],
 		// Deleting a recurring expense detaches the bills that followed it.
 		"src/server/services/recurring-delete.mutation.ts": [
 			"updateMany",

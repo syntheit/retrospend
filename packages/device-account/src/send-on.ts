@@ -167,8 +167,8 @@ const NOT_LISTED: Refusal = { code: "not_listed", status: 409 };
 
 /**
  * What becomes of each waiting action when it is sent, asked in their order:
- * `drop` is never a call, `held` builds on a refused one. `hold` marks a refused
- * one, so that what builds on it waits with it.
+ * `drop` is never a call, `held` builds on a refused one, `no_route` is refused
+ * here. `hold` marks a refused one, so that what builds on it waits with it.
  */
 function sorting(refused: readonly KeptIssue[], keeps: ReadonlySet<string>) {
 	const rows = new Set<string>();
@@ -181,17 +181,19 @@ function sorting(refused: readonly KeptIssue[], keeps: ReadonlySet<string>) {
 		if (issue.kind === "refused" && issue.entry) hold(issue.entry);
 	return {
 		hold,
-		of(entry: Entry, isListed: boolean): "send" | "drop" | "held" {
+		of(entry: Entry, isListed: boolean): "send" | "drop" | "held" | "no_route" {
 			// Without an outcome a Keep leaves its choice undecided, so it is listed
 			// again, and its undo goes with it. Or it was listed by a run that
 			// stopped before it could mark it.
 			const { action } = entry;
 			if (action.job || isListed || keeps.has(action.key)) return "drop";
 			if (takesOutKept(entry, keeps)) return "drop";
-			return (entry.undoes && keys.has(entry.undoes.key)) ||
+			if (
+				(entry.undoes && keys.has(entry.undoes.key)) ||
 				[...texts(action.input)].some((text) => rows.has(text))
-				? "held"
-				: "send";
+			)
+				return "held";
+			return routeOf(action.route) ? "send" : "no_route";
 		},
 	};
 }
@@ -216,7 +218,7 @@ export async function countSendable(actions: DurableStore): Promise<number> {
 		const made = entry as Entry;
 		const isListed = issues.get(made.action.key)?.kind === "refused";
 		const becomes = sort.of(made, isListed);
-		if (becomes === "held") sort.hold(made);
+		if (becomes === "held" || becomes === "no_route") sort.hold(made);
 		if (becomes === "send") sendable++;
 	}
 	return sendable;
@@ -347,9 +349,9 @@ export async function openSendOn(parts: SendOnParts) {
 			const isHeld = becomes === "held";
 			const outcome: Outcome = isHeld
 				? { ok: false, error: HELD }
-				: routeOf(action.route)
-					? await send(action, input)
-					: { ok: false, error: NO_ROUTE };
+				: becomes === "no_route"
+					? { ok: false, error: NO_ROUTE }
+					: await send(action, input);
 			if (outcome.ok) {
 				learn(words, answerOf(entry.outcome), outcome.value);
 				await settle({ key, outcome });
