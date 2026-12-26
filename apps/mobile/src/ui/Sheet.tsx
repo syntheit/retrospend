@@ -273,8 +273,8 @@ export function Sheet({
 			? ("large" as const)
 			: ("medium" as const);
 	const context = useMemo(
-		() => ({ detent: tallest, fills, pin: setPinned, holdLarge }),
-		[tallest, fills, holdLarge],
+		() => ({ detent: tallest, fills, visible, pin: setPinned, holdLarge }),
+		[tallest, fills, visible, holdLarge],
 	);
 	const bottom =
 		footer ??

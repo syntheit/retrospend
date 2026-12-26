@@ -89,8 +89,11 @@ export function RuleAddForm({
 						);
 						toast.show({ message: tw("undone") });
 						onAdded();
+						return false;
 					} catch (error) {
-						toast.show({ message: say(failureOf(error), tw("undoError")) });
+						const failed = failureOf(error);
+						toast.show({ message: say(failed, tw("undoError")) });
+						return failed;
 					}
 				},
 			},

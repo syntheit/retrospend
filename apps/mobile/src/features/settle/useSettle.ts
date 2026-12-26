@@ -213,6 +213,8 @@ export function useSettle(person: PersonRef, active: boolean) {
 
 	const asked = useAskAgain(
 		active && answerFor(settled, inputKey)?.failed === "busy",
+		undefined,
+		inputKey,
 	);
 	// The preview is a dry run of this very input; it follows every change.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `inputKey` stands for `input`, `asked` asks again

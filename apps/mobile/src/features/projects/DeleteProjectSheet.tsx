@@ -53,7 +53,11 @@ export function DeleteProjectSheet({
 	const [busy, setBusy] = useState(false);
 	const key = useRef(newClientId());
 
-	const asked = useAskAgain(visible && previewFailed === "busy");
+	const asked = useAskAgain(
+		visible && previewFailed === "busy",
+		undefined,
+		visible && projectId,
+	);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `asked` asks again
 	useEffect(() => {
 		if (!visible || !api) return;

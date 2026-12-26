@@ -9,6 +9,7 @@ import { DeleteProjectSheet } from "@/features/projects/DeleteProjectSheet";
 import { useArchiveProject } from "@/features/projects/useArchiveProject";
 import { useSettleAll } from "@/features/projects/useSettleAll";
 import { ConfirmSheet } from "@/features/settle/ConfirmSheet";
+import { useSettle } from "@/features/settle/useSettle";
 import { useMoneyWrite } from "@/features/write/useMoneyWrite";
 import { ASK_AGAIN_MS } from "@/lib/useAskAgain";
 import { ChangeList } from "@/ui/ChangeList";
@@ -211,6 +212,35 @@ it("asks a busy dry run again after a pause", async () => {
 	// Answered: it is not asked any more.
 	await later(ASK_AGAIN_MS * 3);
 	expect(confirms).toHaveBeenCalledTimes(2);
+	jest.useRealTimers();
+});
+
+it("asks a busy settle-up dry run again", async () => {
+	jest.useFakeTimers();
+	const previewRecord = jest
+		.fn(async () => nothing as never)
+		.mockImplementationOnce(refuses);
+	Object.assign(world.api as object, {
+		people: {
+			settle: async () => ({
+				currency: "ARS",
+				direction: "incoming",
+				lines: [],
+				parts: [],
+				rates: [],
+				rateTypes: [],
+			}),
+		},
+		payments: { previewRecord },
+	});
+	await renderHook(() => useSettle({ type: "user", id: "p" }, true));
+	const later = async (ms: number) => {
+		await act(async () => void jest.advanceTimersByTime(ms));
+		await act(async () => undefined);
+	};
+	await later(1);
+	await later(ASK_AGAIN_MS);
+	expect(previewRecord).toHaveBeenCalledTimes(2);
 	jest.useRealTimers();
 });
 

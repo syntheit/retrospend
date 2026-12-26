@@ -51,7 +51,11 @@ export function useComposerPreview(form: EntryForm) {
 				? incomeWrite
 				: transferWrite;
 	const { state: preview, retry } = useEntryPreview(write);
-	useAskAgain(preview.status === "refused" && preview.reason === "busy", retry);
+	useAskAgain(
+		preview.status === "refused" && preview.reason === "busy",
+		retry,
+		JSON.stringify(write?.body),
+	);
 	// Use my plan: the lines it would write come with the same dry run.
 	const plan =
 		mode === "income" && income.usePlan && preview.status === "ready"

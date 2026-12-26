@@ -49,7 +49,11 @@ export function ConfirmSheet({
 	const key = useRef(newClientId());
 	const first = shortPersonName(person.name);
 
-	const asked = useAskAgain(visible && failed === "busy");
+	const asked = useAskAgain(
+		visible && failed === "busy",
+		undefined,
+		visible && payment.id,
+	);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `asked` asks again
 	useEffect(() => {
 		if (!visible || !api) return;
@@ -90,10 +94,11 @@ export function ConfirmSheet({
 							);
 							toast.show({ message: t("confirmUndone") });
 							onDone();
+							return false;
 						} catch (error) {
-							toast.show({
-								message: say(failureOf(error), t("undoError")),
-							});
+							const failed = failureOf(error);
+							toast.show({ message: say(failed, t("undoError")) });
+							return failed;
 						}
 					},
 				},

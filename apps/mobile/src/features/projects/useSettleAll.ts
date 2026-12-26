@@ -61,7 +61,11 @@ export function useSettleAll(projectId: string, active: boolean) {
 		write.current = { body, id: newClientId() };
 	}
 
-	const asked = useAskAgain(active && previewFailed === "busy");
+	const asked = useAskAgain(
+		active && previewFailed === "busy",
+		undefined,
+		active && body,
+	);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `body` stands for `plan`, `asked` asks again
 	useEffect(() => {
 		if (!api || !plan || status !== "ready" || plan.planned.length === 0) {

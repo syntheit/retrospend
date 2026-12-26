@@ -53,6 +53,8 @@ export function useReview(
 
 	const asked = useAskAgain(
 		active && settled?.choice === choice && settled.failed === "busy",
+		undefined,
+		active && choice,
 	);
 	// The message does not change any figure, so the dry run follows the choice only.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `asked` asks again

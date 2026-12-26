@@ -78,6 +78,8 @@ export interface SheetContextValue {
 	detent: "medium" | "large" | null;
 	/** The content takes the sheet's own room (see fillsSheet). */
 	fills?: boolean;
+	/** False while the sheet is closed; its content stays mounted. */
+	visible?: boolean;
 	pin: (action: PinnedAction | null) => void;
 	/** Holds the sheet at large until the returned release (see useHoldLarge). */
 	holdLarge?: () => () => void;
@@ -114,6 +116,11 @@ export function usePinnedAction(action: PinnedAction): boolean {
 export function useHoldLarge(needed = true): void {
 	const hold = useContext(SheetContext)?.holdLarge;
 	useLayoutEffect(() => (needed ? hold?.() : undefined), [hold, needed]);
+}
+
+/** What takes typed text holds the sheet at large on Android (useHoldLarge). */
+export function useHoldForTyping(typing = true): void {
+	useHoldLarge(typing && Platform.OS === "android");
 }
 
 /** How a scrolling sheet body sizes itself. */
