@@ -55,6 +55,13 @@ export const defaultMe = () => ({
 	defaultCurrency: "ARS",
 });
 
+/** The zone the gate runs in. Named, so a day reads the same on a machine in another one. */
+const INTL = {
+	locale: "en",
+	messages: loadMessages("en"),
+	timeZone: "America/Argentina/Buenos_Aires",
+};
+
 const DEFAULT_ID = "00000000-0000-4000-8000-";
 
 function freshWorld() {
@@ -145,11 +152,7 @@ afterEach(() => {
 export async function mount(ui: ReactElement): Promise<Tree> {
 	let tree!: Tree;
 	await act(async () => {
-		tree = create(
-			<IntlProvider locale="en" messages={loadMessages("en")}>
-				{ui}
-			</IntlProvider>,
-		);
+		tree = create(<IntlProvider {...INTL}>{ui}</IntlProvider>);
 	});
 	mounted.add(tree);
 	return tree;
@@ -175,7 +178,7 @@ export async function renderHook<Result, Props = void>(
 ) {
 	const result = { current: undefined as Result };
 	const element = (props: Props) => (
-		<IntlProvider locale="en" messages={loadMessages("en")}>
+		<IntlProvider {...INTL}>
 			<Probe props={props} result={result} use={use} />
 		</IntlProvider>
 	);
