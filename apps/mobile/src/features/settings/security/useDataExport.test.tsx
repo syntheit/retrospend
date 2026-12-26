@@ -29,23 +29,15 @@ jest.mock("@/lib/secure-store", () => ({
 		setItemAsync: async () => undefined,
 	},
 }));
-jest.mock("expo-file-system", () => ({
-	File: class {
-		uri = "file:///wealth.csv";
-		exists = true;
-		create() {}
-		write() {}
-		delete() {}
-	},
-	Directory: class {
-		create() {}
-	},
-	Paths: {},
-}));
+jest.mock("expo-file-system", () => require("../../../../test/fileSystem"));
 const mockShare = jest.fn();
 jest.mock("expo-sharing", () => ({
 	isAvailableAsync: async () => true,
-	shareAsync: (uri: string) => mockShare(uri),
+	shareAsync: (uri: string) =>
+		mockShare(
+			uri,
+			new (require("../../../../test/fileSystem").File)(uri).textSync(),
+		),
 }));
 
 beforeEach(async () => {
@@ -94,5 +86,8 @@ it("asks before the wealth CSV of a protected account, and Cancel makes none", a
 it("shares it after Export", async () => {
 	const { press } = await start();
 	await press("Export");
-	expect(mockShare).toHaveBeenCalled();
+	expect(mockShare).toHaveBeenCalledWith(
+		expect.stringContaining("wealth-"),
+		"a,b",
+	);
 });
