@@ -1,8 +1,10 @@
 /**
- * The files a protection switch has to delete (20261224300000_pending_file). A
- * commit lists them in its own transaction; a row leaves the list only when its
- * file is gone, so a crash or a failed delete is made good by the hourly sweep
- * (retention-sweep.ts). Owner connection only.
+ * The files that have to be deleted (20261224300000_pending_file): the ones a
+ * protection switch leaves, listed in its commit, and one that is written before
+ * the row that names it, an uploaded picture or a finished export, listed first
+ * and taken off by the transaction that names it. Otherwise a row leaves the list
+ * only when its file is gone, so a crash or a failed delete is made good by the
+ * hourly sweep (retention-sweep.ts). Owner connection only.
  */
 import { db } from "~/server/db";
 import { removeExport } from "~/server/export-storage";
@@ -28,6 +30,20 @@ export async function listPendingFiles(
 		select: { id: true },
 	});
 	return rows.map((r) => r.id);
+}
+
+/**
+ * Takes files off the list that a row names from this commit on. False when the
+ * sweep took one first: the caller must not commit.
+ */
+export async function keepPendingFiles(
+	tx: Pick<Prisma.TransactionClient, "pendingFile">,
+	ids: readonly string[],
+): Promise<boolean> {
+	const { count } = await tx.pendingFile.deleteMany({
+		where: { id: { in: [...ids] } },
+	});
+	return count === ids.length;
 }
 
 /** Deletes the files and takes each off the list once it is gone. Never throws: what fails stays listed. */

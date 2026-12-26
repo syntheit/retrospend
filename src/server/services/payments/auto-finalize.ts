@@ -29,6 +29,7 @@
 import { TRPCError } from "@trpc/server";
 import { env } from "~/env";
 import { db } from "~/server/db";
+import { errorCode } from "~/server/error-code";
 import { forUser } from "~/server/services/preview";
 import type { ParticipantType, Prisma } from "~prisma";
 import { autoFinalizePayment, ReopenedError } from "./auto-finalize.mutation";
@@ -87,13 +88,6 @@ function staleCandidates(source: RawSource, cutoff: Date) {
 			)
 		ORDER BY p."createdAt", p."id"`;
 }
-
-/** What is safe to log about an error: its code or name, never its message (it can carry row values). */
-const errorCode = (error: unknown) => {
-	const code = (error as { code?: unknown } | null)?.code;
-	if (typeof code === "string") return code;
-	return error instanceof Error ? error.name : "unknown";
-};
 
 async function finalizeOne(c: Candidate): Promise<Outcome> {
 	try {

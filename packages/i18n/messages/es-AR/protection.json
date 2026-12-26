@@ -247,6 +247,7 @@
 		"syncing": "Sincronizando",
 		"offline": "Sin conexión",
 		"locked": "Bloqueado",
+		"full": "Tu cuenta está llena, así que los cambios nuevos quedan en este teléfono.",
 		"issues": "Problemas de sincronización",
 		"export": "Exportar tus datos",
 		"exportFailed": "No se pudo exportar.",

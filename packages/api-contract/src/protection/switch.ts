@@ -247,7 +247,7 @@ export const protectionSwitchContract = {
 			tags: TAG,
 			summary: "Send back rows before turning protection off",
 			description:
-				"1 to 500 opened rows, in the form GET /me/protection/rows gave them, pictures included, each of at most 5 MB. An account row that names a picture's path is refused. They wait, readable by the server, until you turn protection off, take them back (DELETE /me/protection/off/rows) or a day passes. A row sent again replaces the earlier one, so a retry is safe. 400 for a row that does not fit the inventory, 409 conflict when protection is off, 501 when the server does not offer Advanced protection.",
+				"1 to 500 opened rows, in the form GET /me/protection/rows gave them, pictures included, each of at most 5 MB. An account row that names a picture's path is refused. They wait, readable by the server, until you turn protection off, take them back (DELETE /me/protection/off/rows) or a day passes. A row sent again replaces the earlier one, so a retry is safe. 400 for a row that does not fit the inventory or holds more JSON values than its length allows (one per 8 bytes), 409 conflict when protection is off or more rows would wait than any vault holds (`reason` rows_full), 501 when the server does not offer Advanced protection.",
 		})
 		.meta({ scope: "vault", event: "user.protection_rows_staged" })
 		.input(stageProtectionRowsSchema)
