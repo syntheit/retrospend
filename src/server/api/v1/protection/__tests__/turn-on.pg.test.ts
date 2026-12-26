@@ -1280,6 +1280,8 @@ describe("an import", () => {
 		}
 		await untouched(s.userId);
 		expect(await jobsOf(s.userId)).toBe(1);
+		// Written past the client that seals.
+		await adminDb.importJob.deleteMany({ where: { userId: s.userId } });
 	});
 });
 

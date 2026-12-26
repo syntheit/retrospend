@@ -624,7 +624,7 @@ describe("turning on", () => {
 
 	it("says that an import waits before it uploads anything, and goes on once that is discarded", async () => {
 		const w = await world();
-		const { id } = await adminDb.importJob.create({
+		const { id } = await fixtureDb.importJob.create({
 			data: {
 				userId: w.userId,
 				status: "READY_FOR_REVIEW",

@@ -112,6 +112,18 @@ beforeAll(async () => {
 		into: account,
 		keep: true,
 	});
+	// A budget change closes the months that are over, which waits while a record
+	// is unread (unread-months.pg.test.ts): done here, with every record there.
+	const [link] = (await phone()).all("EnvelopeCategory") as [Fields];
+	const envelopeId = String(link.envelopeId);
+	await write(store, "budget.updateEnvelope", {
+		id: randomUUID(),
+		envelopeId,
+		expectedVersion: Number(
+			(await phone()).stored("Envelope", envelopeId)?.version,
+		),
+		name: "Household",
+	});
 	expect((await store.sync()).status).toBe("ok");
 }, 240_000);
 
