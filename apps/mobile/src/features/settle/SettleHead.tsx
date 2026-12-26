@@ -1,3 +1,4 @@
+import { shortPersonName } from "@retrospend/domain/person-name";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useMyFace } from "@/features/account/AccountTopBar";
@@ -37,7 +38,7 @@ export function SettleHead({
 	const faces = useFaces();
 	const me = useMyFace();
 	const { color, size, space } = useTheme();
-	const first = person.name.split(/\s+/)[0] ?? person.name;
+	const first = shortPersonName(person.name);
 	const [them] = faces([
 		{ key: person.key, name: person.name, imageUrl: person.imageUrl },
 	]);

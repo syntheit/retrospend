@@ -1,3 +1,4 @@
+import { shortPersonName } from "@retrospend/domain/person-name";
 import { useEffect, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useTranslations } from "use-intl";
@@ -49,7 +50,7 @@ export function ReviewSheet({
 	const [choice, setChoice] = useState<ReviewChoice>("accept");
 	const [message, setMessage] = useState("");
 	const flow = useReview(need.id, choice, message, visible);
-	const first = person.name.split(/\s+/)[0] ?? person.name;
+	const first = shortPersonName(person.name);
 
 	// Each opening starts on Accept with no message.
 	useEffect(() => {

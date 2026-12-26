@@ -1,3 +1,4 @@
+import { shortPersonName } from "@retrospend/domain/person-name";
 import { Share } from "react-native";
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
@@ -33,7 +34,7 @@ export function useRemind() {
 		parts: { amount: { minor: number; currency: string } }[],
 	) => {
 		if (!onRetrospend) {
-			const first = person.name.split(/\s+/)[0] ?? person.name;
+			const first = shortPersonName(person.name);
 			try {
 				await Share.share({
 					message: t("remindMessage", {

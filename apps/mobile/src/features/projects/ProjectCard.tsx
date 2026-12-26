@@ -1,3 +1,4 @@
+import { shortPersonName } from "@retrospend/domain/person-name";
 import { type ReactNode, useEffect, useState } from "react";
 import { Image, Pressable, View } from "react-native";
 import { useTranslations } from "use-intl";
@@ -130,17 +131,16 @@ export function ProjectCard({
 	const meta = [when, back, t("expenseCount", { count: project.expenseCount })]
 		.filter(Boolean)
 		.join(" · ");
-	const first = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 	const who =
 		project.people.length > 3
 			? t("namesMore", {
 					names: project.people
 						.slice(0, 3)
-						.map((p) => first(p.name))
+						.map((p) => shortPersonName(p.name))
 						.join(", "),
 					count: project.people.length - 3,
 				})
-			: project.people.map((p) => first(p.name)).join(", ");
+			: project.people.map((p) => shortPersonName(p.name)).join(", ");
 	const shareText = project.myShare.map((m) => money(m)).join(" · ");
 	const { owedToYou, youOwe } = balanceSides(project.myBalance);
 	const spoken = [

@@ -1,4 +1,5 @@
 import { isProtected } from "@retrospend/api-contract/protection-state";
+import { shortPersonName } from "@retrospend/domain/person-name";
 import { Pressable, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
@@ -134,7 +135,7 @@ export function WhoPanel({
 								accessibilityLabel={tw("paidByPerson", { name: p.name })}
 								face={p.face}
 								key={p.key}
-								label={p.name.split(/\s+/)[0] ?? p.name}
+								label={shortPersonName(p.name)}
 								onPress={() => {
 									form.patchSplit({
 										paidByKey: p.key === youKey ? null : p.key,

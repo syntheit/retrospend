@@ -1,4 +1,5 @@
 import { draftFromMinor, parseMoneyInput } from "@retrospend/domain/parse";
+import { shortPersonName } from "@retrospend/domain/person-name";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
@@ -126,7 +127,7 @@ function SettleComposer({
 	const rateFmt = useRateFormat();
 	const flow = useSettle({ type: person.type, id: person.id }, true);
 	const methodName = useMethodName(flow.shared);
-	const first = person.name.split(/\s+/)[0] ?? person.name;
+	const first = shortPersonName(person.name);
 	const { context } = flow;
 	const allocation = flow.preview ? allocationDetail(flow.preview) : null;
 	const nothingOwed = context !== null && context.everything === null;

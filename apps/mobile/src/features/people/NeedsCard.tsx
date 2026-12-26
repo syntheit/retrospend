@@ -1,3 +1,4 @@
+import { shortPersonName } from "@retrospend/domain/person-name";
 import { useTranslations } from "use-intl";
 import { useFaces } from "@/features/read/faces";
 import { useMoneyText } from "@/features/read/useMoneyText";
@@ -38,7 +39,7 @@ export function NeedsCard({
 	const people = [
 		...new Map(needs.map((n) => [n.person.key, n.person])).values(),
 	];
-	const name = first.person.name.split(/\s+/)[0] ?? "";
+	const name = shortPersonName(first.person.name);
 	const said =
 		first.kind === "confirmPayment"
 			? tn("payment_confirm", { name })

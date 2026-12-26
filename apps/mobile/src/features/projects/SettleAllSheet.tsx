@@ -1,3 +1,4 @@
+import { shortPersonName } from "@retrospend/domain/person-name";
 import { ScrollView, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useMoneyText } from "@/features/read/useMoneyText";
@@ -44,7 +45,7 @@ export function SettleAllSheet({
 	const body = useSheetBodySize({ footer: true });
 	const flow = useSettleAll(projectId, visible);
 	const nameOf = (key: string) => nameOfKey(members, key);
-	const first = (key: string) => nameOf(key).split(/\s+/)[0] ?? nameOf(key);
+	const first = (key: string) => shortPersonName(nameOf(key));
 	const nothing = flow.plan !== null && flow.plan.planned.length === 0;
 
 	async function record() {
