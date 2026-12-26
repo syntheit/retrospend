@@ -388,15 +388,16 @@ describe("what the system keeps outside the app", () => {
 		expect(world.outside.reminders).toEqual([]);
 	});
 
-	it("somebody else who signs in in their place finds neither", async () => {
+	it("nobody else takes their place while they are signed in, and they keep both", async () => {
 		await signedIn();
 		kept();
 		world.me = async () => ({ id: "u3", name: "Bo" });
 		await doing(async () => {
 			await live.signIn("bo@example.com", "typed");
 		});
-		expect(live.state).toMatchObject({ me: { id: "u3" } });
-		expect(world.outside).toMatchObject(nothing);
+		expect(live.state).toMatchObject({ me: { id: ME.id } });
+		expect(world.outside.reminders).toHaveLength(1);
+		expect(world.outside.share).not.toBeNull();
 	});
 
 	it("somebody else who signs in after the server ended that session finds no share, the same person does", async () => {
@@ -909,6 +910,7 @@ describe("signing in again while signed in (turning protection on)", () => {
 			await wait(50);
 			await doing(async () => live.endSession());
 			world.me = async () => ({ id: "u3", name: "Bo" });
+			world.newToken = "bos-token";
 			await doing(async () => {
 				await live.signIn("bo@example.com", "typed");
 			});

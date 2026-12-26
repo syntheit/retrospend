@@ -8,6 +8,7 @@ import { deriveSignInSecret } from "@retrospend/crypto/client";
 import vectors from "@retrospend/crypto/vectors/keys.vectors.json";
 import {
 	type Answer,
+	BASE,
 	formsOf,
 	json,
 	leaks,
@@ -280,6 +281,16 @@ describe("P56: on a phone that never saw the account, a lying server cannot get 
 			expect(proofsIn(sent)).toHaveLength(1);
 		}
 	});
+});
+
+it("the answer to a sign-out brings no session, whatever the server puts in it", async () => {
+	newPhone();
+	const sent = recordFetch(() => signedIn("", "planted"));
+	const { createAuthApi } = require("../src/auth/auth-api");
+	const { createTokenStore } = require("../src/auth/token-store");
+	await createAuthApi(BASE, createTokenStore(BASE)).signOut();
+	expect(sent.map((r) => r.path)).toEqual(["/api/auth/sign-out"]);
+	expect(await createTokenStore(BASE).get()).toBeNull();
 });
 
 describe("the search itself", () => {

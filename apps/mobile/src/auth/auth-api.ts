@@ -76,6 +76,8 @@ export function createAuthApi(
 ): AuthApi {
 	// The cookie and session data are stored under this prefix, per server.
 	const storagePrefix = `retrospend_${serverKey(baseUrl)}`;
+	/** A step of a sign-in is under way: only its answer may bring a token. */
+	let signing = false;
 	const client = createAuthClient({
 		baseURL: baseUrl,
 		plugins: [
@@ -90,6 +92,8 @@ export function createAuthApi(
 			jsonParser: parseAnswer,
 			auth: { type: "Bearer", token: () => tokens.get().then((t) => t ?? "") },
 			onSuccess: async (context) => {
+				// The answer to a sign-out brings none, whatever the server puts in it.
+				if (!signing) return;
 				const token = context.response.headers.get("set-auth-token");
 				if (token) await tokens.set(token);
 			},
@@ -115,6 +119,7 @@ export function createAuthApi(
 			error: { status?: number; code?: string } | null;
 		}>,
 	): Promise<SignInStep> {
+		signing = true;
 		try {
 			const { data, error } = await run();
 			const id = (data as { user?: { id?: unknown } } | null)?.user?.id;
@@ -128,6 +133,8 @@ export function createAuthApi(
 				: { status: "error", reason: "unknown" };
 		} catch {
 			return { status: "error", reason: "network" };
+		} finally {
+			signing = false;
 		}
 	}
 

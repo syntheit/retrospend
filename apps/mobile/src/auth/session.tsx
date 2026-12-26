@@ -74,6 +74,7 @@ import {
 	openSession,
 	type ProfilePort,
 } from "./restore";
+import { NotTheirAnswer, OwnerNotKnown, type SigningIn } from "./token-owner";
 import { createTokenStore, tokenTag } from "./token-store";
 
 export type SessionState =
@@ -170,6 +171,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	// Raised whenever a session begins or ends: what an earlier one still waits
 	// for (a profile, a 401) is not about the one there is now.
 	const epoch = useRef(0);
+	// Set while a sign-in the server just took reads who it is (token-owner.ts).
+	const signingIn = useRef<SigningIn | null>(null);
 	const [signingOut, setSigningOut] = useState(false);
 	// The steps that make an account's store, or end a session, one after another:
 	// an opening that starts during a sign-out waits for it, and finds no token.
@@ -299,6 +302,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 						baseUrl,
 						tokens,
 						meId: () => latest.current.meId,
+						signingIn: () => signingIn.current,
 						protection: async () => {
 							const id = latest.current.meId;
 							return id
@@ -337,9 +341,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				return { ok: false, reason: "offline" };
 			return { ok: true, me, token };
 		} catch (error) {
+			if (error instanceof NotTheirAnswer)
+				return { ok: false, reason: "notTheirs" };
 			return {
 				ok: false,
-				reason: isSessionEnded(error) ? "unauthorized" : "offline",
+				// Whose the session is only a new sign-in tells: files and changes stay.
+				reason:
+					isSessionEnded(error) || error instanceof OwnerNotKnown
+						? "unauthorized"
+						: "offline",
 			};
 		}
 	}, [api, baseUrl, tokens]);
@@ -454,16 +464,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
 	/** What follows the server's yes. Until that, whoever is signed in stays as they are. */
 	const finishSignIn = useCallback(
-		async (step: SignInStep): Promise<SignInStep> => {
+		async (step: SignInStep, had: string | null): Promise<SignInStep> => {
 			if (step.status !== "signedIn") return step;
 			const unlock = authApi?.takeUnlock() ?? null;
 			try {
-				const again = latest.current.meId !== null;
+				const { meId } = latest.current;
 				epoch.current += 1;
 				const at = epoch.current;
-				const answer = await fetchMe();
+				signingIn.current = { meId };
+				const answer = await fetchMe().finally(() => {
+					signingIn.current = null;
+				});
 				if (!answer.ok) {
-					if (!again) await tokens?.clear().catch(() => undefined);
+					if (!meId) await tokens?.clear().catch(() => undefined);
+					// Somebody else's session: the person keeps theirs, and that one ends.
+					else if (answer.reason === "notTheirs" && baseUrl && had) {
+						const other = await tokens?.get();
+						if (other) await noteReplaced(baseUrl, other);
+						await tokens?.set(had);
+						await tokens?.settle();
+					}
 					return { status: "error", reason: "network" };
 				}
 				await markRun(deviceStore);
@@ -504,7 +524,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 			const had = latest.current.meId ? await tokens?.get() : null;
 			if (baseUrl && had)
 				await noteReplaced(baseUrl, had).catch(() => undefined);
-			const step = await finishSignIn(await ask());
+			const step = await finishSignIn(await ask(), had ?? null);
 			// Refused, or stopped at a code: it is in use, and nobody may end it.
 			if (baseUrl && had && (await tokens?.get()) === had)
 				await takeOff(baseUrl, had).catch(() => undefined);

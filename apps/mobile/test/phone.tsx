@@ -66,12 +66,14 @@ function fresh() {
 		endSession: jest.fn(async (_token: string) => undefined),
 		/** What a sign-in that stopped at a code left behind goes. */
 		clearLocal: jest.fn(async () => undefined),
-		/** The server's answer to a sign-in; a yes brings the token "t2". */
+		/** The server's answer to a sign-in; a yes brings `newToken`. */
 		signIn: jest.fn(
 			async (): Promise<{ status: string; reason?: string }> => ({
 				status: "signedIn",
 			}),
 		),
+		/** The token that a yes brings. */
+		newToken: "t2",
 		/** What a sign-in's password opened (auth-api.ts takeUnlock). */
 		unlock: null as { wipe(): void } | null,
 		keys: jest.fn(
@@ -192,7 +194,7 @@ jest.mock("@/auth/auth-api", () => ({
 		signOut: () => mockWorld().serverSignOut(),
 		signIn: async () => {
 			const step = await mockWorld().signIn();
-			if (step.status === "signedIn") await tokens.set("t2");
+			if (step.status === "signedIn") await tokens.set(mockWorld().newToken);
 			return step;
 		},
 		takeUnlock: () => mockWorld().unlock,

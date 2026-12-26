@@ -52,6 +52,8 @@ jest.mock("@/protection/plain-copies", () => ({
 	clearPlainCopies: jest.fn(async () => undefined),
 }));
 const mockSignedIn = { meId: "user-1", token: "token" };
+/** The token the phone wrote down, where it is not the one in use. */
+const mockNoted: { token?: string } = {};
 jest.mock("./token-store", () => ({
 	createTokenStore: () => ({ get: async () => mockSignedIn.token }),
 	tokenTag: (token: string) => token,
@@ -63,6 +65,7 @@ jest.mock("@/data/sqlite-store", () => ({
 		signedInAs: async () => ({
 			baseUrl: "https://example.test",
 			...mockSignedIn,
+			...mockNoted,
 		}),
 	},
 }));
@@ -440,11 +443,37 @@ it("what the server says of one account never lets a call of the next one out", 
 	}
 });
 
+it("a server that names another account for this very token is not heard, and nothing readable leaves", async () => {
+	await kept("ON");
+	const { writes } = openStore();
+	me = () => Response.json({ id: "user-9", name: "Ana", protection: "OFF" });
+	const theirs = accountScope(BASE, "user-9");
+	const client = api();
+	expect(await codeOf(client.platform.me())).toBe(
+		"The answer is about another account",
+	);
+	expect(protectionState.peek(theirs)).toBeNull();
+	await codeOf(client.expenses.create(LUNCH));
+	expect(writes).toHaveLength(1);
+	// Nor through a client that already took the other id for its own.
+	const asTheOther = createAccountApi({
+		baseUrl: BASE,
+		meId: () => "user-9",
+		protection: () => protectionState.load(theirs),
+		fetch: fetcher as typeof fetch,
+	});
+	await codeOf(asTheOther.expenses.create(LUNCH));
+	expect(new Set(sent)).toEqual(new Set([ASK]));
+	expect(bytes).not.toContain("Secret");
+	expect(protectionState.peek(scope)).toBe("protected");
+});
+
 it("a call of the account that was signed in fails for what it is, not for what the next account is", async () => {
 	await kept("OFF");
 	const anas = { ...mockSignedIn };
 	// Bo's token is there already, and the app still shows Ana.
 	Object.assign(mockSignedIn, { token: "token-2" });
+	mockNoted.token = "token";
 	me = () => Response.json({ id: "user-2", protection: "ON" });
 	try {
 		expect(await codeOf(api().expenses.create(LUNCH))).toBe(
@@ -453,5 +482,6 @@ it("a call of the account that was signed in fails for what it is, not for what 
 		expect(sent).toEqual([ASK]);
 	} finally {
 		Object.assign(mockSignedIn, anas);
+		delete mockNoted.token;
 	}
 });

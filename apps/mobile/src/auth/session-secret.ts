@@ -5,7 +5,7 @@
 // one. So every prompt asks who it is right before it asks prelogin.
 import type { RetrospendClient } from "@retrospend/api-client";
 import { KeyFlowError } from "@retrospend/crypto/client";
-import { accountScope } from "@/data/scope";
+import { accountScope, isAbout } from "@/data/scope";
 import { protectionState } from "@/protection/state";
 import type { SignedIn } from "./device-records";
 import { preloginLookup } from "./prelogin-lookup";
@@ -40,14 +40,18 @@ export async function signedInEmail(
 			statusOf(error) === 429 ? "rateLimited" : "unavailable",
 		);
 	}
+	const scope = accountScope(baseUrl, userId);
 	const me = (answer ?? {}) as {
-		id?: unknown;
 		email?: unknown;
 		protection?: unknown;
 	};
-	if (me.id !== userId || typeof me.email !== "string" || me.email === "")
+	if (
+		!isAbout(answer, scope) ||
+		typeof me.email !== "string" ||
+		me.email === ""
+	)
 		throw new KeyFlowError("downgrade");
-	await protectionState.learn(accountScope(baseUrl, userId), me);
+	await protectionState.learn(scope, me);
 	return me.email;
 }
 
