@@ -324,6 +324,20 @@ describe("a protected account on two phones", () => {
 		expect(dry.changes.filter((c) => c.id === "owed.owedToYou")).toHaveLength(
 			1,
 		);
+		// With no envelope picked it is Everything else, and the preview says that one's Left.
+		const restId = (await api.budget.month({}))?.book.defaultEnvelopeId;
+		expect(restId).not.toBe(foodId);
+		const restLeft = foodLeft(await month(api), restId);
+		const other = await api.budget.previewForgive({
+			...letGo,
+			id: randomUUID(),
+			envelopeId: null,
+		});
+		expect(other.changes.find((c) => c.id === "envelope.left")).toMatchObject({
+			before: restLeft,
+			delta: { minor: -20_000, currency: "ARS" },
+		});
+		expect(other.unavailable).toEqual([]);
 		const leftAfter = moved("envelope.left")?.figureAfter;
 		// The answer is lost and the app dies.
 		phones.net.lose = "POST /api/v1/budget/forgive";

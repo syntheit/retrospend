@@ -17,6 +17,7 @@ import { planCostIn } from "./plan-read";
 export {
 	type BudgetReads,
 	createBudgetFigures,
+	DEFAULT_ENVELOPE,
 	FIGURE_BUDGET_HOLDS,
 	FIGURE_HELD_FOR_OTHERS,
 	FIGURE_PLAN_COST,

@@ -59,7 +59,7 @@ export function FigureChanges<P extends Diff>({
 	envelopeName?: string;
 }) {
 	const t = useTranslations("budgetSheets.changes");
-	const label = useFigureLabel(poolName);
+	const label = useFigureLabel(poolName, envelopeName);
 	if (dry.status === "idle") return null;
 	if (dry.status === "error") return <SheetChanges status={t("cannot")} />;
 	const p = dry.preview;
@@ -71,10 +71,7 @@ export function FigureChanges<P extends Diff>({
 			.filter((c) => !skip.has(c.id))
 			.map((c) => ({
 				key: `${c.id}-${c.currency}`,
-				label:
-					c.id === "envelope.left" && envelopeName
-						? envelopeName
-						: label(c.id).name,
+				label: label(c.id).name,
 				value: (
 					<ChangeValue
 						from={
@@ -112,13 +109,15 @@ export function FigureChanges<P extends Diff>({
 }
 
 /** Names for the figures a Budget write can move or check, in both readings. */
-export function useFigureLabel(poolName?: string) {
+export function useFigureLabel(poolName?: string, envelopeName?: string) {
 	const t = useTranslations("budgetSheets.figures");
 	const inline = useTranslations("budgetSheets.figuresInline");
 	return (id: string): { name: string; inline: string } => {
 		const key = keyOf(id);
 		if (key === "budget_notPlannedYet" && poolName)
 			return { name: poolName, inline: poolName };
+		if (id === "envelope.left" && envelopeName)
+			return { name: envelopeName, inline: envelopeName };
 		return t.has(key)
 			? { name: t(key), inline: inline(key) }
 			: { name: t("other"), inline: inline("other") };

@@ -426,6 +426,30 @@ describe("splits in the envelope budget on Postgres", () => {
 		);
 	});
 
+	it("C14 the preview says what the charged envelope has left, also for Everything else, which nobody picked", async () => {
+		const month = await getMonth(me.user.id);
+		const charged = async (envelopeId: string | null) => {
+			const preview = await forUser(me.user.id).preview(forgiveMutation, {
+				id: randomUUID(),
+				participant: paz,
+				currency: "USD",
+				amountMinor: 3_000,
+				envelopeId,
+			});
+			expect(preview.unavailable).toEqual([]);
+			return preview.changes.find((c) => c.id === "envelope.left");
+		};
+		const line = (name: string) => {
+			const left = rowLeft(month, name) ?? Number.NaN;
+			return { before: usd(left), after: usd(left - 3_000) };
+		};
+		expect(rowLeft(month, "Spending")).not.toBe(rowLeft(month, "Dining"));
+		expect(await charged(null)).toMatchObject(line("Spending"));
+		expect(await charged(envelopes.Dining as string)).toMatchObject(
+			line("Dining"),
+		);
+	});
+
 	it("C14 forgiving more than is owed is refused with what is owed", async () => {
 		await expect(
 			forUser(me.user.id).apply(forgiveMutation, {

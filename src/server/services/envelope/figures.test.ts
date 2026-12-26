@@ -5,7 +5,11 @@
  */
 import { describe, expect, it } from "vitest";
 import { type FigureScope, NOT_APPLICABLE } from "~/server/figures/registry";
-import { type BudgetReads, createBudgetFigures } from "./figures";
+import {
+	type BudgetReads,
+	createBudgetFigures,
+	DEFAULT_ENVELOPE,
+} from "./figures";
 import type { MonthRead } from "./month-read";
 
 const ars = (minor: number) => ({ minor, currency: "ARS" });
@@ -62,6 +66,13 @@ describe("budget figures over a fake store", () => {
 		expect(
 			await figure("envelope.spent", view).compute(null, scope("b")),
 		).toEqual(ars(250_000));
+	});
+
+	it("read the book's default envelope by its scope value, whatever its id is", async () => {
+		const of = (id: string) =>
+			figure(id, view).compute(null, scope(DEFAULT_ENVELOPE));
+		expect(await of("envelope.left")).toEqual(ars(250_000));
+		expect(await of("envelope.spent")).toEqual(ars(125_000));
 	});
 
 	it("sums this week over the weekly envelopes only: 1,000.50 + 250.25 = 1,250.75", async () => {

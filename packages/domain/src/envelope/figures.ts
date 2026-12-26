@@ -54,6 +54,13 @@ export const FIGURE_TYPICAL_INCOME = "budget.typicalIncome";
 export const FIGURE_TOTAL_DEBT = "budget.totalDebt";
 
 /**
+ * As the `envelopeId` of a scope: the book's default envelope (Everything
+ * else), for a write that charges it when none is picked. Only the month read
+ * knows its id, so the figure looks it up.
+ */
+export const DEFAULT_ENVELOPE = "default";
+
+/**
  * What the budget figures read, once per pass; each is null without a book.
  * While a rate is missing (R14) `plan` and `debt` are null too, and `month`
  * says so in `dto.incomplete`: the book's style is known all the same. The
@@ -97,9 +104,13 @@ export function createBudgetFigures<Db>(
 			const v = await reads.month(db, scope.userId, pass);
 			if (!v || !scope.envelopeId) return NOT_APPLICABLE;
 			if (v.dto.incomplete) return null;
+			const id =
+				scope.envelopeId === DEFAULT_ENVELOPE
+					? v.dto.book.defaultEnvelopeId
+					: scope.envelopeId;
 			const row = v.dto.groups
 				.flatMap((g) => g.envelopes)
-				.find((e) => e.id === scope.envelopeId);
+				.find((e) => e.id === id);
 			return row ? pick(row) : null;
 		};
 

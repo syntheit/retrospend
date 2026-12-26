@@ -154,7 +154,11 @@ export function ForgiveSheet({
 							value={envelopeId}
 						/>
 					</Field>
-					<FigureChanges dry={w.dry} poolName={pool} />
+					<FigureChanges
+						dry={w.dry}
+						envelopeName={places.find((p) => p.value === envelopeId)?.name}
+						poolName={pool}
+					/>
 					<p className="text-fg-3 text-small">{t("effect", { name: first })}</p>
 				</div>
 			)}
