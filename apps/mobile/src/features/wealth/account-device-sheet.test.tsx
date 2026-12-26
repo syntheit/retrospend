@@ -2,6 +2,7 @@ import type { RetrospendClient } from "@retrospend/api-client";
 import { forgetUndoTokens } from "@/features/entry/send";
 import { forgetSent } from "@/features/entry/sentRetain";
 import {
+	act,
 	disabled,
 	lastToast,
 	mount,
@@ -252,6 +253,7 @@ describe("Add account under the dev flag", () => {
 		accounts.create
 			.mockRejectedValueOnce(network())
 			.mockResolvedValueOnce({ undo: "tok-create", result: { version: 0 } });
+		accounts.get.mockRejectedValue(network());
 		const { tree } = await open(null);
 		await fillNew(tree);
 		await pressAsync(tree, "Add account");
@@ -317,6 +319,32 @@ describe("Edit account under the dev flag", () => {
 		});
 		expect(accounts.update.mock.calls[0]?.[0]).not.toHaveProperty("title");
 		expect(lastToast().message).toBe("Galicia main saved");
+	});
+
+	it("its dry run is an edit's, also where the device and the server are held against each other", async () => {
+		const { accounts } = setup();
+		const { tree } = await open(listed);
+		type(tree, "Name", "Galicia main");
+		await wait(400);
+		expect(accounts.previewUpdate).toHaveBeenCalled();
+		expect(accounts.previewCreate).not.toHaveBeenCalled();
+		act(() => tree.unmount());
+	});
+
+	it("one the device leaves to the server goes there as an edit, with what was changed", async () => {
+		const { accounts, writes } = setup();
+		// The device already holds this write: it is sent online (deviceWealth.ts).
+		writes.book.mockResolvedValue(null as never);
+		const { tree } = await open(listed);
+		type(tree, "Name", "Galicia main");
+		await wait(400);
+		await pressAsync(tree, "Save");
+		expect(accounts.create).not.toHaveBeenCalled();
+		expect(accounts.update).toHaveBeenCalledTimes(1);
+		expect(accounts.update.mock.calls[0]?.[0]).toMatchObject({
+			name: "Galicia main",
+			expectedVersion: 6,
+		});
 	});
 
 	it("offline, with the fresh read out of reach, starts from the screen's copy and is checked against its version", async () => {

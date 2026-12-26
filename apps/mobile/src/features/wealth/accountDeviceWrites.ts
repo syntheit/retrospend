@@ -32,14 +32,16 @@ export function previewAccountForm(input: {
 	device: WealthDevice | null;
 	editing: boolean;
 	body: NamedCreateBody | NamedUpdateBody;
-	/** What the server is sent of an edit (editBody). */
+	/** What the server is sent of an edit (editBody); null for a new account. */
 	online: UpdateAccountBody | null;
 	track: <T>(run: Promise<T>) => Promise<T>;
 }) {
 	const { api, device, editing, online, track } = input;
+	// The device books the whole body, so its dry run is held against the same.
+	const edit = online && !device ? online : (input.body as NamedUpdateBody);
 	const run = (options?: Options) =>
-		online
-			? api.accounts.previewUpdate(online, options)
+		editing
+			? api.accounts.previewUpdate(edit, options)
 			: api.accounts.previewCreate(input.body as NamedCreateBody, options);
 	if (!device) return run();
 	const op = editing
@@ -64,7 +66,7 @@ export async function writeAccountForm(input: {
 	device: WealthDevice | null;
 	editing: boolean;
 	body: NamedCreateBody | NamedUpdateBody;
-	/** What the server is sent of an edit (editBody). */
+	/** What the server is sent of an edit (editBody); null for a new account. */
 	online: UpdateAccountBody | null;
 	key: string;
 	opened: SeenAccount | null;
@@ -91,8 +93,8 @@ export async function writeAccountForm(input: {
 		if (queued.settled !== "online") return queued;
 	}
 	const options = { context: { idempotencyKey: key } };
-	return online
-		? api.accounts.update(online, options)
+	return editing
+		? api.accounts.update(online ?? (input.body as NamedUpdateBody), options)
 		: api.accounts.create(input.body as NamedCreateBody, options);
 }
 
