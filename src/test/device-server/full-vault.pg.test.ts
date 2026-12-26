@@ -4,7 +4,7 @@
  * deletes something both go through. The limit is set to what the vault holds;
  * vault-room.pg.test.ts has the real numbers.
  */
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { countUnsent } from "../../../packages/device-sync/src/action-log";
 import { adminDb, openTransactionsEnded } from "../pg-harness";
@@ -54,9 +54,9 @@ it("an unsent change holds up the turn-off of a full account until something is 
 			route,
 			input,
 			at: new Date().toISOString(),
-			seed: "s".repeat(43),
+			seed: randomBytes(32).toString("base64url"),
 		});
-		expect(outcome).toMatchObject({ ok: true });
+		expect(outcome, JSON.stringify(outcome)).toMatchObject({ ok: true });
 	};
 	const unsent = () => countUnsent(actions);
 	const bytes = async () => {
@@ -66,13 +66,20 @@ it("an unsent change holds up the turn-off of a full account until something is 
 		return held?.n;
 	};
 
+	const spend = (title: string, description?: string) =>
+		write(["expenses", "create"], {
+			title,
+			amount: "10",
+			currency: "ARS",
+			date: "2026-12-01",
+			description,
+		});
+	await spend("Old", "x".repeat(1_000));
+	await openTransactionsEnded();
+	expect(await store.sync()).toMatchObject({ status: "ok", sent: 1 });
+
 	most.bytes = await bytes();
-	await write(["expenses", "create"], {
-		title: "Made while full",
-		amount: "10",
-		currency: "ARS",
-		date: "2026-12-01",
-	});
+	await spend("Made while full");
 	expect(await store.sync()).toMatchObject({ status: "full", sent: 0 });
 	expect(await unsent()).toBe(1);
 	expect(await w.off({ unsent })).toEqual({
@@ -82,16 +89,15 @@ it("an unsent change holds up the turn-off of a full account until something is 
 	expect(await stateOf(w.userId)).toBe("ON");
 	expect(await bytes()).toBe(most.bytes);
 
-	const plain = (w.before.rows as Row[]).filter(
-		({ table, row }) =>
-			table === "Expense" &&
-			!row.parentId &&
-			!row.isAmortizedParent &&
-			!row.recurringTemplateId,
-	);
-	const gone = plain.slice(0, 3).map(({ row }) => String(row.id));
-	for (const id of gone)
-		await write(["expenses", "delete"], { params: { id }, query: {} });
+	const listed = await store.read({
+		route: ["expenses", "list"],
+		input: { search: "Old" },
+	});
+	const { items } = (
+		listed as { value: { items: { id: string; title: string }[] } }
+	).value;
+	const old = items.find((e) => e.title === "Old");
+	await write(["expenses", "delete"], { params: { id: old?.id }, query: {} });
 	expect(await store.sync()).toMatchObject({ status: "ok", issues: 0 });
 	expect(await unsent()).toBe(0);
 	await openTransactionsEnded();
@@ -99,8 +105,8 @@ it("an unsent change holds up the turn-off of a full account until something is 
 	expect(await w.off({ unsent })).toEqual({ ok: true });
 
 	const rows = (await rowsOnServer(w)) as Row[];
-	expect(
-		rows.filter(({ row }) => row.title === "Made while full"),
-	).toHaveLength(1);
-	expect(rows.some(({ row }) => gone.includes(String(row.id)))).toBe(false);
+	const titled = (title: string) =>
+		rows.filter(({ row }) => row.title === title);
+	expect(titled("Made while full")).toHaveLength(1);
+	expect(titled("Old")).toEqual([]);
 }, 240_000);

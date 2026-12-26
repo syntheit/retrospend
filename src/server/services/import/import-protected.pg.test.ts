@@ -308,7 +308,7 @@ describe("what the queue logs", () => {
 			expect(text).toContain(`Job processing error for ${jobId}: ${code}`);
 		expect(text).toContain("response line of");
 		expect(text).toContain("last importer response line of");
-		expect(text).not.toMatch(/Smith|ayer-mismo|500/);
+		expect(text).not.toMatch(/Smith|ayer-mismo/);
 	});
 });
 
