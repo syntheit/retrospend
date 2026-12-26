@@ -318,11 +318,11 @@ jobs:
     timeout-minutes: 20
     # One worker per job (the specs share one seeded ledger), so the suite is
     # split by file across jobs instead; each has its own Postgres. Serial, it
-    # outgrew the 20-minute cap (about 18 to 19 minutes by 2026-11).
+    # outgrew the 20-minute cap by 2026-11, and in two parts by 2026-12.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/2, 2/2]
+        shard: [1/3, 2/3, 3/3]
     services:
       postgres:
         image: postgres:16-alpine
@@ -393,11 +393,11 @@ jobs:
     timeout-minutes: 20
     # One worker per job (the specs share one seeded ledger), so the suite is
     # split by file across jobs instead; each has its own Postgres. Serial, it
-    # outgrew the 20-minute cap (about 18 to 19 minutes by 2026-11).
+    # outgrew the 20-minute cap by 2026-11, and in two parts by 2026-12.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/2, 2/2]
+        shard: [1/3, 2/3, 3/3]
     services:
       postgres:
         image: postgres:16-alpine
