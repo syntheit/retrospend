@@ -3,6 +3,7 @@
  * their cap, whatever a phone sent, and reading them may take longer than an
  * ordinary transaction.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { contract } from "@retrospend/api-contract";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
@@ -86,6 +87,8 @@ describe("a turn-off", () => {
 	it("waits for the one before it, holding nothing meanwhile", async () => {
 		const [first, second] = [await protectedSmall(), await protectedSmall()];
 		for (const s of [first, second]) await stage(s.phone, s.rows);
+		// Requests sent while the lock is held must not count as inside its transaction.
+		const asRequest = AsyncLocalStorage.snapshot();
 		let later: Promise<Response> | undefined;
 		let isDone = false;
 		const res = await holdLock(
@@ -93,15 +96,17 @@ describe("a turn-off", () => {
 				tx.$queryRaw`SELECT 1 FROM "user" WHERE "id" = ${first.userId} FOR NO KEY UPDATE`,
 			async () => {
 				// The first is at its commit. The second would be through in a moment.
-				later = turnOff(second.phone, second.rows).finally(() => {
-					isDone = true;
-				});
+				later = asRequest(() => turnOff(second.phone, second.rows)).finally(
+					() => {
+						isDone = true;
+					},
+				);
 				await new Promise((r) => setTimeout(r, 2_500));
 				expect(isDone).toBe(false);
 				expect(inserts).toEqual([]);
 				// Its rows and its account are free: another page still goes in.
-				await stage(second.phone, second.rows.slice(0, 1));
-				await stage(second.phone, second.rows.slice(0, 1));
+				await asRequest(() => stage(second.phone, second.rows.slice(0, 1)));
+				await asRequest(() => stage(second.phone, second.rows.slice(0, 1)));
 			},
 			() => turnOff(first.phone, first.rows),
 		);
