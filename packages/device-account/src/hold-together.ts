@@ -3,9 +3,9 @@
 // lost ones (without-lost.ts). The server's code counts on a movement's
 // envelope and a budget's default one to be there, and stops without them.
 //
-// Only ever for reading: nothing that was computed over such rows, and none of
-// the changes made to them here, may be written down. The lost record may be
-// back tomorrow, and the rows that name it must still do so.
+// None of the changes made to the rows here may be written down: a lost record
+// may be back tomorrow, and the rows that name it must still do so. Nor may what
+// was computed over them, unless the person gave the lost ones up (left.ts).
 import {
 	SEALED_COLUMNS,
 	SEALED_COLUMNS_MODELS,
@@ -60,7 +60,7 @@ export function holdTogether(
 		}).rows.map((record) => [nameOf(record), record]),
 	);
 
-	const edits: RowEdits = { put: [], drop: [] };
+	const edits: RowEdits = { put: [], drop: [], made: [] };
 	const given = new Map(records.map((record) => [nameOf(record), record]));
 	for (const [name, row] of stored) {
 		const now = left.get(name);
@@ -76,7 +76,10 @@ export function holdTogether(
 		}
 	}
 	for (const [name, { table, row }] of left)
-		if (!stored.has(name) && table !== "User")
-			edits.put.push({ table, id: String(row.id), row });
+		if (!stored.has(name) && table !== "User") {
+			const made = { table, id: String(row.id), row };
+			edits.put.push(made);
+			edits.made.push(made);
+		}
 	return edits;
 }

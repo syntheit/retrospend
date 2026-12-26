@@ -14,11 +14,18 @@ export type PreviewStatus =
 	| "ready"
 	| "failed"
 	| "busy"
+	| "unread"
 	| "refused";
 
 function isRefusal(error: unknown): boolean {
 	const status = (error as { status?: unknown } | null)?.status;
 	return typeof status === "number" && status >= 400 && status < 500;
+}
+
+function previewFailure(error: unknown): PreviewStatus {
+	const failure = failureOf(error);
+	if (failure !== "error") return failure;
+	return isRefusal(error) ? "refused" : "failed";
 }
 
 /**
@@ -112,13 +119,7 @@ export function useMoneyWrite<I, P, W>(options: {
 				})
 				.catch((error: unknown) => {
 					if (cancelled) return;
-					setStatus(
-						failureOf(error) === "busy"
-							? "busy"
-							: isRefusal(error)
-								? "refused"
-								: "failed",
-					);
+					setStatus(previewFailure(error));
 					setAnsweredKey(bodyKey);
 				});
 		}, debounceMs);

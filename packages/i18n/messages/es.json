@@ -410,6 +410,7 @@
   },
   "errors": {
     "busy": "El servidor está ocupado. Inténtalo de nuevo en un momento.",
+    "unread": "Primero resuelve lo que este teléfono no puede leer, en Ajustes, Protección avanzada.",
     "somethingWentWrong": "Algo salió mal",
     "dashboardError": "El panel encontró un error inesperado. Tus datos no se han visto afectados. Intenta actualizar la sección a continuación.",
     "tryAgain": "Intentar de nuevo",

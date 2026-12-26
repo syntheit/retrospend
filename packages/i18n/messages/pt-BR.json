@@ -410,6 +410,7 @@
   },
   "errors": {
     "busy": "O servidor está ocupado. Tente novamente em instantes.",
+    "unread": "Primeiro resolva o que este celular não consegue ler, em Ajustes, Proteção avançada.",
     "somethingWentWrong": "Algo deu errado",
     "dashboardError": "O painel encontrou um erro inesperado de exibição. Seus dados não foram afetados. Tente atualizar a seção abaixo.",
     "tryAgain": "Tentar novamente",

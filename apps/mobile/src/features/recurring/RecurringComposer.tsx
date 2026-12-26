@@ -28,7 +28,7 @@ import {
 	useWriteIds,
 } from "@/features/write/useMoneyWrite";
 import { noSession, useApi } from "@/features/write/WriteFrame";
-import { type Failed, useFailureText } from "@/lib/failure";
+import { type Failed, saidOf, useFailureText } from "@/lib/failure";
 import { useFormatMoney } from "@/lib/money";
 import { useTheme } from "@/theme";
 import { CurrencyPicker } from "@/ui/CurrencyPicker";
@@ -430,9 +430,9 @@ function LinePreview({
 	let words: string;
 	let tone: "fg2" | "attention" = "fg2";
 	if (status === "failed") words = tcc("offline");
-	else if (status === "busy") {
+	else if (saidOf(status)) {
 		tone = "attention";
-		words = say("busy", tcc("refused"));
+		words = say(saidOf(status), tcc("refused"));
 	} else if (status === "refused") {
 		tone = "attention";
 		words = tcc("refused");

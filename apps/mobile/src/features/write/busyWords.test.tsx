@@ -57,6 +57,35 @@ const other = () => {
 };
 const none = () => undefined;
 
+it("a budget change that needs a record this phone cannot read says where to settle that", async () => {
+	const UNREAD =
+		"First settle what this phone can't read, in Settings, Advanced protection.";
+	error = { status: 409, code: "record_unreadable" };
+	const write = {
+		input: {},
+		idempotencyKey: "k",
+		preview: refuses,
+		debounceMs: 0,
+	};
+	const { result: sheet } = await renderHook(() =>
+		useMoneyWrite({ ...write, write: refuses }),
+	);
+	await wait(0);
+	expect(sheet.current.status).toBe("unread");
+	const line = await mount(
+		<BudgetPreviewLine
+			data={null}
+			preview={null}
+			status={sheet.current.status}
+		/>,
+	);
+	expect(words(line)).toContain(UNREAD);
+	const list = await mount(<ChangeList status={sheet.current.status} />);
+	expect(words(list)).toContain(UNREAD);
+	await act(async () => void (await sheet.current.commit()));
+	expect(sheet.current.commitFailed).toBe("unread");
+});
+
 it("confirming a payment", async () => {
 	const show = () =>
 		mount(

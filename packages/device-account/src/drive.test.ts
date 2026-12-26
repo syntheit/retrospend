@@ -64,6 +64,7 @@ function world() {
 		retry: async () => ({ ok: true, value: null }),
 		preview: async () => ({ ok: true, value: null }),
 		isPartial: async () => partial,
+		isUnread: async () => partial,
 		unreadCategoryOf: async () => null,
 		isUnsure: async () => false,
 		report: async () => undefined,

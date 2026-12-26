@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
+import { saidOf, useFailureText } from "@/lib/failure";
 import { useTheme } from "@/theme";
 import { HAIRLINE } from "./metrics";
 import { Text } from "./Text";
@@ -84,6 +85,7 @@ export type ChangeStatus =
 	| "ready"
 	| "failed"
 	| "busy"
+	| "unread"
 	| "refused";
 
 /**
@@ -128,15 +130,15 @@ export function ChangeList({
 	const t = useTranslations("mobile.changes");
 	const tc = useTranslations("mobile.common");
 	const { color, space } = useTheme();
-	const te = useTranslations("errors");
-	const attention =
-		status === "failed" || status === "busy" || status === "refused";
+	const say = useFailureText();
+	const said = saidOf(status);
+	const attention = said || status === "failed" || status === "refused";
 	let words = message;
 	if (!words) {
 		// Still asking: nothing to show yet, so no block (it appears with the answer).
 		if (status === "loading") return null;
-		if (status === "failed") words = t("error");
-		else if (status === "busy") words = te("busy");
+		if (said) words = say(said, "");
+		else if (status === "failed") words = t("error");
 		else if (status === "refused") words = t("refused");
 	}
 	if (status === "idle" && !words) return null;

@@ -118,6 +118,8 @@ export interface FullRow {
 export interface RowEdits {
 	put: FullRow[];
 	drop: Pick<FullRow, "table" | "id">[];
+	/** Of the ones to put in, those no record is behind. */
+	made: FullRow[];
 }
 
 export interface RowChange {
@@ -187,8 +189,16 @@ export interface Accepted {
 
 /** Provided by packages/device-sync. */
 export interface ProtectedStore {
-	/** Over confirmed rows plus pending actions. */
-	read(call: { route: readonly string[]; input: unknown }): Promise<Outcome>;
+	/**
+	 * Over confirmed rows plus pending actions. `previews`: the write this is the
+	 * dry run of. While records are missing it is refused here as it is there: the
+	 * two run on other rows then.
+	 */
+	read(call: {
+		route: readonly string[];
+		input: unknown;
+		previews?: readonly string[];
+	}): Promise<Outcome>;
 	/**
 	 * The id of the category an entry names, when nobody here can read it: `read`
 	 * answers that entry without one. A write that says none leaves it as it is.
@@ -216,6 +226,13 @@ export interface ProtectedStore {
 	 * answers `read` over every record that opened, and writes and sends nothing.
 	 */
 	isUnsure(): Promise<boolean>;
+	/**
+	 * Whether nobody can say yet what the rows come to: a record cannot be read
+	 * and was not given up, or `isUnsure`. A month is not closed then, and a write
+	 * that needs what is missing is refused (`record_unreadable`). Once the person
+	 * gave it up it is gone, and everything goes by the rows that are left.
+	 */
+	isUnread(): Promise<boolean>;
 	/** Lists an action that was never run as refused, for the person: `retry` runs it, `discard` lets it go. Durable before it answers. */
 	report(action: Action, error: Refusal): Promise<void>;
 	/**

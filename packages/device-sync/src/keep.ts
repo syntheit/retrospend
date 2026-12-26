@@ -205,6 +205,14 @@ export async function areThere(
 	return true;
 }
 
+/** Deletes a row that is there, with what the database deletes along. */
+export async function removeRow(
+	db: DeviceDb,
+	{ table, before }: RowChange,
+): Promise<void> {
+	await tablesOf(db).remove(table as Table, before ?? {});
+}
+
 export async function isAnyThere(
 	db: DeviceDb,
 	rows: readonly { table: string; key: Row }[],

@@ -10,7 +10,13 @@ import { rowPrint, toBase64Url } from "@retrospend/crypto";
 import { type Batch, type Entry, openActionLog } from "./action-log";
 import { createChecksum } from "./checksum";
 import type { Times } from "./edits";
-import { type Held, isOpenLoss, isUnknown, isUnread, openHeld } from "./held";
+import {
+	type Held,
+	isOpenLoss,
+	isUnknown,
+	isUnread as isUnreadRecord,
+	openHeld,
+} from "./held";
 import { createLease } from "./lease";
 import { type Plan, withChanges, wordOf } from "./plan";
 import { headId, isGivenUp, type Payload, recordId } from "./records";
@@ -64,6 +70,7 @@ export async function openCore(host: Host) {
 		timesOf: knownTimes,
 		isUnknown: (id) => isUnknown(held.records.get(id)),
 		isOpenLoss: (id) => isOpenLoss(held.records.get(id)),
+		loss: () => (!isPartial() ? "none" : isUnread() ? "unread" : "gone"),
 	});
 	const checksum = createChecksum(p, keys);
 
@@ -172,7 +179,7 @@ export async function openCore(host: Host) {
 	/** The rows can be shown, and nobody can say how many are missing: the head cannot be read, or the vault holds a record back. */
 	function isUnsure(): boolean {
 		const withheld = held.problems.get(idOfHead())?.kind === "withheld";
-		const isHurt = held.feed().complete && (withheld || isUnread(head()));
+		const isHurt = held.feed().complete && (withheld || isUnreadRecord(head()));
 		return (held.feed().partial || isHurt) && canShow();
 	}
 	/** Whether a row is known to be missing: nobody here can read its record, or it was given up. Not when this phone's good copy is shown and goes back by itself. */
@@ -182,9 +189,20 @@ export async function openCore(host: Host) {
 		for (const [record, one] of held.records)
 			if (
 				record !== id &&
-				(isGivenUp(one.p) || (isUnread(one) && one.fix !== "put_back"))
+				(isGivenUp(one.p) || (isUnreadRecord(one) && one.fix !== "put_back"))
 			)
 				return true;
+		return false;
+	}
+
+	/** The rows can be shown, and a row may be missing among them, or be an older one than the vault has. */
+	const isPartial = () => isUnsure() || (canShow() && isSomeLost());
+	/** Whether what is missing may still be told: nobody gave it up. */
+	function isUnread(): boolean {
+		if (isUnsure()) return true;
+		const id = idOfHead();
+		for (const [record, one] of held.records)
+			if (record !== id && isOpenLoss(one)) return true;
 		return false;
 	}
 
@@ -248,8 +266,8 @@ export async function openCore(host: Host) {
 		 */
 		ready: () => held.feed().complete && !!head()?.p && canShow(),
 		isUnsure,
-		/** The rows can be shown, and a row may be missing among them, or be an older one than the vault has. */
-		isPartial: () => isUnsure() || (canShow() && isSomeLost()),
+		isPartial,
+		isUnread,
 		added: (
 			plan: Plan,
 			changes: readonly RowChange[],

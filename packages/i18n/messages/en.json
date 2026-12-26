@@ -410,6 +410,7 @@
   },
   "errors": {
     "busy": "The server is busy. Try again in a moment.",
+    "unread": "First settle what this phone can't read, in Settings, Advanced protection.",
     "somethingWentWrong": "Something went wrong",
     "dashboardError": "The dashboard encountered an unexpected rendering error. Your data hasn't been affected. Try refreshing the specific section below.",
     "tryAgain": "Try again",

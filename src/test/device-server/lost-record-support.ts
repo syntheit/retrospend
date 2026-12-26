@@ -18,6 +18,8 @@ export async function without(
 	w: World,
 	lost: ReadonlySet<string>,
 	from: Pick<World["phone"], "cache" | "actions"> = w.phone,
+	/** The person gave them up, and that is not sent yet. */
+	isGivenUp = false,
 ) {
 	const [cache, actions] = [memoryStore(), memoryStore()];
 	for (const [key, value] of await from.actions.entries(""))
@@ -29,6 +31,7 @@ export async function without(
 			if (!held.p?.row || !lost.has(nameOf(held.p))) return [[key, value]];
 			const id = key.slice("record:".length);
 			const bad = { v: 0, s: held.s, p: null, bad: "altered" };
+			if (isGivenUp) return [[key, JSON.stringify({ ...bad, fix: "give_up" })]];
 			return [
 				[key, JSON.stringify(bad)],
 				[`problem:${id}`, JSON.stringify({ id, kind: "altered" })],
@@ -57,5 +60,5 @@ export async function without(
 	const all = (table: string) => db?.all(table).map(({ row }) => row) ?? [];
 	const stored = (table: string, id: string) =>
 		all(table).find((row) => row.id === id);
-	return { store, kept, all, stored, actions };
+	return { store, kept, all, stored, cache, actions };
 }

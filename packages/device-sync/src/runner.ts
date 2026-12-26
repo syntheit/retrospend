@@ -27,6 +27,7 @@ import {
 	keepRows,
 	turnedAround,
 } from "./keep";
+import { runOnWhatIsLeft } from "./left";
 import { type Payload, rowIdOf } from "./records";
 import type { Rows } from "./rows";
 import type { Action, Clash, FullRow, Host, Outcome, RowChange } from "./types";
@@ -102,6 +103,8 @@ export function createRunner(
 		timesOf(recordId: string): Times | undefined;
 		isUnknown(recordId: string): boolean;
 		isOpenLoss(recordId: string): boolean;
+		/** Of the whole account: records nobody here can read, or none but ones that were given up. */
+		loss(): "none" | "unread" | "gone";
 	},
 ) {
 	const p = host.crypto;
@@ -208,6 +211,20 @@ export function createRunner(
 		const value = target?.ok ? (target.value as Payload) : undefined;
 		const token = undoes && value?.[undoes.token];
 		return token ? { ...(input as object), token } : input;
+	}
+
+	/** Runs a write on the rows as the account's losses leave them. */
+	async function onRows(
+		input: unknown,
+		run: () => Promise<Outcome>,
+	): Promise<Outcome> {
+		const loss = records.loss();
+		if (loss === "gone") return runOnWhatIsLeft(rows, input, run);
+		const outcome = await run();
+		// A handler counts on the rows an entry names, and stops without them.
+		return loss === "unread" && !outcome.ok && outcome.error.status >= 500
+			? refuse("record_unreadable", 409)
+			: outcome;
 	}
 
 	/** The input of an edit over what the rows are now, for one made on older rows. */
@@ -336,7 +353,9 @@ export function createRunner(
 					},
 				})
 			: {
-					outcome: await handle({ ...action, input }, zone, action.key),
+					outcome: await onRows(input, () =>
+						handle({ ...action, input }, zone, action.key),
+					),
 					clashes: fit.clashes,
 				};
 		db.unload(standIns);

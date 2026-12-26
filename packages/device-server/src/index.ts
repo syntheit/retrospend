@@ -74,6 +74,12 @@ const NOT_ON_THE_PHONE: ReadonlySet<string> = new Set([
 	"vault",
 ]);
 
+/** The write a dry run is of, by the names of the contract: `previewAssign` is the one of `assign`. */
+const previewedBy = ([group = "", name = ""]: readonly string[]) =>
+	/^preview[A-Z]/.test(name)
+		? [group, name.charAt(7).toLowerCase() + name.slice(8)]
+		: undefined;
+
 const routes = new Map(
 	listContractRoutes(contract).map((route) => [
 		route.key.join("."),
@@ -86,6 +92,7 @@ const routes = new Map(
 				!route.meta.previewOf &&
 				!route.meta.readsOnly,
 			changesRows: !NOT_ON_THE_PHONE.has(route.key[0] ?? ""),
+			previews: previewedBy(route.key),
 		},
 	]),
 );
@@ -131,7 +138,11 @@ interface Phone {
 	remotely: Remotely;
 	stamps: Stamps;
 	catchUp: CatchUp;
-	read(route: readonly string[], input: unknown): Promise<unknown>;
+	read(
+		route: readonly string[],
+		input: unknown,
+		previews?: readonly string[],
+	): Promise<unknown>;
 	unreadCategoryOf: PersonalStore["unreadCategoryOf"];
 	write(
 		route: readonly string[],
@@ -156,8 +167,10 @@ function openPhone(
 		at: stamps.now().toISOString(),
 		seed: await stamps.seed(),
 	});
-	const read: Phone["read"] = async (route, input) =>
-		answerOf(await store.read({ route, input }));
+	const read: Phone["read"] = async (route, input, previews) =>
+		answerOf(
+			await store.read({ route, input, ...(previews ? { previews } : {}) }),
+		);
 	const catchUp = createCatchUp(store, {
 		replay: (route, sent, key) => storedAnswer(remotely, route, sent, key),
 		async act(key, link) {
@@ -351,7 +364,7 @@ async function answerHere(
 		return withUnreadCategory(
 			phone,
 			path.join("."),
-			await phone.read(path, input),
+			await phone.read(path, input, route?.previews),
 		);
 
 	const key = options.context.idempotencyKey ?? phone.stamps.key();

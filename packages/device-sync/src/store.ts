@@ -68,10 +68,54 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		return outcome.ok ? (outcome.value as string | null) : null;
 	};
 
+	/** An action as it is stored, on the rows as they are now. */
+	async function madeOf(action: Action): Promise<Omit<Entry, "n" | "outcome">> {
+		const zone = host.timeZone();
+		const edit = editOf(action.route);
+		const base = edit && (await fieldsNow(edit, rows.db(), action.input, zone));
+		const undoes = runner.undoneBy(action.input);
+		// Stored with it: the row may be readable by the time this is sent.
+		const input = base
+			? await sayingUnread(edit, action.input, base, runner.isLost)
+			: action.input;
+		return {
+			action: { ...action, input },
+			zone,
+			...(base ? { base } : {}),
+			...(undoes ? { undoes } : {}),
+		};
+	}
+
+	/** What a write would be refused with while records are missing; null when it can run, or when none is. Changes nothing. */
+	async function cannotRun(
+		route: readonly string[],
+		{ input }: { input: unknown },
+	): Promise<Outcome | null> {
+		if (!core.isPartial()) return null;
+		const made = await madeOf({
+			key: "a dry run",
+			route,
+			input,
+			at: new Date(host.now()).toISOString(),
+			seed: toBase64Url(core.p.randomBytes(32)),
+		});
+		const tx = rows.begin();
+		try {
+			const { outcome, changes, times } = await runner.run(made, core.onView());
+			if (!outcome.ok) return outcome;
+			const plan = core.added(EMPTY_PLAN, changes, times, made);
+			return "code" in plan ? { ok: false, error: plan } : null;
+		} finally {
+			rows.rollback(tx);
+		}
+	}
+
 	const read: ProtectedStore["read"] = (call) =>
 		answer(async () => {
 			const closed = await open(true);
 			if (closed) return closed;
+			const refused = call.previews && (await cannotRun(call.previews, call));
+			if (refused) return refused;
 			const tx = rows.begin();
 			try {
 				const undoes = runner.undoneBy(call.input);
@@ -162,26 +206,9 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 
 	const write: ProtectedStore["write"] = (action) =>
 		answer(async () => {
-			const zone = host.timeZone();
-			const edit = editOf(action.route);
 			const known = told(action.key);
 			if (known) return known;
-			const make = async () => {
-				const base =
-					edit && (await fieldsNow(edit, rows.db(), action.input, zone));
-				const undoes = runner.undoneBy(action.input);
-				// Stored with it: the row may be readable by the time this is sent.
-				const input = base
-					? await sayingUnread(edit, action.input, base, runner.isLost)
-					: action.input;
-				return {
-					action: { ...action, input },
-					zone,
-					...(base ? { base } : {}),
-					...(undoes ? { undoes } : {}),
-				};
-			};
-			return perform(action.key, make, { again: false });
+			return perform(action.key, () => madeOf(action), { again: false });
 		});
 
 	// ── Issues ──────────────────────────────────────────────────────────────
@@ -374,6 +401,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		issues: async () => issues(),
 		isPartial: () => core.step(async () => core.isPartial()),
 		isUnsure: () => core.step(async () => core.isUnsure()),
+		isUnread: () => core.step(async () => core.isUnread()),
 		retry,
 		preview,
 		discard,

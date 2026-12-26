@@ -87,7 +87,7 @@ export async function sayingUnread(
 }
 
 /** Every text in an input: the ids of the rows it is about are among them. */
-const textsIn = (value: unknown): string[] =>
+export const textsIn = (value: unknown): string[] =>
 	typeof value === "string"
 		? [value]
 		: value && typeof value === "object"

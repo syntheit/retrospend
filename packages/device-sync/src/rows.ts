@@ -142,10 +142,11 @@ export async function openRows(
 			if (isCurrent(tx)) tx.commit();
 		},
 		/** For one read, whose snapshot is open and is rolled back after it: the rows without what hangs on a lost one. */
-		loosen() {
-			loose ??= host.holdTogether?.(db) ?? { put: [], drop: [] };
+		loosen(): RowEdits["made"] {
+			loose ??= host.holdTogether?.(db) ?? { put: [], drop: [], made: [] };
 			db.unload(loose.drop);
 			db.load(loose.put);
+			return loose.made;
 		},
 		rollback(tx: DeviceTx) {
 			if (isCurrent(tx)) tx.rollback();

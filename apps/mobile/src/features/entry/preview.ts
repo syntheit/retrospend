@@ -2,7 +2,7 @@ import type { RetrospendClient } from "@retrospend/api-client";
 import type { KeptChoiceDetail } from "@retrospend/device-server";
 import type { WriteBody } from "@retrospend/engine/device";
 import { deviceWrites } from "@/data/deviceWrites";
-import { failureOf } from "@/lib/failure";
+import { failureOf, saidOf } from "@/lib/failure";
 import type { PendingWrite } from "./draft";
 
 // "What this changes" (R30): the server's dry run of the same write that Save
@@ -22,7 +22,7 @@ export type PreviewState =
 	/** The server refused the dry run: no rate for the currency, or a field it rejects. */
 	| {
 			status: "refused";
-			reason: "missingRate" | "split" | "busy" | "other";
+			reason: "missingRate" | "split" | "busy" | "unread" | "other";
 			currency: string;
 	  };
 
@@ -132,7 +132,7 @@ export async function fetchPreview(
 		if (isOfflineError(error)) return { status: "offline" };
 		return {
 			status: "refused",
-			reason: failureOf(error) === "busy" ? "busy" : refusal(write, code),
+			reason: saidOf(failureOf(error)) || refusal(write, code),
 			currency: String(write.body.currency ?? ""),
 		};
 	} finally {
