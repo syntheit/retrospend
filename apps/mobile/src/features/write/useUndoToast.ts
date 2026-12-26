@@ -77,8 +77,9 @@ export function useUndoToast(family: UndoFamily) {
 									message: failed ? say(failed, tw("undoError")) : tw("undone"),
 								});
 								if (failed) return failed;
-								done.onChanged();
+								// First, so the reload of `onChanged` joins the reads this starts.
 								announceEntryChange();
+								done.onChanged();
 								return false;
 							},
 						}

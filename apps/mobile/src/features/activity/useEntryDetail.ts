@@ -1,8 +1,9 @@
 import type { RetrospendClient } from "@retrospend/api-client";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useSession } from "@/auth/session";
 import { ENTITY_CACHE_LIMIT } from "@/features/read/loadCached";
 import { useCachedRead } from "@/features/read/useCachedRead";
+import { useReloadOnEntryChange } from "@/features/read/useReloadOnEntryChange";
 import type { ActivityItem } from "./source";
 
 export type ExpenseDetail = Awaited<
@@ -16,7 +17,8 @@ export type SharedDetail = Awaited<
  * What the list row does not carry. A personal expense reads its notes,
  * place, spread and template from GET /expenses/{id}; a split reads who paid
  * and each share from GET /shared-expenses/{id}. A payment has neither.
- * `staleSince` is set when what shows is the phone's copy.
+ * `staleSince` is set when what shows is the phone's copy. It reads again after
+ * a change, as the row above it does: an old share never stays under a new total.
  */
 export function useEntryDetail(item: ActivityItem): {
 	personal: ExpenseDetail | null;
@@ -50,15 +52,19 @@ export function useEntryDetail(item: ActivityItem): {
 		sharedFetch,
 		{ prefix: "shared-expense.", keep: ENTITY_CACHE_LIMIT },
 	);
+	const { reload: reloadPersonal } = personal;
+	const { reload: reloadShared } = shared;
+	const reload = useCallback(() => {
+		void reloadPersonal();
+		void reloadShared();
+	}, [reloadPersonal, reloadShared]);
+	useReloadOnEntryChange(reload);
 	const own = personal.state.status === "ready" ? personal.state : null;
 	const split = shared.state.status === "ready" ? shared.state : null;
 	return {
 		personal: own?.data ?? null,
 		shared: split?.data ?? null,
 		staleSince: own?.staleSince ?? split?.staleSince ?? null,
-		reload: () => {
-			void personal.reload();
-			void shared.reload();
-		},
+		reload,
 	};
 }

@@ -27,10 +27,13 @@ export function useProjectList() {
 export function useProject(id: string) {
 	const { api } = useSession();
 	const fetch = useMemo(() => (api ? fetchProject(api, id) : null), [api, id]);
-	return useCachedRead(projectCache(id), fetch, {
+	const read = useCachedRead(projectCache(id), fetch, {
 		prefix: "project.",
 		keep: ENTITY_CACHE_LIMIT,
 	});
+	// An expense added from the page changes its totals.
+	useReloadOnEntryChange(read.reload);
+	return read;
 }
 
 /** A project's Summary tab: the whole project, or one billing period. */
@@ -45,8 +48,11 @@ export function useProjectSummary(
 		[api, id, periodId, enabled],
 	);
 	// No key until the tab is open: the read starts when the key appears.
-	return useCachedRead(enabled ? summaryCache(id, periodId) : null, fetch, {
-		prefix: "project.",
-		keep: ENTITY_CACHE_LIMIT,
-	});
+	const read = useCachedRead(
+		enabled ? summaryCache(id, periodId) : null,
+		fetch,
+		{ prefix: "project.", keep: ENTITY_CACHE_LIMIT },
+	);
+	useReloadOnEntryChange(read.reload);
+	return read;
 }
