@@ -1,7 +1,7 @@
 import {
-	currencyMoved,
 	type EditFields,
 	isEntered,
+	isOtherCurrency,
 	type Merge,
 	savesDifferently,
 } from "@retrospend/domain/edit-rebase";
@@ -116,7 +116,7 @@ export const expenseMerge = (
 		fields,
 		together: (forms) => {
 			const { opened, mine } = forms;
-			if (!currencyMoved(forms)) return [];
+			if (!isOtherCurrency(forms)) return [];
 			// Set amounts add up to the total, in its currency: with a split of the
 			// person's own they stay together. One they left alone follows the expense.
 			return mine.splitMode === "EXACT" && isEntered(fields.split, opened, mine)

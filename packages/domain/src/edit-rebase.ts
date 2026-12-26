@@ -82,7 +82,9 @@ export function rebaseEdit<D extends object, F extends string>(
 	const changed = changedFields(merge, forms, before);
 	const groups = together(forms);
 	const isDropped = (f: F) => fields[f].fits?.(mine, now) === false;
-	const kept = new Set(changed.filter((f) => !isDropped(f)));
+	// One left to the server follows the row, or stays open in another currency.
+	const isOpen = (f: F) => fields[f].isOpen?.(mine) === true;
+	const kept = new Set(changed.filter((f) => !isDropped(f) && !isOpen(f)));
 	// Once for each group, as one may pull in the next.
 	for (const _ of groups)
 		for (const group of groups)
@@ -97,6 +99,7 @@ export function rebaseEdit<D extends object, F extends string>(
 		kept: [...kept],
 		both: [...kept].filter(
 			(f) =>
+				!isOpen(f) &&
 				savesDifferently(fields[f], opened, now) &&
 				savesDifferently(fields[f], mine, now),
 		),
@@ -105,12 +108,10 @@ export function rebaseEdit<D extends object, F extends string>(
 }
 
 /**
- * Whether either side changed the currency. An amount, a rate and the set
+ * Whether the person's currency is not the row's. An amount, a rate and the set
  * amounts of a split mean nothing in another one, so they then go `together`.
  */
-export const currencyMoved = <D extends { readonly currency: string }>({
-	opened,
+export const isOtherCurrency = <D extends { readonly currency: string }>({
 	mine,
 	now,
-}: Forms<D>): boolean =>
-	mine.currency !== opened.currency || now.currency !== opened.currency;
+}: Pick<Forms<D>, "mine" | "now">): boolean => mine.currency !== now.currency;

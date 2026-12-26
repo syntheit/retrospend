@@ -1,7 +1,7 @@
 import {
-	currencyMoved,
 	type EditFields,
 	isEntered,
+	isOtherCurrency,
 	type Merge,
 	savesDifferently,
 } from "@retrospend/domain/edit-rebase";
@@ -101,7 +101,7 @@ export const EXPENSE: Merge<ExpenseDraft, DraftField> = {
 		const groups: DraftField[][] = [];
 		// Set amounts add up to the total, in its currency: with a split of the
 		// person's own they stay together. One they left alone follows the expense.
-		if (currencyMoved(forms))
+		if (isOtherCurrency(forms))
 			groups.push(
 				isByAmount(mine) && isEntered(FIELDS.split, opened, mine)
 					? ["amount", "rate", "split"]
