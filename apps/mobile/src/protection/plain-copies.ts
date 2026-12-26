@@ -34,7 +34,7 @@ async function clear(
 	await sweepEngineDbs(null);
 	RetrospendSurfaces?.clearShared?.();
 	// Exported files, picked pictures and the pictures of screens taken for a report.
-	sweepExports();
+	sweepExports({ evenInUse: true });
 	// Pictures the app showed, and on iOS answers of an older server.
 	if (!(await emptyUrlCache())) throw new Error("The cache was not emptied");
 	await durable.set(markOf(scope), "1");

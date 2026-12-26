@@ -9,7 +9,10 @@ import { phoneStore, screenChoices } from "@/data/sqlite-store";
 import type { AccountStore } from "@/data/store";
 import { captureScreen } from "@/features/feedback/screenshot";
 import { readRecents, rememberSearch } from "@/features/search/recents";
-import { exportFile } from "@/features/settings/security/exportFiles";
+import {
+	exportFile,
+	whilePicking,
+} from "@/features/settings/security/exportFiles";
 import { cipherFake } from "../../test/cipherFake";
 import { removeDir, tempDir } from "../../test/nodeSqlite";
 import { clearPlainCopies, copiesAreIn, forgetCleared } from "./plain-copies";
@@ -226,6 +229,14 @@ it("runs once, goes on at the next start when it was cut short, and again after 
 	expect((await left()).shown).toEqual(["bank.webp"]);
 	mockIsStuck = false;
 	warn.mockRestore();
+	await clearPlainCopies(SCOPE);
+	expect(await left()).toEqual(NOTHING);
+});
+
+it("takes a picked picture whose pick never ended, as when Android starts the screen anew under it", async () => {
+	await forgetCleared(SCOPE);
+	void whilePicking(() => new Promise<void>(() => {}));
+	await seed();
 	await clearPlainCopies(SCOPE);
 	expect(await left()).toEqual(NOTHING);
 });

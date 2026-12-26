@@ -45,15 +45,16 @@ export function removeFile(file: File | Directory): void {
 
 /**
  * Removes the export folder and what the picker left. Never throws. A picture
- * in use stays until `whilePicking` is over, unless its account is `leaving`.
+ * in use stays until `whilePicking` is over. `evenInUse` takes it too: where
+ * nobody can be picking one, a use that Android cut short may never end.
  */
-export function sweepExports({ leaving = false } = {}): void {
+export function sweepExports({ evenInUse = false } = {}): void {
 	try {
 		removeFile(exportsDir());
 	} catch {
 		// Nothing to do: the system clears the cache folder too.
 	}
-	if (leaving || picking === 0) sweepPicked();
+	if (evenInUse || picking === 0) sweepPicked();
 }
 
 /** The files only: a crop on screen writes into the folder when it is done. */

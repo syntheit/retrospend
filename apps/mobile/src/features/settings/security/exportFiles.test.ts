@@ -131,7 +131,7 @@ describe("picked pictures", () => {
 		expect([...mockDisk]).toEqual([FOLDER]);
 	});
 
-	it("keeps a picture in use, unless its account leaves", async () => {
+	it("keeps a picture in use, unless told to take that too", async () => {
 		await whilePicking(async () => {
 			pick();
 			sweepExports();
@@ -139,7 +139,7 @@ describe("picked pictures", () => {
 			// Another one that ends meanwhile takes nothing with it either.
 			await whilePicking(async () => undefined);
 			expect(mockDisk).toContain(PICTURE);
-			sweepExports({ leaving: true });
+			sweepExports({ evenInUse: true });
 			expect([...mockDisk]).toEqual([FOLDER]);
 		});
 	});
@@ -147,7 +147,7 @@ describe("picked pictures", () => {
 	it("goes on past a file it cannot delete, and never throws", () => {
 		pick();
 		mockStuck = CROP;
-		sweepExports({ leaving: true });
+		sweepExports({ evenInUse: true });
 		expect([...mockDisk]).toEqual([FOLDER, CROP]);
 	});
 

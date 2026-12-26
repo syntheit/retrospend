@@ -80,7 +80,7 @@ it("empties when an account leaves the phone, every time", async () => {
 it("takes exported files and picked pictures with an account that leaves or gives way, and never with the same one", async () => {
 	mockSweep.mockClear();
 	await clearOutside();
-	expect(mockSweep.mock.calls).toEqual([[{ leaving: true }]]);
+	expect(mockSweep.mock.calls).toEqual([[{ evenInUse: true }]]);
 	await takeOver("a", null);
 	await takeOver("a", null);
 	expect(mockSweep).toHaveBeenCalledTimes(1);
