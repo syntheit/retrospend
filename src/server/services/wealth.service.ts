@@ -155,6 +155,7 @@ export class WealthService {
 				closedAt: true,
 				createdAt: true,
 				updatedAt: true,
+				version: true,
 				iconKind: true,
 				iconValue: true,
 			},
@@ -215,6 +216,7 @@ export class WealthService {
 					...asset,
 					interestRate: interestRate === null ? null : toFloat(interestRate),
 					balance: toFloat(balance),
+					storedBalance: balance.toFixed(),
 					balanceInUSD: 0,
 					balanceInTargetCurrency: 0,
 					homePerUnit: null,
@@ -237,6 +239,7 @@ export class WealthService {
 				...asset,
 				interestRate: interestRate === null ? null : toFloat(interestRate),
 				balance: toFloat(balance),
+				storedBalance: balance.toFixed(),
 				balanceInUSD: roundedMajor(balanceInUSD, USD),
 				balanceInTargetCurrency: roundedMajor(inTarget, targetCurrency),
 				// One unit of the account's currency in the target: the rate the account is valued at.

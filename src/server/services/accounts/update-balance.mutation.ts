@@ -19,6 +19,7 @@ import { WealthService } from "~/server/services/wealth.service";
 import type { Prisma } from "~prisma";
 import { type Checkpoint, writeCheckpoint } from "./checkpoint";
 import { moveDay } from "./dates";
+import { accountChanged, requireAccountState } from "./expected-state";
 import { homeCurrencyOf, lockOpenAccount } from "./ledger";
 import {
 	type RateTypeSwitch,
@@ -129,6 +130,24 @@ export const updateBalance: MoneyMutation<UpdateBalanceInput, BalanceUpdate> = {
 				],
 			},
 		};
+	},
+};
+
+/** The web's Update balance. Its Undo names what the update left, so it never takes back what moved since. */
+export const updateBalanceFrom: MoneyMutation<
+	UpdateBalanceInput & { readonly expectedBalance?: string },
+	BalanceUpdate
+> = {
+	...updateBalance,
+	run: async (tx, { expectedBalance, ...input }, actor) => {
+		await requireAccountState(
+			tx,
+			actor.userId,
+			input.accountId,
+			{ expectedBalance },
+			accountChanged,
+		);
+		return updateBalance.run(tx, input, actor);
 	},
 };
 

@@ -134,6 +134,15 @@ const BUSY_CODES: readonly ProblemCode[] = ["busy", "preview_busy"];
 export const isBusyCode = (code: unknown): boolean =>
 	BUSY_CODES.includes(code as ProblemCode);
 
+const STALE_CODES: readonly ProblemCode[] = [
+	"expense_changed",
+	"account_changed",
+	"recurring_changed",
+];
+/** Whether the row was changed since the caller read it, by whoever: nothing was written, and the newer one has to be read first. */
+export const isStaleCode = (code: unknown): boolean =>
+	STALE_CODES.includes(code as ProblemCode);
+
 /** The admin action failures with a known cause, each with its own sentence on the web. */
 export const ADMIN_FAILURE_CODES = [
 	"email_not_configured",

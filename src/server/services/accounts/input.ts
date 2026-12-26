@@ -52,9 +52,15 @@ const accountFields = {
 };
 
 export const createAccountSchema = z.object(accountFields);
+/** An edit leaves out a name or a balance nobody touched: they stay as they are. */
 export const editAccountSchema = z.object({
 	id: accountIdSchema,
 	...accountFields,
+	name: accountFields.name.optional(),
+	balance: accountFields.balance.optional(),
+	/** The account as the form read it: its version, and its stored balance with every digit when a balance is sent. */
+	expectedVersion: z.number().int().min(0).optional(),
+	expectedBalance: decimal.optional(),
 });
 
 /**
@@ -93,6 +99,8 @@ export const importAccountsSchema = z.object({
 export const legacyBalanceSchema = z.object({
 	assetId: accountIdSchema,
 	newBalance: z.number(),
+	/** The stored balance it replaces, with every digit; left out, nothing is checked. */
+	expectedBalance: decimal.optional(),
 	exchangeRate: accountRateTextSchema.optional(),
 	exchangeRateType: z.string().optional(),
 });

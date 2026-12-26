@@ -124,6 +124,13 @@ const rateTypeIdSchema = z.uuid().optional().meta({
 export const updateAccountSchema = accountFieldsSchema
 	.extend({
 		id: idSchema,
+		name: accountFieldsSchema.shape.name.optional().meta({
+			description: "Left out: it keeps its name.",
+		}),
+		balance: balanceTextSchema.optional().meta({
+			description:
+				"Left out: it keeps its balance, whatever moved it meanwhile. Send it only when it changed.",
+		}),
 		legId: legIdSchema,
 		rateTypeId: rateTypeIdSchema,
 		expectedVersion: expectedVersionSchema,

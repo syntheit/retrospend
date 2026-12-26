@@ -1,6 +1,7 @@
 import { WEALTH_FIGURE_IDS } from "@retrospend/domain/accounts/account-figures";
 import { z } from "zod";
 import { BASE_CURRENCY } from "~/lib/constants";
+import { accountIdSchema } from "~/lib/schemas/row-ids";
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
 import { readFigures } from "~/server/figures/read";
 import {
@@ -34,6 +35,7 @@ import { runwayStats } from "~/server/services/accounts/runway";
 import {
 	revertBalanceUpdate,
 	updateBalance,
+	updateBalanceFrom,
 } from "~/server/services/accounts/update-balance.mutation";
 import { accountView } from "~/server/services/accounts/view";
 import { addIncome } from "~/server/services/income/add.mutation";
@@ -48,7 +50,6 @@ import type { MoneyMutation } from "~/server/services/preview/types";
 import { createTransfer } from "~/server/services/transfers/create.mutation";
 import { deleteTransfer } from "~/server/services/transfers/delete.mutation";
 import { WealthService } from "~/server/services/wealth.service";
-import { accountIdSchema } from "~/lib/schemas/row-ids";
 
 /**
  * A money mutation's two procedures (R30): `preview` runs it and rolls back,
@@ -105,10 +106,11 @@ export const wealthRouter = createTRPCRouter({
 		.input(schema.legacyBalanceSchema)
 		.mutation(async ({ ctx, input }) => {
 			const { value } = await forUser(ctx.session.user.id).apply(
-				updateBalance,
+				updateBalanceFrom,
 				{
 					accountId: input.assetId,
 					balance: String(input.newBalance),
+					expectedBalance: input.expectedBalance,
 					...(input.exchangeRateType
 						? { rateType: input.exchangeRateType }
 						: {}),
@@ -124,15 +126,17 @@ export const wealthRouter = createTRPCRouter({
 
 	updateAsset: protectedProcedure
 		.input(schema.editAccountSchema)
-		.mutation(({ ctx, input: { id, ...fields } }) =>
-			editAccount(
+		.mutation(({ ctx, input }) => {
+			const { id, expectedVersion, expectedBalance, ...fields } = input;
+			return editAccount(
 				ctx.db,
 				ctx.session.user.id,
 				id,
 				withRateNumber(fields),
 				ctx.timeZone,
-			),
-		),
+				{ expectedVersion, expectedBalance },
+			);
+		}),
 
 	getDashboard: protectedProcedure
 		.input(z.object({ currency: z.string().length(3).optional() }).optional())

@@ -4740,10 +4740,7 @@
 							"schema": {
 								"properties": {
 									"balance": {
-										"description": "A balance as decimal text in the account's currency, as typed: what you hold, or what you owe on a liability. Zero and a minus sign are allowed.",
-										"examples": [
-											"1234.56"
-										],
+										"description": "Left out: it keeps its balance, whatever moved it meanwhile. Send it only when it changed.",
 										"pattern": "^-?\\d{1,11}(\\.\\d{1,8})?$",
 										"type": "string"
 									},
@@ -4843,6 +4840,7 @@
 										]
 									},
 									"name": {
+										"description": "Left out: it keeps its name.",
 										"maxLength": 191,
 										"minLength": 1,
 										"type": "string"
@@ -4880,10 +4878,8 @@
 									}
 								},
 								"required": [
-									"name",
 									"type",
-									"currency",
-									"balance"
+									"currency"
 								],
 								"type": "object"
 							}
@@ -7493,10 +7489,7 @@
 							"schema": {
 								"properties": {
 									"balance": {
-										"description": "A balance as decimal text in the account's currency, as typed: what you hold, or what you owe on a liability. Zero and a minus sign are allowed.",
-										"examples": [
-											"1234.56"
-										],
+										"description": "Left out: it keeps its balance, whatever moved it meanwhile. Send it only when it changed.",
 										"pattern": "^-?\\d{1,11}(\\.\\d{1,8})?$",
 										"type": "string"
 									},
@@ -7596,6 +7589,7 @@
 										]
 									},
 									"name": {
+										"description": "Left out: it keeps its name.",
 										"maxLength": 191,
 										"minLength": 1,
 										"type": "string"
@@ -7633,10 +7627,8 @@
 									}
 								},
 								"required": [
-									"name",
 									"type",
-									"currency",
-									"balance"
+									"currency"
 								],
 								"type": "object"
 							}
@@ -120903,6 +120895,10 @@
 										"features": {
 											"description": "Optional server capabilities.",
 											"properties": {
+												"accountEdits": {
+													"description": "Whether PUT /accounts/{id} may leave out `name` and `balance`, which then stay as they are (contract 1.24.0). A server before that leaves this out and refuses such a body.",
+													"type": "boolean"
+												},
 												"advancedProtection": {
 													"description": "Whether this server offers turning on Advanced protection. Accounts that already have it sign in the same way whatever this says.",
 													"type": "boolean"

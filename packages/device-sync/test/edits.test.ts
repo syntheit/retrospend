@@ -336,6 +336,16 @@ describe("an edit on newer rows", () => {
 			expectedBalance: "70",
 			expectedVersion: 2,
 		});
+		// Left out, both follow the row, and nothing is sent back for them.
+		const { name: _n, balance: _b, expectedBalance: _e, ...rest } = cash;
+		const left = merge(
+			"accounts.update",
+			{ ...rest, isLiquid: true },
+			{ ...cash, isLiquid: false },
+			at({ ...now.fields, name: "Renamed", isLiquid: false }),
+		);
+		expect(left.input).toEqual({ expectedVersion: 2, isLiquid: true });
+		expect(left.clashes).toEqual([]);
 		// Refused by the route: the balance is not the one they saw.
 		expect(
 			merge("accounts.update", { ...cash, balance: "500" }, cash, now).input,

@@ -27,6 +27,11 @@ import { WealthService } from "~/server/services/wealth.service";
 import type { AssetType, Prisma, PrismaClient } from "~prisma";
 import { writeCheckpoint } from "./checkpoint";
 import { moveDay } from "./dates";
+import {
+	accountChanged,
+	type ExpectedAccountState,
+	requireAccountState,
+} from "./expected-state";
 import { homeCurrencyOf, lockOpenAccount } from "./ledger";
 import { deletePicture } from "./picture";
 import { switchRateType } from "./rate-type.mutation";
@@ -47,6 +52,10 @@ export interface AccountFields {
 	/** "Part of my budget"; omitted = the default for its kind and currency. */
 	readonly inBudget?: boolean | null;
 }
+
+/** An edit: a name or a balance that is left out stays as it is. */
+export type AccountEdit = Omit<AccountFields, "name" | "balance"> &
+	Partial<Pick<AccountFields, "name" | "balance">>;
 
 /** The rate stored on an account; a USD account keeps its type, which values the home side (D3). */
 async function accountRate(
@@ -138,7 +147,7 @@ export async function editAccountIn(
 	tx: Prisma.TransactionClient,
 	userId: string,
 	id: string,
-	input: AccountFields,
+	input: AccountEdit,
 	timeZone?: string,
 	/** Client-made ids for the checkpoint leg and the rate switch, used only when written. */
 	ids?: { readonly legId?: string; readonly rateTypeId?: string },
@@ -148,7 +157,10 @@ export async function editAccountIn(
 	const today = checkpointDay(zone);
 	const existing = await lockOpenAccount(tx, userId, id);
 	await refuseLegChanges(tx, existing, input);
-	await tx.assetAccount.update({ where: { id }, data: otherFields(input) });
+	await tx.assetAccount.update({
+		where: { id },
+		data: { ...otherFields({ ...input, name: "" }), name: input.name },
+	});
 	const rate = await accountRate(new WealthService(tx), input, today);
 	if (rate.rateType !== existing.exchangeRateType) {
 		await switchRateType(tx, userId, {
@@ -160,7 +172,7 @@ export async function editAccountIn(
 	}
 	const account = await lockOpenAccount(tx, userId, id);
 	await writeCheckpoint(tx, userId, account, {
-		balance: dec(String(input.balance)),
+		balance: dec(String(input.balance ?? account.balance)),
 		rate,
 		date: today,
 		homeCurrency: await homeCurrencyOf(tx, userId),
@@ -169,16 +181,19 @@ export async function editAccountIn(
 	return tx.assetAccount.findUniqueOrThrow({ where: { id } });
 }
 
+/** `madeOn`: the account as the form read it. A newer one is refused. */
 export const editAccount = (
 	db: Db,
 	userId: string,
 	id: string,
-	input: AccountFields,
+	input: AccountEdit,
 	timeZone?: string,
+	madeOn: ExpectedAccountState = {},
 ) =>
-	userTransaction(db, userId, (tx) =>
-		editAccountIn(tx, userId, id, input, timeZone),
-	);
+	userTransaction(db, userId, async (tx) => {
+		await requireAccountState(tx, userId, id, madeOn, accountChanged);
+		return editAccountIn(tx, userId, id, input, timeZone);
+	});
 
 async function ownAccount(
 	db: Db | Prisma.TransactionClient,
