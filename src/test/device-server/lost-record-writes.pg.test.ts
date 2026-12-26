@@ -6,18 +6,20 @@
  * store, database and handlers, through the client the app uses.
  */
 import { randomUUID } from "node:crypto";
-import { contract } from "@retrospend/api-contract";
-import { listContractRoutes } from "@retrospend/api-contract/common";
-import { placeOf } from "@retrospend/api-contract/protection-places";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { beforeAll, expect, it, vi } from "vitest";
-import { protectedClient } from "../../../packages/device-server/src";
 import { budget } from "../device-db/scenario/budget";
 import { plans, rules } from "../device-db/scenario/plans";
 import { worldOf } from "../device-db/scenario/world";
 import { seedMore } from "../device-db/seed-more";
 import { adminDb } from "../pg-harness";
-import { type World, without } from "./lost-record-support";
+import {
+	askOver,
+	isPreview,
+	PREVIEWED,
+	type World,
+	without,
+} from "./lost-record-support";
 import { stamps } from "./phone-kit";
 import { on, switchSuite } from "./protection-switch-support";
 
@@ -59,34 +61,12 @@ beforeAll(async () => {
 	own = w.ledger?.envelopeIds.find((id) => id !== byDefault) as string;
 }, 240_000);
 
-/** The value of a call, or the code it was refused with. */
-async function ask(store: Store, route: string, input: unknown) {
-	const api = protectedClient(w.input.api, store, {
-		...stamps,
-		now: () => new Date(),
-	}) as Any;
-	const [group, name] = route.split(".") as [string, string];
-	try {
-		return { value: await api[group][name](input) };
-	} catch (error) {
-		const { code } = error as { code?: string };
-		if (!code) throw error;
-		return { code };
-	}
-}
-
+const ask = (store: Store, route: string, input: unknown) =>
+	askOver(w, store, route, input);
 const previewOf = (route: string) =>
 	route.replace(/\.(.)/, (_dot, c: string) => `.preview${c.toUpperCase()}`);
-const isPreview = (route: string) => /\.preview[A-Z]/.test(route);
-/** Every budget write of the contract that a phone answers and that has a dry run. */
 const WRITES = new Set(
-	listContractRoutes(contract)
-		.filter((route) => placeOf(route) === "phone" && route.meta.previewOf)
-		.map(({ key }) => key.join("."))
-		.filter((name) => name.startsWith("budget."))
-		.map((name) =>
-			name.replace(/\.preview(.)/, (_all, c: string) => `.${c.toLowerCase()}`),
-		),
+	[...PREVIEWED].filter((route) => route.startsWith("budget.")),
 );
 
 it("every budget write and its preview answer alike, whichever envelope is lost", async () => {

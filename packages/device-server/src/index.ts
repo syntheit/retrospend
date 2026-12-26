@@ -74,14 +74,37 @@ const NOT_ON_THE_PHONE: ReadonlySet<string> = new Set([
 	"vault",
 ]);
 
-/** The write a dry run is of, by the names of the contract: `previewAssign` is the one of `assign`. */
-const previewedBy = ([group = "", name = ""]: readonly string[]) =>
-	/^preview[A-Z]/.test(name)
-		? [group, name.charAt(7).toLowerCase() + name.slice(8)]
-		: undefined;
+const entries = listContractRoutes(contract);
+const entryOf = new Map(entries.map((entry) => [entry.key.join("."), entry]));
+
+/**
+ * The write a dry run is of, with the input that one takes. By the names of the
+ * contract `previewAssign` is the one of `assign`. A dry run takes its input
+ * flat; a write whose input the contract tells apart by place ("detailed", as a
+ * delete that takes a stamp) gets it so.
+ */
+export function writeOfPreview(
+	[group = "", name = ""]: readonly string[],
+	input: unknown,
+): { route: readonly string[]; input: unknown } | undefined {
+	if (!/^preview[A-Z]/.test(name)) return undefined;
+	const route = [group, name.charAt(7).toLowerCase() + name.slice(8)];
+	const write = entryOf.get(route.join("."));
+	if (!write) return undefined;
+	const { inputStructure } = write.procedure["~orpc"].route;
+	if (inputStructure !== "detailed") return { route, input };
+	const inPath = new Set(
+		[...(write.path ?? "").matchAll(/\{(\w+)\}/g)].map(([, field]) => field),
+	);
+	const given = Object.entries((input ?? {}) as Fields);
+	const part = (isPath: boolean) =>
+		Object.fromEntries(given.filter(([field]) => inPath.has(field) === isPath));
+	const rest = ["GET", "DELETE"].includes(write.method) ? "query" : "body";
+	return { route, input: { params: part(true), [rest]: part(false) } };
+}
 
 const routes = new Map(
-	listContractRoutes(contract).map((route) => [
+	entries.map((route) => [
 		route.key.join("."),
 		{
 			place: placeOf(route),
@@ -92,7 +115,6 @@ const routes = new Map(
 				!route.meta.previewOf &&
 				!route.meta.readsOnly,
 			changesRows: !NOT_ON_THE_PHONE.has(route.key[0] ?? ""),
-			previews: previewedBy(route.key),
 		},
 	]),
 );
@@ -138,11 +160,7 @@ interface Phone {
 	remotely: Remotely;
 	stamps: Stamps;
 	catchUp: CatchUp;
-	read(
-		route: readonly string[],
-		input: unknown,
-		previews?: readonly string[],
-	): Promise<unknown>;
+	read(route: readonly string[], input: unknown): Promise<unknown>;
 	unreadCategoryOf: PersonalStore["unreadCategoryOf"];
 	write(
 		route: readonly string[],
@@ -167,10 +185,12 @@ function openPhone(
 		at: stamps.now().toISOString(),
 		seed: await stamps.seed(),
 	});
-	const read: Phone["read"] = async (route, input, previews) =>
-		answerOf(
+	const read: Phone["read"] = async (route, input) => {
+		const previews = writeOfPreview(route, input);
+		return answerOf(
 			await store.read({ route, input, ...(previews ? { previews } : {}) }),
 		);
+	};
 	const catchUp = createCatchUp(store, {
 		replay: (route, sent, key) => storedAnswer(remotely, route, sent, key),
 		async act(key, link) {
@@ -364,7 +384,7 @@ async function answerHere(
 		return withUnreadCategory(
 			phone,
 			path.join("."),
-			await phone.read(path, input, route?.previews),
+			await phone.read(path, input),
 		);
 
 	const key = options.context.idempotencyKey ?? phone.stamps.key();

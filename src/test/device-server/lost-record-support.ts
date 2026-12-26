@@ -1,13 +1,18 @@
 /** A phone that starts again with some of its records unreadable. */
+import { contract } from "@retrospend/api-contract";
+import { listContractRoutes } from "@retrospend/api-contract/common";
+import { placeOf } from "@retrospend/api-contract/protection-places";
 import {
 	recordKey,
 	type WireRecord,
 } from "@retrospend/api-contract/protection-rows";
+import { protectedClient } from "../../../packages/device-server/src";
 import {
 	memoryStore,
 	openProtectedStore,
 } from "../../../packages/device-sync/src";
 import type { DeviceDb } from "../../../packages/device-sync/src/types";
+import { stamps } from "./phone-kit";
 import type { on } from "./protection-switch-support";
 
 export type World = Awaited<ReturnType<typeof on>>;
@@ -62,3 +67,38 @@ export async function without(
 		all(table).find((row) => row.id === id);
 	return { store, kept, all, stored, cache, actions };
 }
+
+/** The value of a call through the app's client over this store, or the code it was refused with. */
+export async function askOver(
+	w: World,
+	store: World["phone"]["store"],
+	route: string,
+	input: unknown,
+	// biome-ignore lint/suspicious/noExplicitAny: answers of every shape
+): Promise<{ value?: any; code?: string }> {
+	const api = protectedClient(w.input.api, store, {
+		...stamps,
+		now: () => new Date(),
+	}) as unknown as Record<
+		string,
+		Record<string, (input: unknown) => Promise<unknown>>
+	>;
+	const [group, name] = route.split(".") as [string, string];
+	try {
+		return { value: await api[group]?.[name]?.(input) };
+	} catch (error) {
+		const { code } = error as { code?: string };
+		if (!code) throw error;
+		return { code };
+	}
+}
+
+export const isPreview = (route: string) => /\.preview[A-Z]/.test(route);
+export const writeNamed = (preview: string) =>
+	preview.replace(/\.preview(.)/, (_all, c: string) => `.${c.toLowerCase()}`);
+/** Every write of the contract that a phone answers and that has a dry run. */
+export const PREVIEWED: ReadonlySet<string> = new Set(
+	listContractRoutes(contract)
+		.filter((route) => placeOf(route) === "phone" && route.meta.previewOf)
+		.map(({ key }) => writeNamed(key.join("."))),
+);

@@ -88,10 +88,10 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	}
 
 	/** What a write would be refused with while records are missing; null when it can run, or when none is. Changes nothing. */
-	async function cannotRun(
-		route: readonly string[],
-		{ input }: { input: unknown },
-	): Promise<Outcome | null> {
+	async function cannotRun({
+		route,
+		input,
+	}: Pick<Action, "route" | "input">): Promise<Outcome | null> {
 		if (!core.isPartial()) return null;
 		const made = await madeOf({
 			key: "a dry run",
@@ -115,7 +115,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		answer(async () => {
 			const closed = await open(true);
 			if (closed) return closed;
-			const refused = call.previews && (await cannotRun(call.previews, call));
+			const refused = call.previews && (await cannotRun(call.previews));
 			if (refused) return refused;
 			const tx = rows.begin();
 			try {

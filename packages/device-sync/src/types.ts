@@ -197,7 +197,7 @@ export interface ProtectedStore {
 	read(call: {
 		route: readonly string[];
 		input: unknown;
-		previews?: readonly string[];
+		previews?: { route: readonly string[]; input: unknown };
 	}): Promise<Outcome>;
 	/**
 	 * The id of the category an entry names, when nobody here can read it: `read`
