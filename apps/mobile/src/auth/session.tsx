@@ -75,6 +75,7 @@ import {
 	openSession,
 	type ProfilePort,
 } from "./restore";
+import { isDerivedSecret } from "./sign-in-secret";
 import { NotTheirAnswer, OwnerNotKnown, type SigningIn } from "./token-owner";
 import { createTokenStore, tokenTag } from "./token-store";
 
@@ -174,8 +175,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 	const epoch = useRef(0);
 	// Set while a sign-in the server just took reads who it is (token-owner.ts).
 	const signingIn = useRef<SigningIn | null>(null);
-	/** The address typed for the sign-in under way, through its code. */
-	const typed = useRef("");
+	/** The sign-in under way, through its code: its address, and who was signed in as it began, who only proves who they are. */
+	const attempt = useRef<SigningIn & { email: string }>({
+		email: "",
+		meId: null,
+	});
 	const [signingOut, setSigningOut] = useState(false);
 	// The steps that make an account's store, or end a session, one after another:
 	// an opening that starts during a sign-out waits for it, and finds no token.
@@ -252,7 +256,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 					takeOver(scope, before && accountScope(before.baseUrl, before.meId)),
 					protectionState.peek(scope) === "protected" &&
 						me.email &&
-						noteAddress({ baseUrl, userId: me.id, email: me.email }),
+						noteAddress({ baseUrl, userId: me.id, email: me.email }, "server"),
 				]);
 				await screenChoices.show(store);
 				await profileOf(store, scope).write(ME_CACHE.name, ME_CACHE.schema, me);
@@ -469,14 +473,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		retryStore,
 	]);
 
-	/** Whose the typed address is now, before the app goes on as that account. */
+	/** Whose the address of the sign-in is now, before the app goes on as that account. */
 	const isNoted = useCallback(
-		async (userId: string): Promise<boolean> =>
-			baseUrl !== null &&
-			noteAddress({ baseUrl, userId, email: typed.current }).then(
+		async (userId: string): Promise<boolean> => {
+			const { email, meId } = attempt.current;
+			if (!baseUrl) return false;
+			return noteAddress(
+				{ baseUrl, userId, email },
+				// The address of a proof comes from GET /me (session-secret.ts).
+				meId ? "server" : "person",
+			).then(
 				() => true,
 				() => false,
-			),
+			);
+		},
 		[baseUrl],
 	);
 
@@ -489,7 +499,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				const { meId } = latest.current;
 				epoch.current += 1;
 				const at = epoch.current;
-				signingIn.current = { meId };
+				signingIn.current = { meId: attempt.current.meId };
 				const answer = await fetchMe().finally(() => {
 					signingIn.current = null;
 				});
@@ -628,7 +638,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 				if (!authApi) return { status: "error", reason: "unknown" };
 				// After a sign-out under way, whose last steps would take the new token.
 				await inTurn(() => clearAll([finishLeaving()]));
-				typed.current = email;
+				const { meId } = latest.current;
+				// A proof whose session ended before it: the person signs in themself.
+				if (!meId && isDerivedSecret(password))
+					return { status: "error", reason: "network" };
+				attempt.current = { email, meId };
 				return replacing(() => authApi.signIn(email, password));
 			},
 			verifyCode: async (code) =>

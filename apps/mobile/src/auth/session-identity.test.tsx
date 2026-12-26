@@ -21,6 +21,7 @@ import {
 } from "../../test/phone";
 import { startStore } from "../../test/storeDisk";
 import { forgetAccount } from "./device-records";
+import { withDerivedSecret } from "./sign-in-secret";
 import { tokenTag } from "./token-store";
 
 jest.mock("../../modules/app-cover", () => ({
@@ -382,6 +383,78 @@ describe("a server that ends the session and names another account at the sign-i
 		says(anew.me);
 		await signIn();
 		expect(protectionState.peek(anew.scope)).toBe("unprotected");
+	});
+
+	it("also when the server named the address for a second account before, in a proof of its password", async () => {
+		await phoneOf("ON");
+		await ended();
+		const bo = another({ email: "bo@example.com" });
+		says(bo.me);
+		await signIn("bo@example.com");
+		// The app asks GET /me for the address it proves the password with.
+		says({ ...bo.me, email: EMAIL });
+		await signIn(EMAIL);
+		expect(live.state).toMatchObject({ me: { id: bo.me.id } });
+		expect(protectionState.peek(bo.scope)).toBe("unprotected");
+		await ended();
+		const other = another();
+		says(other.me);
+		await signIn();
+		expect(protectionState.peek(other.scope)).toBe("protected");
+	});
+
+	it("also when it named the address for another protected account, which was turned off since", async () => {
+		await phoneOf("ON");
+		await ended();
+		const bo = another({ email: EMAIL, protection: "ON" });
+		says(bo.me);
+		await signIn("bo@example.com");
+		await doing(async () => live.refreshMe());
+		await protectionState.turnedOff(bo.scope);
+		await ended();
+		const other = another();
+		says(other.me);
+		await signIn();
+		expect(protectionState.peek(other.scope)).toBe("protected");
+	});
+
+	it("a proof in the app stays the proof of who began it, when the session ends under it", async () => {
+		await phoneOf("OFF");
+		const other = another();
+		let answer = (_step: { status: string }) => {};
+		world.signIn.mockImplementationOnce(
+			() =>
+				new Promise((done) => {
+					answer = done;
+				}),
+		);
+		let step: Promise<unknown> | undefined;
+		await doing(async () => {
+			step = live.signIn(EMAIL, "typed");
+		});
+		await ended();
+		expect(live.state.status).toBe("signedOut");
+		says(other.me);
+		world.newToken = "under-it";
+		await doing(async () => answer({ status: "signedIn" }));
+		expect(await step).toEqual({ status: "error", reason: "network" });
+		expect(live.state.status).toBe("signedOut");
+		expect(secrets().get(TOKEN) || null).toBeNull();
+		expect(await note()).toBeNull();
+	});
+
+	it("a proof that begins after the session ended signs nobody in", async () => {
+		await phoneOf("ON");
+		await ended();
+		world.signIn.mockClear();
+		let step: unknown;
+		await doing(async () => {
+			step = await withDerivedSecret("SECRET", () =>
+				live.signIn("other@example.com", "SECRET"),
+			);
+		});
+		expect(step).toEqual({ status: "error", reason: "network" });
+		expect(world.signIn).not.toHaveBeenCalled();
 	});
 
 	it("a sign-in that cannot be kept so does not stand", async () => {

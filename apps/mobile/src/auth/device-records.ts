@@ -126,37 +126,30 @@ export function deviceRecords(
 }
 
 /**
- * The server says this address is `userId`'s: at the end of a sign-in, and while
- * a protected account is signed in, whose address may change. Where it was
- * another account's that is protected here, a server may have made that up to be
- * sent new entries, so the new one counts as protected too. An account that was
- * deleted and made anew elsewhere looks the same: the unlock screen is the way
- * on for both, with its question before anything is sent (endProtection.ts).
- * Rejects when it cannot be kept, and the sign-in does not stand.
+ * The server says this address is `userId`'s.
+ *
+ * `by` the person, who typed it to sign in: where it was another account's that
+ * is protected here, a server may have made that up to be sent new entries, so
+ * the new one counts as protected too. An account that was deleted and made anew
+ * elsewhere looks the same: the unlock screen is the way on for both, with its
+ * question before anything is sent (endProtection.ts). Rejects when it cannot be
+ * kept, and the sign-in does not stand.
+ *
+ * `by` the server, for whoever is signed in, whose address may have changed: it
+ * can name any, so what is noted of a protected account stays.
  */
 export async function noteAddress(
-	account: SignedIn & { email: string },
-	{
-		store = secureStore,
-		state = protectionState,
-	}: {
-		store?: KeyedStore;
-		state?: Pick<typeof protectionState, "load" | "holdAsProtected">;
-	} = {},
+	{ baseUrl, userId, email }: SignedIn & { email: string },
+	by: "person" | "server",
 ): Promise<void> {
-	const { baseUrl, userId, email } = account;
 	const key = accountKey(baseUrl, email);
-	const before = await store.getItemAsync(key);
+	const before = await secureStore.getItemAsync(key);
 	if (before === userId) return;
-	if (
-		before &&
-		(await mayBeProtected(
-			{ baseUrl, userId: before },
-			{ protection: state.load },
-		))
-	)
-		await state.holdAsProtected(accountScope(baseUrl, userId));
-	await store.setItemAsync(key, userId);
+	if (before && (await mayBeProtected({ baseUrl, userId: before }, {}))) {
+		if (by === "server") return;
+		await protectionState.holdAsProtected(accountScope(baseUrl, userId));
+	}
+	await secureStore.setItemAsync(key, userId);
 }
 
 /** Forgets the key set, once the person themself ended protection on this phone. */

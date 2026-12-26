@@ -152,6 +152,10 @@ export async function isKeyedAccount(
 /** A secret this app just derived, while it signs in again with it. */
 let derived: string | null = null;
 
+/** Whether a sign-in's password is such a secret: the app's own proof of who is signed in, typed by nobody. */
+export const isDerivedSecret = (password: string): boolean =>
+	password === derived;
+
 /**
  * Runs a sign-in with a secret that is already derived, for the session's
  * sign-in, which takes a password: resolveSignInSecret then passes exactly this
@@ -189,8 +193,12 @@ export async function resolveSignInSecret(
 	deps: SecretDeps = defaultDeps,
 ): Promise<SecretResult> {
 	const records = deviceRecords(input, deps);
-	if (input.password === derived)
-		return { ok: true, secret: derived, accepted: () => records.seen.set() };
+	if (isDerivedSecret(input.password))
+		return {
+			ok: true,
+			secret: input.password,
+			accepted: () => records.seen.set(),
+		};
 	try {
 		const answer = await signInSecretFor(
 			{
