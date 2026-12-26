@@ -140,6 +140,7 @@ it("keeps what it shows until the new answer is there", async () => {
 	const tree = await open();
 	api.expenses.get.mockImplementation(() => new Promise(() => {}));
 	await changed();
+	expect(api.expenses.get).toHaveBeenCalledTimes(2);
 	expect(words(tree)).toContain("Old Cafe");
 });
 
