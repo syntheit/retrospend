@@ -214,6 +214,18 @@ export async function isAnyThere(
 }
 
 type Kept = { outcome: Outcome; clashes: Clash[] };
+/** What a run asks about the rows beyond the database. */
+export interface Checks {
+	/** Whether a budget movement may go in. */
+	move(row: Row): Promise<Outcome>;
+	/** Of a row that is not in the database: nobody here can say whether it is gone. */
+	isUnknown(table: string, key: Row): boolean;
+}
+/** A row it needs is not in the database. */
+const missing = (checks: Checks, table: string, key: Row) =>
+	new CannotKeep(
+		checks.isUnknown(table, key) ? "record_unreadable" : "not_found",
+	);
 const refused = (code: string): Kept => ({
 	outcome: { ok: false, error: { code, status: 409 } },
 	clashes: [],
@@ -224,14 +236,14 @@ export async function keepRows(
 	db: DeviceDb,
 	{ rows, parents, isUndo }: KeepInput,
 	at: string,
-	checkMove: (row: Row) => Promise<Outcome>,
+	checks: Checks,
 ): Promise<Kept> {
 	let left = rows;
 	for (;;) {
 		const tx = db.begin();
 		try {
 			const input = { rows: left, parents, ...(isUndo && { isUndo }) };
-			const kept = await keepOnce(db, input, at, checkMove);
+			const kept = await keepOnce(db, input, at, checks);
 			tx.commit();
 			return kept;
 		} catch (error) {
@@ -255,7 +267,7 @@ async function keepOnce(
 	db: DeviceDb,
 	{ rows, parents, isUndo }: KeepInput,
 	at: string,
-	checkMove: (row: Row) => Promise<Outcome>,
+	checks: Checks,
 ): Promise<Kept> {
 	const tables = tablesOf(db);
 	const madeAt = ({ mine, was }: SetAsideRow) =>
@@ -284,12 +296,12 @@ async function keepOnce(
 			throw new CannotKeep("cannot_keep");
 		for (const row of having("removed").reverse()) {
 			if (isUndo && row.table === "BudgetMovement")
-				await checkReversal(tables, row.was as Row, at, checkMove);
-			await takeOut(tables, row, at);
+				await checkReversal(tables, row.was as Row, at, checks);
+			await takeOut(tables, row, at, checks);
 		}
 		const clashes: Clash[] = [];
 		// A row made anew may be what an edited one names now, so it goes first.
-		const put = adder(tables, rows, parents, at, checkMove);
+		const put = adder(tables, rows, parents, at, checks);
 		const again: SetAsideRow[] = [];
 		for (const row of having("added")) {
 			const { table, mine } = row;
@@ -302,9 +314,10 @@ async function keepOnce(
 			}
 		}
 		for (const row of [...having("edited"), ...again])
-			clashes.push(...(await editAgain(tables, row, put, at)));
+			clashes.push(...(await editAgain(tables, row, put, at, checks)));
 		if (isUndo && clashes.length > 0) throw new CannotKeep("changed_since");
-		for (const row of recorded) await setSnapshot(tables, row.mine as Row);
+		for (const row of recorded)
+			await setSnapshot(tables, row.mine as Row, checks);
 		for (const { mine } of having("added").filter(isTransfer))
 			await checkWhole(tables, mine as Row);
 		return { outcome: { ok: true, value: {} }, clashes };
@@ -325,12 +338,12 @@ async function checkReversal(
 	tables: Tables,
 	was: Row,
 	at: string,
-	checkMove: (row: Row) => Promise<Outcome>,
+	checks: Checks,
 ): Promise<void> {
 	const now = await tables.find("BudgetMovement", was);
 	if (!now) return;
 	const { fromEnvelopeId: to = null, toEnvelopeId: from = null } = now;
-	const checked = await checkMove({
+	const checked = await checks.move({
 		...now,
 		id: `undo:${now.id}`,
 		kind: !from ? "ASSIGN" : to ? "MOVE" : "UNASSIGN",
@@ -355,13 +368,16 @@ async function checkWhole(tables: Tables, transfer: Row): Promise<void> {
 			throw new CannotKeep("cannot_keep");
 }
 
-/** Deletes a row again, unless it was changed since: a newer edit is never destroyed. */
+/** Deletes a row again, unless it was changed since: a newer edit is never destroyed. One that nobody here can read is not gone: another phone may put it back. */
 async function takeOut(
 	tables: Tables,
 	{ table, was }: SetAsideRow,
 	at: string,
+	checks: Checks,
 ): Promise<void> {
 	const now = await tables.find(table, was as Row);
+	if (!now && checks.isUnknown(table, was as Row))
+		throw new CannotKeep("record_unreadable");
 	if (!now) return;
 	// Its own legs are out by now: any that is left was made since.
 	const newer =
@@ -380,7 +396,7 @@ function adder(
 	rows: readonly SetAsideRow[],
 	parents: readonly FullRow[],
 	at: string,
-	checkMove: (row: Row) => Promise<Outcome>,
+	checks: Checks,
 ) {
 	const copies = new Map(parents.map((r) => [`${r.table}:${r.id}`, r.row]));
 	for (const { table, rowId, mine, change } of rows) {
@@ -405,7 +421,7 @@ function adder(
 			} else if (copy) await put(ref.table as Table, copy);
 		}
 		if (table === "BudgetMovement") {
-			const checked = await checkMove(row);
+			const checked = await checks.move(row);
 			if (!checked.ok) {
 				const { code, data } = checked.error;
 				const is = data as { madeAgain?: boolean } | undefined;
@@ -431,10 +447,11 @@ async function editAgain(
 	{ table, mine, was, columns }: SetAsideRow,
 	put: (table: Table, row: Row) => Promise<void>,
 	at: string,
+	checks: Checks,
 ): Promise<Clash[]> {
 	const [row, before] = [mine as Row, was as Row];
 	const now = await tables.find(table, row);
-	if (!now) throw new CannotKeep("not_found");
+	if (!now) throw missing(checks, table, row);
 	const apart = columnsApart(table, row, now);
 	const open = (columns ?? []).filter((c) => apart.includes(c));
 	if (open.length === 0) return [];
@@ -567,11 +584,15 @@ async function moveCounted(
  * holds now, less the legs of a later day and the ones made after it was
  * recorded. Its worth in USD moves with it, by the domain's rule.
  */
-async function setSnapshot(tables: Tables, mine: Row): Promise<void> {
+async function setSnapshot(
+	tables: Tables,
+	mine: Row,
+	checks: Checks,
+): Promise<void> {
 	const { accountId, date } = mine;
 	const id = String(accountId);
 	const money = await moneyAt(tables, id);
-	if (!money) throw new CannotKeep("not_found");
+	if (!money) throw missing(checks, "AssetAccount", { id });
 	const sameDay = money.snapshots.find((s) => s.date === date);
 	// The day has this one or a newer one already.
 	if (sameDay && String(sameDay.recordedAt) >= String(mine.recordedAt)) return;

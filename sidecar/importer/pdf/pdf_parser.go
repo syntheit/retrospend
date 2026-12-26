@@ -3,10 +3,11 @@ package pdf
 import (
 	"encoding/json"
 	"fmt"
+	"log"
+	"retrospend-sidecar/importer/failure"
 	"retrospend-sidecar/importer/llm"
 	"retrospend-sidecar/importer/models"
 	"retrospend-sidecar/importer/processor"
-	"log"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -179,7 +180,7 @@ func ParsePDFTransactions(provider llm.Provider, model string, rawText string, m
 			if err != nil {
 				atomic.AddInt32(&atomicFailedChunks, 1)
 				warningMsg := fmt.Sprintf("Failed to parse pages %d-%d: %v", j.startPage+1, j.endPage, err)
-				log.Printf("WARNING: %s", warningMsg)
+				log.Printf("WARNING: failed to parse pages %d-%d (%s)", j.startPage+1, j.endPage, failure.Code(err))
 				results[j.index] = pdfChunkResult{warning: warningMsg}
 			} else {
 				results[j.index] = pdfChunkResult{transactions: transactions, tokens: tokens}

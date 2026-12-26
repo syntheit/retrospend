@@ -247,6 +247,7 @@
 		"syncing": "Sincronizando",
 		"offline": "Sem conexão",
 		"locked": "Bloqueado",
+		"full": "Sua conta está cheia, então as novas alterações ficam neste celular.",
 		"issues": "Problemas de sincronização",
 		"export": "Exportar seus dados",
 		"exportFailed": "Não foi possível exportar.",
@@ -308,6 +309,7 @@
 			"changed_since": "Isto mudou desde então e fica como está agora.",
 			"cannot_keep": "Isto não pode ser mantido.",
 			"cannot_retry": "Não há nada para tentar de novo aqui.",
+			"record_unreadable": "Este celular não consegue ler agora algo de que isto precisa.",
 			"not_listed": "Outro celular já resolveu isso.",
 			"undo_not_valid": "Não dá mais para desfazer.",
 			"discard": "Isto não pode ser descartado agora."

@@ -21,6 +21,9 @@ vi.mock("~/env", () => ({
 vi.mock("~/server/services/protection/now", () => ({
 	isProtectedNow: vi.fn().mockResolvedValue(false),
 }));
+vi.mock("~/server/services/protection/hold-unprotected", () => ({
+	holdUnprotected: vi.fn(),
+}));
 
 vi.mock("~/server/services/settings", () => ({
 	getAppSettings: vi.fn().mockResolvedValue({
