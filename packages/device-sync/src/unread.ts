@@ -60,6 +60,24 @@ export function namesTakenBy(
 	return taken.size > 0 ? [...taken.values()] : undefined;
 }
 
+/** What a close says of its month: any of these is a figure made from every row. That the person saw it is not. */
+const FIGURES = ["summary", "checkpoint", "recalc", "revision"] as const;
+
+/**
+ * Whether a run closed a month, or made the figures of a closed one again. The
+ * handlers do that by themselves, before they change anything of a budget.
+ */
+export const makesMonthFigures = (changes: readonly RowChange[]): boolean =>
+	changes.some(
+		({ table, before, after }) =>
+			table === "MonthClose" &&
+			!!after &&
+			FIGURES.some(
+				(column) =>
+					JSON.stringify(before?.[column]) !== JSON.stringify(after[column]),
+			),
+	);
+
 const listOf = (value: unknown): string[] =>
 	(Array.isArray(value) ? value : [value]).filter(
 		(id): id is string => typeof id === "string",

@@ -31,7 +31,7 @@ import { runOnWhatIsLeft } from "./left";
 import { type Payload, rowIdOf } from "./records";
 import type { Rows } from "./rows";
 import type { Action, Clash, FullRow, Host, Outcome, RowChange } from "./types";
-import { standInsFor, unreadCategoryOf } from "./unread";
+import { makesMonthFigures, standInsFor, unreadCategoryOf } from "./unread";
 
 export const refuse = (code: string, status: number): Outcome => ({
 	ok: false,
@@ -360,6 +360,13 @@ export function createRunner(
 				};
 		db.unload(standIns);
 		const changes = done.ok ? db.changesSince(tx) : [];
+		// The last word on that month on every phone, made without a record that
+		// may still be read. Whatever the action was, all of it is refused: what
+		// follows a close goes by it.
+		if (!isOwn && records.loss() === "unread" && makesMonthFigures(changes)) {
+			tx.commit();
+			return stopped(refuse("record_unreadable", 409));
+		}
 		const outcome: Outcome =
 			done.ok && isKeep(action.route)
 				? { ok: true, value: { undo: undoOf(action.key, changes) } }

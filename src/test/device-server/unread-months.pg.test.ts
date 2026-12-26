@@ -4,6 +4,7 @@
  * or the person gave it up, months close again. The real store, drive, database
  * and handlers.
  */
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { cleanUpKeys } from "~/server/services/protection/switch-test-support";
 import { startDrive } from "../../../packages/device-account/src/drive";
@@ -104,6 +105,34 @@ const closedAt = (dining: string) => async (cache: Cache) => {
 const WHOLE = -1_380_000;
 const WITHOUT_LUNCH = 20_000;
 
+const UNREAD = "record_unreadable";
+type Edit = readonly [name: string, input: object];
+const targetOf = (envelopeId: string): Edit => [
+	"Target",
+	{
+		id: randomUUID(),
+		envelopeId,
+		kind: "MONTHLY",
+		target: { kind: "MONTHLY", amount: "300" },
+	},
+];
+/** What the dry run of a change of the budget says, and then the change. */
+async function editing(
+	store: Awaited<ReturnType<typeof withoutLunch>>["store"],
+	[name, input]: Edit,
+) {
+	const previews = { route: ["budget", `set${name}`], input };
+	const route = ["budget", `previewSet${name}`];
+	const preview = await store.read({ route, input, previews });
+	const write = await store.write({
+		...previews,
+		key: randomUUID(),
+		at: new Date().toISOString(),
+		seed: await stamps.seed(),
+	});
+	return [preview, write].map((o) => (o.ok ? "ok" : o.error.code));
+}
+
 it("one phone leaves November open until the record is given up", async () => {
 	const w = await protectedPerson();
 	const left = closedAt(w.dining);
@@ -127,11 +156,21 @@ it("one phone leaves November open until the record is given up", async () => {
 	expect(added).toMatchObject({ ok: true });
 	await hurt.drive.kick();
 	expect(await left(hurt.cache)).toBeNull();
+	// A change of the budget closes what is over before it begins: it is refused,
+	// and its preview says so before.
+	const target = targetOf(w.dining);
+	expect(await editing(hurt.store, target)).toEqual([UNREAD, UNREAD]);
+	const style: Edit = [
+		"Style",
+		{ id: randomUUID(), style: "FLEX", haveNow: "1000" },
+	];
+	expect(await editing(hurt.store, style)).toEqual([UNREAD, UNREAD]);
 	const [issue] = await hurt.store.issues();
 	expect(await hurt.store.discard(String(issue?.id), "altered")).toBe("done");
 	await hurt.drive.recount();
 	await hurt.drive.kick();
 	expect(await left(hurt.cache)).toBe(WITHOUT_LUNCH);
+	expect(await editing(hurt.store, target)).toEqual(["ok", "ok"]);
 	await hurt.drive.close();
 });
 
@@ -150,6 +189,11 @@ it("of two phones, the one that can read it closes November, and the other leave
 	for (const day of ["2026-12-20", "2026-12-21"]) {
 		vi.setSystemTime(Date.parse(`${day}T15:00:00Z`));
 		await hurt.drive.kick();
+		// Every edit makes the figures of closed months again.
+		expect(await editing(hurt.store, targetOf(w.dining))).toEqual([
+			UNREAD,
+			UNREAD,
+		]);
 		await hurt.drive.kick();
 		await two.drive.kick();
 		expect([await left(hurt.cache), await left(two.cache)]).toEqual([
