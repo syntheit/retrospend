@@ -123,6 +123,33 @@ describe("pushed screens have the back button", () => {
 		);
 	});
 
+	/** The object literal around a place in the source, without what is nested in it. */
+	function objectAround(source: string, at: number): string {
+		let depth = 0;
+		let from = at;
+		while (from > 0 && !(source[from] === "{" && depth === 0)) {
+			if (source[from] === "}") depth++;
+			else if (source[from] === "{") depth--;
+			from--;
+		}
+		let own = "";
+		for (let i = from + 1; i < source.length; i++) {
+			if (source[i] === "}" && depth === 0) break;
+			if (source[i] === "{") depth++;
+			if (depth === 0) own += source[i];
+			if (source[i] === "}") depth--;
+		}
+		return own;
+	}
+
+	it("reads the options a button on the left stands in", () => {
+		const source =
+			"a = { headerBackVisible: true }; b = { x: { y: 1 }, headerLeft: f, z: { headerBackVisible: true } }";
+		expect(objectAround(source, source.indexOf("headerLeft"))).toBe(
+			" x: , headerLeft: f, z:  ",
+		);
+	});
+
 	it("never hides the back button or swaps it for a drawn one", () => {
 		const offenders: string[] = [];
 		for (const path of [...files(APP), ...files(SRC)]) {
@@ -131,12 +158,11 @@ describe("pushed screens have the back button", () => {
 			if (/headerBackVisible:\s*false|headerBackButtonMenuEnabled/.test(source))
 				offenders.push(`${relative(SRC, path)}: headerBackVisible`);
 			// Buttons on the left (a portrait iPad's top bar) keep the back button
-			// only where the screen says so.
-			if (
-				/headerLeft\b/.test(source) &&
-				!/headerBackVisible:\s*true/.test(source)
-			)
-				offenders.push(`${relative(SRC, path)}: headerLeft`);
+			// only where the same options say so.
+			for (const { index } of source.matchAll(/\bheaderLeft\b/g)) {
+				if (!/headerBackVisible:\s*true/.test(objectAround(source, index)))
+					offenders.push(`${relative(SRC, path)}: headerLeft`);
+			}
 		}
 		expect(offenders).toEqual([]);
 	});
