@@ -417,7 +417,7 @@
     "unsure": "Impossible de savoir si c'est enregistré, vérification en cours.",
     "unsureWaiting": "Impossible de savoir si c'est enregistré, et vérifier demande une connexion.",
     "saved": "Enregistré",
-    "earlier": "{words}. Ce que vous avez changé ensuite n'a pas été enregistré."
+    "earlier": "{words}. Ce que tu as changé ensuite n'a pas été enregistré."
   },
   "errors": {
     "busy": "Le serveur est occupé. Réessaie dans un instant.",
