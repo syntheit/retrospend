@@ -19,7 +19,11 @@ jest.mock("./draft", () => ({
 	splitRows: () => [],
 }));
 
-it("asks the composer's busy dry run again", async () => {
+it.each([
+	["asks the composer's busy dry run again", false, 1],
+	["asks nothing while the composer's dry run is paused", true, 0],
+])("%s", async (_name, paused, asked) => {
+	mockRetry.mockClear();
 	jest.useFakeTimers();
 	const form = {
 		catalog: { people: [], places: [] },
@@ -29,8 +33,8 @@ it("asks the composer's busy dry run again", async () => {
 		transfer: {},
 		mode: "expense",
 	};
-	await renderHook(() => useComposerPreview(form as never));
+	await renderHook(() => useComposerPreview(form as never, undefined, paused));
 	await act(async () => void jest.advanceTimersByTime(ASK_AGAIN_MS));
-	expect(mockRetry).toHaveBeenCalledTimes(1);
+	expect(mockRetry).toHaveBeenCalledTimes(asked);
 	jest.useRealTimers();
 });
