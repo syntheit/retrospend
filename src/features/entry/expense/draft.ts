@@ -20,7 +20,12 @@ export type SplitChoice = "even" | "full" | "custom";
 
 export interface ExpenseDraft {
 	/** Set on edit: the personal expense or the shared one. */
-	readonly editing: { source: "personal" | "shared"; id: string } | null;
+	readonly editing: {
+		source: "personal" | "shared";
+		id: string;
+		/** The `updatedAt` of the row the edit is made on. */
+		updatedAt?: string;
+	} | null;
 	/** The new expense's id, made once per sheet (Add and new makes another). */
 	readonly newId: string;
 	readonly currency: string;

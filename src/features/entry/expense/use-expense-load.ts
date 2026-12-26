@@ -1,6 +1,7 @@
 "use client";
 
 import { toMinorUnits } from "@retrospend/domain/money";
+import { draftFromMinor } from "@retrospend/domain/parse";
 import { dayKey } from "@retrospend/domain/time-zone";
 import { generateId } from "~/lib/id";
 import { buildSharedExpensePrefill } from "~/lib/shared-expense-prefill";
@@ -26,6 +27,9 @@ export interface LoadedDraft {
 const SPREADS: SpreadChoice[] = ["2", "3", "6", "12", "24"];
 const spreadOf = (n: number | undefined): SpreadChoice =>
 	SPREADS.find((s) => Number(s) === n) ?? "one";
+
+const stampOf = (row: { updatedAt: Date | string }) =>
+	new Date(row.updatedAt).toISOString();
 
 export function blankDraft(o: {
 	currency: string;
@@ -76,7 +80,7 @@ export function blankDraft(o: {
 export function useExpenseLoad(
 	request: ExpenseRequest,
 	ctx: { currency: string; you: SplitRef; ready: boolean },
-): { loaded: LoadedDraft | null; failed: boolean } {
+): { loaded: LoadedDraft | null; failed: boolean; reread: () => void } {
 	const personalId = request.mode === "edit" ? request.id : null;
 	const sharedId = request.mode === "editShared" ? request.id : null;
 	const personal = api.entry.expense.get.useQuery(
@@ -87,7 +91,8 @@ export function useExpenseLoad(
 		{ id: sharedId ?? "" },
 		{ enabled: !!sharedId },
 	);
-	if (!ctx.ready) return { loaded: null, failed: false };
+	const reread = () => void (personalId ? personal : shared).refetch();
+	if (!ctx.ready) return { loaded: null, failed: false, reread };
 	const base = blankDraft({
 		currency: ctx.currency,
 		you: ctx.you,
@@ -97,11 +102,12 @@ export function useExpenseLoad(
 		return {
 			loaded: { draft: base, bookedHome: null, verified: false },
 			failed: false,
+			reread,
 		};
 
 	if (personalId) {
 		const e = personal.data;
-		if (!e) return { loaded: null, failed: personal.isError };
+		if (!e) return { loaded: null, failed: personal.isError, reread };
 		const minor = toMinorUnits(e.amount, e.currency);
 		return {
 			loaded: {
@@ -109,7 +115,7 @@ export function useExpenseLoad(
 				verified: false,
 				draft: {
 					...base,
-					editing: { source: "personal", id: e.id },
+					editing: { source: "personal", id: e.id, updatedAt: stampOf(e) },
 					currency: e.currency,
 					minor,
 					title: e.title,
@@ -128,11 +134,12 @@ export function useExpenseLoad(
 				},
 			},
 			failed: false,
+			reread,
 		};
 	}
 
 	const s = shared.data;
-	if (!s) return { loaded: null, failed: shared.isError };
+	if (!s) return { loaded: null, failed: shared.isError, reread };
 	const pre = buildSharedExpensePrefill(s, ctx.you);
 	const toMinor = (n: number) => toMinorUnits(n, s.currency);
 	return {
@@ -141,7 +148,7 @@ export function useExpenseLoad(
 			verified: s.hasVerifiedParticipants,
 			draft: {
 				...base,
-				editing: { source: "shared", id: s.id },
+				editing: { source: "shared", id: s.id, updatedAt: stampOf(s) },
 				currency: s.currency,
 				minor: toMinor(s.amount),
 				title: s.description,
@@ -173,5 +180,19 @@ export function useExpenseLoad(
 			},
 		},
 		failed: false,
+		reread,
+	};
+}
+
+/** A saved or prefilled amount starts formatted in the reader's locale. */
+export function withAmountText(
+	loaded: LoadedDraft,
+	locale: string,
+): LoadedDraft {
+	const d = loaded.draft;
+	if (!d.minor || d.amountText) return loaded;
+	return {
+		...loaded,
+		draft: { ...d, amountText: draftFromMinor(d.minor, locale, d.currency) },
 	};
 }

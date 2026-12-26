@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { useToast } from "~/components/ui/toast";
 import type { SplitRef } from "~/lib/shared-split-input";
+import { isStale, isUnanswered } from "~/lib/stale";
 import { api } from "~/trpc/react";
 import { useSettled } from "../shared-ui";
 import {
@@ -32,24 +33,31 @@ export function useExpenseSave(d: ExpenseDraft, o: Opts) {
 	const shared = isShared(d);
 	const editing = d.editing;
 	const personal = personalInput(d, o);
-	const split = sharedInput(d, o);
-	const sharedFull = split
-		? {
+	const fullOf = (draft: ExpenseDraft) => {
+		const split = sharedInput(draft, o);
+		return (
+			split && {
 				...split,
-				projectId: d.projectId,
+				projectId: draft.projectId,
 				// An edit always sends the note, so emptying it clears it.
 				notes: split.notes ?? null,
 			}
-		: null;
+		);
+	};
+	const sharedFull = fullOf(d);
 
 	// Once a save starts the previews stop: the write's own invalidation
 	// would otherwise rerun a create preview against the row it just made.
 	const [saving, setSaving] = useState(false);
+	// The row a save was made on that nobody answered: until a newer one is
+	// read, a dry run could only be refused because of that very save.
+	const [lostOn, setLostOn] = useState<string | null>(null);
+	const madeOn = editing?.updatedAt;
 	const settled = useSettled(
 		o.valid ? { shared, editing, personal, sharedFull } : null,
 		350,
 	);
-	const key = saving ? null : settled;
+	const key = saving || (lostOn && lostOn === madeOn) ? null : settled;
 	const live = {
 		placeholderData: keepPreviousData,
 		staleTime: 5_000,
@@ -63,7 +71,10 @@ export function useExpenseSave(d: ExpenseDraft, o: Opts) {
 		},
 	);
 	const pu = api.entry.expense.update.preview.useQuery(
-		key?.personal ?? EMPTY_P,
+		{
+			...(key?.personal ?? EMPTY_P),
+			expectedUpdatedAt: key?.editing?.updatedAt,
+		},
 		{
 			...live,
 			enabled:
@@ -82,6 +93,7 @@ export function useExpenseSave(d: ExpenseDraft, o: Opts) {
 		{
 			...(key?.sharedFull ?? EMPTY_S),
 			id: editing?.id ?? "",
+			expectedUpdatedAt: key?.editing?.updatedAt,
 			notes: key?.sharedFull?.notes ?? null,
 			projectId: key?.sharedFull?.projectId ?? null,
 		},
@@ -112,7 +124,7 @@ export function useExpenseSave(d: ExpenseDraft, o: Opts) {
 		sRevert: api.entry.shared.revert.save.useMutation(),
 		sDelete: api.entry.shared.delete.save.useMutation(),
 	};
-	const title = personal?.title ?? split?.description ?? "";
+	const title = personal?.title ?? sharedFull?.description ?? "";
 
 	/** Saves and shows the Undo toast; `quiet` when Add and new says it instead. */
 	async function save(quiet?: boolean) {
@@ -121,6 +133,7 @@ export function useExpenseSave(d: ExpenseDraft, o: Opts) {
 			await write(quiet);
 		} catch (error) {
 			setSaving(false);
+			if (isUnanswered(error)) setLostOn(madeOn ?? null);
 			throw error;
 		}
 	}
@@ -131,6 +144,7 @@ export function useExpenseSave(d: ExpenseDraft, o: Opts) {
 				const r = await m.sUpdate.mutateAsync({
 					...sharedFull,
 					id: editing.id,
+					expectedUpdatedAt: madeOn,
 				});
 				const stamp = r.value.updatedAt;
 				toast.saved(t("saved", { title }), {
@@ -169,7 +183,10 @@ export function useExpenseSave(d: ExpenseDraft, o: Opts) {
 		}
 		if (!personal) throw new Error("Nothing to save");
 		if (editing) {
-			const r = await m.update.mutateAsync(personal);
+			const r = await m.update.mutateAsync({
+				...personal,
+				expectedUpdatedAt: madeOn,
+			});
 			const stamp = r.value.updatedAt;
 			toast.saved(t("saved", { title }), {
 				// Refused once a newer edit changed the row since this one.
@@ -189,6 +206,22 @@ export function useExpenseSave(d: ExpenseDraft, o: Opts) {
 		});
 	}
 
+	/** A save nobody answered went through: the toast it would have ended in, whose Undo saves the edit's old values. */
+	function savedUnheard(now: ExpenseDraft, before: ExpenseDraft) {
+		const old = { personal: personalInput(before, o), shared: fullOf(before) };
+		const { id = "", updatedAt } = now.editing ?? {};
+		toast.saved(t("saved", { title: now.title }), {
+			undo: async () => {
+				const row = { id, expectedUpdatedAt: updatedAt };
+				if (now.editing?.source === "shared")
+					return old.shared && m.sUpdate.mutateAsync({ ...old.shared, ...row });
+				return (
+					old.personal && m.update.mutateAsync({ ...old.personal, ...row })
+				);
+			},
+		});
+	}
+
 	/** Personal: deleted with an Undo. Shared: the caller confirms first; no undo. */
 	async function remove() {
 		if (!editing) return;
@@ -203,11 +236,22 @@ export function useExpenseSave(d: ExpenseDraft, o: Opts) {
 		});
 	}
 
+	const isOld = isStale(active?.error);
 	return {
 		preview: active?.data ?? null,
 		previewLoading: !!active?.isFetching,
-		previewError: active?.error?.message ?? null,
+		previewError: isOld ? null : (active?.error?.message ?? null),
+		/** The dry run on the screen is of an edit of this row (its `updatedAt`), or there is none to wait for. */
+		previewOf:
+			settled?.editing?.updatedAt === madeOn &&
+			!active?.isFetching &&
+			!active?.isPlaceholderData
+				? madeOn
+				: undefined,
+		/** The dry run was refused: the expense changed since it was read. */
+		isOld,
 		save,
+		savedUnheard,
 		remove,
 		busy: Object.values(m).some((x) => x.isPending),
 	};

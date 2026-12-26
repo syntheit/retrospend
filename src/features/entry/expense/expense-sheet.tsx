@@ -46,7 +46,7 @@ export function ExpenseSheet({
 		avatarUrl: avatar?.avatarUrl ?? session?.user?.image ?? null,
 	};
 	const home = catalog.data?.homeCurrency ?? "";
-	const { loaded, failed } = useExpenseLoad(request as ExpenseRequest, {
+	const { loaded, failed, reread } = useExpenseLoad(request as ExpenseRequest, {
 		currency: settings?.defaultCurrency ?? home,
 		you: { participantType: "user", participantId: userId },
 		ready: !!catalog.data && !!userId && !!settings,
@@ -88,6 +88,7 @@ export function ExpenseSheet({
 			onClose={onClose}
 			onMode={onMode}
 			onOpen={onOpen}
+			onReread={reread}
 			request={request as ExpenseRequest}
 			you={you}
 		/>
