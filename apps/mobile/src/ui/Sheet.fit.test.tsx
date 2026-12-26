@@ -4,12 +4,10 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AffordSheet } from "@/features/budget/AffordSheet";
 import { EnvelopeSheet } from "@/features/budget/EnvelopeSheet";
 import type { BudgetEnvelope, BudgetMonth } from "@/features/budget/source";
-import type { PersonIdentity } from "@/features/people/source";
 import type { Account, CurrencyInfo } from "@/features/wealth/source";
 import { UpdateBalanceSheet } from "@/features/wealth/UpdateBalanceSheet";
 import { PickerSheet } from "./PickerSheet";
 import { Sheet, type SheetDetent } from "./Sheet";
-import { SHEET_PAD_TOP, sheetContentHeight } from "./sheetContext";
 
 // Build 15 clipped every sheet whose content was sized from a guess at its
 // detent: a medium sheet was given a large body, and a long list grew past
@@ -381,58 +379,23 @@ describe.each(CASES)("$name", (c) => {
 			Platform.OS = "ios";
 			const tree = mount(c, detents);
 			checkContent(tree, c);
-			// The content is a column the height of the detent the sheet rests
-			// at, pinned to the top of the sheet. Nothing between it and the
-			// body claims a height of its own, so the body flexes into the room
-			// between the header and the footer and scrolls the rest.
+			// The content takes whatever room the sheet gives it: the host fills
+			// the sheet and nothing down to the body claims a height worked out
+			// from the window, which is not the room a sheet inside the Settings
+			// card has.
 			const host = tree.root.findAll((n) => n.type === "RNHost")[0] as Node;
-			const rest = detents.includes("medium") ? "medium" : "large";
-			const expected =
-				sheetContentHeight(rest, {
-					window: window(),
-					top: METRICS.insets.top,
-					bottom: METRICS.insets.bottom,
-				}) - SHEET_PAD_TOP;
-			expect(expected).toBeLessThan(
-				rest === "medium" ? window() / 2 : window() - METRICS.insets.top,
-			);
+			expect(host.props.matchContents).toBe(false);
 			const group = tree.root.findAll((n) => n.type === "SwiftGroup")[0];
 			expect(JSON.stringify(group?.props.modifiers)).toContain("topLeading");
 			const body = bodyOf(tree);
-			let column: Node | null = body;
-			while (
-				column &&
-				column !== host &&
-				styleOf(column).height === undefined
-			) {
-				const style = styleOf(column);
+			for (let n = body.parent; n && n !== host; n = n.parent) {
+				const style = styleOf(n);
+				expect(style.height).toBeUndefined();
 				expect(style.maxHeight).toBeUndefined();
-				expect(style.minHeight ?? 0).toBe(0);
-				column = column.parent;
+				if (n.type === "View" && style.position !== "absolute")
+					expect(style.flex).toBe(1);
 			}
-			expect(column && column !== host).toBe(true);
-			expect(styleOf(column as Node).height).toBe(expected);
 			expect(styleOf(body.parent as Node).flex ?? 1).toBe(1);
-			if (detents.length > 1) {
-				// Pulled up to large, the content follows the sheet.
-				const modifiers = group?.props.modifiers as {
-					$type: string;
-					eventListener?: (args: { detent: string }) => void;
-				}[];
-				const track = modifiers.find((m) => m.$type === "presentationDetents");
-				act(() => track?.eventListener?.({ detent: "large" }));
-				const large =
-					sheetContentHeight("large", {
-						window: window(),
-						top: METRICS.insets.top,
-						bottom: METRICS.insets.bottom,
-					}) - SHEET_PAD_TOP;
-				const tall = tree.root.findAll(
-					(n) => styleOf(n).height === large && inside(bodyOf(tree), n),
-				);
-				expect(tall.length).toBeGreaterThan(0);
-				checkContent(tree, c);
-			}
 			act(() => tree.unmount());
 		},
 	);
@@ -604,76 +567,42 @@ describe("grouped sheet", () => {
 	});
 });
 
-describe("an iOS sheet under the keyboard", () => {
+// The system sizes the content, keyboard included, only while the content has
+// no height of its own to push back with: a long body in the flow grew the
+// sheet past its edge and lost the footer (Change limit).
+describe("an iOS sheet's content", () => {
 	const os = Platform.OS;
-	const KEYBOARD = 336;
-	const listeners = new Map<string, (event: unknown) => void>();
-	let spy: jest.SpyInstance;
 	beforeEach(() => {
 		setFontScale(1);
 		Platform.OS = "ios";
-		const { Keyboard } = require("react-native");
-		spy = jest
-			.spyOn(Keyboard, "addListener")
-			.mockImplementation((...args: unknown[]) => {
-				const [name, listen] = args as [string, (event: unknown) => void];
-				listeners.set(name, listen);
-				return { remove: () => listeners.delete(name) };
-			});
 	});
 	afterEach(() => {
-		spy.mockRestore();
 		Platform.OS = os;
 	});
 
-	const contentHeight = (tree: Tree) => {
+	it("is out of the flow, and leaves the keyboard to the system", () => {
+		const tree = mount(
+			{
+				render: () => (
+					<Sheet onClose={noop} title="Form" visible>
+						<Text>Field</Text>
+					</Sheet>
+				),
+			} as unknown as Case,
+			["large"],
+		);
 		const host = tree.root.findAll((n) => n.type === "RNHost")[0] as Node;
-		return styleOf(host.findAll((n) => n.props.style !== undefined)[0] as Node)
-			.height as number;
-	};
-	const at = (detent: "medium" | "large") =>
-		sheetContentHeight(detent, {
-			window: window(),
-			top: METRICS.insets.top,
-			bottom: METRICS.insets.bottom,
-		}) - SHEET_PAD_TOP;
-	const up = () =>
-		act(() => {
-			listeners.get("keyboardWillChangeFrame")?.({
-				endCoordinates: { screenY: window() - KEYBOARD },
-			});
+		const views = host.findAll((n) => n.type === "View");
+		expect(styleOf(views[0] as Node)).toEqual({ flex: 1 });
+		expect(styleOf(views[1] as Node)).toMatchObject({
+			position: "absolute",
+			top: 0,
+			bottom: 0,
 		});
-
-	it.each([
-		["large", at("large") - (KEYBOARD - METRICS.insets.bottom)],
-		["medium", at("medium") + METRICS.insets.bottom],
-	] as const)(
-		"gives a %s sheet a height that stays above it",
-		(detent, height) => {
-			const tree = mount(
-				{
-					render: () => (
-						<Sheet onClose={noop} title="Form" visible>
-							<Text>Field</Text>
-						</Sheet>
-					),
-				} as unknown as Case,
-				[detent],
-			);
-			up();
-			// A medium sheet is moved up whole, never past what a large one has.
-			expect(contentHeight(tree)).toBe(
-				Math.min(height, at("large") - (KEYBOARD - METRICS.insets.bottom)),
-			);
-			const group = tree.root.findAll((n) => n.type === "SwiftGroup")[0];
-			expect(JSON.stringify(group?.props.modifiers)).toContain("keyboard");
-			act(() => {
-				listeners.get("keyboardWillHide")?.({});
-			});
-			expect(contentHeight(tree)).toBe(at(detent));
-			act(() => tree.unmount());
-		},
-	);
+		const group = tree.root.findAll((n) => n.type === "SwiftGroup")[0];
+		expect(JSON.stringify(group?.props.modifiers)).not.toContain("keyboard");
+		act(() => tree.unmount());
+	});
 });
 
 describe("a sheet's footer", () => {

@@ -62,7 +62,7 @@ export function SheetFrame({
 							backgroundColor: background,
 						}}
 					>
-						{children(null)}
+						{children(false)}
 					</View>
 				</Pressable>
 			</Modal>
@@ -77,13 +77,13 @@ export function SheetFrame({
 			// and if a swipe took it down anyway it is mounted again, so the sheet
 			// never stays "visible" with nothing on screen.
 			onDismiss={locked ? () => setEpoch((n) => n + 1) : onClose}
+			scrimColor={color.scrim}
 			shouldDismissOnBackPress={!locked}
 			shouldDismissOnClickOutside={!locked}
-			scrimColor={color.scrim}
 			snapPoints={detents?.map((d) => (d === "medium" ? "half" : "full"))}
 		>
 			<RNHostView matchContents={{ vertical: true }}>
-				{children(null)}
+				{children(false)}
 			</RNHostView>
 		</BottomSheet>
 	);

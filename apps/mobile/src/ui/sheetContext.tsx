@@ -1,4 +1,3 @@
-import { light } from "@retrospend/tokens/theme";
 import { createContext, useContext, useEffect, useRef } from "react";
 import { Platform, useWindowDimensions } from "react-native";
 import { type Theme, useTheme } from "@/theme";
@@ -25,20 +24,6 @@ const LARGE_FILL = 0.8;
 /** A medium detent rests at half the window. */
 const MEDIUM_SHARE = 0.5;
 
-/** The space above the content inside an iOS sheet, under the grabber. */
-export const SHEET_PAD_TOP = light.space[4];
-/** The share of the window the floating iPad sheet takes (always large there). */
-const IPAD_SHEET_SHARE = 0.88;
-/**
- * What the content leaves free under its iOS detent, so it never runs past
- * the sheet. The content sits at the top of the sheet, so room to spare
- * shows as a little space under the footer, and the footer ends just above
- * the home indicator; content taller than the sheet by more than the top
- * padding would lose its header, so the spare stays small but not zero.
- */
-const LARGE_SPARE = 6;
-const MEDIUM_SPARE = 4;
-
 /**
  * The text scale above which a sheet always rests at its large detent: the
  * body is taller than a medium sheet has room for, so the person would scroll
@@ -63,38 +48,13 @@ export function detentsForScale<T extends "medium" | "large">(
 }
 
 /**
- * Whether the sheet sets its content's height: on iOS, a sheet with detents.
- * The content is a column that height, the header on top, the body flexing in
+ * Whether the content takes the room the sheet gives it: on iOS, a sheet with
+ * detents. It is a column that tall, the header on top, the body flexing in
  * the middle and the footer pinned at the bottom. A sheet that fits its
  * content (no detents) and the Android sheet let the content size itself.
  */
 export function fillsSheet(detents: readonly unknown[] | undefined): boolean {
 	return Platform.OS === "ios" && detents !== undefined && detents.length > 0;
-}
-
-/**
- * The height of an iOS sheet's content at a detent, its top padding
- * included. The system lays the content out pinned to the top of the sheet
- * and centers content taller than the detent the sheet is at, which cuts off
- * the header and the footer; so the content takes the height of the detent
- * the sheet is at now. On a phone large is the window under the status bar
- * and above the home indicator, and medium half the window above the home
- * indicator. The iPad sheet floats at most of the window, whatever the detent.
- */
-export function sheetContentHeight(
-	detent: "medium" | "large",
-	{
-		window,
-		top,
-		bottom,
-		pad = false,
-	}: { window: number; top: number; bottom: number; pad?: boolean },
-): number {
-	if (pad) return Math.round(window * IPAD_SHEET_SHARE) - LARGE_SPARE;
-	if (detent === "medium") {
-		return Math.round(window / 2) - bottom - MEDIUM_SPARE;
-	}
-	return Math.round(window - top - bottom - LARGE_SPARE);
 }
 
 /** The one primary action a form hands to the sheet's pinned footer. */
@@ -109,7 +69,7 @@ export interface PinnedAction {
 export interface SheetContextValue {
 	/** The tallest height the sheet rests at; null when it fits its content. */
 	detent: "medium" | "large" | null;
-	/** The content takes the sheet's own height (see fillsSheet). */
+	/** The content takes the sheet's own room (see fillsSheet). */
 	fills?: boolean;
 	pin: (action: PinnedAction | null) => void;
 }
@@ -147,7 +107,7 @@ export interface SheetFill {
  * How a scrolling sheet body sizes itself so the header, the whole body and
  * the pinned footer all show at the height the sheet rests at.
  *
- * Where the sheet hands its content its own height (iOS with detents), the
+ * Where the content takes the sheet's room (iOS with detents), the
  * body flexes into the room between the header and the footer and scrolls
  * what does not fit. A fixed height there is a guess at the detent; when the
  * guess is taller than the sheet, the system centers the content and cuts

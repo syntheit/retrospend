@@ -20,10 +20,10 @@ export interface SheetFrameProps {
 	/** The sheet's own color. */
 	background: string;
 	/**
-	 * Draws the content. `height` is the height the content takes when the
-	 * sheet sets it (iOS with detents), or null when the content sizes itself.
+	 * Draws the content. `fills` is true where the content takes the room the
+	 * sheet gives it (iOS with detents) and false where it sizes itself.
 	 */
-	children: (height: number | null) => ReactElement;
+	children: (fills: boolean) => ReactElement;
 }
 
 export interface MenuItem {

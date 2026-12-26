@@ -15,8 +15,8 @@ import { useTheme } from "@/theme";
 import { Button } from "./Button";
 import { Glyph } from "./Glyph";
 import { Menu } from "./Menu";
-import { holdSheet } from "./openSheets";
 import { HAIRLINE } from "./metrics";
+import { holdSheet } from "./openSheets";
 import { SheetFrame } from "./SheetFrame";
 import {
 	BIG_TEXT_SCALE,
@@ -34,9 +34,8 @@ import type { MenuItem } from "./types";
 
 /**
  * The size of a full-height body (a scrolling list, the composer) in a sheet
- * with detents. On iOS the sheet gives its content the height of the detent
- * it is at, so the body flexes into the room between the header and the
- * pinned footer. On Android the body takes most of the
+ * with detents. On iOS the content takes the room the sheet gives it, so the
+ * body flexes into what the header and the pinned footer leave. On Android the body takes most of the
  * window (the M3 sheet shows its top at half and the rest when pulled up),
  * leaving room for a pinned footer when the sheet has one (`footer`). On
  * phones the width is the window's less the sheet's side padding.
@@ -51,11 +50,7 @@ export function useSheetBodySize(options?: { footer?: boolean }): {
 	const { height, width } = useWindowDimensions();
 	const { tablet } = useLayoutClass();
 	const theme = useTheme();
-	if (Platform.OS === "ios") {
-		return Platform.isPad
-			? { flex: 1, minHeight: 0 }
-			: { width: width - 2 * theme.space[4], flex: 1, minHeight: 0 };
-	}
+	if (Platform.OS === "ios") return { flex: 1, minHeight: 0 };
 	const footer = options?.footer ? footerHeight(theme) + theme.space[3] : 0;
 	if (tablet) {
 		// The centered dialog (SheetFrame.android): a form sheet's width and
@@ -157,7 +152,6 @@ function DismissItem({
 			accessibilityRole="button"
 			hitSlop={space[2]}
 			onPress={onPress}
-			testID={kind === "done" ? TEST_IDS.sheet.done : TEST_IDS.sheet.close}
 			style={({ pressed }) => ({
 				minWidth: size.ctlSm.phone,
 				height: size.ctlSm.phone,
@@ -168,6 +162,7 @@ function DismissItem({
 				backgroundColor:
 					kind === "close" || pressed ? color.raised : "transparent",
 			})}
+			testID={kind === "done" ? TEST_IDS.sheet.done : TEST_IDS.sheet.close}
 		>
 			{kind === "done" ? (
 				<Text style={{ color: color.brand }} weight="semibold">
@@ -189,7 +184,6 @@ function EditItem({ label, onPress }: { label: string; onPress: () => void }) {
 			accessibilityRole="button"
 			hitSlop={space[2]}
 			onPress={onPress}
-			testID={TEST_IDS.sheet.edit}
 			style={{
 				width: size.ctlSm.phone,
 				height: size.ctlSm.phone,
@@ -198,6 +192,7 @@ function EditItem({ label, onPress }: { label: string; onPress: () => void }) {
 				borderRadius: size.ctlSm.phone / 2,
 				backgroundColor: color.raised,
 			}}
+			testID={TEST_IDS.sheet.edit}
 		>
 			<Glyph color={color.fg2} name="Pencil" size={size.icon.phone} />
 		</Pressable>
@@ -213,7 +208,6 @@ function BackItem({ label, onPress }: { label: string; onPress: () => void }) {
 			accessibilityRole="button"
 			hitSlop={space[2]}
 			onPress={onPress}
-			testID={TEST_IDS.sheet.back}
 			style={({ pressed }) => ({
 				width: size.ctlSm.phone,
 				height: size.ctlSm.phone,
@@ -222,6 +216,7 @@ function BackItem({ label, onPress }: { label: string; onPress: () => void }) {
 				borderRadius: size.ctlSm.phone / 2,
 				backgroundColor: pressed ? color.raised : "transparent",
 			})}
+			testID={TEST_IDS.sheet.back}
 		>
 			<View style={{ transform: [{ rotate: "180deg" }] }}>
 				<Glyph color={color.brand} name="ChevronRight" size={size.icon.phone} />
@@ -309,25 +304,19 @@ export function Sheet({
 				testID={TEST_IDS.sheet.primary}
 			/>
 		) : null);
-	// Where the sheet sets the content's height (fills), the content is a
-	// column that height: the header on top, the body flexing in the middle (a
-	// scrolling body scrolls what does not fit), the footer pinned at the
-	// bottom. Content that sized itself past its detent would be centered by
-	// the system and lose its header and footer.
-	const content = (height: number | null) => (
+	// Where the content takes the sheet's room (filled), it is a column that
+	// tall: the header on top, the body flexing in the middle (a scrolling body
+	// scrolls what does not fit), the footer pinned at the bottom.
+	const content = (filled: boolean) => (
 		<View
 			style={{
-				height: height ?? undefined,
+				flex: filled ? 1 : undefined,
+				minHeight: filled ? 0 : undefined,
 				alignSelf: "stretch",
 				gap: space[3],
-				// A sheet with a set height ends its footer just above the safe
-				// area; the content is already pinned inside the detent.
+				// A filled sheet ends its footer just above the safe area.
 				paddingBottom:
-					Platform.OS === "android"
-						? space[6]
-						: height === null
-							? space[4]
-							: space[2],
+					Platform.OS === "android" ? space[6] : filled ? space[2] : space[4],
 			}}
 		>
 			{title || way !== "none" ? (
@@ -366,14 +355,14 @@ export function Sheet({
 					contentContainerStyle={{ gap: space[3] }}
 					keyboardShouldPersistTaps="handled"
 					style={
-						height !== null
+						filled
 							? { flex: 1, minHeight: 0 }
 							: { maxHeight: room, flexGrow: 0 }
 					}
 				>
 					{children}
 				</ScrollView>
-			) : height !== null ? (
+			) : filled ? (
 				<View
 					style={{ flex: 1, minHeight: 0, gap: space[3], overflow: "hidden" }}
 				>
@@ -410,9 +399,9 @@ export function Sheet({
 			onDismissed={onDismissed}
 			visible={visible}
 		>
-			{(height) => (
+			{(filled) => (
 				<SheetContext.Provider value={context}>
-					{content(height)}
+					{content(filled)}
 				</SheetContext.Provider>
 			)}
 		</SheetFrame>
