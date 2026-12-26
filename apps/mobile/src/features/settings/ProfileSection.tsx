@@ -8,8 +8,9 @@ import { newClientId } from "@/data/ids";
 import { absoluteImage } from "@/features/read/faces";
 import { useTheme } from "@/theme";
 import { Avatar } from "@/ui/Avatar";
+import { showAlert } from "@/ui/alert";
 import { Button } from "@/ui/Button";
-import { ListGroup, ListRow } from "@/ui/List";
+import { ListGroup, ListRow, StaleNote } from "@/ui/List";
 import { StatusText } from "@/ui/StatusText";
 import { Text } from "@/ui/Text";
 import { FieldError, TextField } from "@/ui/TextField";
@@ -20,7 +21,6 @@ import { hostOf, type Profile } from "./source";
 import { useAvatar } from "./useAvatar";
 import { useProfile } from "./useSettings";
 import { openWebPage } from "./webPages";
-import { showAlert } from "@/ui/alert";
 
 const USERNAME = /^[a-zA-Z0-9]{1,50}$/;
 
@@ -40,10 +40,24 @@ export function ProfileSection() {
 				onRetry={() => void profile.reload()}
 			/>
 		);
-	return <ProfileBody me={me} reload={profile.reload} />;
+	return (
+		<ProfileBody
+			me={me}
+			reload={profile.reload}
+			since={profile.state.status === "ready" ? profile.state.staleSince : null}
+		/>
+	);
 }
 
-function ProfileBody({ me, reload }: { me: Profile; reload: () => void }) {
+function ProfileBody({
+	me,
+	reload,
+	since,
+}: {
+	me: Profile;
+	reload: () => void;
+	since: string | null;
+}) {
 	const t = useTranslations("mobile.settings.profile");
 	const ts = useTranslations("mobile.settings");
 	const tc = useTranslations("mobile.common");
@@ -155,6 +169,7 @@ function ProfileBody({ me, reload }: { me: Profile; reload: () => void }) {
 
 	return (
 		<SettingsPage>
+			<StaleNote since={since} />
 			<View
 				style={{
 					flexDirection: "row",

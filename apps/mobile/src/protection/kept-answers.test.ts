@@ -1,6 +1,7 @@
 import { contract } from "@retrospend/api-contract";
 import { listContractRoutes } from "@retrospend/api-contract/common";
 import { placeOf } from "@retrospend/api-contract/protection-places";
+import { createReadCache } from "@/data/cache";
 import { createMemoryStore } from "@/data/store";
 import { currentReader, type Reader, readWith } from "@/features/read/reader";
 import {
@@ -247,4 +248,13 @@ it("goes with protection", async () => {
 	await store.set(`cache:${SCOPE}:home`, "{}");
 	await dropKept(keptIn(store, SCOPE));
 	expect(await store.keys("")).toEqual([`cache:${SCOPE}:home`]);
+});
+
+it("a session the server ended leaves none of them", async () => {
+	const { store, ask } = setup();
+	await ask("people.list");
+	expect(await store.keys("")).toHaveLength(1);
+	// As auth/session.tsx does then, over the same store.
+	await createReadCache(store, SCOPE).clear();
+	expect(await store.keys("")).toEqual([]);
 });
