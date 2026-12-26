@@ -1,10 +1,23 @@
 import { AVATAR_MAX_BYTES } from "@retrospend/api-contract";
 import * as ImagePicker from "expo-image-picker";
-import { pickAvatar, readAvatar } from "./avatar";
+import { pickAvatar, readAvatar, sendAvatar } from "./avatar";
 
 // The contract's runtime is ESM; only the limit is needed here.
 jest.mock("@retrospend/api-contract", () => ({
 	AVATAR_MAX_BYTES: 5 * 1024 * 1024,
+}));
+/** What the picker's folder holds. */
+const mockFiles = new Set<string>();
+jest.mock("expo-file-system", () => ({
+	Directory: class {
+		exists = true;
+		list = () =>
+			[...mockFiles].map((path) => ({
+				exists: true,
+				delete: () => mockFiles.delete(path),
+			}));
+	},
+	Paths: { cache: "cache" },
 }));
 let mockGranted = false;
 jest.mock("expo-image-picker", () => ({
@@ -92,5 +105,65 @@ describe("readAvatar", () => {
 		expect(await readAvatar("file:///cache/crop.jpg")).toBe(blob);
 		expect(fetchMock).toHaveBeenCalledWith("file:///cache/crop.jpg");
 		fetchMock.mockRestore();
+	});
+});
+
+describe("sendAvatar", () => {
+	const PICTURE = "file:///cache/crop.jpg";
+	const FILES = ["file:///cache/original.jpg", PICTURE];
+	let size = 1;
+
+	beforeEach(() => {
+		mockFiles.clear();
+		size = 1;
+		picker.launchImageLibraryAsync.mockImplementation(async () => {
+			for (const file of FILES) mockFiles.add(file);
+			return picked();
+		});
+		jest.spyOn(globalThis, "fetch").mockImplementation(async (uri) => {
+			if (!mockFiles.has(String(uri))) throw new Error("no such file");
+			return { blob: async () => ({ size }) } as Response;
+		});
+	});
+	afterEach(() => jest.restoreAllMocks());
+
+	it("keeps the picture until it was sent, and no copy after", async () => {
+		const send = jest.fn(async () => {
+			expect([...mockFiles]).toEqual(FILES);
+		});
+		expect(await sendAvatar("library", send)).toBe("sent");
+		expect(send).toHaveBeenCalledTimes(1);
+		expect(mockFiles.size).toBe(0);
+	});
+
+	it("keeps no copy when the server refuses it", async () => {
+		const send = async () => {
+			throw new Error("refused");
+		};
+		await expect(sendAvatar("library", send)).rejects.toThrow("refused");
+		expect(mockFiles.size).toBe(0);
+	});
+
+	it("sends nothing over the limit, whichever step sees it, and keeps no copy", async () => {
+		const send = jest.fn();
+		size = AVATAR_MAX_BYTES + 1;
+		expect(await sendAvatar("library", send)).toBe("tooLarge");
+		expect(mockFiles.size).toBe(0);
+		picker.launchImageLibraryAsync.mockImplementation(async () => {
+			for (const file of FILES) mockFiles.add(file);
+			return picked(AVATAR_MAX_BYTES + 1);
+		});
+		expect(await sendAvatar("library", send)).toBe("tooLarge");
+		expect(mockFiles.size).toBe(0);
+		expect(send).not.toHaveBeenCalled();
+	});
+
+	it("keeps nothing of a crop that was given up", async () => {
+		picker.launchImageLibraryAsync.mockImplementation(async () => {
+			mockFiles.add("file:///cache/original.jpg");
+			return { canceled: true, assets: null };
+		});
+		expect(await sendAvatar("library", jest.fn())).toBe("canceled");
+		expect(mockFiles.size).toBe(0);
 	});
 });

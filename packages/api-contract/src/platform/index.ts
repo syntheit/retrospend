@@ -41,7 +41,7 @@ export const serverInfoSchema = z
 				}),
 				accountEdits: z.boolean().optional().meta({
 					description:
-						"Whether PUT /accounts/{id} may leave out `name` and `balance`, which then stay as they are (contract 1.24.0). A server before that leaves this out and refuses such a body.",
+						"Whether PUT /accounts/{id} may leave out `name` and `balance`, which then stay as they are (contract 1.25.0). A server before that leaves this out and refuses such a body.",
 				}),
 				categoryWrites: z.boolean().optional().meta({
 					description:

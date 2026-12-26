@@ -1,11 +1,10 @@
-import { AVATAR_MAX_BYTES } from "@retrospend/api-contract";
 import { useState } from "react";
 
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
 import { useToast } from "@/ui/Toast";
-import { type AvatarSource, pickAvatar, readAvatar } from "./avatar";
+import { type AvatarSource, sendAvatar } from "./avatar";
 import { showAlert } from "@/ui/alert";
 
 /**
@@ -33,26 +32,15 @@ export function useAvatar(onChanged: () => void) {
 		if (!api || busy) return;
 		setBusy("upload");
 		try {
-			const picked = await pickAvatar(source);
-			if (picked.status === "canceled") return;
-			if (picked.status === "denied") {
-				toast.show({ message: t("photoDenied") });
-				return;
-			}
-			if (picked.status === "tooLarge") {
-				toast.show({ message: t("photoTooLarge") });
-				return;
-			}
-			const file = await readAvatar(picked.uri);
-			if (file.size > AVATAR_MAX_BYTES) {
-				toast.show({ message: t("photoTooLarge") });
-				return;
-			}
-			await api.profile.setAvatar(
-				{ file },
-				{ context: { idempotencyKey: newClientId() } },
+			const outcome = await sendAvatar(source, (file) =>
+				api.profile.setAvatar(
+					{ file },
+					{ context: { idempotencyKey: newClientId() } },
+				),
 			);
-			await changed(t("photoUpdated"));
+			if (outcome === "sent") await changed(t("photoUpdated"));
+			if (outcome === "denied") toast.show({ message: t("photoDenied") });
+			if (outcome === "tooLarge") toast.show({ message: t("photoTooLarge") });
 		} catch {
 			toast.show({ message: t("photoUploadFailed") });
 		} finally {

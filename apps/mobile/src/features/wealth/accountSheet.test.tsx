@@ -177,7 +177,7 @@ describe("Edit account", () => {
 /**
  * A server that refuses a stale version or balance, as the real one does. Its
  * version moves for a setting, never for a balance or a name. `isOld`: before
- * contract 1.24.0 it wants every field.
+ * contract 1.25.0 it wants every field.
  */
 function guarded(start: Record<string, unknown>, isOld = false) {
 	const state = {

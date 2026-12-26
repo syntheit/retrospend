@@ -1,7 +1,10 @@
 import { FEEDBACK_SCREENSHOT_MAX_BYTES } from "@retrospend/api-contract/feedback-client";
 import { File as FsFile } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
-import { keepInExports } from "@/features/settings/security/exportFiles";
+import {
+	keepInExports,
+	whilePicking,
+} from "@/features/settings/security/exportFiles";
 import { asFile } from "@/lib/asFile";
 import { behindAnother } from "@/protection/app-cover";
 
@@ -43,19 +46,21 @@ export async function captureScreen(): Promise<string | null> {
  * picker, so a HEIC photo still has a type the server accepts. Over the
  * server's limit (5 MB) is refused here, so nothing is sent.
  */
-export async function pickScreenshot(): Promise<ScreenshotPick> {
-	const result = await behindAnother(() =>
-		ImagePicker.launchImageLibraryAsync({
-			mediaTypes: ["images"],
-			allowsEditing: false,
-			quality: 0.8,
-		}),
-	);
-	const asset = result.canceled ? null : result.assets[0];
-	if (!asset) return { status: "canceled" };
-	if ((asset.fileSize ?? 0) > FEEDBACK_SCREENSHOT_MAX_BYTES)
-		return { status: "tooLarge" };
-	return { status: "picked", uri: keepInExports(asset.uri) };
+export function pickScreenshot(): Promise<ScreenshotPick> {
+	return whilePicking(async () => {
+		const result = await behindAnother(() =>
+			ImagePicker.launchImageLibraryAsync({
+				mediaTypes: ["images"],
+				allowsEditing: false,
+				quality: 0.8,
+			}),
+		);
+		const asset = result.canceled ? null : result.assets[0];
+		if (!asset) return { status: "canceled" };
+		if ((asset.fileSize ?? 0) > FEEDBACK_SCREENSHOT_MAX_BYTES)
+			return { status: "tooLarge" };
+		return { status: "picked", uri: keepInExports(asset.uri) };
+	});
 }
 
 /** The picture as a file for the multipart upload; null when it is over the limit. */

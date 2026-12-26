@@ -9,7 +9,10 @@ import { phoneStore, screenChoices } from "@/data/sqlite-store";
 import type { AccountStore } from "@/data/store";
 import { captureScreen } from "@/features/feedback/screenshot";
 import { readRecents, rememberSearch } from "@/features/search/recents";
-import { exportFile } from "@/features/settings/security/exportFiles";
+import {
+	exportFile,
+	whilePicking,
+} from "@/features/settings/security/exportFiles";
 import { cipherFake } from "../../test/cipherFake";
 import { removeDir, tempDir } from "../../test/nodeSqlite";
 import { clearPlainCopies, copiesAreIn, forgetCleared } from "./plain-copies";
@@ -86,6 +89,11 @@ jest.mock("expo-file-system", () => {
 		create() {
 			mockDisk.add(this.uri);
 		}
+		list() {
+			return [...mockDisk]
+				.filter((path) => path.startsWith(`${this.uri}/`))
+				.map((path) => new Directory(path));
+		}
 		move(to: { uri: string }) {
 			mockDisk.delete(this.uri);
 			this.uri = to.uri;
@@ -107,6 +115,18 @@ jest.mock("react-native-view-shot", () => ({
 	captureScreen: async () => {
 		mockDisk.add("tmp/shot.jpg");
 		return "tmp/shot.jpg";
+	},
+}));
+
+/** The pictures the app showed, which the system keeps. */
+let mockShown: string[] = [];
+let mockIsStuck = false;
+jest.mock("../../modules/app-cover/urlCache", () => ({
+	UrlCache: {
+		empty: async () => {
+			if (mockIsStuck) throw new Error("not yet");
+			mockShown = [];
+		},
 	},
 }));
 
@@ -139,6 +159,8 @@ async function seed() {
 	(await openEncrypted(mockPhone.deps, ENGINE))?.close();
 	exportFile("wealth.csv").create();
 	expect(await captureScreen()).toBe("cache/exports/shot.jpg");
+	mockDisk.add("cache/ImagePicker").add("cache/ImagePicker/me.jpg");
+	mockShown = ["bank.webp"];
 	mockShared.note = '{"text":"Secret lunch"}';
 	mockShared.files = ["receipt.jpg"];
 	expect(engineFile()).toBe(true);
@@ -150,6 +172,7 @@ const left = async () => ({
 	recents: readRecents(),
 	engine: engineFile(),
 	files: [...mockDisk],
+	shown: mockShown,
 	shared: { ...mockShared },
 });
 const NOTHING = {
@@ -157,7 +180,9 @@ const NOTHING = {
 	cached: [`cache:${SCOPE}:home.later`, `cache:${SCOPE}:${ME_CACHE.name}`],
 	recents: [],
 	engine: false,
-	files: [],
+	// The picker's own folder, empty.
+	files: ["cache/ImagePicker"],
+	shown: [],
 	shared: { note: "", files: [] },
 };
 
@@ -178,7 +203,7 @@ it("removes every plain copy the moment the account is known to be protected, an
 
 	await protectionState.learn(SCOPE, { protection: "ON" });
 	// Nobody else asks for it: the state's owner does.
-	for (let i = 0; i < 50 && mockShared.note !== ""; i++)
+	for (let i = 0; i < 50 && mockShown.length > 0; i++)
 		await new Promise((done) => setTimeout(done, 10));
 	expect(await left()).toEqual(NOTHING);
 	expect(await outbox.pending()).toHaveLength(1);
@@ -199,7 +224,19 @@ it("runs once, goes on at the next start when it was cut short, and again after 
 	await clearPlainCopies(SCOPE);
 	expect((await left()).cached).toHaveLength(4);
 	full.mockRestore();
+	mockIsStuck = true;
+	await clearPlainCopies(SCOPE);
+	expect((await left()).shown).toEqual(["bank.webp"]);
+	mockIsStuck = false;
 	warn.mockRestore();
+	await clearPlainCopies(SCOPE);
+	expect(await left()).toEqual(NOTHING);
+});
+
+it("takes a picked picture whose pick never ended, as when Android starts the screen anew under it", async () => {
+	await forgetCleared(SCOPE);
+	void whilePicking(() => new Promise<void>(() => {}));
+	await seed();
 	await clearPlainCopies(SCOPE);
 	expect(await left()).toEqual(NOTHING);
 });

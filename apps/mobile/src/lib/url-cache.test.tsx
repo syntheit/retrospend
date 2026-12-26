@@ -1,5 +1,5 @@
 import { Text } from "react-native";
-import { clearOutside } from "@/auth/outside";
+import { clearOutside, takeOver } from "@/auth/outside";
 import { act, mount, words } from "../../test/harness";
 import {
 	AfterUrlCache,
@@ -14,6 +14,10 @@ jest.mock("../../modules/app-cover/urlCache", () => ({
 const mockSchedule = jest.fn(async () => {});
 jest.mock("@/push/apns", () => ({
 	apns: { schedule: () => mockSchedule() },
+}));
+const mockSweep = jest.fn();
+jest.mock("@/features/settings/security/exportFiles", () => ({
+	sweepExports: (how: unknown) => mockSweep(how),
 }));
 const mockKept = new Map<string, string>();
 jest.mock("@/data/sqlite-store", () => ({
@@ -71,6 +75,17 @@ it("empties when an account leaves the phone, every time", async () => {
 	await clearOutside();
 	await clearOutside();
 	expect(mockEmpty).toHaveBeenCalledTimes(2);
+});
+
+it("takes exported files and picked pictures with an account that leaves or gives way, and never with the same one", async () => {
+	mockSweep.mockClear();
+	await clearOutside();
+	expect(mockSweep.mock.calls).toEqual([[{ evenInUse: true }]]);
+	await takeOver("a", null);
+	await takeOver("a", null);
+	expect(mockSweep).toHaveBeenCalledTimes(1);
+	await takeOver("b", null);
+	expect(mockSweep).toHaveBeenCalledTimes(2);
 });
 
 it("clears reminders without waiting for the cache", async () => {

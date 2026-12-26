@@ -10,9 +10,9 @@ const EMPTIED_FOR = "urlCache.emptiedFor";
 /** How long anything waits for the system to empty it. */
 export const EMPTY_WAIT_MS = 3000;
 
-/** Never fails: a phone that cannot empty it, or does not answer, goes on, and is false. */
+/** Never fails: a phone that cannot empty it, or does not answer, goes on, and is false. Without the module (tests) there is none. */
 export async function emptyUrlCache(): Promise<boolean> {
-	if (!UrlCache) return false;
+	if (!UrlCache) return true;
 	let emptied = false;
 	await atMost(
 		EMPTY_WAIT_MS,
