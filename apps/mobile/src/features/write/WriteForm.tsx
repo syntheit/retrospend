@@ -5,6 +5,7 @@ import { Button } from "@/ui/Button";
 import { Sheet, type SheetDetent } from "@/ui/Sheet";
 import type { FigureDiff } from "./figures";
 import { SaveNote, SheetBody } from "./parts";
+import { UNKEPT } from "./sentWrite";
 import { type PreviewStatus, useMoneyWrite } from "./useMoneyWrite";
 import { type UndoFamily, useUndoToast } from "./useUndoToast";
 import { noSession, useApi, WriteFrame } from "./WriteFrame";
@@ -86,6 +87,7 @@ export function useWriteForm<I, P extends FigureDiff, W extends WriteAnswer>({
 }: WriteSpec<I, P, W>) {
 	const api = useApi();
 	const announce = useUndoToast(family);
+	const tm = useTranslations("moved");
 	const { idFor } = useWriteIds(openingOf(active));
 	const flow = useMoneyWrite({
 		input: active ? input : null,
@@ -106,7 +108,13 @@ export function useWriteForm<I, P extends FigureDiff, W extends WriteAnswer>({
 	async function submit() {
 		const out = await flow.commit();
 		if (!out) return;
-		if (done) done(out);
+		if (out === UNKEPT) {
+			announce({
+				message: flow.wordsOf(tm("saved")),
+				token: null,
+				onChanged: onDone,
+			});
+		} else if (done) done(out);
 		else {
 			announce({
 				message: flow.wordsOf(message?.(out) ?? ""),

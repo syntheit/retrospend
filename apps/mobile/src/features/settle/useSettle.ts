@@ -4,6 +4,7 @@ import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
 import { screenChoices } from "@/data/sqlite-store";
 import type { PersonRef, SettleContext } from "@/features/people/source";
+import { UNKEPT } from "@/features/write/sentWrite";
 import { useSentWrite } from "@/features/write/useSentWrite";
 import { openingOf, useWriteIds } from "@/features/write/writeKeys";
 import { type Failed, type Failure, failureOf, outcomeOf } from "@/lib/failure";
@@ -42,9 +43,10 @@ function writeLastMethod(method: string | null): void {
 }
 
 export interface Recorded {
-	/** PROPOSED waits for the other person to confirm. */
-	status: "PROPOSED" | "FINALIZED";
-	undoToken: string;
+	/** PROPOSED waits for the other person to confirm. Null when the server kept no answer. */
+	status: "PROPOSED" | "FINALIZED" | null;
+	/** Null when it cannot be undone from here. */
+	undoToken: string | null;
 }
 
 export type SettleStatus = "loading" | "ready" | "loadError";
@@ -326,6 +328,7 @@ export function useSettle(person: PersonRef, active: boolean) {
 			return done.then((result) => {
 				if (!result) return null;
 				writeLastMethod(input.paymentMethod ?? null);
+				if (result === UNKEPT) return { status: null, undoToken: null };
 				return { status: result.status, undoToken: result.undo };
 			});
 		} catch (error) {

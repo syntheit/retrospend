@@ -416,6 +416,7 @@
     "split": "Ta répartition ne correspond pas à la dépense enregistrée, elle n'a donc pas été conservée.",
     "unsure": "Impossible de savoir si c'est enregistré, vérification en cours.",
     "unsureWaiting": "Impossible de savoir si c'est enregistré, et vérifier demande une connexion.",
+    "saved": "Enregistré",
     "earlier": "{words}. Ce que vous avez changé ensuite n'a pas été enregistré."
   },
   "errors": {

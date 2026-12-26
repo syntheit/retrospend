@@ -21,6 +21,7 @@ import { useMoneyText } from "@/features/read/useMoneyText";
 import { minorOf, readAmount, wireAmount } from "@/features/write/amount";
 import { type FigureDiff, figureLines } from "@/features/write/figures";
 import { useAmountLocale } from "@/features/write/parts";
+import { UNKEPT } from "@/features/write/sentWrite";
 import { useFigureLabel } from "@/features/write/useFigureLabel";
 import { useFoldingPad } from "@/features/write/useFoldingPad";
 import {
@@ -99,6 +100,7 @@ export function RecurringComposer({
 	const { state } = useSession();
 	const me = state.status === "signedIn" ? state.me : null;
 	const announce = useRecurringToast();
+	const tm = useTranslations("moved");
 	const device = useTemplateDevice();
 	const announceTemplate = useTemplateToast();
 	const { offline, track } = useOfflineDryRun();
@@ -170,6 +172,11 @@ export function RecurringComposer({
 		}
 		const made = await flow.commit();
 		if (!made) return;
+		if (made === UNKEPT) {
+			announce({ message: flow.wordsOf(tm("saved")), onChanged: onDone });
+			onClose();
+			return;
+		}
 		if ("settled" in made) {
 			if (!device) return;
 			announceTemplate(made, {

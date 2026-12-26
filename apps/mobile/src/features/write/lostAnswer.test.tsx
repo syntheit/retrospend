@@ -382,6 +382,36 @@ describe.each(SHEETS)("a save with no answer: $name", (sheet) => {
 		expect(lastToast().message).not.toContain(EARLIER);
 	});
 
+	it.each([
+		{ how: "looked for", next: "lost" as const },
+		{ how: "saved again", next: "late" as const },
+	])(
+		"ends without an Undo on one the server kept no answer of, $how",
+		async ({ next }) => {
+			const { server, tree, onClose } = await open();
+			server.keepsNoAnswer = true;
+			await enter(sheet, tree, "", "500");
+			server.next = next;
+			await pressAsync(tree, sheet.submit);
+			await pass(8_000);
+			if (next === "late") {
+				expect(onClose).not.toHaveBeenCalled();
+				server.arrive();
+				await pressAsync(tree, sheet.submit);
+				await pass(0);
+			}
+			expect(amounts(server)).toEqual([500]);
+			expect(onClose).toHaveBeenCalledTimes(1);
+			expect(world.toast.show).toHaveBeenCalledTimes(1);
+			expect(lastToast().message).not.toContain(EARLIER);
+			// A rule is taken back by its own id, whatever the server answered.
+			if (sheet.name !== "New rule") {
+				expect(lastToast().message).toBe("Saved");
+				expect(lastToast().undo).toBeUndefined();
+			}
+		},
+	);
+
 	it("asks nothing after a save that got its answer", async () => {
 		const { server, tree, onClose } = await open();
 		await enter(sheet, tree, "", "500");
@@ -639,9 +669,9 @@ describe("a payment that got no answer", () => {
 	// Ana owes 1,000. The server holds an amount against that before it looks at
 	// the id, so each of these is refused in words of its own.
 	it.each([
-		{ first: 600, then: 300, why: "its id is taken" },
-		{ first: 600, then: 700, why: "it is more than is left" },
-		{ first: 1_000, then: 500, why: "nothing is left" },
+		{ first: 600, next: 300, why: "its id is taken" },
+		{ first: 600, next: 700, why: "it is more than is left" },
+		{ first: 1_000, next: 500, why: "nothing is left" },
 	])("is found when the next one is refused because $why", async (paid) => {
 		const { server, result, pick } = await openSettle(1_000);
 		await pick(paid.first * 100);
@@ -653,12 +683,24 @@ describe("a payment that got no answer", () => {
 		await pass(8_000);
 		expect(ends).toEqual([]);
 		server.arrive();
-		await pick(paid.then * 100);
+		await pick(paid.next * 100);
 		expect(ends).toEqual([{ status: "CONFIRMED", undoToken: "undo-1" }]);
 		expect(result.current.wordsOf("Payment recorded")).toContain(EARLIER);
 		expect(result.current.overpaid).toBe(false);
 		expect(result.current.previewFailed).toBe(false);
 		expect(server.stored).toHaveLength(1);
+	});
+
+	it("ends without an Undo when the server kept no answer of it", async () => {
+		const { server, result, pick } = await openSettle();
+		server.keepsNoAnswer = true;
+		await pick(50_000);
+		server.next = "lost";
+		let end: unknown;
+		await act(async () => {
+			end = await result.current.record();
+		});
+		expect(end).toEqual({ status: null, undoToken: null });
 	});
 
 	it("says more than is owed when it was never stored", async () => {

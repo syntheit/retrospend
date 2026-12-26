@@ -11,6 +11,7 @@ import {
 	problemError,
 	type RetrospendClient,
 } from "@retrospend/api-client";
+import { askByKey } from "@retrospend/api-client/key-answer";
 import type { PreviewResult } from "@retrospend/api-contract";
 import { contract } from "@retrospend/api-contract";
 import {
@@ -20,7 +21,6 @@ import {
 	type Problem,
 	problemType,
 } from "@retrospend/api-contract/common";
-import type { ProblemCode } from "@retrospend/api-contract/errors";
 import {
 	sealedValuesIn,
 	splitUserFields,
@@ -30,7 +30,6 @@ import {
 	SERVER_PART,
 } from "@retrospend/api-contract/protection-places";
 import { type CatchUp, createCatchUp } from "./catch-up";
-import type { Said } from "./link-notes";
 import {
 	type Fields,
 	JOINED_PREVIEWS,
@@ -202,7 +201,8 @@ function openPhone(
 		);
 	};
 	const catchUp = createCatchUp(store, {
-		replay: (route, sent, key) => storedAnswer(remotely, route, sent, key),
+		replay: (route, input, key) =>
+			askByKey(remotely, { path: route.split("."), input, key }),
 		async act(key, link) {
 			const outcome = await store.write(await actionOf(SET_LINKS, link, key));
 			return outcome.ok ? null : outcome.error;
@@ -227,37 +227,6 @@ function openPhone(
 			return answerOf(outcome);
 		},
 	};
-}
-
-/** Codes of an answer about the key itself; any other says nothing of the write. */
-const ABOUT_THE_KEY: readonly string[] = [
-	"idempotency_key_unknown",
-	"idempotency_in_progress",
-	"idempotency_key_reused",
-] satisfies ProblemCode[];
-
-/**
- * What the server answered to a write, without running it. Every server that
- * has protected accounts knows `replayOnly`; one that did not would run it.
- */
-async function storedAnswer(
-	remotely: Remotely,
-	route: string,
-	sent: Fields,
-	key: string,
-): Promise<Said> {
-	try {
-		const context = { idempotencyKey: key, replayOnly: true as const };
-		const told = await remotely(route.split("."), sent, { context });
-		return { told: (told ?? {}) as Fields };
-	} catch (error) {
-		const { code } = error as { code?: string };
-		// It ran, and its answer was too big to keep.
-		if (code === "idempotency_replay_unavailable") return { told: null };
-		if (code !== undefined && ABOUT_THE_KEY.includes(code))
-			return { code: code as ProblemCode };
-		throw error;
-	}
 }
 
 /**

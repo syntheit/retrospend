@@ -1,28 +1,29 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import type { KeyedWrite } from "@retrospend/api-client/key-answer";
 import { isUnheard, type Unsure } from "@retrospend/domain/save-outcome";
 import { useCallback, useEffect, useRef } from "react";
 import { useTranslations } from "use-intl";
 import { announceEntryChange } from "@/features/entry/events";
 import { isRefusal } from "@/lib/failure";
 import {
-	isKeyReused,
+	isKeyUsed,
 	notingClient,
-	type SentWrite,
 	storedAnswer,
+	type Unkept,
 } from "./sentWrite";
 import { useUnsure } from "./useUnsure";
 import { spendKey } from "./writeKeys";
 
 /** A write that got no answer. */
 interface Lost {
-	sent: SentWrite;
+	sent: KeyedWrite;
 	typed: string | null;
 	/** Ends the press that sent it. */
 	finish: (answer: unknown) => void;
 }
 
 /** How a write ended: its answer, or the one it gets once it is found, which may be never. */
-export type Sent<W> = { answer: W } | { later: Promise<W> };
+export type Sent<W> = { answer: W } | { later: Promise<W | Unkept> };
 
 /**
  * The one way a form sends money that has no row to read again. The key belongs
@@ -126,7 +127,7 @@ export function useSentWrite({
 		): Promise<Sent<W> | null> => {
 			isEarlier.current = false;
 			const { api = null, typed } = latest.current;
-			const noted: { sent: SentWrite | null } = { sent: null };
+			const noted: { sent: KeyedWrite | null } = { sent: null };
 			const client =
 				api &&
 				notingClient(api, (one) => {
@@ -141,14 +142,14 @@ export function useSentWrite({
 			} catch (error) {
 				const { sent } = noted;
 				if (sent && isUnheard(error)) {
-					const later = new Promise<W>((finish) => {
+					const later = new Promise<W | Unkept>((finish) => {
 						const one = { sent, typed, finish: finish as Lost["finish"] };
 						lost.current = [one, ...lost.current];
 					});
 					void look();
 					return { later };
 				}
-				if (!isKeyReused(error) || lost.current.length === 0) throw error;
+				if (!isKeyUsed(error) || lost.current.length === 0) throw error;
 				void look();
 				return null;
 			}

@@ -53,6 +53,8 @@ export function sharedWorld() {
 		answersLeft: Number.POSITIVE_INFINITY,
 		/** How many times a stored answer was asked for. */
 		asked: 0,
+		/** Keeps that a write ran and not what it answered, as for an answer over 64 KB. */
+		keepsNoAnswer: false,
 		reported: [] as { action: Action; error: Refusal }[],
 		fate: "answered" as Fate,
 		offline: false,
@@ -129,10 +131,10 @@ export function sharedWorld() {
 			throw new TypeError("no network");
 		if (!request.headers.has(REPLAY_ONLY_HEADER)) await world.road;
 		if (world.fate === "signed out") return refuse("forbidden");
-		if (stored)
-			return stored.sent === sent
-				? Response.json(stored.answer)
-				: refuse("idempotency_key_reused");
+		if (stored && stored.sent !== sent) return refuse("idempotency_key_reused");
+		if (stored && world.keepsNoAnswer)
+			return refuse("idempotency_replay_unavailable");
+		if (stored) return Response.json(stored.answer);
 		if (world.fate === "refused") return refuse("bad_request");
 		const arrive = () => {
 			const body = JSON.parse(sent) as Row;

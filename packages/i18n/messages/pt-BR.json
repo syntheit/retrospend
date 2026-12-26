@@ -416,6 +416,7 @@
     "split": "Sua divisão não combina com a despesa salva, então não foi mantida.",
     "unsure": "Não deu para saber se foi salvo, verificando agora.",
     "unsureWaiting": "Não deu para saber se foi salvo, e verificar precisa de conexão.",
+    "saved": "Salvo",
     "earlier": "{words}. O que você mudou depois não foi salvo."
   },
   "errors": {

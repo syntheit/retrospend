@@ -3,6 +3,7 @@ import { isUnheard, type Unsure } from "@retrospend/domain/save-outcome";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type Failed, failureOf, isRefusal } from "@/lib/failure";
 import { useAskAgain } from "@/lib/useAskAgain";
+import type { Unkept } from "./sentWrite";
 import { useSentWrite } from "./useSentWrite";
 import { spendKey } from "./writeKeys";
 
@@ -51,9 +52,10 @@ export interface MoneyWrite<P, W> {
 	 * Sends the write; null when it did not go through (the sheet stays open).
 	 * After one that got no answer it says nothing until that write is found,
 	 * which may be never; so a sheet ends on the write it finds with the words
-	 * of that press, whatever was typed since.
+	 * of that press, whatever was typed since. `UNKEPT`: it is stored, and there
+	 * is no answer to show or to undo.
 	 */
-	commit: () => Promise<W | null>;
+	commit: () => Promise<W | Unkept | null>;
 	/** The body on the screen is the one that was sent last, so `commit` replays it. */
 	isSent: boolean;
 	/** Nobody can tell how a write went: it is looked for before anything else is sent. */
@@ -184,7 +186,7 @@ export function useMoneyWrite<I, P, W>(options: {
 		};
 	}, [bodyKey, debounceMs, isPaused, asked, isOwnRefusal]);
 
-	const commit = useCallback(async (): Promise<W | null> => {
+	const commit = useCallback(async (): Promise<W | Unkept | null> => {
 		const { input, idempotencyKey, write, onUnsure, isUnsure } = latest.current;
 		if (busy.current || isAsking()) return null;
 		if (input === null || idempotencyKey === null) return null;

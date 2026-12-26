@@ -416,6 +416,7 @@
     "split": "Deine Aufteilung passt nicht zur gespeicherten Ausgabe, daher wurde sie nicht übernommen.",
     "unsure": "Unklar, ob das gespeichert wurde, es wird gerade geprüft.",
     "unsureWaiting": "Unklar, ob das gespeichert wurde, zum Prüfen ist eine Verbindung nötig.",
+    "saved": "Gespeichert",
     "earlier": "{words}. Was du danach geändert hast, wurde nicht gespeichert."
   },
   "errors": {

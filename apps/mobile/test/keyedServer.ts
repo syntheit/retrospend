@@ -61,6 +61,8 @@ export function keyedServer({
 		goOffline: false,
 		/** It knows no `replayOnly`, as before 1.22 of the contract. */
 		isOld: false,
+		/** It keeps that a write ran and not what it answered, as for an answer over 64 KB. */
+		keepsNoAnswer: false,
 		/** Nothing at all reaches the server. */
 		isOffline: false,
 		/** What every dry run is refused with, for a reason of its own. */
@@ -97,6 +99,8 @@ export function keyedServer({
 			const known = kept.get(key);
 			if (known && known.request !== request)
 				throw problem(422, "idempotency_key_reused");
+			if (known && server.keepsNoAnswer)
+				throw problem(409, "idempotency_replay_unavailable");
 			if (known) return known.answer;
 			if (busy.has(key)) throw problem(409, "idempotency_in_progress");
 			if (replayOnly && !server.isOld)

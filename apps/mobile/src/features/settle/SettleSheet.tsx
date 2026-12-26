@@ -170,25 +170,28 @@ function SettleComposer({
 	async function record() {
 		const result = await flow.record();
 		if (!result) return;
+		const { status, undoToken } = result;
 		onClose();
 		onDone();
 		toast.show({
 			message: flow.wordsOf(
-				result.status === "PROPOSED"
+				status === "PROPOSED"
 					? t("recordedWaiting", { name: first })
 					: t("recorded"),
 			),
-			undo: {
-				label: tc("undo"),
-				onUndo: async () => {
-					const failed = await flow.undo(result.undoToken);
-					toast.show({
-						message: failed ? say(failed, t("undoError")) : t("undone"),
-					});
-					if (!failed) onDone();
-					return failed;
-				},
-			},
+			undo: undoToken
+				? {
+						label: tc("undo"),
+						onUndo: async () => {
+							const failed = await flow.undo(undoToken);
+							toast.show({
+								message: failed ? say(failed, t("undoError")) : t("undone"),
+							});
+							if (!failed) onDone();
+							return failed;
+						},
+					}
+				: undefined,
 		});
 	}
 

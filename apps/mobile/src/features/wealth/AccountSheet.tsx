@@ -12,6 +12,7 @@ import { useMoneyText } from "@/features/read/useMoneyText";
 import { useOfflineDryRun } from "@/features/recurring/useSettle";
 import { minorOf, readAmount } from "@/features/write/amount";
 import { Note, SheetBody, useAmountLocale } from "@/features/write/parts";
+import { UNKEPT } from "@/features/write/sentWrite";
 import { useMoneyWrite } from "@/features/write/useMoneyWrite";
 import { useUnsure, useUnsureText } from "@/features/write/useUnsure";
 import { noSession, useApi, WriteFrame } from "@/features/write/WriteFrame";
@@ -312,7 +313,8 @@ export function AccountSheet({
 		// Refused: nothing of that press was stored.
 		if (!out && !isLost.current)
 			setMade((m) => (m && m.base === made?.base ? made : m));
-		if (!out) return;
+		// It reads its row instead, so it is never told of one without an answer.
+		if (!out || out === UNKEPT) return;
 		saved(out);
 		onClose();
 	}

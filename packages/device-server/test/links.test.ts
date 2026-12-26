@@ -90,6 +90,15 @@ describe("a category on a shared expense", () => {
 		expect(world.bodies).toHaveLength(1);
 	});
 
+	it("is finished also when the server kept no answer of the write", async () => {
+		world.keepsNoAnswer = true;
+		world.fate = "answer lost";
+		await failing(create(world.start()));
+		await use(world.start());
+		expect(category()).toBe("food");
+		expect(world.reported).toEqual([]);
+	});
+
 	it("is still finished when the first look after a start found no network", async () => {
 		world.fate = "answer lost";
 		await failing(create(world.start()));

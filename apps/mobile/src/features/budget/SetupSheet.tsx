@@ -9,6 +9,7 @@ import {
 	SheetBody,
 	useAmountLocale,
 } from "@/features/write/parts";
+import { UNKEPT } from "@/features/write/sentWrite";
 import { useMoneyWrite } from "@/features/write/useMoneyWrite";
 import { useUndoToast } from "@/features/write/useUndoToast";
 import { noSession, useApi } from "@/features/write/WriteFrame";
@@ -169,7 +170,7 @@ export function SetupSheet({
 		if (!out) return;
 		announce({
 			message: flow.wordsOf(t("toast")),
-			token: out.undo,
+			token: out === UNKEPT ? null : out.undo,
 			onChanged: onDone,
 		});
 		onClose();
