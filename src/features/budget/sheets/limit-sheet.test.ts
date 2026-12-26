@@ -12,7 +12,12 @@ import { SetLimitSheet } from "./limit-sheet";
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const en = await loadCatalog("en");
 
-const s = vi.hoisted(() => ({ env: {} as unknown, field: "" }));
+const s = vi.hoisted(() => ({
+	env: {} as unknown,
+	field: "",
+	sent: null as unknown,
+	type: (() => {}) as (text: string) => void,
+}));
 const ars = (minor: number) => ({ minor, currency: "ARS" });
 
 vi.mock("~/trpc/react", () => {
@@ -43,21 +48,25 @@ vi.mock("./use-write", () => ({
 }));
 vi.mock("./use-money-write", () => ({
 	useSheetKey: () => ({ options: {} }),
-	useKeyedWrite: () => ({ ready: false }),
+	useKeyedWrite: (o: { input: unknown }) => {
+		s.sent = o.input;
+		return { ready: false };
+	},
 }));
 vi.mock("~/components/ui/sheet", () => ({
 	Sheet: (p: { children: unknown }) => p.children,
 }));
 vi.mock("~/components/money/money-input", () => ({
-	MoneyInput: (p: { value: string }) => {
+	MoneyInput: (p: { value: string; onChange: (text: string) => void }) => {
 		s.field = p.value;
+		s.type = p.onChange;
 		return null;
 	},
 }));
 vi.mock("./envelope-select", () => ({ EnvelopeSelect: () => null }));
 vi.mock("./movement-changes", () => ({ MovementChanges: () => null }));
 
-function line(assigned: number, standing: number | null) {
+function line(assigned: number, standing: number | null, typed?: string) {
 	s.env = {
 		id: "e1",
 		name: "Groceries",
@@ -83,23 +92,32 @@ function line(assigned: number, standing: number | null) {
 			}),
 		),
 	);
+	if (typed !== undefined) act(() => s.type(typed));
 	const said = document.querySelector("p")?.textContent ?? "";
 	act(() => root.unmount());
 	return said.replace(/\s/g, " ");
 }
 
 describe("the limit sheet's line", () => {
-	it("names this month's limit over a standing one, and starts from the standing one", () => {
+	it("names this month's limit over a standing one, and starts from it", () => {
 		expect(line(8_000, 5_000)).toMatch(/spent of a \D*80 limit\.$/);
-		expect(s.field).toMatch(/^50/);
+		expect(s.field).toMatch(/^80/);
 	});
 
-	it("names a limit of this month only", () => {
+	it("names a limit of this month only, and starts from it", () => {
 		expect(line(8_000, null)).toMatch(/spent of a \D*80 limit\.$/);
+		expect(s.field).toMatch(/^80/);
+	});
+
+	it("says only what was spent without one, over an empty field", () => {
+		expect(line(0, null)).toMatch(/spent\.$/);
 		expect(s.field).toBe("");
 	});
 
-	it("says only what was spent without one", () => {
-		expect(line(0, null)).toMatch(/spent\.$/);
+	it("sends nothing while this month's limit stands as it is", () => {
+		line(8_000, null);
+		expect(s.sent).toBeNull();
+		line(8_000, null, "90");
+		expect(s.sent).toMatchObject({ amountMinor: 9_000, scope: "THIS_MONTH" });
 	});
 });

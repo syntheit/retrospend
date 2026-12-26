@@ -83,7 +83,8 @@ function EnvelopeTableRow({
 		name: e.name,
 		over: e.status === "OVERSPENT",
 		debt: Boolean(e.target?.liabilityId),
-		noLimit,
+		// A limit for this month only can still be set for every month.
+		noLimit: columns === "limits" && limitKind(e) !== "standing",
 	};
 	const row = (
 		<TableRow data-envelope={e.id}>

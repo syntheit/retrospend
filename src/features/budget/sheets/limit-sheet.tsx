@@ -44,9 +44,10 @@ function LimitSheet({
 	const [picked, setPicked] = useState<string | null>(startEnvelopeId ?? null);
 	const envelopeId = fixedEnvelopeId ?? picked;
 	const env = envelopeId ? (m.byId.get(envelopeId) ?? null) : null;
-	// The standing limit (the monthly target) is the starting point.
-	const standing = env?.target?.kind === "MONTHLY" ? env.target.amount : null;
-	const amount = useAmount(currency, standing?.minor ?? null);
+	// The limit that holds this month, which the line names and the field starts from.
+	const limit = env && limitKind(env) !== "none" ? env.assigned : null;
+	// 0 empties the field when the picked envelope has no limit.
+	const amount = useAmount(currency, env ? (limit?.minor ?? 0) : null);
 	const [scope, setScope] = useState<Scope>("THIS_MONTH");
 	const [id] = useState(newId);
 
@@ -64,8 +65,11 @@ function LimitSheet({
 	);
 	const preview = api.envelope.setLimitPreview.useMutation();
 	const revert = api.envelope.revertLimit.useMutation();
+	// This month's limit saved as it stands is no change. The server counts only
+	// what limits gave, so sending it would add moved money a second time.
+	const unchanged = scope === "THIS_MONTH" && amount.minor === limit?.minor;
 	const input: SetLimitInput | null =
-		envelopeId && amount.minor !== null
+		envelopeId && amount.minor !== null && !unchanged
 			? { id, envelopeId, amountMinor: amount.minor, scope }
 			: null;
 	const sent = useSheetKey(input, onClose);
@@ -111,11 +115,7 @@ function LimitSheet({
 						</Field>
 					)}
 					{env ? (
-						<SpentLine
-							limit={limitKind(env) === "none" ? null : env.assigned}
-							name={env.name}
-							spent={env.activity}
-						/>
+						<SpentLine limit={limit} name={env.name} spent={env.activity} />
 					) : null}
 					<Field label={t("newLimit")}>
 						<MoneyInput

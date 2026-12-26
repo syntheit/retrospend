@@ -97,7 +97,25 @@ for (const [name, List] of [
 			const text = row(render(h(List, props(envelope(8_000_000, 3_000_000)))));
 			expect(text).toContain("Only this month");
 			expect(text).toContain("50,000");
-			expect(text).not.toMatch(/No limit|Set a limit|menu:set-limit/);
+			expect(text).not.toMatch(/No limit|Set a limit/);
+		});
+
+		it("still offers Set a limit in the menu, as no limit stands", () => {
+			const text = row(render(h(List, props(envelope(8_000_000, 3_000_000)))));
+			expect(text).toContain("menu:set-limit");
+		});
+
+		it("offers none with a standing limit", () => {
+			const e = {
+				...envelope(8_000_000, 3_000_000, "FUNDED"),
+				target: {
+					kind: "MONTHLY",
+					amount: ars(5_000_000),
+					need: ars(0),
+					incomplete: false,
+				} as EnvelopeRowDto["target"],
+			};
+			expect(row(render(h(List, props(e))))).not.toContain("menu:set-limit");
 		});
 
 		it("says Overspent when the server does", () => {
@@ -106,7 +124,7 @@ for (const [name, List] of [
 			expect(text).toContain("Only this month");
 			expect(text).toContain("10,000");
 			expect(text).toMatch(/over/i);
-			expect(text).not.toMatch(/No limit|Set a limit|menu:set-limit/);
+			expect(text).not.toMatch(/No limit|Set a limit/);
 		});
 
 		it("keeps No limit when nothing was set", () => {
