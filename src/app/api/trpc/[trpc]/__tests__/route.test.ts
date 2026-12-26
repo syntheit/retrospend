@@ -45,6 +45,11 @@ const post = (path: string) =>
 	);
 
 describe("the tRPC route", () => {
+	it("lets no client keep an answer", async () => {
+		const answer = await post("refused");
+		expect(answer.headers.get("cache-control")).toBe("no-store");
+	});
+
 	it("logs an unexpected failure without its message and answers generically", async () => {
 		const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
 		const res = await post("crash");

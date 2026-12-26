@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server";
 import { onTrpcError } from "~/server/api/error-formatter";
 import { appRouter } from "~/server/api/root";
 import { createTRPCContext } from "~/server/api/trpc";
+import { noStore } from "~/server/no-store";
 
 /**
  * This wraps the `createTRPCContext` helper and provides the required context for the tRPC API when
@@ -15,13 +16,16 @@ const createContext = async (req: NextRequest) => {
 	});
 };
 
-const handler = (req: NextRequest) =>
-	fetchRequestHandler({
-		endpoint: "/api/trpc",
-		req,
-		router: appRouter,
-		createContext: () => createContext(req),
-		onError: onTrpcError,
-	});
+// Some answers carry secrets (a new token, a share link), so none is kept.
+const handler = async (req: NextRequest) =>
+	noStore(
+		await fetchRequestHandler({
+			endpoint: "/api/trpc",
+			req,
+			router: appRouter,
+			createContext: () => createContext(req),
+			onError: onTrpcError,
+		}),
+	);
 
 export { handler as GET, handler as POST };
