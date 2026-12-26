@@ -22,7 +22,7 @@ const PICKER_FOLDER = "ImagePicker";
  * font drawn as a picture, which this app does not use.
  */
 const IOS_ORIGINAL =
-	/^[\dA-F]{8}(-[\dA-F]{4}){3}-[\dA-F]{12}\.(jpe?g|png|hei[cf]|gif|webp|tiff?|bmp|dng)$/i;
+	/^[\dA-F]{8}(-[\dA-F]{4}){3}-[\dA-F]{12}\.(jpe?g|png|hei[cf]|gif|webp|tiff?|bmp|avif|dng|cr[23]|nef|arw|raf|orf|rw2)$/i;
 
 /** How many pictures are being picked, cropped, read or sent right now. */
 let picking = 0;

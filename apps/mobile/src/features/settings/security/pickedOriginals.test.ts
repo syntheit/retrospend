@@ -93,7 +93,16 @@ it("deletes the original with the crop once the picture was used, and nothing el
 it("sweeps the originals of earlier runs, of every kind the photo library gives", () => {
 	onSystem("ios");
 	pick();
-	for (const kind of ["png", "heic", "HEIC", "gif", "jpg", "webp"])
+	for (const kind of [
+		"png",
+		"heic",
+		"HEIC",
+		"gif",
+		"jpg",
+		"webp",
+		"avif",
+		"nef",
+	])
 		mockDisk.add(`${TMP}7A72BA23-5FCC-4EC8-916B-4FF245D108E1.${kind}`);
 	sweepExports();
 	expect([...mockDisk]).toEqual(NOT_OURS);
