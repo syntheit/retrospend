@@ -57,7 +57,7 @@ export const defaultMe = () => ({
 
 /** The zone the gate runs in. Named, so a day reads the same on a machine in another one. */
 const INTL = {
-	locale: "en",
+	locale: "en" as const,
 	messages: loadMessages("en"),
 	timeZone: "America/Argentina/Buenos_Aires",
 };
