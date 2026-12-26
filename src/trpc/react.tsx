@@ -2,17 +2,14 @@
 
 import { createRetrospendClient } from "@retrospend/api-client";
 import { ApiProvider } from "@retrospend/api-client/react";
-import { runtimeTimeZone } from "@retrospend/domain/time-zone";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { httpBatchStreamLink } from "@trpc/client";
 import { createTRPCReact } from "@trpc/react-query";
 import type { inferRouterInputs, inferRouterOutputs } from "@trpc/server";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import SuperJSON from "superjson";
 
 import type { AppRouter } from "~/server/api/root";
-import { appLoggerLink } from "./logger-link";
+import { appLinks, browserTimeZone } from "./links";
 import { createQueryClient } from "./query-client";
 
 let clientQueryClientSingleton: QueryClient | undefined;
@@ -43,11 +40,6 @@ export type RouterInputs = inferRouterInputs<AppRouter>;
  */
 export type RouterOutputs = inferRouterOutputs<AppRouter>;
 
-/** The browser's IANA time zone; the server buckets days and months in it. */
-function browserTimeZone(): string | undefined {
-	return typeof window === "undefined" ? undefined : runtimeTimeZone();
-}
-
 function TRPCProviderInner(props: {
 	children: React.ReactNode;
 	queryClient: QueryClient;
@@ -64,32 +56,7 @@ function TRPCProviderInner(props: {
 
 	const [trpcClient] = useState(() =>
 		api.createClient({
-			links: [
-				appLoggerLink(),
-				httpBatchStreamLink({
-					transformer: SuperJSON,
-					url: `${getBaseUrl()}/api/trpc`,
-					headers: () => {
-						const headers = new Headers();
-						headers.set("x-trpc-source", "nextjs-react");
-						const timeZone = browserTimeZone();
-						if (timeZone) headers.set("x-timezone", timeZone);
-						// Include guest session token if present (set by the /join page after registration)
-						if (typeof window !== "undefined") {
-							const guestToken = localStorage.getItem("guest_session_token");
-							if (guestToken) {
-								headers.set("x-guest-token", guestToken);
-							}
-							// Include viewer link ID for anonymous VIEWER access (no registration)
-							const viewerLinkId = localStorage.getItem("viewer_link_id");
-							if (viewerLinkId) {
-								headers.set("x-viewer-link-id", viewerLinkId);
-							}
-						}
-						return headers;
-					},
-				}),
-			],
+			links: appLinks({ url: `${getBaseUrl()}/api/trpc` }),
 		}),
 	);
 

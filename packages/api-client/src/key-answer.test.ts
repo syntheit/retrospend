@@ -43,6 +43,9 @@ describe("asking what became of a write by its key", () => {
 		["idempotency_key_unknown", "unknown"],
 	] as const)("%s says %s", async (code, is) => {
 		expect((await refused(code)).answer).toEqual({ is });
+		// As the web's tRPC says it.
+		const data = { code: "CONFLICT", httpStatus: 409, problem: code };
+		expect(keyAnswerOf(Object.assign(new Error(), { data }))).toEqual({ is });
 	});
 
 	it("names every code the contract has about a key", () => {

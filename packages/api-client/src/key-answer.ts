@@ -28,10 +28,17 @@ const BY_CODE: Partial<Record<string, Exclude<KeyAnswer, { is: "stored" }>>> = {
 	idempotency_key_unknown: { is: "unknown" },
 } satisfies Partial<Record<ProblemCode, KeyAnswer>>;
 
-/** What a failed call says of its key; null when it is about anything else, which says nothing of the write. */
+/**
+ * What a failed call says of its key; null when it is about anything else, which
+ * says nothing of the write. API v1 has the code on the error, the web's tRPC in
+ * `data.problem`.
+ */
 export function keyAnswerOf(error: unknown) {
-	const code = (error as { code?: unknown } | null)?.code;
-	return (typeof code === "string" && BY_CODE[code]) || null;
+	const { code, data } = (error ?? {}) as {
+		code?: unknown;
+		data?: { problem?: unknown } | null;
+	};
+	return BY_CODE[String(data?.problem ?? code)] ?? null;
 }
 
 /**

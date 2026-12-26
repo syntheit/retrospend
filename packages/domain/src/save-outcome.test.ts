@@ -5,8 +5,10 @@ import { isUnheard, readUntilKnown, savedState } from "./save-outcome";
 describe("whether anybody can tell how a save ended", () => {
 	const v1 = (status: number, code: string) =>
 		Object.assign(new Error(), { status, code, data: { status, code } });
-	const web = (httpStatus: number, code: string) =>
-		Object.assign(new Error(), { data: { code, httpStatus, path: "x" } });
+	const web = (httpStatus: number, code: string, problem?: string) =>
+		Object.assign(new Error(), {
+			data: { code, httpStatus, path: "x", problem },
+		});
 
 	it("the app's own answer tells, whatever its status", () => {
 		for (const error of [
@@ -15,6 +17,7 @@ describe("whether anybody can tell how a save ended", () => {
 			v1(500, "internal"),
 			v1(401, "unauthenticated"),
 			web(409, "CONFLICT"),
+			web(409, "CONFLICT", "idempotency_replay_unavailable"),
 			web(500, "INTERNAL_SERVER_ERROR"),
 		])
 			expect(isUnheard(error)).toBe(false);
@@ -33,6 +36,7 @@ describe("whether anybody can tell how a save ended", () => {
 				data: "<html>",
 			}),
 			v1(409, "idempotency_in_progress"),
+			web(409, "CONFLICT", "idempotency_in_progress"),
 			undefined,
 		])
 			expect(isUnheard(error)).toBe(true);
