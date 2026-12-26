@@ -83,33 +83,62 @@ export async function processProjectImage(input: Buffer): Promise<Buffer> {
 	);
 }
 
-/** A picture's pixels, asked of its header alone. One whose header can not be read has no end of them. */
-export async function picturePixels(input: Buffer): Promise<number> {
-	// First, so only the formats the app takes are ever parsed.
-	if (!validateImageBytes(input).valid) return Number.POSITIVE_INFINITY;
-	try {
-		const { width, height } = await sharp(input).metadata();
-		return width * height;
-	} catch {
-		return Number.POSITIVE_INFINITY;
-	}
+/** The side of the square every account picture is stored as. */
+export const ACCOUNT_ICON_SIZE = 256;
+
+/**
+ * Whether the file has the shape of what `processAccountIcon` stores: one lossy
+ * WebP frame of at most its square, with its transparency if it has any, and no
+ * metadata, animation or other part. Read from the chunk headers by hand: a
+ * decoder's own look at a header already costs what a hostile file asks of it
+ * (compressed PNG text, for one).
+ */
+export function isStoredAccountIcon(file: Buffer): boolean {
+	const nameAt = (at: number) => file.toString("latin1", at, at + 4);
+	if (nameAt(0) !== "RIFF" || nameAt(8) !== "WEBP") return false;
+	if (file.readUInt32LE(4) + 8 !== file.length) return false;
+
+	let next = 12;
+	/** Where the data of the chunk that comes next begins, if it has this name. */
+	const take = (name: string): number | null => {
+		if (next + 8 > file.length || nameAt(next) !== name) return null;
+		const data = next + 8;
+		const size = file.readUInt32LE(next + 4);
+		next = data + size + (size % 2);
+		return data;
+	};
+	const extended = take("VP8X");
+	// Its one flag says there is transparency; the others, what is never stored.
+	if (extended !== null && (next !== 30 || (file[extended] ?? 0) & ~0x10))
+		return false;
+	if (extended !== null) take("ALPH");
+	const frame = take("VP8 ");
+	if (frame === null || next !== file.length || frame + 10 > file.length)
+		return false;
+
+	// A key frame's start code, then each side in 14 bits.
+	if (file.readUIntBE(frame + 3, 3) !== 0x9d012a) return false;
+	const width = file.readUInt16LE(frame + 6) & 0x3fff;
+	const height = file.readUInt16LE(frame + 8) & 0x3fff;
+	if (width > ACCOUNT_ICON_SIZE || height > ACCOUNT_ICON_SIZE) return false;
+	return (
+		extended === null ||
+		(file.readUIntLE(extended + 4, 3) + 1 === width &&
+			file.readUIntLE(extended + 7, 3) + 1 === height)
+	);
 }
 
 /**
  * An account's icon: the whole picture fits in a square (a logo is never
  * cropped) and keeps its transparent corners.
  */
-export async function processAccountIcon(
-	input: Buffer,
-	/** Refuses a picture of more pixels, from its header, before decoding it. */
-	limits: { maxPixels?: number } = {},
-): Promise<Buffer> {
+export async function processAccountIcon(input: Buffer): Promise<Buffer> {
 	assertValidImage(input);
 
 	return reencode(() =>
-		sharp(input, limits.maxPixels ? { limitInputPixels: limits.maxPixels } : {})
+		sharp(input)
 			.rotate()
-			.resize(256, 256, {
+			.resize(ACCOUNT_ICON_SIZE, ACCOUNT_ICON_SIZE, {
 				fit: "contain",
 				background: { r: 0, g: 0, b: 0, alpha: 0 },
 			})

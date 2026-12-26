@@ -10,6 +10,7 @@ import {
 	newExportPath,
 	putExport,
 } from "~/server/export-storage";
+import { ACCOUNT_ICON_SIZE } from "~/server/image-processing";
 import { replaceAccountImage } from "~/server/services/accounts/icon";
 import { putUndoStash } from "~/server/services/entry/undo-stash";
 import { uploadFile } from "~/server/storage";
@@ -26,6 +27,21 @@ export const picture = (color = "#336699"): Promise<Buffer> =>
 	sharp({ create: { width: 40, height: 20, channels: 3, background: color } })
 		.png()
 		.toBuffer();
+
+/** A picture as the server stores one, and so as a phone holds it. */
+export const storedPicture = async (color?: string): Promise<Buffer> =>
+	sharp(await picture(color))
+		.resize(ACCOUNT_ICON_SIZE, ACCOUNT_ICON_SIZE)
+		.webp()
+		.toBuffer();
+
+/** A stored picture of simple form with `more` bytes on its frame, still in shape. */
+export function padded(file: Buffer, more: number): Buffer {
+	const long = Buffer.concat([file, Buffer.alloc(more + (more % 2))]);
+	long.writeUInt32LE(long.length - 8, 4);
+	long.writeUInt32LE(long.length - 20, 16);
+	return long;
+}
 
 /** Uploads a picture for the account through the app's own path; returns where it is stored. */
 export async function givePicture(

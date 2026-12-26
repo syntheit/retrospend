@@ -46,7 +46,12 @@ import {
 	expectProblem,
 	fixtureDb,
 } from "../../core/__tests__/harness";
-import { givePicture, picture, uploadExists } from "./switch-copies";
+import {
+	givePicture,
+	padded,
+	storedPicture,
+	uploadExists,
+} from "./switch-copies";
 import {
 	digest,
 	exportAll,
@@ -459,7 +464,7 @@ describe("pictures sent back", () => {
 		const s = await protectedSmall();
 		const shows = account(s.userId, { iconKind: "IMAGE" });
 		const plain = account(s.userId, {});
-		const image = await picture();
+		const image = await storedPicture();
 		const rows = [
 			...s.rows,
 			shows,
@@ -474,10 +479,13 @@ describe("pictures sent back", () => {
 		expect(decoded).not.toHaveBeenCalled();
 	});
 
-	it("are refused before they are kept when larger than an upload may be, or of too many pixels", async () => {
+	it("are refused before they are kept when larger than an upload may be, or not as the server stores one", async () => {
 		const s = await protectedSmall();
 		const shows = account(s.userId, { iconKind: "IMAGE" });
-		const large = pictureOf(shows, Buffer.alloc(5 * 1024 * 1024 + 1));
+		const large = pictureOf(
+			shows,
+			padded(await storedPicture(), 5 * 1024 * 1024),
+		);
 		const res = await stagePage(s.phone, [large]);
 		expect([res.status, await reasonOf(res)]).toEqual([400, "rows_invalid"]);
 		const bomb = await sharp({

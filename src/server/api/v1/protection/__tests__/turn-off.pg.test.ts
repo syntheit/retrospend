@@ -45,7 +45,7 @@ import {
 	expectProblem,
 	fixtureDb,
 } from "../../core/__tests__/harness";
-import { givePicture, picture, uploadExists } from "./switch-copies";
+import { givePicture, storedPicture, uploadExists } from "./switch-copies";
 import {
 	exportAll,
 	newPhone,
@@ -428,7 +428,14 @@ describe("what the phone did while protection was on", () => {
 });
 
 describe("what a hostile phone sends back", () => {
-	const image = async () => (await picture()).toString("base64");
+	/** A stored picture with almost nothing of its frame left. */
+	const cutShort = (file: Buffer) => {
+		const kept = Buffer.from(file.subarray(0, file.indexOf("VP8 ") + 8 + 12));
+		kept.writeUInt32LE(kept.length - 8, 4);
+		kept.writeUInt32LE(12, file.indexOf("VP8 ") + 4);
+		return kept;
+	};
+	const image = async () => (await storedPicture()).toString("base64");
 
 	it("gets no picture stored for a turn-off that fails, or for an account id that would leave the folder", async () => {
 		const s = await protectedSmall();
@@ -469,8 +476,8 @@ describe("what a hostile phone sends back", () => {
 					table: "AccountPicture",
 					row: {
 						accountId: good.row.id,
-						// A good header and half a picture: it may wait, and fails to decode.
-						image: (await picture()).subarray(0, -30).toString("base64"),
+						// Good headers and half a picture: it may wait, and fails to decode.
+						image: cutShort(await storedPicture()).toString("base64"),
 					},
 				},
 			],

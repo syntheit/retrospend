@@ -7,7 +7,10 @@
  */
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { db } from "~/server/db";
-import { picturePixels, processAccountIcon } from "~/server/image-processing";
+import {
+	isStoredAccountIcon,
+	processAccountIcon,
+} from "~/server/image-processing";
 import { uploadFile } from "~/server/storage";
 import type { Prisma } from "~prisma";
 import { newPicturePath, readPicture } from "../accounts/picture";
@@ -26,40 +29,22 @@ type Row = Record<string, unknown>;
 const COMMIT_WAIT_MS = 60 * 60 * 1000;
 
 /**
- * Most pixels of one picture, and of all pictures of one turn-off together, so
- * that one account's pictures do not hold the turn of everybody else's
- * (turn-off.ts). Every picture the server stored, and so every one it exported,
- * is 256 by 256 (`processAccountIcon`).
- *
- * A total and not a count of pictures: nothing limits how many a turn-on seals,
- * and a count would leave whoever has more never able to turn protection off.
+ * Most pictures of one turn-off, so that one account's do not hold the turn of
+ * everybody else's (turn-off.ts): each is at most what the server stores, so
+ * their number bounds the work. A turn-on does not count them, and an account
+ * with more that then can not turn protection off is accepted as a limit.
  */
-export const MAX_PICTURE_PIXELS = 2048 * 2048;
-export const MAX_TURN_OFF_PIXELS = 256_000_000;
-/** What a smaller picture counts for: each is made into 256 by 256, so tiny ones are not free. */
-const LEAST_PIXELS = 256 * 256;
+export const MAX_PICTURES = 4000;
 
-const bytesOf = (image: string) => Buffer.from(image, "base64");
-
-/** Refuses (`rows_invalid`) a picture too large to decode, from its header. Asked of every picture before it may wait. */
-export async function requirePicturesFit(
-	records: Iterable<WireRecord>,
-): Promise<void> {
-	for (const { table, row } of records) {
-		if (table !== "AccountPicture") continue;
-		if ((await picturePixels(bytesOf(String(row.image)))) > MAX_PICTURE_PIXELS)
+/**
+ * Refuses (`rows_invalid`) a picture that is not as the server stores one, so no
+ * other file reaches a decoder. Asked of every picture before it may wait, and
+ * again before any is decoded.
+ */
+export function requireStoredPictures(images: Iterable<string>): void {
+	for (const image of images)
+		if (!isStoredAccountIcon(Buffer.from(image, "base64")))
 			throw new ProtectionSwitchError("rows_invalid");
-	}
-}
-
-/** Refuses (`rows_invalid`) more pixels than one turn-off may decode, from the headers. */
-async function requireTurnOffPixels(images: Iterable<string>): Promise<void> {
-	let total = 0;
-	for (const image of images) {
-		total += Math.max(await picturePixels(bytesOf(image)), LEAST_PIXELS);
-		if (total > MAX_TURN_OFF_PIXELS)
-			throw new ProtectionSwitchError("rows_invalid");
-	}
 }
 
 /** The pictures of the person's accounts, in account order. */
@@ -134,15 +119,15 @@ export async function uploadPictures(
 	const files: (PendingFile & { accountId: string; bytes: Buffer })[] = [];
 	const images = picturesByAccount(records);
 	// All of them, before the first is decoded.
-	await requireTurnOffPixels(images.values());
+	if (images.size > MAX_PICTURES)
+		throw new ProtectionSwitchError("rows_invalid");
+	requireStoredPictures(images.values());
 	for (const [accountId, image] of images) {
 		try {
 			files.push({
 				store: "upload",
 				path: newPicturePath(accountId),
-				bytes: await processAccountIcon(Buffer.from(image, "base64"), {
-					maxPixels: MAX_PICTURE_PIXELS,
-				}),
+				bytes: await processAccountIcon(Buffer.from(image, "base64")),
 				accountId,
 			});
 		} catch {

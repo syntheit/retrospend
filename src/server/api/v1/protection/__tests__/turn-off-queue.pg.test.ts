@@ -5,8 +5,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { readdir } from "node:fs/promises";
-import { crc32 } from "node:zlib";
+import { crc32, deflateSync } from "node:zlib";
 import { contract } from "@retrospend/api-contract";
 import {
 	recordKey,
@@ -14,13 +13,9 @@ import {
 } from "@retrospend/api-contract/protection-rows";
 import sharp from "sharp";
 import { afterAll, describe, expect, it, type Mock, vi } from "vitest";
-import { env } from "~/env";
 import { createUserScopedDb } from "~/server/db";
 import { processAccountIcon } from "~/server/image-processing";
-import {
-	MAX_PICTURE_PIXELS,
-	MAX_TURN_OFF_PIXELS,
-} from "~/server/services/protection/pictures";
+import { MAX_PICTURES } from "~/server/services/protection/pictures";
 import {
 	cleanUpKeys,
 	secretOf,
@@ -52,6 +47,17 @@ vi.mock("~/env", async (importOriginal) => {
 	};
 });
 
+/** Every time the image library opens a file. */
+const opened = vi.hoisted(() => ({ times: 0 }));
+vi.mock("sharp", async (importOriginal) => {
+	const real = (await importOriginal<{ default: typeof sharp }>()).default;
+	const counted = (...args: Parameters<typeof real>) => {
+		opened.times++;
+		return real(...args);
+	};
+	return { default: Object.assign(counted, real) };
+});
+
 /** Counts what is decoded. */
 vi.mock("~/server/image-processing", async (importOriginal) => {
 	const real =
@@ -79,14 +85,70 @@ afterAll(cleanUpKeys);
 
 type Small = Awaited<ReturnType<typeof protectedSmall>>;
 
-const png = async (width: number, height: number) =>
-	(
+/** What a turn-on seals: the writer's own output, without transparency and with it. */
+const stored = async (transparent = false) =>
+	processAccountIcon(
 		await sharp({
-			create: { width, height, channels: 3, background: "#336699" },
+			create: {
+				width: transparent ? 40 : 256,
+				height: transparent ? 20 : 256,
+				channels: 3,
+				background: "#336699",
+			},
 		})
 			.png()
-			.toBuffer()
-	).toString("base64");
+			.toBuffer(),
+	);
+
+/** A PNG of one pixel whose ten compressed text chunks unpack to 70 MB. */
+async function textBomb(): Promise<Buffer> {
+	const file = await sharp({
+		create: { width: 1, height: 1, channels: 3, background: "#000000" },
+	})
+		.png()
+		.toBuffer();
+	const text = deflateSync(Buffer.alloc(7 * 1024 * 1024));
+	const body = Buffer.concat([Buffer.from("zTXtComment\0\0"), text]);
+	const chunk = Buffer.alloc(body.length + 8);
+	chunk.writeUInt32BE(body.length - 4, 0);
+	body.copy(chunk, 4);
+	chunk.writeUInt32BE(crc32(body), body.length + 4);
+	// After the signature and IHDR.
+	return Buffer.concat([
+		file.subarray(0, 33),
+		...Array.from({ length: 10 }, () => chunk),
+		file.subarray(33),
+	]);
+}
+
+/** A progressive JPEG of 2048 by 2048 with its last scan 2,600 times over. */
+async function manyScans(): Promise<Buffer> {
+	const file = await sharp({
+		create: { width: 2048, height: 2048, channels: 3, background: "#336699" },
+	})
+		.jpeg({ progressive: true })
+		.toBuffer();
+	const last = file.lastIndexOf(Buffer.from([0xff, 0xda]));
+	const scan = file.subarray(last, -2);
+	return Buffer.concat([
+		file.subarray(0, last),
+		...Array.from({ length: 2_600 }, () => scan),
+		file.subarray(-2),
+	]);
+}
+
+const animated = async () =>
+	sharp(Buffer.alloc(256 * 512 * 3, 90).fill(200, 256 * 256 * 3), {
+		raw: { width: 256, height: 512, channels: 3, pageHeight: 256 },
+	})
+		.webp({ loop: 0, delay: [100, 100] })
+		.toBuffer();
+
+const tooWide = async () =>
+	sharp(await stored())
+		.resize(257, 256, { fit: "fill" })
+		.webp()
+		.toBuffer();
 
 const pictureRow = (accountId: unknown, image: string) =>
 	({
@@ -110,9 +172,6 @@ async function isRefused(res: Response, status: number, reason: string) {
 	expect(await res.json()).toMatchObject({ reason });
 }
 
-const goes = async (res: Response) =>
-	void (await expectBody(res, contract.protection.stageRows));
-
 /** The account's row is held as a turn-off's own commit holds it. */
 const lockOf =
 	(s: Small): Parameters<typeof holdLock>[0] =>
@@ -126,104 +185,55 @@ async function until(isSo: () => boolean): Promise<void> {
 }
 
 describe("the pictures of a turn-off", () => {
-	it("may each have no more pixels than the limit, read before they wait", async () => {
-		const s = await protectedSmall();
-		const side = Math.sqrt(MAX_PICTURE_PIXELS);
-		const svg = Buffer.from(
-			'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>',
-		);
-		for (const image of [
-			await png(side + 1, side),
-			// A format the app does not take, and no picture at all.
-			svg.toString("base64"),
-			Buffer.from("no image").toString("base64"),
-			// The first bytes of a PNG and no header behind them.
-			Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]).toString("base64"),
-		]) {
-			const res = await stagePage(s.phone, [pictureRow(randomUUID(), image)]);
-			await isRefused(res, 400, "rows_invalid");
-		}
-		expect(await staged(s)).toBe(0);
-		await goes(
-			await stagePage(s.phone, [
-				pictureRow(randomUUID(), await png(side, side)),
-			]),
-		);
-	});
+	const decoded = processAccountIcon as Mock<typeof processAccountIcon>;
 
-	/** A small file whose header says it is `width` by `height`; it does not decode. */
-	const claiming = async (width: number, height: number) => {
-		const file = Buffer.from(await png(1, 1), "base64");
-		// IHDR: the size at byte 16, the checksum of the chunk after it.
-		file.writeUInt32BE(width, 16);
-		file.writeUInt32BE(height, 20);
-		file.writeUInt32BE(crc32(file.subarray(12, 29)), 29);
-		return file.toString("base64");
-	};
-
-	/** Turns off with one account for each picture. */
-	async function turnOffWith(s: Small, images: readonly string[]) {
+	/** An account showing each picture, and its rows as the phone sends them. */
+	const showing = (s: Small, images: readonly Buffer[]) => {
 		const accounts = images.map(
 			() => account(s.userId, { iconKind: "IMAGE" }) as WireRecord,
 		);
-		const rows = [
+		return [
 			...s.rows,
 			...accounts,
-			...accounts.map((a, i) => pictureRow(a.row.id, images[i] as string)),
+			...accounts.map((a, i) =>
+				pictureRow(a.row.id, (images[i] as Buffer).toString("base64")),
+			),
 		];
-		await stage(s.phone, rows);
-		return turnOff(s.phone, rows);
-	}
+	};
 
-	it("may hold only so many pixels in all, added up before one is decoded", async () => {
-		const side = Math.sqrt(MAX_PICTURE_PIXELS);
-		const large = await claiming(side, side);
-		const whole = Math.floor(MAX_TURN_OFF_PIXELS / MAX_PICTURE_PIXELS);
-		const full = Array.from({ length: whole }, () => large);
-		// What is left is 384 by 384 pixels exactly.
-		expect(MAX_TURN_OFF_PIXELS - whole * MAX_PICTURE_PIXELS).toBe(384 * 384);
-		const decoded = processAccountIcon as Mock<typeof processAccountIcon>;
-		const tiny = await png(1, 1);
-		// One pixel row too many; and tiny ones, each counted as what it is made into.
-		for (const over of [
-			[...full, await claiming(385, 384)],
-			[...full, tiny, tiny, tiny],
-		]) {
-			const s = await protectedSmall();
-			decoded.mockClear();
-			const pending = await adminDb.pendingFile.count();
-			await expectProblem(await turnOffWith(s, over), 400, "bad_request");
-			expect(decoded).not.toHaveBeenCalled();
-			expect(await adminDb.pendingFile.count()).toBe(pending);
-			expect(await stateOf(s)).toBe("ON");
+	it("are only what the server stores, and nothing else is opened to say so", async () => {
+		const s = await protectedSmall();
+		const hostile = [
+			await textBomb(),
+			await manyScans(),
+			await animated(),
+			await tooWide(),
+		];
+		expect(hostile[0]?.length).toBeLessThan(100_000);
+		opened.times = 0;
+		for (const image of hostile) {
+			const row = pictureRow(randomUUID(), image.toString("base64"));
+			await isRefused(await stagePage(s.phone, [row]), 400, "rows_invalid");
 		}
-		// Exactly the total goes on to the decoding, which these headers then fail.
-		const s = await protectedSmall();
-		decoded.mockClear();
-		const exact = [...full, await claiming(384, 384)];
-		await expectProblem(await turnOffWith(s, exact), 400, "bad_request");
-		expect(decoded).toHaveBeenCalled();
+		expect(opened.times).toBe(0);
+		expect(await staged(s)).toBe(0);
 	});
 
-	it("are not limited in number: 301 as the server exports them go through", async () => {
+	it("go through as the server stored them", async () => {
 		const s = await protectedSmall();
-		const image = await png(256, 256);
-		const many = Array.from({ length: 301 }, () => image);
-		await expectBody(await turnOffWith(s, many), contract.protection.turnOff);
-		expect(
-			await adminDb.assetAccount.count({
-				where: { userId: s.userId, iconKind: "IMAGE" },
-			}),
-		).toBe(301);
+		const rows = showing(s, [await stored(), await stored(true)]);
+		await stage(s.phone, rows);
+		await expectBody(await turnOff(s.phone, rows), contract.protection.turnOff);
 	});
 
-	it("are not decoded past the limit, however they came to wait", async () => {
+	it("are looked at again before one is decoded, however they came to wait", async () => {
 		const s = await protectedSmall();
-		const side = Math.sqrt(MAX_PICTURE_PIXELS);
-		const cash = account(s.userId, { iconKind: "IMAGE" }) as WireRecord;
-		const large = pictureRow(cash.row.id, await png(side + 1, side));
-		const rows = [...s.rows, cash, large];
-		await stage(s.phone, [...s.rows, cash]);
+		const png = await sharp(await stored())
+			.png()
+			.toBuffer();
+		const rows = showing(s, [png]);
+		const [large] = rows.slice(-1) as [WireRecord];
+		await stage(s.phone, rows.slice(0, -1));
 		// Past the stage route, which would refuse it.
 		await createUserScopedDb(s.userId).protectionRestoreRow.create({
 			data: {
@@ -233,10 +243,35 @@ describe("the pictures of a turn-off", () => {
 				expiresAt: new Date(Date.now() + 60_000),
 			},
 		});
+		decoded.mockClear();
 		await expectProblem(await turnOff(s.phone, rows), 400, "bad_request");
-		const files = await readdir(env.UPLOAD_DIR, { recursive: true });
-		expect(files.filter((n) => n.includes(String(cash.row.id)))).toEqual([]);
+		expect(decoded).not.toHaveBeenCalled();
 		expect(await stateOf(s)).toBe("ON");
+	});
+
+	it("are counted before one is decoded", async () => {
+		// In shape, so they may wait, with too little of the frame to decode.
+		const whole = await stored();
+		const image = Buffer.from(whole.subarray(0, 32));
+		image.writeUInt32LE(image.length - 8, 4);
+		image.writeUInt32LE(image.length - 20, 16);
+		for (const [count, decodes] of [
+			[MAX_PICTURES + 1, 0],
+			[MAX_PICTURES, 1],
+		] as const) {
+			const s = await protectedSmall();
+			const rows = showing(
+				s,
+				Array.from({ length: count }, () => image),
+			);
+			await stage(s.phone, rows);
+			decoded.mockClear();
+			const pending = await adminDb.pendingFile.count();
+			await expectProblem(await turnOff(s.phone, rows), 400, "bad_request");
+			expect(decoded).toHaveBeenCalledTimes(decodes);
+			expect(await adminDb.pendingFile.count()).toBe(pending);
+			expect(await stateOf(s)).toBe("ON");
+		}
 	});
 });
 
