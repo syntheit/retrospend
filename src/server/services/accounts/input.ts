@@ -118,6 +118,8 @@ export const revertBalanceUpdateSchema = z.object({
 		.string()
 		.regex(/^\d{1,16}(\.\d{1,12})?$/, "Enter a rate like 1412.5")
 		.nullish(),
+	/** The account as the update left it (web-balance.mutation.ts). */
+	stamp: z.string(),
 });
 
 export const setRateTypeSchema = z.object({

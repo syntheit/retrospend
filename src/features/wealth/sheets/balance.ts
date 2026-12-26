@@ -4,7 +4,6 @@ import {
 } from "@retrospend/domain/accounts/places";
 import { draftFromMinor, parseMoneyInput } from "@retrospend/domain/parse";
 import type { MoneyValue } from "~/components/money/format";
-import type { RouterOutputs } from "~/trpc/react";
 import type { AssetTypeKey, WealthAccount } from "../types";
 
 /**
@@ -73,21 +72,3 @@ export function storedBalance(
 		currency: value.currency,
 	};
 }
-
-/**
- * What the Undo of Update balance sends: it takes back what the update added to
- * the balance it found, whatever the page showed and whatever was moved since.
- * The rate goes back only with a type the update switched: one somebody typed
- * since is theirs.
- */
-export const balanceUndo = ({
-	change,
-	legId,
-	rateSwitch,
-	previousRate,
-}: RouterOutputs["wealth"]["updateAssetBalance"]) => ({
-	accountId: change.accountId,
-	legId,
-	rateTypeId: rateSwitch?.rateTypeId ?? null,
-	...(rateSwitch && { previousRate }),
-});

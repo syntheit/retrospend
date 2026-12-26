@@ -11,7 +11,7 @@ import { useToast } from "~/components/ui/toast";
 import type { PickedIcon } from "~/lib/account-icons";
 import { api } from "~/trpc/react";
 import { rateInput } from "./rate-input";
-import { balanceUndo, storedBalance } from "./sheets/balance";
+import { storedBalance } from "./sheets/balance";
 import type { AssetTypeKey, WealthAccount, WealthView } from "./types";
 
 export type SheetState =
@@ -139,13 +139,14 @@ export function useAccountActions(
 		) {
 			const changed =
 				rateType && rateType !== a.rateType ? rateType : undefined;
-			const done = await update.mutateAsync({
+			const { undo } = await update.mutateAsync({
 				assetId: a.id,
 				newBalance: major(storedBalance(a, a.type, value)),
 				exchangeRateType: changed,
 			});
 			toast.saved(t("updated", { name: a.name }), {
-				undo: () => revertBalance.mutateAsync(balanceUndo(done)),
+				// Refused once anything about the account changed since the update.
+				undo: () => revertBalance.mutateAsync(undo),
 			});
 		},
 		async closeAccount(a: WealthAccount) {

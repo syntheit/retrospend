@@ -92,6 +92,30 @@ describe("account_changed", () => {
 		expect(await balance()).toBe("1500");
 	});
 
+	it("a count that agrees with the balance refuses the undo of the one before too", async () => {
+		const { body } = await open();
+		const bank = await open({ name: "Bank", balance: "0" });
+		const count = async (balance: string) =>
+			(
+				await expectBody<Write>(
+					await send("POST", `/accounts/${body.id}/balance`, { balance }),
+					c.updateBalance,
+				)
+			).undo;
+		const token = await count("1500");
+		await move(body.id, bank.body.id, "100");
+		// 1500 - 100, stated: no leg is written, as nothing is missing.
+		const before = await legs(body.id);
+		await count("1400");
+		expect(await legs(body.id)).toBe(before);
+		await expectProblem(
+			await send("POST", "/accounts/undo", { token }),
+			409,
+			"conflict",
+		);
+		expect((await row(body.id)).balance.toString()).toBe("1400");
+	});
+
 	it("a new account answers version 0, the list and the account read agree, and a rate type change answers the next", async () => {
 		const { body, made } = await open();
 		expect(made.version).toBe(0);

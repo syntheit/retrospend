@@ -19,7 +19,6 @@ import { WealthService } from "~/server/services/wealth.service";
 import type { Prisma } from "~prisma";
 import { type Checkpoint, writeCheckpoint } from "./checkpoint";
 import { moveDay } from "./dates";
-import { accountChanged } from "./expected-state";
 import { homeCurrencyOf, lockOpenAccount } from "./ledger";
 import {
 	type RateTypeSwitch,
@@ -137,7 +136,7 @@ export interface RevertBalanceUpdateInput {
 	readonly accountId: string;
 	readonly legId: string | null;
 	readonly rateTypeId: string | null;
-	/** The update's previousRate, when it switched the type or stored a custom rate; omitted keeps the stored rate. */
+	/** The update's previousRate; omitted keeps the stored rate. */
 	readonly previousRate?: string | null;
 	readonly timeZone?: string;
 }
@@ -185,32 +184,13 @@ export async function revertBalanceUpdateIn(
 					"Only today's balance update can be undone. Update the balance again.",
 			});
 		}
-		// The leg is the difference to the balance the update found: under a later
-		// count it would leave a balance nobody ever stated. A transfer may stay.
-		const later = await tx.accountLeg.count({
-			where: {
-				accountId: account.id,
-				source: "BALANCE_UPDATE",
-				createdAt: { gt: leg.createdAt },
-			},
-		});
-		if (later > 0) throw accountChanged();
 		balance = balance.sub(
 			balanceEffect(account.type, dec(leg.amount.toString())),
 		);
 		await tx.accountLeg.delete({ where: { id: leg.id } });
 	}
-	let { previousRate } = input;
-	if (input.rateTypeId) {
-		const made = await tx.assetRateType.findFirst({
-			where: { id: input.rateTypeId, accountId: account.id },
-			select: { type: true },
-		});
-		// Somebody valued the account another way since: that rate stays.
-		if (made && made.type !== account.exchangeRateType)
-			previousRate = undefined;
+	if (input.rateTypeId)
 		await revertRateTypeIn(tx, userId, { rateTypeId: input.rateTypeId });
-	}
 	const reverted = await tx.assetAccount.update({
 		where: { id: account.id },
 		data: {
@@ -220,7 +200,9 @@ export async function revertBalanceUpdateIn(
 				dec(account.countedUnits.toString()),
 				balance,
 			).toString(),
-			...(previousRate !== undefined ? { exchangeRate: previousRate } : {}),
+			...(input.previousRate !== undefined
+				? { exchangeRate: input.previousRate }
+				: {}),
 		},
 	});
 	const service = new WealthService(tx);

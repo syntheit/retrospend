@@ -9,7 +9,6 @@ import { randomUUID } from "node:crypto";
 import { fromMinor } from "@retrospend/domain/money-minor";
 import type { TRPCError } from "@trpc/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { balanceUndo } from "~/features/wealth/sheets/balance";
 import { problemCode } from "~/server/api/error-formatter";
 import { appRouter } from "~/server/api/root";
 import { createCallerFactory } from "~/server/api/trpc";
@@ -256,7 +255,7 @@ describe("an account", () => {
 		expect((await row()).balance).toBe("699.75");
 	});
 
-	it("the Undo of Update balance puts back what the update found, not what the page showed, and keeps a transfer made since", async () => {
+	it("the Undo of Update balance puts back what the update found, not what the page showed", async () => {
 		const { web, row, transfer, id } = await twoAccounts();
 		// A saved account always has a rate; ARS per dollar here.
 		await fixtureDb.assetAccount.update({
@@ -265,76 +264,50 @@ describe("an account", () => {
 		});
 		// The page still shows 1000. 1000 - 300.25 = 699.75 is what 1500 replaces.
 		await transfer("300.25");
-		const done = await web.wealth.updateAssetBalance({
+		const { undo } = await web.wealth.updateAssetBalance({
 			assetId: id,
 			newBalance: 1500,
+			exchangeRateType: "blue",
 		});
-		// 1500 - 100 = 1400; without the update 699.75 - 100 = 599.75.
-		await transfer("100");
-		expect((await row()).balance).toBe("1400");
-		await web.wealth.accounts.revertBalanceUpdate.save(balanceUndo(done));
-		expect((await row()).balance).toBe("599.75");
+		await web.wealth.accounts.revertBalanceUpdate.save(undo);
+		expect((await row()).balance).toBe("699.75");
+		const { exchangeRate } = await fixtureDb.assetAccount.findUniqueOrThrow({
+			where: { id },
+		});
+		expect(exchangeRate?.toString()).toBe("1400");
 	});
 
-	it("the Undo of Update balance is refused under a later count, and goes once that one is undone", async () => {
-		const { web, row, id } = await twoAccounts();
+	it("the Undo of Update balance is refused once anything about the account changed, a count that agrees included", async () => {
+		const { web, row, transfer, id } = await twoAccounts();
+		const count = async (newBalance: number) =>
+			(await web.wealth.updateAssetBalance({ assetId: id, newBalance })).undo;
+		const { save } = web.wealth.accounts.revertBalanceUpdate;
+		const undo = await count(1500);
+		await transfer("100");
+		await expect(save(undo)).rejects.toMatchObject({ code: "CONFLICT" });
+		// 1500 - 100, stated on another device: nothing is missing, no leg is written.
+		await count(1400);
+		await expect(save(undo)).rejects.toMatchObject({ code: "CONFLICT" });
+		expect((await row()).balance).toBe("1400");
+		// The stamp of a later write opens nothing for the one before.
+		const other = await count(1600);
 		await fixtureDb.assetAccount.update({
 			where: { id },
-			data: { exchangeRate: "1400" },
+			data: { exchangeRateType: "custom", exchangeRate: "1500" },
 		});
-		const count = (newBalance: number) =>
-			web.wealth.updateAssetBalance({ assetId: id, newBalance });
-		const { save } = web.wealth.accounts.revertBalanceUpdate;
-		const first = await count(1500);
-		const second = await count(1600);
-		// 1600 - 500 would be 1100, a balance nobody ever stated.
-		expect(await refusal(save(balanceUndo(first)))).toBe("account_changed");
-		expect((await row()).balance).toBe("1600");
-		await save(balanceUndo(second));
-		expect((await row()).balance).toBe("1500");
-		await save(balanceUndo(first));
-		expect((await row()).balance).toBe("1000");
+		await expect(save(other)).rejects.toMatchObject({ code: "CONFLICT" });
 	});
 
-	it("a rate somebody typed after the update survives its Undo; one the update replaced comes back", async () => {
-		const { web, id } = await twoAccounts();
-		const rate = async () => {
-			const { exchangeRate, exchangeRateType } =
-				await fixtureDb.assetAccount.findUniqueOrThrow({ where: { id } });
-			return [exchangeRateType, exchangeRate?.toString()];
-		};
-		const custom = (exchangeRate: string) =>
-			fixtureDb.assetAccount.update({
-				where: { id },
-				data: { exchangeRateType: "custom", exchangeRate },
-			});
-		const { save } = web.wealth.accounts.revertBalanceUpdate;
-		await custom("1400");
-		const kept = await web.wealth.updateAssetBalance({
-			assetId: id,
-			newBalance: 1500,
+	it("one account is read as the Wealth page shows it, and nobody else's", async () => {
+		const { web, id } = await twoAccounts("1000.004");
+		expect(await web.wealth.accounts.row({ id })).toMatchObject({
+			id,
+			name: "Cash",
+			amount: { minor: 100_000, currency: "ARS" },
+			stored: { version: 0, balance: "1000.004" },
 		});
-		await custom("1500");
-		await save(balanceUndo(kept));
-		expect(await rate()).toEqual(["custom", "1500"]);
-
-		const switched = await web.wealth.updateAssetBalance({
-			assetId: id,
-			newBalance: 1500,
-			exchangeRateType: "blue",
-		});
-		expect((await rate())[0]).toBe("blue");
-		await save(balanceUndo(switched));
-		expect(await rate()).toEqual(["custom", "1500"]);
-
-		const other = await web.wealth.updateAssetBalance({
-			assetId: id,
-			newBalance: 1600,
-			exchangeRateType: "blue",
-		});
-		await custom("1600");
-		await save(balanceUndo(other));
-		expect(await rate()).toEqual(["custom", "1600"]);
+		const other = await setup();
+		expect(await other.web.wealth.accounts.row({ id })).toBeNull();
 	});
 
 	it("the Undo of a new name puts back the one it replaced, and leaves one given since", async () => {

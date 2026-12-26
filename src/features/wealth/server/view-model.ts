@@ -114,9 +114,9 @@ function daysBefore(iso: string, days: number): string {
  * One account as a row. A liability reads negative whatever sign it was
  * stored with (the e2e seed stores it negative, the forms positive).
  */
-function account(
+export function accountOf(
 	a: DashboardInput["assets"][number],
-	input: WealthInput,
+	input: Pick<WealthInput, "home" | "rateTypes" | "typeRates">,
 ): WealthAccount {
 	const info = TYPE_INFO[a.type];
 	const liability = info.group === "liabilities";
@@ -320,7 +320,7 @@ function runway(liquid: Money, monthly: number | null, home: string) {
 /** Builds the page's view from today's procedures, all money as Money DTOs. */
 export function buildWealthView(input: WealthInput): WealthView {
 	const { home, dashboard: d } = input;
-	const open = d.assets.map((a) => account(a, input));
+	const open = d.assets.map((a) => accountOf(a, input));
 	const assets = open.filter((a) => a.group !== "liabilities");
 	const netWorth = moneyFromMajor(d.totalNetWorth, home);
 	const liquid = moneyFromMajor(d.totalLiquidAssets, home);

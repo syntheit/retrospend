@@ -6,7 +6,10 @@
 
 import { inBudget } from "@retrospend/domain/accounts/places";
 import { TRPCError } from "@trpc/server";
+import { accountOf } from "~/features/wealth/server/view-model";
+import type { WealthAccount } from "~/features/wealth/types";
 import { userTransaction } from "~/server/db-tx";
+import { WealthService } from "~/server/services/wealth.service";
 import type { Prisma, PrismaClient } from "~prisma";
 import { homeCurrencyOf } from "./ledger";
 
@@ -67,4 +70,33 @@ export async function accountView(
 	return userTransaction(db, userId, (tx) =>
 		accountViewIn(tx, userId, accountId),
 	);
+}
+
+/** One open account as the Wealth page shows it; null when there is none. */
+export async function accountRow(
+	db: PrismaClient,
+	userId: string,
+	id: string,
+): Promise<WealthAccount | null> {
+	const { homeCurrency: home } = await db.user.findUniqueOrThrow({
+		where: { id: userId },
+		select: { homeCurrency: true },
+	});
+	const { assets } = await new WealthService(db).getDashboardSummary(
+		userId,
+		home,
+	);
+	const asset = assets.find((a) => a.id === id);
+	if (!asset) return null;
+	const { currency } = asset;
+	const types = await db.exchangeRate.findMany({
+		where: { currency },
+		distinct: ["type"],
+		orderBy: { type: "asc" },
+		select: { type: true },
+	});
+	return accountOf(asset, {
+		home,
+		rateTypes: { [currency]: types.map((t) => t.type) },
+	});
 }
