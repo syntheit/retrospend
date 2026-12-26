@@ -63,7 +63,16 @@ it("every type goes up, is read back by the phone's store and database, and come
 	expect(sealed.length).toBeGreaterThan(20_000);
 	expect(sealed.equals(bytesOf(before))).toBe(true);
 
+	// The server takes a picture back only in the form it stores: byte for byte what it gave.
+	const staged: string[] = [];
+	w.net.before = async (request) => {
+		if (request.url.endsWith("/off/rows") && request.method !== "DELETE")
+			staged.push(await request.clone().text());
+	};
 	expect(await w.off()).toEqual({ ok: true });
+	w.net.before = undefined;
+	const image = bytesOf(before).toString("base64");
+	expect(staged.filter((body) => body.includes(image))).toHaveLength(1);
 	const after = (await rowsOnServer(w)) as WireRecord[];
 	const rows = (all: readonly WireRecord[]) =>
 		byKey(all.filter((r) => !isPicture(r)));
