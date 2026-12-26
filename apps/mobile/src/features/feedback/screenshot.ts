@@ -47,9 +47,10 @@ export async function captureScreen(): Promise<string | null> {
 }
 
 /**
- * An image from the library. Not cropped, and re-encoded as JPEG by the
- * picker, so a HEIC photo still has a type the server accepts. Over the
- * server's limit (5 MB) is refused here, so nothing is sent.
+ * An image from the library, not cropped. An iPhone's photos are HEIC, which
+ * the server refuses and the picker's own quality setting leaves as they are:
+ * the compatible mode asks iOS for a JPEG. Over the server's limit (5 MB) is
+ * refused here, so nothing is sent.
  */
 export function pickScreenshot(): Promise<ScreenshotPick> {
 	return whilePicking(async () => {
@@ -58,6 +59,8 @@ export function pickScreenshot(): Promise<ScreenshotPick> {
 				mediaTypes: ["images"],
 				allowsEditing: false,
 				quality: 0.8,
+				preferredAssetRepresentationMode:
+					ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
 			}),
 		);
 		const asset = result.canceled ? null : result.assets[0];
