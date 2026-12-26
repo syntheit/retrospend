@@ -221,6 +221,7 @@
 		"failed": "Konnte nicht abgeschlossen werden.",
 		"password": "Gib dein aktuelles Passwort ein, um fortzufahren.",
 		"shared_budget": "Ein Budget, das du mit jemandem teilst, kann noch nicht geschützt werden.",
+		"import_waiting": "Schließ zuerst im Web den begonnenen Import ab oder verwirf ihn.",
 		"server_incomplete": "Der Server hat nicht alle deine Daten, daher wurde hier nichts gelöscht.",
 		"sync_issues": "Kläre zuerst die Synchronisierungsprobleme.",
 		"too_many_switches": "Der Schutz wurde zu oft ein- und ausgeschaltet.",

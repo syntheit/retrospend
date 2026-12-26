@@ -25,6 +25,9 @@ jest.mock("@/data/useDeviceEngine", () => ({
 jest.mock("@/features/account/AccountTopBar", () => ({
 	AccountTopBar: () => null,
 }));
+jest.mock("@/features/entry/SyncIssues", () => ({
+	SyncIssues: () => "the list of changes",
+}));
 jest.mock("@/features/read/useCachedRead", () => ({
 	useCachedRead: (_key: unknown, fetch: () => Promise<BudgetRead>) => {
 		mockCaptured.fetch = fetch;
@@ -125,3 +128,26 @@ it("hands the body and every sheet the server's month only, though the device's 
 	for (const props of [mockCaptured.body, mockCaptured.sheets])
 		expect(Object.keys(props ?? {})).not.toContain("heroOverride");
 });
+
+it.each([
+	["cannot be read", { status: "error" }],
+	[
+		"is not there, which may be the record that is lost",
+		{
+			status: "ready",
+			data: { month: null, payoff: null },
+			staleSince: null,
+			refreshing: false,
+		},
+	],
+])(
+	"the changes that need a decision stay reachable when the budget %s",
+	(_, state) => {
+		mockCaptured.state = state;
+		let tree: { toJSON(): unknown } | undefined;
+		act(() => {
+			tree = create(<BudgetView />);
+		});
+		expect(JSON.stringify(tree?.toJSON())).toContain("the list of changes");
+	},
+);

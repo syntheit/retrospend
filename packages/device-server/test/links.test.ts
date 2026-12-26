@@ -401,6 +401,42 @@ describe("a category on a shared expense", () => {
 		expect(category()).toBe("food");
 	});
 
+	it("stays while nobody here can read it, unless another one is picked, and the undo of that names it again", async () => {
+		const api = world.start();
+		await create(api);
+		await use(api);
+		world.unread.add("food");
+		const rest = { ...EXPENSE, id: "e" };
+		const said = await api["shared-expenses"].update(rest);
+		await use(api);
+		expect(category()).toBe("food");
+		await undo(api, said.undo, "undo-1");
+		await edit(api, "food", "edit-same");
+		await use(api);
+		expect(category()).toBe("food");
+		expect(await api["shared-expenses"].get({ id: "e" })).toMatchObject({
+			category: { id: "food", name: "" },
+		});
+		const { undo: token } = await edit(api, "fun", "edit-other");
+		await use(api);
+		expect(category()).toBe("fun");
+		await undo(api, token, "undo-2");
+		await use(api);
+		expect(category()).toBe("food");
+	});
+
+	it("is taken off by an edit that says none once it was picked, though the row still names one nobody can read", async () => {
+		const api = world.start();
+		await create(api);
+		await use(api);
+		world.unread.add("food");
+		await edit(api, "fun", "edit-1");
+		const rest = { ...EXPENSE, id: "e" };
+		await api["shared-expenses"].update(rest);
+		await use(api);
+		expect(category()).toBeNull();
+	});
+
 	it("is laid over what the server answers", async () => {
 		const api = world.start();
 		await create(api);

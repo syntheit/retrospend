@@ -25,6 +25,8 @@ import * as Crypto from "expo-crypto";
 import { newClientId } from "@/data/ids";
 import { accountScope } from "@/data/scope";
 import { phoneStore } from "@/data/sqlite-store";
+import { currentReader, type Reader } from "@/features/read/reader";
+import type * as KeptAnswers from "@/protection/kept-answers";
 import { localStore } from "@/protection/local-store";
 import { type Protection, protectionState } from "@/protection/state";
 import { withTimeout } from "./sign-in-secret";
@@ -55,6 +57,8 @@ export const BEFORE_KNOWN: ReadonlySet<string> = new Set([
 
 /** Read only for an account that is protected, or cannot be told not to be. */
 const router = (): typeof DeviceServer => require("@retrospend/device-server");
+const keptAnswers = (): typeof KeptAnswers =>
+	require("@/protection/kept-answers");
 
 const stamps: DeviceServer.Stamps = {
 	key: newClientId,
@@ -209,7 +213,16 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 		return protection;
 	}
 
+	/** `send`, which gives a protected account's screens the answer of before when the server gives none. */
+	function sendOrKept(scope: string | null, reader: Reader | null): RouteCall {
+		const store = scope ? phoneStore.openedAccount(scope) : null;
+		if (!store || !scope) return send;
+		const { keepingAnswers, keptIn } = keptAnswers();
+		return keepingAnswers(send, keptIn(store.cache, scope), reader);
+	}
+
 	return clientOver(async (path, value, options) => {
+		const reader = currentReader();
 		if (path.join(".") === "platform.me")
 			return (await orAborted(options.signal, askMe())).me;
 		if (input.confirmedOff) return send(path, value, options);
@@ -218,7 +231,7 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 		const scope = scopeNow();
 		const { protectedClient } = router();
 		const client = protectedClient(
-			clientOver(send),
+			clientOver(sendOrKept(scope, reader)),
 			scope ? localStore.of(scope) : null,
 			stamps,
 		);

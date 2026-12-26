@@ -35,6 +35,8 @@ interface Field {
 	columns?: readonly string[];
 	/** It moves without anyone editing it, so no time is kept for it. */
 	moves?: true;
+	/** The table of the row it names, or rows. One nobody here can read is said again (unread.ts). */
+	names?: RecordModel;
 }
 
 export interface Edit {
@@ -73,11 +75,11 @@ export const EDITS: Record<string, Edit> = {
 			...columns(
 				"title",
 				"currency",
-				"categoryId",
 				"location",
 				"description",
 				"excludeFromAnalytics",
 			),
+			categoryId: { from: "categoryId", names: "Category" },
 			amount: number("amount"),
 			date: { from: "date", as: "day" },
 			rateType: { from: "rateType", quiet: "customRate", fits: "currency" },
@@ -132,12 +134,12 @@ export const EDITS: Record<string, Edit> = {
 			...columns(
 				"name",
 				"currency",
-				"categoryId",
 				"frequency",
 				"websiteUrl",
 				"paymentSource",
 				"autoPay",
 			),
+			categoryId: { from: "categoryId", names: "Category" },
 			amount: number("amount"),
 			amountMode: {
 				from: (row) => String(row.amountMode).toLowerCase(),
@@ -165,6 +167,7 @@ export const EDITS: Record<string, Edit> = {
 		fields: {
 			...columns("name", "groupId"),
 			categoryIds: {
+				names: "Category",
 				from: async (row, client) => {
 					const links = (await client.envelopeCategory?.findMany?.({
 						where: { envelopeId: row.id },

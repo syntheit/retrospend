@@ -1,6 +1,7 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import { categoryTone } from "@retrospend/domain/category-tone";
 import type { ReadCache } from "@/data/cache";
+import { callFor, currentReader, readWith } from "@/features/read/reader";
 import {
 	byName,
 	type DeviceView,
@@ -180,11 +181,17 @@ export function addableProjects(projects: ProjectItem[]): EntryProject[] {
 		}));
 }
 
-async function currencyPages(api: RetrospendClient): Promise<Currency[]> {
+/** Every currency the server lists. */
+export async function fetchAllCurrencies(
+	api: RetrospendClient,
+): Promise<Currency[]> {
 	const out: Currency[] = [];
 	let cursor: string | undefined;
+	const reader = currentReader();
 	for (let page = 0; page < MAX_CURRENCY_PAGES; page++) {
-		const next = await api.currencies.list({ limit: PAGE, cursor });
+		const next = await callFor(reader, () =>
+			api.currencies.list({ limit: PAGE, cursor }),
+		);
 		out.push(...next.items);
 		if (!next.nextCursor) break;
 		cursor = next.nextCursor;
@@ -200,7 +207,7 @@ export async function fetchEntryCatalog(
 		await Promise.all([
 			api.categories.list({ limit: PAGE }),
 			api.people.list(),
-			currencyPages(api),
+			fetchAllCurrencies(api),
 			// A failed read only leaves the Recent group out.
 			api.expenses.list({ limit: RECENT_ENTRIES }).then(
 				(page) => page.items,
@@ -255,7 +262,10 @@ export async function loadEntryCatalog(
 		onCached({ status: "ready", catalog: cached.data, stale: true });
 	}
 	try {
-		const catalog = await fetchEntryCatalog(api, me);
+		const { data: catalog, since } = await readWith(() =>
+			fetchEntryCatalog(api, me),
+		);
+		if (since !== null) return { status: "ready", catalog, stale: true };
 		await cache.write(
 			ENTRY_CATALOG_CACHE.name,
 			ENTRY_CATALOG_CACHE.schema,

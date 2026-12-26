@@ -44,6 +44,8 @@ export const REASON_ACTIONS: Record<Reason, "retry" | "key" | "close"> = {
 	password: "retry",
 	// Trying again helps only once the budget is no longer shared.
 	shared_budget: "close",
+	// Nor before the import is over, on the web.
+	import_waiting: "close",
 	server_incomplete: "close",
 	sync_issues: "close",
 	too_many_switches: "close",

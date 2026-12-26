@@ -211,6 +211,7 @@ export function ForgotPasswordScreen({
 						}}
 						onSubmitEditing={redeem}
 						returnKeyType="go"
+						secret
 						textContentType="oneTimeCode"
 						value={code}
 					/>

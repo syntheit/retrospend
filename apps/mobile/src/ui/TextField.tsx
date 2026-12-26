@@ -1,5 +1,7 @@
 import { type ElementRef, type Ref, useState } from "react";
-import { TextInput, type TextInputProps, View } from "react-native";
+import { Platform, TextInput, type TextInputProps, View } from "react-native";
+import { quietKeyboard } from "@/protection/app-cover";
+import { useSecretCover } from "@/protection/useSecretCover";
 import { useTheme } from "@/theme";
 import { HAIRLINE } from "./metrics";
 import { useHoldForTyping } from "./sheetContext";
@@ -51,6 +53,7 @@ export function TextField({
 	maxLength,
 	autoCapitalize = "none",
 	secure,
+	secret,
 	autoComplete,
 	textContentType,
 	inputMode,
@@ -84,6 +87,11 @@ export function TextField({
 	autoCapitalize?: "none" | "sentences" | "words" | "characters";
 	/** Hides what is typed (passwords). */
 	secure?: boolean;
+	/**
+	 * Shows what is typed, and it is a secret: a group of a recovery key, a
+	 * one-time code. The keyboard is told not to suggest and not to learn.
+	 */
+	secret?: boolean;
 	/** What the system may fill in (a saved password, a one-time code). */
 	autoComplete?: TextInputProps["autoComplete"];
 	/** The iOS twin of `autoComplete`: what the keychain may fill in. */
@@ -115,10 +123,14 @@ export function TextField({
 	// A half sheet on Android stays where it is under the keyboard.
 	useHoldForTyping();
 	const theme = useTheme();
+	const isSecret = secure === true || secret === true;
+	useSecretCover(isSecret);
 	const { color, radius, size, space } = theme;
 	const [focused, setFocused] = useState(false);
 	function focus(next: boolean) {
 		setFocused(next);
+		// Asked on focus: the native field is there, and nothing is typed yet.
+		if (next && isSecret) quietKeyboard();
 		onTypingChange?.(next);
 	}
 	const boxHeight = multiline ? space[12] * 2 : size.moneyInput.phone;
@@ -151,11 +163,24 @@ export function TextField({
 					accessibilityLabel={label}
 					autoCapitalize={autoCapitalize}
 					autoComplete={autoComplete}
-					autoCorrect={autoCapitalize === "sentences"}
+					autoCorrect={!isSecret && autoCapitalize === "sentences"}
 					editable={!disabled}
-					importantForAutofill={autoComplete ? "yes" : "auto"}
+					importantForAutofill={
+						secret && (!autoComplete || autoComplete === "off")
+							? "no"
+							: autoComplete
+								? "yes"
+								: "auto"
+					}
 					inputMode={inputMode}
-					keyboardType={keyboardType}
+					// Android keyboards treat this one as a password field that shows
+					// what is typed; the letters and digits are the same.
+					keyboardType={
+						keyboardType ??
+						(secret && Platform.OS === "android"
+							? "visible-password"
+							: undefined)
+					}
 					maxFontSizeMultiplier={TEXT_SCALE_CAP.body}
 					maxLength={maxLength}
 					multiline={multiline}
@@ -172,6 +197,8 @@ export function TextField({
 					returnKeyType={multiline ? "default" : (returnKeyType ?? "done")}
 					secureTextEntry={secure}
 					selectionColor={color.brand}
+					smartInsertDelete={isSecret ? false : undefined}
+					spellCheck={isSecret ? false : undefined}
 					style={[
 						typeStyle(theme, "body"),
 						{
@@ -187,7 +214,8 @@ export function TextField({
 							: null,
 					]}
 					testID={testID}
-					textContentType={textContentType}
+					// iOS must not take a group of a key for a name or an address.
+					textContentType={textContentType ?? (secret ? "none" : undefined)}
 					value={value}
 				/>
 			</View>

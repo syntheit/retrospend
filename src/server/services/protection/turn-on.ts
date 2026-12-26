@@ -45,6 +45,7 @@ import {
 	ownerOf,
 	readAllRecords,
 } from "./records";
+import { refuseWaitingImport } from "./waiting-import";
 
 type Tx = Prisma.TransactionClient;
 
@@ -104,7 +105,8 @@ async function clearLinks(
 /**
  * Every other copy of a personal row (DROPPED_TABLES). `keepKey` is the
  * Idempotency-Key of this very request: its row holds no answer yet, and the
- * retry of a lost answer needs it.
+ * retry of a lost answer needs it. The import jobs are over, every one
+ * (waiting-import.ts).
  */
 async function deleteCopies(
 	tx: Tx,
@@ -209,6 +211,7 @@ async function commitOn(
 		await requireRecoveryKey(tx, userId);
 		const owner = await ownerOf(tx, userId);
 		await refuseSharedBudget(tx, owner);
+		await refuseWaitingImport(tx, userId);
 		await requireReceiptRoom(tx, userId);
 		return { owner, held: await lockRecords(tx, owner) };
 	});

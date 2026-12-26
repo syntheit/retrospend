@@ -827,18 +827,23 @@ async function visit(r: Round, isLast = false) {
 	await guest.restart();
 	const { status } = await guest.sync();
 	note(r, null, `a visit: ${status}`);
-	const isPartial = await guest.store.isPartial();
+	const isUnsure = await guest.store.isUnsure();
 	const all = (await w.pulled()).filter(
 		(wire) => "payload" in openWire(p, w.keys, wire),
 	);
+	const isAnyLost = (await guest.issues()).some(
+		(i) => i.kind === "altered" || i.kind === "unreadable",
+	);
+	if ((isUnsure || isAnyLost) && !(await guest.store.isPartial()))
+		throw new Error("A new phone shows less than there is and does not say so");
 	const isHeadGood = all.some((wire) => wire.id === headId(p, w.keys));
 	const isWithheld = (await guest.issues()).some((i) => i.kind === "withheld");
 	const isKnown = r.release !== null || isWithheld || !isHeadGood;
 	const shows = async () =>
 		!!(await balanceOf(guest, w.id.cash).catch(() => "gone"));
-	if (isPartial && !(isKnown && (await shows())))
+	if (isUnsure && !(isKnown && (await shows())))
 		throw new Error("A new phone does not show what it opened");
-	if (!r.release && !isHeadGood && !isPartial)
+	if (!r.release && !isHeadGood && !isUnsure)
 		throw new Error("A new phone does not say that rows may be missing");
 	if (isLast || d.chance(0.7)) {
 		for (const issue of await guest.issues()) {
@@ -905,7 +910,7 @@ async function listen(r: Round) {
 async function verdict(r: Round): Promise<string | null> {
 	const { w, phones } = r;
 	const fresh = await w.fresh();
-	if (r.rots && (await fresh.store.isPartial())) return headless(r);
+	if (r.rots && (await fresh.store.isUnsure())) return headless(r);
 	const rows = await fresh.rows();
 	const lost = new Set(await fresh.store.period.owed());
 	r.tally.lost = lost.size;

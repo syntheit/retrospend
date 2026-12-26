@@ -622,6 +622,28 @@ describe("turning on", () => {
 		expect(await stateOf(w.userId)).toBe("OFF");
 	}, 240_000);
 
+	it("says that an import waits before it uploads anything, and goes on once that is discarded", async () => {
+		const w = await world();
+		const { id } = await adminDb.importJob.create({
+			data: {
+				userId: w.userId,
+				status: "READY_FOR_REVIEW",
+				type: "CSV",
+				fileName: "bank.csv",
+				fileSize: 3,
+				fileType: "csv",
+			},
+		});
+		expect(await w.on()).toEqual({ ok: false, reason: "import_waiting" });
+		expect(w.net.sent.filter((r) => r.includes("/vault/writes"))).toEqual([]);
+		expect(await stateOf(w.userId)).toBe("OFF");
+		await adminDb.importJob.update({
+			where: { id },
+			data: { status: "CANCELLED" },
+		});
+		expect(await w.on()).toEqual({ ok: true });
+	}, 240_000);
+
 	it("a table or a column this app does not know stops it before anything is sealed", async () => {
 		const w = await world();
 		const newer = async (

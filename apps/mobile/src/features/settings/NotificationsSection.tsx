@@ -6,7 +6,7 @@ import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
 import { usePush } from "@/push/PushProvider";
 import { useTheme } from "@/theme";
-import { GroupItem, ListGroup, ListRow } from "@/ui/List";
+import { GroupItem, ListGroup, ListRow, StaleNote } from "@/ui/List";
 import { Sheet } from "@/ui/Sheet";
 import { SwitchRow } from "@/ui/SwitchRow";
 import { useToast } from "@/ui/Toast";
@@ -94,6 +94,9 @@ export function NotificationsSection() {
 	return (
 		<>
 			<SettingsPage>
+				<StaleNote
+					since={read.state.status === "ready" ? read.state.staleSince : null}
+				/>
 				{push.supported ? (
 					<Block title={t("push.title")}>
 						<ListGroup form>

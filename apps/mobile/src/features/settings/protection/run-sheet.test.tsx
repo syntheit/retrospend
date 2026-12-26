@@ -344,6 +344,11 @@ it.each([
 		"A budget you share with someone can't be protected yet.",
 		"Close",
 	],
+	[
+		"import_waiting",
+		"Finish or discard the import you started on the web first.",
+		"Close",
+	],
 	["failed", "Couldn't finish.", "Try again"],
 ] as const)(
 	"says why it stopped for %s, with one action",

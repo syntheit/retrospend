@@ -165,6 +165,27 @@ const isEmptyMovement = ({ table, row }: WireRecord) =>
 	row.fromEnvelopeId === null &&
 	row.toEnvelopeId === null;
 
+const showsPicture = (account: WireRow) => account.iconKind === "IMAGE";
+
+/**
+ * The rows without a picture that no account shows, which the server refuses.
+ * The phone keeps the picture of an account that was deleted, for its undo, and
+ * an older copy of an account may show none.
+ */
+export function withoutUnshownPictures(
+	rows: readonly WireRecord[],
+): WireRecord[] {
+	const showing = new Set(
+		byTable(rows, "AssetAccount")
+			.filter(showsPicture)
+			.map((a) => a.id),
+	);
+	return rows.filter(
+		({ table, row }) =>
+			table !== "AccountPicture" || showing.has(row.accountId ?? null),
+	);
+}
+
 /** An account that shows a picture needs the picture's own record. */
 function withoutLostPictures(rows: readonly WireRecord[]): WireRecord[] {
 	const pictures = new Set(
@@ -172,7 +193,7 @@ function withoutLostPictures(rows: readonly WireRecord[]): WireRecord[] {
 	);
 	return rows.map((r) =>
 		r.table === "AssetAccount" &&
-		r.row.iconKind === "IMAGE" &&
+		showsPicture(r.row) &&
 		!pictures.has(r.row.id ?? null)
 			? { ...r, row: { ...r.row, iconKind: null } }
 			: r,
@@ -184,12 +205,9 @@ export function cutLoose(held: readonly WireRecord[], ctx: CutContext): Cut {
 	let along = 0;
 	let losesBudget = false;
 	const has = new Map<string, Set<unknown>>();
-	const showing = new Set(
-		byTable(held, "AssetAccount").flatMap((a) =>
-			a.iconKind === "IMAGE" ? [a.id] : [],
-		),
-	);
-	let rows = [...held, ...made];
+	const shown = withoutUnshownPictures(held);
+	along += held.length - shown.length;
+	let rows = [...shown, ...made];
 	for (const { table, row } of rows)
 		has.set(table, (has.get(table) ?? new Set()).add(row.id));
 
@@ -197,10 +215,6 @@ export function cutLoose(held: readonly WireRecord[], ctx: CutContext): Cut {
 	function cut(record: WireRecord): WireRecord | null {
 		const { table } = record;
 		let { row } = record;
-		// An older copy of its account may show none, and the server takes only a
-		// picture that is shown.
-		if (table === "AccountPicture" && !showing.has(row.accountId ?? null))
-			return null;
 		for (const [column, target] of Object.entries(recordSpec(table).refs)) {
 			const named = row[column];
 			if (named === null || NEVER_LOST.has(target)) continue;

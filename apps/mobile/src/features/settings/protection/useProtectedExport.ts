@@ -1,7 +1,7 @@
 import { File } from "expo-file-system";
-import * as Sharing from "expo-sharing";
 import { useRef, useState } from "react";
 import { useTranslations } from "use-intl";
+import { saveFile } from "@/lib/share";
 import { useLifecycle } from "@/protection/lifecycle-context";
 import { useProtected } from "@/protection/useProtected";
 import { useToast } from "@/ui/Toast";
@@ -10,8 +10,8 @@ import { useReadableQuestion } from "./useReadableQuestion";
 
 /**
  * Export your data for a protected account: the phone's own readable copy,
- * made once the person has read what it is, and deleted when the share sheet
- * is done with it, however that ended. Null for any other account. `records`:
+ * made once the person has read what it is, and deleted when it was saved
+ * or shared, however that ended. Null for any other account. `records`:
  * for an account that lost some. `onTried` runs once one was shared or could not
  * be made.
  */
@@ -36,11 +36,14 @@ export function useProtectedExport({
 		setBusy(true);
 		try {
 			const { uri } = await lifecycle.exportData(records && { records });
-			await shareThenDelete(new File(uri), async (file) => {
-				if (!(await Sharing.isAvailableAsync()))
-					throw new Error("no share sheet");
-				await Sharing.shareAsync(file.uri);
-			});
+			// A zip, or the records as they are for an account whose files can't be made.
+			const isZip = uri.endsWith(".zip");
+			await shareThenDelete(new File(uri), (file) =>
+				saveFile(file, {
+					mimeType: isZip ? "application/zip" : "application/json",
+					UTI: isZip ? "public.zip-archive" : "public.json",
+				}),
+			);
 		} catch {
 			toast.show({ message: t("exportFailed") });
 		} finally {

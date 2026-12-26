@@ -5,7 +5,7 @@ import { useMoneyText } from "@/features/read/useMoneyText";
 import { figureLines } from "@/features/write/figures";
 import { useFigureLabel } from "@/features/write/useFigureLabel";
 import type { PreviewStatus } from "@/features/write/useMoneyWrite";
-import { useFailureText } from "@/lib/failure";
+import { saidOf, useFailureText } from "@/lib/failure";
 import { ChangeList, type ChangeRow } from "@/ui/ChangeList";
 import { Text } from "@/ui/Text";
 import { type EditLine, editIn } from "./envelopePreview";
@@ -189,12 +189,9 @@ export function BudgetPreviewLine({
 	if (notice !== null) {
 		tone = "attention";
 		text = notice;
-	} else if (status === "failed" || status === "busy" || status === "refused") {
+	} else if (saidOf(status) || status === "failed" || status === "refused") {
 		tone = "attention";
-		text = say(
-			status === "busy" && "busy",
-			tc(status === "refused" ? "refused" : "error"),
-		);
+		text = say(saidOf(status), tc(status === "refused" ? "refused" : "error"));
 	} else {
 		const first = rows[0];
 		if (!first) return null;

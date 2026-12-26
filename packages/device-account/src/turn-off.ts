@@ -1,12 +1,14 @@
 // Turning protection off: every row goes back to the server in one commit
 // (switch.ts has what this shares with turning on).
+import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { whileTurningOff } from "@retrospend/device-server";
-import type {
-	Accepted,
-	Confirmed,
-	Issue,
-	ProtectedStore,
-	Receipt,
+import {
+	type Accepted,
+	type Confirmed,
+	digestOf,
+	type Issue,
+	type ProtectedStore,
+	type Receipt,
 } from "@retrospend/device-sync";
 import type { Marker, StagedMark } from "./durable-part";
 import {
@@ -23,8 +25,11 @@ import {
 	WAIT_MS,
 } from "./switch";
 import type { TurnResult } from "./turn";
+import { withoutUnshownPictures } from "./without-lost";
 
 const STAGED_PAGE = 250;
+/** The server's proxy takes 12 MB of a body and drops the rest; pictures are the only rows that get near it. */
+const STAGED_PAGE_CHARS = 8_000_000;
 const FEED_TRIES = 15;
 /**
  * Why an issue keeps protection on; null for news. The phone alone can tell that
@@ -86,7 +91,7 @@ export async function everything(parts: OffParts) {
 		// Full: all of the vault is here. What this phone could not send is asked for next.
 		if (status === "ok" || status === "full") return;
 		// Under a head nobody can read it never is; its issue says why.
-		if (status === "syncing" && (await store.isPartial()))
+		if (status === "syncing" && (await store.isUnsure()))
 			if (await keptOnBy(parts)) return;
 		if (status === "locked") throw new Stop("failed", status);
 		// The store does not say why it got no answer. When the limit on requests
@@ -187,6 +192,28 @@ async function settleEarlier(parts: OffParts): Promise<boolean> {
 	return false;
 }
 
+/** The rows in the pages they are sent in, each with how many went before it. */
+function* pagesOf(
+	rows: readonly WireRecord[],
+): Generator<[done: number, page: WireRecord[]]> {
+	let page: WireRecord[] = [];
+	let chars = 0;
+	let done = 0;
+	for (const row of rows) {
+		const size = JSON.stringify(row).length;
+		const isFull =
+			page.length === STAGED_PAGE || chars + size > STAGED_PAGE_CHARS;
+		if (isFull && page.length > 0) {
+			yield [done, page];
+			done += page.length;
+			[page, chars] = [[], 0];
+		}
+		page.push(row);
+		chars += size;
+	}
+	if (page.length > 0) yield [done, page];
+}
+
 /** What goes back to the server, and the receipt that says what it is. */
 export interface Source {
 	/**
@@ -222,8 +249,18 @@ export async function turnOff(
 			if ((await store.period.owed()).length > 0)
 				throw new Stop("records_lost", undefined, true);
 			const all = await parts.confirmed();
-			const isEmpty = all.rows.every(({ table }) => table === "User");
-			return { ...all, ...(isEmpty && { nothingToRestore: true }) };
+			const rows = withoutUnshownPictures(all.rows);
+			const digest =
+				rows.length === all.rows.length
+					? all.digest
+					: digestOf(parts.host.crypto, rows);
+			const isEmpty = rows.every(({ table }) => table === "User");
+			return {
+				rows,
+				digest,
+				head: all.head,
+				...(isEmpty && { nothingToRestore: true }),
+			};
 		},
 		receipt: (head) => store.period.receiptFor(head),
 	});
@@ -258,10 +295,10 @@ export async function handBack(
 		try {
 			// The only time a protected account's own rows leave the phone.
 			await whileTurningOff(api, parts.scope, async (sendBack) => {
-				for (let i = 0; i < rows.length; i += STAGED_PAGE) {
-					report(parts, "reading", i, rows.length);
+				for (const [done, page] of pagesOf(rows)) {
+					report(parts, "reading", done, rows.length);
 					await timed.long((o) =>
-						sendBack(rows.slice(i, i + STAGED_PAGE), {
+						sendBack(page, {
 							...o,
 							context: { idempotencyKey: parts.newKey() },
 						}),

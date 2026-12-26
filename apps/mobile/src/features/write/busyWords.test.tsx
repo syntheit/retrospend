@@ -1,6 +1,7 @@
 import "../../../test/harness";
 import { BudgetPreviewLine } from "@/features/budget/BudgetChanges";
 import { ChangesBlock } from "@/features/entry/ChangesBlock";
+import { runDelete } from "@/features/entry/deleteEntry";
 import { PreviewLine } from "@/features/entry/PreviewLine";
 import { fetchPreview } from "@/features/entry/preview";
 import { useDeleteEntry } from "@/features/entry/useDeleteEntry";
@@ -58,6 +59,36 @@ const other = () => {
 	error = { status: 500, code: "internal" };
 };
 const none = () => undefined;
+
+const UNREAD =
+	"First settle what this phone can't read, in Settings, Advanced protection.";
+
+it("a budget change that needs a record this phone cannot read says where to settle that", async () => {
+	error = { status: 409, code: "record_unreadable" };
+	const write = {
+		input: {},
+		idempotencyKey: "k",
+		preview: refuses,
+		debounceMs: 0,
+	};
+	const { result: sheet } = await renderHook(() =>
+		useMoneyWrite({ ...write, write: refuses }),
+	);
+	await wait(0);
+	expect(sheet.current.status).toBe("unread");
+	const line = await mount(
+		<BudgetPreviewLine
+			data={null}
+			preview={null}
+			status={sheet.current.status}
+		/>,
+	);
+	expect(words(line)).toContain(UNREAD);
+	const list = await mount(<ChangeList status={sheet.current.status} />);
+	expect(words(list)).toContain(UNREAD);
+	await act(async () => void (await sheet.current.commit()));
+	expect(sheet.current.commitFailed).toBe("unread");
+});
 
 it("confirming a payment", async () => {
 	const show = () =>
@@ -286,9 +317,23 @@ it("asking to delete an expense", async () => {
 		act(async () => result.current({ id: "e", shared: false, title: "Tea" }));
 	await ask();
 	expect(lastToast().message).toBe(BUSY);
+	// Income in an account this phone cannot read.
+	error = { status: 409, code: "record_unreadable" };
+	await ask();
+	expect(lastToast().message).toBe(UNREAD);
 	other();
 	await ask();
-	expect(lastToast().message).not.toBe(BUSY);
+	expect(lastToast().message).toContain("Couldn't delete");
+});
+
+it("a delete that is refused after its dry run was not", async () => {
+	const expenses = { delete: refuses };
+	const api = { expenses } as never;
+	const target = { id: "e", shared: false };
+	error = { status: 409, code: "record_unreadable" };
+	expect(await runDelete(api, target, "k")).toEqual({ status: "unread" });
+	other();
+	expect(await runDelete(api, target, "k")).toEqual({ status: "refused" });
 });
 
 it("deleting a project", async () => {

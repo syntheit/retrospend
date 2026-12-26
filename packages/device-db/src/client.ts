@@ -1,6 +1,7 @@
 /** The Prisma-shaped client: one object of operations a model, over a view. */
 import { listOf, type State, select, type Where } from "./filter";
 import {
+	FILE_MODELS,
 	invalid,
 	MODELS,
 	type Model,
@@ -166,7 +167,7 @@ const memberName = (model: string) =>
 /** A client's model delegates; each operation is async, as Prisma's are. */
 export function clientOver(access: Access): Record<string, unknown> {
 	const client: Record<string, unknown> = Object.fromEntries(
-		Object.values(MODELS).map((m) => [
+		[...Object.values(MODELS), ...Object.values(FILE_MODELS)].map((m) => [
 			memberName(m.name),
 			Object.fromEntries(
 				Object.entries({ ...reads(m, access), ...writes(m, access) }).map(

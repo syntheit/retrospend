@@ -1,5 +1,4 @@
 import { shortPersonName } from "@retrospend/domain/person-name";
-import { Share } from "react-native";
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
@@ -7,6 +6,7 @@ import { useOptionalAddEntry } from "@/features/entry/AddEntryProvider";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { useDataExport } from "@/features/settings/security/useDataExport";
 import { failureOf, useFailureText } from "@/lib/failure";
+import { shareText } from "@/lib/share";
 import { menuOf } from "@/ui/actionRegistry";
 import { useToast } from "@/ui/Toast";
 import type { MenuItem } from "@/ui/types";
@@ -36,20 +36,19 @@ export function useRemind() {
 		if (!onRetrospend) {
 			const first = shortPersonName(person.name);
 			try {
-				await Share.share({
-					message: t("remindMessage", {
-						name: first,
-						amount: parts
-							.filter((p) => p.amount.minor !== 0)
-							.map((p) =>
-								money({
-									minor: Math.abs(p.amount.minor),
-									currency: p.amount.currency,
-								}),
-							)
-							.join(" + "),
-					}),
+				const message = t("remindMessage", {
+					name: first,
+					amount: parts
+						.filter((p) => p.amount.minor !== 0)
+						.map((p) =>
+							money({
+								minor: Math.abs(p.amount.minor),
+								currency: p.amount.currency,
+							}),
+						)
+						.join(" + "),
 				});
+				await shareText(message);
 			} catch {
 				toast.show({ message: t("remindFailed") });
 			}

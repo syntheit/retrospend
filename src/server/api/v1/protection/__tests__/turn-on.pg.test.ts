@@ -47,6 +47,7 @@ import {
 	seedParityRates,
 } from "~/test/parity/rates";
 import { endsWithProtectionOff } from "~/test/protected-accounts";
+import { ImportJobStatus } from "~prisma";
 import {
 	adminDb,
 	apiKeyFor,
@@ -1199,6 +1200,86 @@ describe("a row that names two rows which go in one delete", () => {
 			toAccountId: loan.id,
 		});
 		expect(await digest(back)).toBe(await digest(rows));
+	});
+});
+
+describe("an import", () => {
+	const startImport = (userId: string, status: ImportJobStatus) =>
+		fixtureDb.importJob.create({
+			data: {
+				userId,
+				status,
+				type: "CSV",
+				fileName: "bank.csv",
+				fileSize: 3,
+				fileType: "csv",
+			},
+		});
+	const jobsOf = (userId: string) =>
+		adminDb.importJob.count({ where: { userId } });
+	const reasonOf = async (res: Response) => [
+		res.status,
+		((await res.json()) as { reason?: string }).reason,
+	];
+	/** The first page, which the phone reads before it seals anything. */
+	const firstPage = (phone: Phone) =>
+		call("/me/protection/rows", { headers: phone.headers });
+	const OVER: readonly ImportJobStatus[] = ["COMPLETED", "FAILED", "CANCELLED"];
+
+	it.each(Object.values(ImportJobStatus))(
+		"that is %s stops it before anything is sealed and in the commit, unless it is over",
+		async (status) => {
+			const s = await small();
+			await startImport(s.userId, status);
+			const page = await firstPage(s.phone);
+			if (OVER.includes(status)) {
+				expect(page.status).toBe(200);
+				expect((await turnOn(s.phone, s.sealed)).status).toBe(200);
+				expect(await jobsOf(s.userId)).toBe(0);
+				return;
+			}
+			expect(await reasonOf(page)).toEqual([409, "import_waiting"]);
+			const refused = await turnOn(s.phone, s.sealed);
+			expect(await reasonOf(refused)).toEqual([409, "import_waiting"]);
+			await untouched(s.userId);
+			expect(await jobsOf(s.userId)).toBe(1);
+		},
+	);
+
+	it("of somebody else is in nobody's way", async () => {
+		const s = await small();
+		const { user: other } = await createTestUser();
+		await startImport(other.id, "READY_FOR_REVIEW");
+		expect((await firstPage(s.phone)).status).toBe(200);
+		expect((await turnOn(s.phone, s.sealed)).status).toBe(200);
+		expect(await jobsOf(other.id)).toBe(1);
+	});
+
+	it("that starts while the commit waits is seen by it, and stays", async () => {
+		const s = await small();
+		expect((await firstPage(s.phone)).status).toBe(200);
+		const writer = new Client({ connectionString: process.env.DATABASE_URL });
+		await writer.connect();
+		try {
+			// As holdUnprotected and createJob do it.
+			await writer.query("BEGIN");
+			await writer.query(`SELECT 1 FROM "user" WHERE "id" = $1 FOR SHARE`, [
+				s.userId,
+			]);
+			await writer.query(
+				`INSERT INTO "import_job" ("id", "userId", "type", "fileName", "fileSize", "fileType")
+				 VALUES ($1, $2, 'CSV', 'bank.csv', 3, 'csv')`,
+				[randomUUID(), s.userId],
+			);
+			const answer = turnOn(s.phone, s.sealed);
+			await waiting(1);
+			await writer.query("COMMIT");
+			expect(await reasonOf(await answer)).toEqual([409, "import_waiting"]);
+		} finally {
+			await writer.end();
+		}
+		await untouched(s.userId);
+		expect(await jobsOf(s.userId)).toBe(1);
 	});
 });
 

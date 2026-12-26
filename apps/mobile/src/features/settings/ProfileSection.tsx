@@ -10,7 +10,7 @@ import { useTheme } from "@/theme";
 import { Avatar } from "@/ui/Avatar";
 import { showAlert } from "@/ui/alert";
 import { Button } from "@/ui/Button";
-import { ListGroup, ListRow } from "@/ui/List";
+import { ListGroup, ListRow, StaleNote } from "@/ui/List";
 import { StatusText } from "@/ui/StatusText";
 import { Text } from "@/ui/Text";
 import { FieldError, TextField } from "@/ui/TextField";
@@ -40,10 +40,24 @@ export function ProfileSection() {
 				onRetry={() => void profile.reload()}
 			/>
 		);
-	return <ProfileBody me={me} reload={profile.reload} />;
+	return (
+		<ProfileBody
+			me={me}
+			reload={profile.reload}
+			since={profile.state.status === "ready" ? profile.state.staleSince : null}
+		/>
+	);
 }
 
-function ProfileBody({ me, reload }: { me: Profile; reload: () => void }) {
+function ProfileBody({
+	me,
+	reload,
+	since,
+}: {
+	me: Profile;
+	reload: () => void;
+	since: string | null;
+}) {
 	const t = useTranslations("mobile.settings.profile");
 	const ts = useTranslations("mobile.settings");
 	const tc = useTranslations("mobile.common");
@@ -156,6 +170,7 @@ function ProfileBody({ me, reload }: { me: Profile; reload: () => void }) {
 
 	return (
 		<SettingsPage>
+			<StaleNote since={since} />
 			<View
 				style={{
 					flexDirection: "row",

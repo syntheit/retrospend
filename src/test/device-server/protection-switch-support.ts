@@ -8,6 +8,10 @@
 import JSZip from "jszip";
 import { afterAll, beforeAll, expect } from "vitest";
 import { asMobile } from "~/server/api/v1/core/__tests__/harness";
+import {
+	givePicture,
+	noisyPicture,
+} from "~/server/api/v1/protection/__tests__/switch-copies";
 import { ipFor } from "~/server/api/v1/vault/__tests__/vault-route-support";
 import { createUserScopedDb } from "~/server/db";
 import { seedUser } from "~/server/services/envelope/__tests__/pg-fixture";
@@ -110,14 +114,24 @@ export async function world({
 	...options
 }: {
 	/** What the account did before it is turned on. */
-	before?: (userId: string) => Promise<unknown>;
+	before?: (
+		userId: string,
+		ledger: Awaited<ReturnType<typeof fullAccount>>["ledger"] | undefined,
+	) => Promise<unknown>;
 	recovery?: boolean;
 	/** Somebody who never made a budget and has nothing yet. */
 	bare?: boolean;
 } = {}) {
 	const full = bare ? null : await fullAccount();
 	const userId = full?.ledger.userId ?? (await seedUser()).user.id;
-	await before(userId);
+	// The one record type that is no row (SEALED_FILES), which fullAccount leaves out.
+	if (full)
+		await givePicture(
+			userId,
+			full.ledger.accountIds[2] as string,
+			await noisyPicture(),
+		);
+	await before(userId, full?.ledger);
 	await addKeys(userId, options);
 	const session = { headers: await sessionOf(userId) };
 	const net: Net = { sent: [] };
@@ -150,6 +164,7 @@ export async function world({
 		}) satisfies OnParts;
 	return {
 		bobId: full?.ledger.bobId,
+		ledger: full?.ledger,
 		userId,
 		/** The person signed in again. */
 		async signInAgain() {
@@ -182,8 +197,8 @@ export async function rowsOnServer(w: Awaited<ReturnType<typeof world>>) {
 }
 
 /** Protected, with a phone that pulled it. */
-export async function on() {
-	const w = await world();
+export async function on(options?: Parameters<typeof world>[0]) {
+	const w = await world(options);
 	// The first look makes the person's default income categories, closes and
 	// freezes: a turn-on cut off after it leaves what the next one seals.
 	w.net.before = (request) => {

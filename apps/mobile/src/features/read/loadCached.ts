@@ -1,4 +1,5 @@
 import type { ReadCache } from "@/data/cache";
+import { readWith } from "./reader";
 
 // The phone is offline-first: a screen shows what it cached last time, then
 // the server's answer. A failed refresh keeps the cache, marked stale; with
@@ -103,7 +104,10 @@ export async function loadCached<T>(
 		};
 	}
 	try {
-		const data = await fetch();
+		const { data, since } = await readWith(fetch);
+		// Answered with no connection, from what a protected phone kept.
+		if (since !== null)
+			return { status: "ready", data, staleSince: since, refreshing: false };
 		if (cache) {
 			// Same rows as the last write, and written recently: no disk work.
 			const age = cached

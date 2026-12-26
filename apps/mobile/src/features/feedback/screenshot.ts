@@ -3,6 +3,7 @@ import { File as FsFile } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 import { keepInExports } from "@/features/settings/security/exportFiles";
 import { asFile } from "@/lib/asFile";
+import { behindAnother } from "@/protection/app-cover";
 
 export type ScreenshotPick =
 	| { status: "picked"; uri: string }
@@ -43,11 +44,13 @@ export async function captureScreen(): Promise<string | null> {
  * server's limit (5 MB) is refused here, so nothing is sent.
  */
 export async function pickScreenshot(): Promise<ScreenshotPick> {
-	const result = await ImagePicker.launchImageLibraryAsync({
-		mediaTypes: ["images"],
-		allowsEditing: false,
-		quality: 0.8,
-	});
+	const result = await behindAnother(() =>
+		ImagePicker.launchImageLibraryAsync({
+			mediaTypes: ["images"],
+			allowsEditing: false,
+			quality: 0.8,
+		}),
+	);
 	const asset = result.canceled ? null : result.assets[0];
 	if (!asset) return { status: "canceled" };
 	if ((asset.fileSize ?? 0) > FEEDBACK_SCREENSHOT_MAX_BYTES)

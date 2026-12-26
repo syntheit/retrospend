@@ -63,7 +63,10 @@ function world() {
 		},
 		retry: async () => ({ ok: true, value: null }),
 		preview: async () => ({ ok: true, value: null }),
-		isPartial: async () => false,
+		isPartial: async () => partial,
+		isUnread: async () => partial,
+		unreadCategoryOf: async () => null,
+		isUnsure: async () => false,
 		report: async () => undefined,
 		period: {} as ProtectedStore["period"],
 		discard: async () => "done",
@@ -72,6 +75,7 @@ function world() {
 			return () => listeners.delete(listener);
 		},
 	};
+	let partial = false;
 	let server: number | null = NOW;
 	let phone = NOW;
 	let after = async () => {};
@@ -112,6 +116,10 @@ function world() {
 		},
 		server: (next: number | null) => {
 			server = next;
+		},
+		/** Whether a record cannot be read. */
+		partial: (next: boolean) => {
+			partial = next;
 		},
 		/** The phone's own clock. */
 		phone: (next: number) => {
@@ -582,6 +590,20 @@ describe("what the app's client gets", () => {
 		await read("budget.month");
 		expect(w.log.at(-1)).toBe("read budget.month");
 	});
+});
+
+it("the budget month is only read while a record cannot be: what is shown without it is not kept", async () => {
+	const w = world();
+	const drive = await w.start();
+	await drive.kick();
+	const read = () =>
+		drive.forClient.read({ route: ["budget", "month"], input: {} });
+	w.partial(true);
+	await read();
+	expect(w.log.at(-1)).toBe("read budget.month");
+	w.partial(false);
+	await read();
+	expect(w.log.at(-1)).toBe("close budget.month");
 });
 
 it("goes on with the vault of a later period only when the server proves that this one ended", async () => {

@@ -16,6 +16,15 @@ interface TestNode {
 	findAll(match: (node: TestNode) => boolean): TestNode[];
 }
 
+jest.mock("@/protection/app-cover", () => ({
+	holdCover: (...given: unknown[]) => {
+		mockCover(...given);
+		return () => undefined;
+	},
+	quietKeyboard: () => undefined,
+	behindAnother: (open: () => Promise<unknown>) => open(),
+}));
+const mockCover = jest.fn();
 jest.mock("@/crypto/native", () => ({ getPrimitives: jest.fn() }));
 const mockToast = { show: jest.fn(), dismiss: jest.fn() };
 jest.mock("@/ui/Toast", () => ({ useToast: () => mockToast }));
@@ -931,26 +940,10 @@ describe("EnableSheet, nothing stays in a closed sheet", () => {
 });
 
 describe("EnableSheet, the app switcher", () => {
-	it("covers the sheet while the app is not in front, and shows it again on return", () => {
-		const listeners: ((state: string) => void)[] = [];
-		const { AppState } = require("react-native");
-		jest
-			.spyOn(AppState, "addEventListener")
-			.mockImplementation((_event: unknown, listener: unknown) => {
-				listeners.push(listener as (state: string) => void);
-				return { remove: () => undefined };
-			});
-		const s = render();
-		expect(s.find("privacy-cover")).toBeUndefined();
-		act(() => {
-			for (const l of listeners) l("inactive");
-		});
-		expect(s.find("privacy-cover")).toBeDefined();
-		act(() => {
-			for (const l of listeners) l("active");
-		});
-		expect(s.find("privacy-cover")).toBeUndefined();
-		jest.restoreAllMocks();
+	it("covers the app from the moment it opens, before any key is made", async () => {
+		mockCover.mockClear();
+		render();
+		expect(mockCover).toHaveBeenCalledWith(expect.any(String), true);
 	});
 });
 

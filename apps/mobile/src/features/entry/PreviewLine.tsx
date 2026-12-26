@@ -1,6 +1,6 @@
 import { useTranslations } from "use-intl";
 import { useFigureLabel } from "@/features/write/useFigureLabel";
-import { useFailureText } from "@/lib/failure";
+import { saidOf, useFailureText } from "@/lib/failure";
 import { Text } from "@/ui/Text";
 import { useChangeWords } from "./changeWords";
 import { changeLines, type PreviewState } from "./preview";
@@ -28,7 +28,7 @@ export function PreviewLine({ state }: { state: PreviewState }) {
 				? t("noRate", { currency: state.currency })
 				: state.reason === "split"
 					? t("splitOff")
-					: say(state.reason === "busy" && "busy", t("refused"));
+					: say(saidOf(state.reason), t("refused"));
 	} else {
 		const { moved } = changeLines(state.diff);
 		const first = moved[0];

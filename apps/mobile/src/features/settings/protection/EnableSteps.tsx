@@ -244,6 +244,7 @@ export function ConfirmYouStep({
 					label={ts("code")}
 					maxLength={TWO_FACTOR_CODE_LENGTH}
 					onChangeText={onCode}
+					secret
 					value={code}
 				/>
 			) : null}

@@ -4,8 +4,9 @@ import {
 	recoveryKeyFileText,
 } from "@retrospend/crypto/client";
 import * as Clipboard from "expo-clipboard";
-import * as Sharing from "expo-sharing";
 import { AppState, Platform } from "react-native";
+import { canShareFiles, saveFile } from "@/lib/share";
+import { clearClipboardAfter } from "@/protection/app-cover";
 import {
 	exportFile,
 	removeFile,
@@ -61,13 +62,17 @@ function listenForReturn(): void {
  * Puts the key on the clipboard, marked as a secret, and clears it again after
  * a minute. A second copy restarts the minute. The text is only held here while
  * the clock runs. iOS also keeps it off other devices and removes it itself
- * after the minute; Android shows no preview of it.
+ * after the minute. Android shows no preview of it, and a native timer clears it
+ * for as long as the system lets the app run in the background; a frozen app
+ * clears it when it goes on, and one that was ended does not.
  */
 export async function copyRecoveryKey(text: string): Promise<void> {
 	await Clipboard.setStringAsync(text, {
 		android: { isSensitive: true },
 		ios: { localOnly: true, expiresAt: new Date(Date.now() + CLIPBOARD_MS) },
 	});
+	// Android stops the timer below in the background, where the key would stay.
+	clearClipboardAfter(CLIPBOARD_MS);
 	listenForReturn();
 	if (wipe) clearTimeout(wipe.timer);
 	wipe = { text, at: Date.now(), timer: setTimeout(runWipe, CLIPBOARD_MS) };
@@ -75,9 +80,9 @@ export async function copyRecoveryKey(text: string): Promise<void> {
 
 /**
  * Writes the recovery key file (the one text every platform saves) to the
- * cache and opens the share sheet, where it is saved to Files or the device.
- * The copy is deleted once the sheet closes. Resolves false when there is no
- * share sheet.
+ * cache and lets the person save it: in the share sheet of iOS, or where Android
+ * asks. The copy is deleted however that ended. Resolves false when the phone
+ * can do neither.
  */
 export async function saveRecoveryKeyFile(
 	labels: RecoveryFileLabels,
@@ -88,17 +93,14 @@ export async function saveRecoveryKeyFile(
 		...file,
 		made: new Date(),
 	});
-	if (!(await Sharing.isAvailableAsync())) return false;
+	if (!(await canShareFiles())) return false;
 	const target = exportFile(RECOVERY_KEY_FILE_NAME);
 	try {
 		target.create({ overwrite: true });
 		target.write(text);
-		await shareThenDelete(target, async (f) => {
-			await Sharing.shareAsync(f.uri, {
-				mimeType: "text/plain",
-				UTI: "public.plain-text",
-			});
-		});
+		await shareThenDelete(target, (f) =>
+			saveFile(f, { mimeType: "text/plain", UTI: "public.plain-text" }),
+		);
 		return true;
 	} catch (error) {
 		removeFile(target);

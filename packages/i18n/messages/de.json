@@ -419,6 +419,7 @@
   },
   "errors": {
     "busy": "Der Server ist beschäftigt. Versuch es gleich noch einmal.",
+    "unread": "Kläre zuerst unter Einstellungen, Erweiterter Schutz, was dieses Telefon nicht lesen kann.",
     "somethingWentWrong": "Ein Fehler ist aufgetreten",
     "dashboardError": "Beim Anzeigen des Dashboards ist ein unerwarteter Fehler aufgetreten. Deine Daten sind nicht betroffen. Aktualisiere den unten angegebenen Bereich.",
     "tryAgain": "Erneut versuchen",

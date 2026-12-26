@@ -7,6 +7,7 @@ import { PartialNote } from "@/features/read/PartialNote";
 import { HEADER_TITLE_FACE, LARGE_TITLE } from "@/layout/pushedHeader";
 import { useSearchShortcut } from "@/layout/searchShortcut";
 import { useFormatMoney, useMoneyLocale } from "@/lib/money";
+import { behindAnother } from "@/protection/app-cover";
 import { useTheme } from "@/theme";
 import { menuOf } from "@/ui/actionRegistry";
 import { Chip } from "@/ui/Chip";
@@ -42,8 +43,10 @@ import { useConvert, useFavorite, useRateTable } from "./useCurrencies";
 
 /** The rate history of a currency against home, on xe.com (as on the web). */
 function openHistory(code: string, home: string) {
-	void WebBrowser.openBrowserAsync(
-		`https://www.xe.com/currencycharts/?from=${encodeURIComponent(code)}&to=${encodeURIComponent(home)}`,
+	void behindAnother(() =>
+		WebBrowser.openBrowserAsync(
+			`https://www.xe.com/currencycharts/?from=${encodeURIComponent(code)}&to=${encodeURIComponent(home)}`,
+		),
 	);
 }
 

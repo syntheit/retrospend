@@ -10,7 +10,7 @@ import type { Held, HeldRecords } from "./held";
 import type { LeasedCache } from "./lease";
 import { UNDO_TABLE } from "./plan";
 import { placeOf } from "./records";
-import type { DeviceTx, FullRow, Host } from "./types";
+import type { DeviceTx, FullRow, Host, RowEdits } from "./types";
 
 const SHARED = "plain:shared";
 
@@ -28,7 +28,7 @@ const rowOf = (record: Held | undefined): FullRow | null => {
 export type Rows = Awaited<ReturnType<typeof openRows>>;
 
 export async function openRows(
-	host: Pick<Host, "newDb"> & { cache: LeasedCache },
+	host: Pick<Host, "newDb" | "holdTogether"> & { cache: LeasedCache },
 	held: HeldRecords,
 	log: ActionLog,
 ) {
@@ -41,6 +41,8 @@ export async function openRows(
 	let db = host.newDb();
 	/** `rows`: only good for a rollback to the confirmed rows. `none`: nothing to rely on. */
 	let state: "view" | "rows" | "none" = "none";
+	/** What makes the rows hold together without the lost ones; null when they changed since. */
+	let loose: RowEdits | null = null;
 
 	/** The database each open snapshot is of: one that was given up has nothing left to commit or roll back. */
 	const databaseOf = new WeakMap<DeviceTx, typeof db>();
@@ -74,6 +76,7 @@ export async function openRows(
 
 	/** A new database with every confirmed row. */
 	function reload() {
+		loose = null;
 		refused.clear();
 		const rows = JSON.parse(shared ?? "[]") as SharedRow[];
 		const at = new Map(rows.map((r) => [`${r.table}:${r.row.id}`, r]));
@@ -112,6 +115,7 @@ export async function openRows(
 			rows.set(id, row);
 		}
 		state = "none";
+		loose = null;
 		base.rollback();
 		fill(rows);
 		base = begin();
@@ -121,6 +125,7 @@ export async function openRows(
 	/** Back to the confirmed rows. */
 	function confirmed() {
 		if (state === "none") return reload();
+		loose = null;
 		base.rollback();
 		base = begin();
 		state = "rows";
@@ -133,7 +138,15 @@ export async function openRows(
 		db: () => db,
 		begin,
 		commit(tx: DeviceTx) {
+			loose = null;
 			if (isCurrent(tx)) tx.commit();
+		},
+		/** For one read, whose snapshot is open and is rolled back after it: the rows without what hangs on a lost one. */
+		loosen(): RowEdits["made"] {
+			loose ??= host.holdTogether?.(db) ?? { put: [], drop: [], made: [] };
+			db.unload(loose.drop);
+			db.load(loose.put);
+			return loose.made;
 		},
 		rollback(tx: DeviceTx) {
 			if (isCurrent(tx)) tx.rollback();

@@ -1,6 +1,6 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import { deviceWrites } from "@/data/deviceWrites";
-import { failureOf } from "@/lib/failure";
+import { failureOf, saidOf } from "@/lib/failure";
 import type { PreviewState } from "./preview";
 import { SEND_TIMEOUT_MS, type UndoRef } from "./send";
 
@@ -18,7 +18,8 @@ export type DeleteOutcome =
 	| { status: "offline" }
 	/** The server said no (payments cover it, or it is not yours to delete). */
 	| { status: "refused" }
-	| { status: "busy" };
+	/** Refused for a reason with words of its own (lib/failure.ts). */
+	| { status: "busy" | "unread" };
 
 export interface DeleteTarget {
 	id: string;
@@ -101,7 +102,7 @@ export async function previewDelete(
 				? { status: "offline" }
 				: {
 						status: "refused",
-						reason: failureOf(error) === "busy" ? "busy" : "other",
+						reason: saidOf(failureOf(error)) || "other",
 						currency: "",
 					};
 		return { state, warning: null, undoable: true };
@@ -148,7 +149,7 @@ export async function runDelete(
 		if (status === undefined || status === 401 || status === 408) {
 			return { status: "offline" };
 		}
-		return { status: failureOf(error) === "busy" ? "busy" : "refused" };
+		return { status: saidOf(failureOf(error)) || "refused" };
 	} finally {
 		clearTimeout(timer);
 	}

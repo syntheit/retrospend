@@ -483,6 +483,27 @@ describe("opening a saved expense", () => {
 		).toBeUndefined();
 	});
 
+	it("saves a category this phone cannot read back as it was, until another is picked", () => {
+		const entry = {
+			...saved(1500, "JPY"),
+			categoryId: "lost",
+			unreadCategory: true,
+		};
+		const opened = expenseFromEntry(entry, "en-US");
+		expect(expenseErrors(opened, "en-US", catalog.categories)).toEqual({});
+		const bodyOf = (draft: typeof opened) =>
+			buildExpenseUpdate(draft, input)?.body;
+		expect(bodyOf(opened)).toMatchObject({ categoryId: "lost" });
+		expect(bodyOf({ ...opened, categoryId: "food" })).toMatchObject({
+			categoryId: "food",
+		});
+		const other = { ...opened, categoryId: "unheard of" };
+		expect(bodyOf(other)).toBeUndefined();
+		expect(expenseErrors(other, "en-US", catalog.categories)).toEqual({
+			category: true,
+		});
+	});
+
 	it("reads a saved refund's amount as its size", () => {
 		expect(expenseFromEntry(saved(-1500, "JPY"), "en-US").amountText).toBe(
 			"1,500",

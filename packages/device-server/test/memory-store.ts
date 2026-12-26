@@ -38,6 +38,7 @@ export function memoryStore(
 		asked,
 		read: ({ route, input }) =>
 			run({ route, input, at: who.now, seed: "a read makes nothing" }),
+		unreadCategoryOf: async () => null,
 		write(action: Action) {
 			const before = answered.get(action.key);
 			if (before) return before;

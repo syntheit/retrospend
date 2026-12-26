@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { accountScope } from "@/data/scope";
 import { useTheme } from "@/theme";
-import { AppCover } from "../../modules/app-cover";
+import { holdCover } from "./app-cover";
 import { protectionState } from "./state";
 
 /**
@@ -9,7 +9,8 @@ import { protectionState } from "./state";
  * switcher while the signed-in account is protected: that picture is outside the
  * encrypted store (threat-model.md 4.4). The native side does it, in the
  * background only, so nothing is ever drawn over the app in front. An account
- * without protection never calls it.
+ * without protection holds it only while a secret is on screen
+ * (useSecretCover.ts).
  */
 export function useAppCover(
 	baseUrl: string | null,
@@ -22,8 +23,6 @@ export function useAppCover(
 	);
 	const { bg } = useTheme().color;
 	useEffect(() => {
-		if (!isProtected || !AppCover) return;
-		AppCover.set(bg);
-		return () => AppCover?.set(null);
+		if (isProtected) return holdCover(bg, false);
 	}, [isProtected, bg]);
 }

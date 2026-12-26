@@ -6,6 +6,7 @@ import { SHARED_ROW_MODELS } from "@retrospend/api-contract/protection-shared-ro
 import { type Primitives, rowIdKey, setSumKey } from "@retrospend/crypto";
 import type { FullRow, Host, Keys } from "@retrospend/device-sync/types";
 import type { HostNotes } from "./durable-part";
+import { holdTogether } from "./hold-together";
 import type { CurrentKeys } from "./keys";
 
 type CallOptions = { signal?: AbortSignal };
@@ -23,6 +24,8 @@ export interface HostParts {
 	keys(): CurrentKeys | null;
 	bundle: Pick<Host, "handlers"> & { createDeviceDb: Host["newDb"] };
 	now(): number;
+	/** The name of a default envelope that cannot be read, in the person's language. */
+	defaultName(): string;
 	warn(what: string, detail?: string): void;
 }
 
@@ -119,6 +122,8 @@ export async function accountHost(
 		rows: { shared, rates },
 		handlers: parts.bundle.handlers,
 		newDb: parts.bundle.createDeviceDb,
+		holdTogether: (db) =>
+			holdTogether(db, { userId, defaultName: parts.defaultName() }),
 		savedZone: () => zone ?? null,
 		// Turning on saves one. Without it no phone uses its own: two of them
 		// would put one expense on two days.

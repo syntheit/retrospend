@@ -9,6 +9,7 @@ export type ProtectionSwitchRefusal = ProtectionSwitchReason;
 const MESSAGES: Record<ProtectionSwitchRefusal, string> = {
 	recovery_missing: "Set up a recovery key first",
 	shared_budget: "A budget shared with someone cannot be protected yet",
+	import_waiting: "Finish or discard your import first",
 	wrong_state: "Advanced protection is already in that state",
 	nothing_staged: "The vault holds records and no rows were sent back",
 	rows_invalid: "The rows do not fit together",

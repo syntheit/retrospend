@@ -19,7 +19,14 @@ export type {
 /** The part of the protected store the local router uses, and what a screen has to know of what it reads there. */
 export type PersonalStore = Pick<
 	ProtectedStore,
-	"read" | "write" | "sync" | "isPartial" | "notes" | "report" | "onChange"
+	| "read"
+	| "unreadCategoryOf"
+	| "write"
+	| "sync"
+	| "isPartial"
+	| "notes"
+	| "report"
+	| "onChange"
 >;
 
 /** What the preview of a kept choice says beside its figures: each account and envelope that holds something else after it. */

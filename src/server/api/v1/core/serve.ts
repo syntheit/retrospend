@@ -124,6 +124,7 @@ const SWITCH_PROBLEM = {
 	nothing_staged: "bad_request",
 	recovery_missing: "recovery_unavailable",
 	shared_budget: "conflict",
+	import_waiting: "conflict",
 	wrong_state: "conflict",
 	stale: "protection_rows_changed",
 	rows_invalid: "bad_request",

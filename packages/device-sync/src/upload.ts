@@ -97,7 +97,7 @@ export async function confirmedIn(
 	};
 }
 
-/** What this phone can still open of a vault that lost records. More may be lost than it can count: `isPartial` says so. */
+/** What this phone can still open of a vault that lost records. More may be lost than it can count: `isUnsure` says so. */
 export interface Remaining {
 	rows: WireRecord[];
 	/** The head as the server has it, also when nobody can open it. */

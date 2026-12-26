@@ -19,7 +19,6 @@ import { useTranslations } from "use-intl";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { Sheet, useSheetBodySize } from "@/ui/Sheet";
-import { PrivacyCover } from "../settings/protection/PrivacyCover";
 import { useEnableLifecycle } from "../settings/protection/useEnableLifecycle";
 import { EnterKeyStep, NewPasswordStep } from "./RecoverSteps";
 
@@ -160,7 +159,6 @@ export function RecoverSheet(props: RecoverSheetProps) {
 					/>
 				)}
 			</ScrollView>
-			<PrivacyCover />
 		</Sheet>
 	);
 }

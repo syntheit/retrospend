@@ -15,6 +15,7 @@ function fakeStore(partial = false) {
 		},
 		report: async () => undefined,
 		isPartial: async () => partial,
+		unreadCategoryOf: async () => null,
 		onChange(listener) {
 			listeners.add(listener);
 			return () => listeners.delete(listener);

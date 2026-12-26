@@ -21,7 +21,7 @@ const SHOWN = 6;
  * short window the panel has room for few rows: pills are dropped from the end
  * until the More pill is on screen without scrolling. A saved
  * category that is not in your catalog (someone else's, on their split)
- * stays offered.
+ * stays offered, as does one this phone cannot read.
  */
 export function CategoryPanel({
 	catalog,
@@ -92,7 +92,7 @@ export function CategoryPanel({
 				{saved ? (
 					<GlyphPill
 						glyph="Tag"
-						label={saved.name}
+						label={saved.name || t("categoryUnreadable")}
 						onPress={() => onPick({ id: saved.id })}
 						selected={draft.categoryId === saved.id}
 					/>

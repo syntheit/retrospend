@@ -1,4 +1,5 @@
 import { CategoryPanel } from "./CategoryPanel";
+import type { ExpenseEdit } from "./draft";
 import type { EntryCatalog, EntryCategory } from "./types";
 
 // The category panel: the six most used as pills, the picked one always on
@@ -93,6 +94,26 @@ describe("CategoryPanel", () => {
 		const shown = labels(render("pets"));
 		expect(shown).toContain("Pets");
 		expect(shown.filter((l) => names.includes(l))).toHaveLength(6);
+	});
+
+	it("shows a saved one this phone cannot read, picked, under a word for that", () => {
+		let tree!: { root: TestNode };
+		const category = { id: "lost", name: "" };
+		const editing = { category } as ExpenseEdit;
+		act(() => {
+			tree = create(
+				<CategoryPanel
+					catalog={catalog}
+					draft={{ categoryId: "lost", editing }}
+					error={false}
+					onPick={jest.fn()}
+				/>,
+			);
+		});
+		const pills = tree.root.findAll(
+			(node) => node.props.label === "categoryUnreadable",
+		);
+		expect(pills[0]?.props.selected).toBe(true);
 	});
 
 	it("opens the full list from More", () => {

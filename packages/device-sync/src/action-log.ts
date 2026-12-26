@@ -33,6 +33,7 @@ import {
 	storedKey,
 } from "./stored-keys";
 import type { Action, DurableStore, FullRow, Issue, Outcome } from "./types";
+import type { Named } from "./unread";
 
 /** Sent actions answer a retry of their key and an undo for this long. */
 export const KEEP_SENT_MS = 30 * 24 * 60 * 60 * 1000;
@@ -50,6 +51,8 @@ export interface Entry {
 	undoes?: { key: string; token: "undo" | "redo" };
 	/** A print of each row an undo changed or any action deleted, as it was then. */
 	saw?: Record<string, string>;
+	/** What the rows it changed named and do not any more, for its undo (unread.ts). */
+	names?: Named[];
 	/** The rows it put in, by table and key: while they are all there, it is done. */
 	made?: { table: string; key: Record<string, unknown> }[];
 	/** What it came to when it was sent: its undo token is the one that works. */

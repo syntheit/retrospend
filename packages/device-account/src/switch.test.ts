@@ -31,6 +31,8 @@ function world(refuse: (call: number) => number = () => 0) {
 		state: "ON" as "ON" | "OFF" | null,
 		/** What was staged and not dropped, a run before this one's too. */
 		staged: [] as unknown[],
+		/** How large the largest page was, in characters. */
+		largest: 0,
 		/** Runs before the server drops what was staged. */
 		onDrop: undefined as undefined | (() => Promise<void>),
 		/** Whether the connection is gone, asked at each call about staged rows. */
@@ -51,6 +53,8 @@ function world(refuse: (call: number) => number = () => 0) {
 		sync: "ok" as string,
 		issues: [] as { id: string; kind: string }[],
 		rows: ROWS as number | "settings",
+		/** What every row but the first has in it. */
+		filling: undefined as undefined | string,
 		noReceipt: false,
 		/** Records the store says another phone may have a newer copy of. */
 		owed: [] as string[],
@@ -82,6 +86,10 @@ function world(refuse: (call: number) => number = () => 0) {
 					const wait = refuse(++sends);
 					if (wait) throw tooMany(wait);
 					server.staged.push(...rows);
+					server.largest = Math.max(
+						server.largest,
+						JSON.stringify(rows).length,
+					);
 				},
 				state: async () => {
 					if (server.state === null) throw LOST;
@@ -178,8 +186,12 @@ function world(refuse: (call: number) => number = () => 0) {
 				...over,
 				confirmed: async () => {
 					const { version = HEAD, digest = "d" } = phone.moved?.(++looks) ?? {};
+					const { filling } = phone;
+					const all = filling
+						? rows.map((r) => ({ ...r, row: { ...r.row, filling } }))
+						: rows;
 					return {
-						rows: phone.rows === "settings" ? rows.slice(0, 1) : rows,
+						rows: phone.rows === "settings" ? all.slice(0, 1) : all,
 						digest,
 						head: { id: "h", version },
 					};
@@ -453,6 +465,7 @@ it.each([
 	[400, "bad_request", "receipt_mismatch", { reason: "changed" }],
 	[400, "bad_request", "rows_invalid", { reason: "rows_invalid" }],
 	[409, "conflict", "shared_budget", { reason: "shared_budget" }],
+	[409, "conflict", "import_waiting", { reason: "import_waiting" }],
 	[
 		409,
 		"recovery_unavailable",
@@ -641,4 +654,18 @@ describe("a commit nobody can say the end of", () => {
 		expect(await w.settle()).toBe("on");
 		expect(w.calls).toContain("start over");
 	});
+});
+
+it("sends large rows back in smaller pages, and one that is larger than a page alone", async () => {
+	// 600 rows of 60 KB: 250 of them are 15 MB, more than the server takes.
+	const w = world();
+	w.phone.filling = "x".repeat(60_000);
+	expect(await w.off()).toEqual({ ok: true });
+	expect(w.server.staged).toHaveLength(ROWS);
+	expect(w.server.largest).toBeLessThan(9_000_000);
+	const large = world();
+	large.phone.rows = "settings";
+	large.phone.filling = "x".repeat(8_000_001);
+	expect(await large.off()).toEqual({ ok: true });
+	expect(large.server.staged).toHaveLength(1);
 });

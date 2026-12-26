@@ -130,12 +130,15 @@ export default function HomeScreen() {
 						</View>
 					</View>
 				) : state.status === "error" ? (
-					<EmptyState
-						actionLabel={tc("retry")}
-						detail={t("errorDetail")}
-						onAction={() => void refresh()}
-						title={t("error")}
-					/>
+					<>
+						<SyncIssues padded />
+						<EmptyState
+							actionLabel={tc("retry")}
+							detail={t("errorDetail")}
+							onAction={() => void refresh()}
+							title={t("error")}
+						/>
+					</>
 				) : (
 					<HomeSkeleton />
 				)}

@@ -30,9 +30,12 @@ export async function readSharedExpense(caller: LedgerCaller, id: string) {
 	const tx = await t.getById({ id });
 	const modify = await t.canModify({ transactionId: id });
 	const author = await sharedAuthor(caller.db, caller.principal.userId, id);
-	const person = (
-		p: { participantType: Kind; participantId: string; name: string; avatarUrl: string | null },
-	) => ({
+	const person = (p: {
+		participantType: Kind;
+		participantId: string;
+		name: string;
+		avatarUrl: string | null;
+	}) => ({
 		type: p.participantType,
 		id: p.participantId,
 		name: p.name,
@@ -61,7 +64,8 @@ export async function readSharedExpense(caller: LedgerCaller, id: string) {
 		splits: tx.splitParticipants.map((sp) => ({
 			...person(sp),
 			share: money(sp.shareAmount, tx.currency),
-			percentage: sp.sharePercentage === null ? null : String(sp.sharePercentage),
+			percentage:
+				sp.sharePercentage === null ? null : String(sp.sharePercentage),
 			units: sp.shareUnits,
 			verification: sp.verificationStatus,
 		})),

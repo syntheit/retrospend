@@ -68,6 +68,7 @@ export type Reason = Refused["reason"];
 const REFUSALS: Readonly<Record<ProtectionSwitchReason, Reason>> = {
 	recovery_missing: "no_recovery_key",
 	shared_budget: "shared_budget",
+	import_waiting: "import_waiting",
 	// `run` looks where the account is first.
 	wrong_state: "changed",
 	stale: "changed",
@@ -350,8 +351,18 @@ async function askPhone(
 /** A failure is no figure to compare, unless this person is refused it rightly. */
 const isFigure = (answer: Answer, { refused }: Read): boolean =>
 	!("refused" in answer) || answer.refused === refused;
+/**
+ * An uploaded picture is an address on the server, which the phone's rows never
+ * have: there it reads as no icon. The picture has a record of its own, and the
+ * digest over the rows holds its bytes.
+ */
+const isUploadedIcon = (key: string, value: unknown): boolean =>
+	key === "icon" && (value as { kind?: unknown } | null)?.kind === "IMAGE";
+
 function printOf(answer: Answer, { leaveOut = [] }: Read): string {
-	const plain = JSON.parse(JSON.stringify(answer));
+	const plain = JSON.parse(JSON.stringify(answer), (key, value) =>
+		isUploadedIcon(key, value) ? null : value,
+	);
 	for (const field of leaveOut) delete plain.value?.[field];
 	return canonicalJson(plain);
 }

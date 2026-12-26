@@ -1,7 +1,7 @@
 import { useFormatter, useTranslations } from "use-intl";
 import { monthDate } from "@/features/budget/months";
 import { useFigureLabel } from "@/features/write/useFigureLabel";
-import { useFailureText } from "@/lib/failure";
+import { saidOf, useFailureText } from "@/lib/failure";
 import {
 	type ChangeGroup,
 	ChangeList,
@@ -125,7 +125,7 @@ export function ChangesBlock({
 					? t("noRate", { currency: state.currency })
 					: state.reason === "split"
 						? t("splitOff")
-						: say(state.reason === "busy" && "busy", t("refused"));
+						: say(saidOf(state.reason), t("refused"));
 			break;
 		case "ready":
 			break;

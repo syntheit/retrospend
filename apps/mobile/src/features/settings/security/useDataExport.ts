@@ -1,12 +1,12 @@
 import type { ExportRequest } from "@retrospend/api-contract";
 import { File } from "expo-file-system";
-import * as Sharing from "expo-sharing";
 import { useState } from "react";
 import { useServerConnection } from "@/auth/server-connection";
 import { useSession } from "@/auth/session";
 import { createTokenStore } from "@/auth/token-store";
 import { newClientId } from "@/data/ids";
 import { dayKey } from "@/lib/days";
+import { shareFile } from "@/lib/share";
 import { useLockedReason } from "@/protection/locked";
 import { useProtected } from "@/protection/useProtected";
 import { useToast } from "@/ui/Toast";
@@ -50,11 +50,7 @@ export function useDataExport() {
 	const askReadable = useReadableQuestion();
 
 	async function share(file: File, mimeType: string, UTI: string) {
-		await shareThenDelete(file, async (f) => {
-			if (!(await Sharing.isAvailableAsync()))
-				throw new Error("no share sheet");
-			await Sharing.shareAsync(f.uri, { mimeType, UTI });
-		});
+		await shareThenDelete(file, (f) => shareFile(f, { mimeType, UTI }));
 	}
 
 	async function exportJob(request: ExportRequest, baseUrl: string) {

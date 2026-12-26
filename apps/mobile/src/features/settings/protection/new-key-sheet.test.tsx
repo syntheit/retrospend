@@ -15,6 +15,15 @@ import { NewKeySheet, type NewKeySheetProps } from "./NewKeySheet";
 // Make new key on the phone: the current password, the new key shown, two
 // groups typed back, then the save. The old key keeps working until the save
 // is read back, so every exit before that wipes the draft and sends nothing.
+jest.mock("@/protection/app-cover", () => ({
+	holdCover: (...given: unknown[]) => {
+		mockCover(...given);
+		return () => undefined;
+	},
+	quietKeyboard: () => undefined,
+	behindAnother: (open: () => Promise<unknown>) => open(),
+}));
+const mockCover = jest.fn();
 jest.mock("@retrospend/api-contract", () =>
 	jest.requireActual(
 		"../../../../../../packages/api-contract/src/account/password-rules",
@@ -245,25 +254,9 @@ describe("NewKeySheet, the password step", () => {
 });
 
 describe("NewKeySheet, the app switcher", () => {
-	it("covers the sheet while the app is not in front", async () => {
-		const listeners: ((state: string) => void)[] = [];
-		const { AppState } = require("react-native");
-		jest
-			.spyOn(AppState, "addEventListener")
-			.mockImplementation((_event: unknown, listener: unknown) => {
-				listeners.push(listener as (state: string) => void);
-				return { remove: () => undefined };
-			});
-		const tree = await show();
-		const cover = () =>
-			tree.root.findAll(
-				(n) => typeof n.type === "string" && n.props.testID === "privacy-cover",
-			);
-		expect(cover()).toHaveLength(0);
-		await act(async () => {
-			for (const l of listeners) l("background");
-		});
-		expect(cover().length).toBeGreaterThan(0);
-		jest.restoreAllMocks();
+	it("covers the app from the moment it opens, before any key is made", async () => {
+		mockCover.mockClear();
+		await show();
+		expect(mockCover).toHaveBeenCalledWith(expect.any(String), true);
 	});
 });

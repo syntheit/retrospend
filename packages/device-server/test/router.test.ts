@@ -128,6 +128,7 @@ function listening() {
 		sync: async () => ({ pulled: 0, sent: 0, issues: 0, status: "ok" }),
 		notes: memoryNotes(),
 		isPartial: async () => false,
+		unreadCategoryOf: async () => null,
 		report: async () => undefined,
 		onChange: () => () => undefined,
 	};

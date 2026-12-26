@@ -5,6 +5,7 @@ import { View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useTranslations } from "use-intl";
 import { useMoneyText } from "@/features/read/useMoneyText";
+import { behindAnother } from "@/protection/app-cover";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { EmptyState } from "@/ui/EmptyState";
@@ -180,10 +181,12 @@ export function SharedView({
 	}, [expired, onExpired]);
 
 	const upgrade = () =>
-		void WebBrowser.openBrowserAsync(
-			`${baseUrl.replace(/\/+$/, "")}/signup?upgrade=true${
-				record?.name ? `&name=${encodeURIComponent(record.name)}` : ""
-			}`,
+		void behindAnother(() =>
+			WebBrowser.openBrowserAsync(
+				`${baseUrl.replace(/\/+$/, "")}/signup?upgrade=true${
+					record?.name ? `&name=${encodeURIComponent(record.name)}` : ""
+				}`,
+			),
 		);
 
 	if (read.status === "loading" || expired) {
