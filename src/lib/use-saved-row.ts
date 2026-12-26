@@ -53,6 +53,8 @@ export function useSavedRow<R, D extends object, F extends string>(o: {
 	const [unsure, setUnsure] = useState<Unsure>(null);
 	/** Reads of the row that ended with the form still open. */
 	const [reads, setReads] = useState(0);
+	/** The names from before the last press of Save, until it is known not to be refused. */
+	const pressed = useRef<readonly F[] | null>(null);
 	const isOpen = useRef(true);
 	const latest = useRef({ ...o, base });
 	latest.current = { ...o, base };
@@ -142,12 +144,18 @@ export function useSavedRow<R, D extends object, F extends string>(o: {
 			if (unsure) return false;
 			const forms = { opened: base.draft, mine: o.draft };
 			const changed = changedFields(o.merge, forms, base.changed);
+			pressed.current = base.changed;
 			setBase((b) => ({ ...b, changed }));
 			return true;
 		},
 		/** What a failed save or dry run asks for; false when there is only the failure to say. */
 		failed: async (error: unknown): Promise<boolean> => {
 			const isLate = base.row === null && isIdTaken(error);
+			const before = pressed.current;
+			pressed.current = null;
+			// Refused: nothing of that press was stored.
+			if (before && !isUnheard(error) && !isLate)
+				setBase((b) => ({ ...b, changed: before }));
 			if (!isUnheard(error) && !isStale(error) && !isLate) return false;
 			if (isStale(error)) return reread();
 			// Not waited for: a sheet cannot be closed while its save is pending.
