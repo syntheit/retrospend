@@ -29,8 +29,11 @@ export function usePerson(ref: PersonRef) {
 		() => (api ? fetchPerson(api, { type: ref.type, id: ref.id }) : null),
 		[api, ref.type, ref.id],
 	);
-	return useCachedRead(personCache(ref), fetch, {
+	const read = useCachedRead(personCache(ref), fetch, {
 		prefix: "person.",
 		keep: ENTITY_CACHE_LIMIT,
 	});
+	// An expense added from the page changes what is owed.
+	useReloadOnEntryChange(read.reload);
+	return read;
 }
