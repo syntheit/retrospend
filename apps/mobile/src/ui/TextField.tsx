@@ -1,8 +1,8 @@
 import { type ElementRef, type Ref, useState } from "react";
-import { Platform, TextInput, type TextInputProps, View } from "react-native";
+import { TextInput, type TextInputProps, View } from "react-native";
 import { useTheme } from "@/theme";
 import { HAIRLINE } from "./metrics";
-import { useHoldLarge } from "./sheetContext";
+import { useHoldForTyping } from "./sheetContext";
 import { TEXT_SCALE_CAP, Text, typeStyle } from "./Text";
 
 /** What a ref to the field's input points at. */
@@ -113,7 +113,7 @@ export function TextField({
 	onKeyPress?: (key: string) => void;
 }) {
 	// A half sheet on Android stays where it is under the keyboard.
-	useHoldLarge(Platform.OS === "android");
+	useHoldForTyping();
 	const theme = useTheme();
 	const { color, radius, size, space } = theme;
 	const [focused, setFocused] = useState(false);

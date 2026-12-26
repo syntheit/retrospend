@@ -4,6 +4,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AffordSheet } from "@/features/budget/AffordSheet";
 import { EnvelopeSheet } from "@/features/budget/EnvelopeSheet";
 import type { BudgetEnvelope, BudgetMonth } from "@/features/budget/source";
+import { MoneyCell } from "@/features/currencies/MoneyCell";
 import type { Account, CurrencyInfo } from "@/features/wealth/source";
 import { UpdateBalanceSheet } from "@/features/wealth/UpdateBalanceSheet";
 import { MoneyKeypad } from "./MoneyKeypad";
@@ -640,6 +641,21 @@ describe("an Android sheet with a text field", () => {
 		const field = <TextField label="Name" onChangeText={noop} value="" />;
 		expect(snap(field)).toEqual(["full"]);
 		expect(snap(<Text>Facts</Text>)).toEqual(["half"]);
+	});
+
+	// The currency sheets type into a field of their own.
+	it("does the same for a money cell, unless it only shows", () => {
+		const cell = (readOnly: boolean) => (
+			<MoneyCell
+				currency="ARS"
+				label="Amount"
+				onChange={noop}
+				readOnly={readOnly}
+				value=""
+			/>
+		);
+		expect(snap(cell(false))).toEqual(["full"]);
+		expect(snap(cell(true))).toEqual(["half"]);
 	});
 });
 
