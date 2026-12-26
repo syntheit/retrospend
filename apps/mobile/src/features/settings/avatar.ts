@@ -2,6 +2,7 @@ import { AVATAR_MAX_BYTES } from "@retrospend/api-contract";
 import * as ImagePicker from "expo-image-picker";
 import { asFile } from "@/lib/asFile";
 import { behindAnother } from "@/protection/app-cover";
+import { whilePicking } from "./security/exportFiles";
 
 export type AvatarSource = "camera" | "library";
 
@@ -47,4 +48,22 @@ export async function pickAvatar(source: AvatarSource): Promise<AvatarPick> {
 /** The picked picture as a file for the multipart upload. */
 export async function readAvatar(uri: string): Promise<File> {
 	return asFile(await (await fetch(uri)).blob());
+}
+
+/**
+ * Picks a photo and hands it to `send`. The phone keeps no copy of it, sent,
+ * refused, failed or given up.
+ */
+export function sendAvatar(
+	source: AvatarSource,
+	send: (file: File) => Promise<unknown>,
+): Promise<"sent" | "canceled" | "denied" | "tooLarge"> {
+	return whilePicking(async () => {
+		const picked = await pickAvatar(source);
+		if (picked.status !== "picked") return picked.status;
+		const file = await readAvatar(picked.uri);
+		if (file.size > AVATAR_MAX_BYTES) return "tooLarge";
+		await send(file);
+		return "sent";
+	});
 }

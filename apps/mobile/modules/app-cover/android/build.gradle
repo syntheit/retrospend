@@ -13,3 +13,8 @@ android {
     versionName '0.1.0'
   }
 }
+
+dependencies {
+  // React Native's own picture library (Fresco); the app already ships it.
+  compileOnly 'com.facebook.react:react-android'
+}

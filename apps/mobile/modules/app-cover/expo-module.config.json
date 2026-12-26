@@ -4,6 +4,9 @@
 		"modules": ["AppCoverModule", "UrlCacheModule"]
 	},
 	"android": {
-		"modules": ["app.retrospend.appcover.RetrospendAppCoverModule"]
+		"modules": [
+			"app.retrospend.appcover.RetrospendAppCoverModule",
+			"app.retrospend.appcover.UrlCacheModule"
+		]
 	}
 }

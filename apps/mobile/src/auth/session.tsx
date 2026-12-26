@@ -557,8 +557,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 					agreed === Number.POSITIVE_INFINITY ? undefined : may,
 					async () => {
 						epoch.current += 1;
-						// No exported file outlives the session.
-						sweepExports();
 						void screenChoices.show(null);
 						left();
 						// What the app recorded belongs to the person who was using it. Before
@@ -575,7 +573,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 		[inTurn, whose],
 	);
 
-	// An export left behind when the app last stopped is removed at launch.
+	// An export or a picked picture left behind when the app last stopped is removed at launch.
 	useEffect(() => {
 		sweepExports();
 	}, []);

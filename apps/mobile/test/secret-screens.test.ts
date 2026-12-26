@@ -204,8 +204,12 @@ it("one module talks to the native cover, and its config names classes that are 
 	const [, pkg = ""] = /^package (\S+)/m.exec(kotlin) ?? [];
 	const [, kotlinClass = ""] = /^class (\w+)/m.exec(kotlin) ?? [];
 	const [, swiftClass = ""] = /class (\w+): Module/.exec(swift) ?? [];
-	expect(config.android.modules).toEqual([`${pkg}.${kotlinClass}`]);
 	// Another part of the module may be in there too, in a file of its own name.
+	expect(config.android.modules).toContain(`${pkg}.${kotlinClass}`);
+	for (const name of config.android.modules as string[])
+		expect(
+			at(`android/src/main/java/${name.replaceAll(".", "/")}.kt`),
+		).toContain(`class ${name.split(".").pop()} : Module()`);
 	expect(config.apple.modules).toContain(swiftClass);
 	for (const name of config.apple.modules as string[])
 		expect(at(`ios/${name}.swift`)).toContain(`class ${name}: Module`);
@@ -213,4 +217,19 @@ it("one module talks to the native cover, and its config names classes that are 
 		/requireOptionalNativeModule<\w+>\("(\w+)"\)/.exec(at("index.ts")) ?? [];
 	for (const native of [kotlin, swift])
 		expect(native).toContain(`Name("${name}")`);
+});
+
+it("the picture cache can be emptied on both systems, under the name the app asks for", () => {
+	const at = (file: string) =>
+		readFileSync(join(ROOT, "modules/app-cover", file), "utf8");
+	const { apple, android } = JSON.parse(at("expo-module.config.json"));
+	const name = /\("(\w+)"\)/.exec(at("urlCache.ts"))?.[1];
+	expect(name).toBeTruthy();
+	expect(apple.modules).toContain("UrlCacheModule");
+	expect(android.modules).toContain("app.retrospend.appcover.UrlCacheModule");
+	for (const file of [
+		"ios/UrlCacheModule.swift",
+		"android/src/main/java/app/retrospend/appcover/UrlCacheModule.kt",
+	])
+		expect(at(file)).toContain(`Name("${name}")`);
 });

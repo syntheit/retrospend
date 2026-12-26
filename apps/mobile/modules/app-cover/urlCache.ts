@@ -1,7 +1,7 @@
 import { requireOptionalNativeModule } from "expo";
 
-/** Null on Android and in tests. */
+/** Null in tests. */
 export const UrlCache = requireOptionalNativeModule<{
-	/** Removes what the system kept of the app's requests (iOS). */
+	/** Removes what is kept of the app's requests (iOS) and of the pictures it showed (both). Fails when there is nothing to ask yet. */
 	empty(): Promise<void>;
 }>("RetrospendUrlCache");
