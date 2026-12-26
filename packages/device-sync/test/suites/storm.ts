@@ -458,10 +458,18 @@ async function takeBack(
 	const lives = await survives(async () => {
 		const before = await viewed(phone, rows);
 		const out = await phone.store.write(action);
+		const after = await viewed(phone, rows);
 		for (const { rowId, mine, columns } of out.ok ? rows : [])
-			for (const c of (mine && columns) || [])
-				if (before.has(rowId) && before.get(rowId)?.[c] !== mine?.[c])
+			for (const c of (mine && columns) || []) {
+				const had = before.get(rowId)?.[c];
+				// A restore may have taken what was kept: then nothing was to be undone.
+				if (
+					before.has(rowId) &&
+					had !== mine?.[c] &&
+					after.get(rowId)?.[c] !== had
+				)
 					throw new Error(`The undo of a keep wrote over a newer ${c}`);
+			}
 		note(r, phone, `undoes the keep: ${out.ok ? "ok" : out.error.code}`);
 		const isListed = (await phone.issues()).some((i) => i.id === action.key);
 		if (out.ok && !isListed) throw new Error("A choice undone is not listed");
@@ -494,7 +502,7 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 			isRefused = !out.ok;
 		});
 		if (issue.kind === "set_aside" && !isRefused)
-			r.watch.decide(phone, issue.rows);
+			r.watch.decide(phone, issue.rows, isKept);
 		note(
 			r,
 			phone,
