@@ -71,6 +71,27 @@ describe("account_changed", () => {
 		as = await sessionHeaders(userId);
 	});
 
+	it("the undo of a count is refused under a later one, whose own undo goes", async () => {
+		const { body } = await open();
+		const count = async (balance: string) =>
+			(
+				await expectBody<Write>(
+					await send("POST", `/accounts/${body.id}/balance`, { balance }),
+					c.updateBalance,
+				)
+			).undo;
+		const undo = (token: string | null) =>
+			send("POST", "/accounts/undo", { token });
+		const balance = async () => (await row(body.id)).balance.toString();
+		const first = await count("1500");
+		const second = await count("1600");
+		// A token stands for the account as its write left it (api-v1/guard.ts).
+		await expectProblem(await undo(first), 409, "conflict");
+		expect(await balance()).toBe("1600");
+		expect((await undo(second)).status).toBe(200);
+		expect(await balance()).toBe("1500");
+	});
+
 	it("a new account answers version 0, the list and the account read agree, and a rate type change answers the next", async () => {
 		const { body, made } = await open();
 		expect(made.version).toBe(0);
