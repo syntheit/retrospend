@@ -177,6 +177,72 @@ export function withheldSuite(newWorld: NewWorld) {
 		expect(await a.rows()).toEqual(await b.rows());
 	});
 
+	it("a server restored in the middle of a first pull is not said to have forked records nobody was shown (seed 9701499)", async () => {
+		// Noticed at the first call after it, or between two pages of one pull.
+		for (const isBetween of [false, true]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			// Dinner ends a page, and the head comes after it.
+			w.backend.pageSize = 3;
+			// The feed may give the head of an upload before its rows.
+			const { writes } = w.vault;
+			w.vault.writes = (batch) =>
+				writes({ writes: [...batch.writes].reverse() });
+			const lunch = recordId(p, w.keys, "Expense", w.id.lunch);
+			const backup = await w.pulled();
+			const edit = async (phone: Phone, title: string) => {
+				const { accountId: _, ...rest } = spend(w, title);
+				ok(await phone.do("expenses.update", { ...rest, id: w.id.lunch }));
+				await phone.sync();
+			};
+			await edit(b, "Dinner");
+			// The phone remembers a higher head than the restored server will have.
+			await made(b, w, "Tea");
+			await b.sync();
+			await a.sync();
+			await a.wipeCache();
+			const restore = async () => {
+				await w.restore(backup);
+				// Another version under the same number, on the page after the head's.
+				await edit(await w.fresh(), "Brunch");
+				w.backend.pageSize = 2;
+			};
+			// The first pull gets as far as Dinner.
+			let isGiven = false;
+			let after = 0;
+			a.faults.changes = async (q) => {
+				if (isGiven && !isBetween) throw new Error("offline");
+				if (isGiven && after++ === 0) await restore();
+				// And the one from the start, once it was restored, one page far.
+				if (after > 2) throw new Error("offline");
+				const page = await w.vault.changes(q);
+				isGiven ||= page.records.some(({ id }) => id === lunch);
+				return page;
+			};
+			await a.sync();
+			if (!isBetween) {
+				await restore();
+				let pages = 0;
+				a.faults.changes = async (q) => {
+					if (pages > 0) throw new Error("offline");
+					const page = await w.vault.changes(q);
+					pages++;
+					return page;
+				};
+				await a.sync();
+			}
+			a.faults.changes = undefined;
+			await a.sync();
+			// Only that the server is older than it was, which is for the person.
+			expect(await kinds(a), String(isBetween)).toEqual(["older"]);
+			await a.discard(headId(p, w.keys));
+			expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+			expect(await a.read("expenses.get", { id: w.id.lunch })).toMatchObject({
+				title: "Brunch",
+			});
+		}
+	});
+
 	it("a feed that is behind loses, refuses and accuses nothing, and says it is syncing", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);

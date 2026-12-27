@@ -323,8 +323,16 @@ export function createSync(core: Core) {
 		await persist(host, async () => {
 			const { cursor, complete, fromStart } = held.feed();
 			const from = doubts.fromStart || fromStart ? undefined : cursor;
+			let isAnew = false;
 			const store = (page: Pulled) =>
 				hold(async () => {
+					// The pages of a first pull that a restore cut off are of a vault that
+					// is gone, and nobody was shown them: nothing is held against them.
+					if (page.restored && !isAnew) {
+						await held.bind(idOfHead());
+						rows.forget();
+					}
+					isAnew ||= page.restored;
 					const merged = merge(page, false);
 					count(
 						await takeIn(merged, page, false, "unknown", {
