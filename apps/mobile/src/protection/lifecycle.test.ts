@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
 	type RecordModel,
 	recordSpec,
@@ -471,6 +473,37 @@ it("P06: after an app restart the phone opens its records without asking again, 
 	expect(Date.now() - from).toBeLessThan(10_000);
 	expect(await titles(second)).toEqual(["Secret lunch"]);
 	expect(server.requests.filter((r) => r.includes("/keys"))).toEqual([]);
+});
+
+it("P27: titles and amounts are on the phone in files with a cipher only", async () => {
+	const app = await startApp(server);
+	await app.protectionState.learn(SCOPE, { protection: "ON" });
+	await attached(app);
+	await app.keySlot.adopt(app.account, accountKeys());
+	await until(() => app.protectedAccount.lifecycle.status().sync === "ok");
+	await app.api.expenses.create({
+		title: "Secret tea",
+		amount: "777123",
+		currency: "ARS",
+		date: "2026-10-06",
+	});
+	await titles(app);
+	await until(() => app.protectedAccount.lifecycle.status().sync === "ok");
+	// The disk of this test holds what a cipher would hide, and knows which
+	// files were given a key before anything was written.
+	const text = (name: string) =>
+		readFileSync(join(dir, name)).toString("latin1");
+	const names = readdirSync(dir);
+	for (const secret of ["Secret lunch", "Secret tea", "777123"]) {
+		const holding = names.filter((name) => text(name).includes(secret));
+		expect(holding.length).toBeGreaterThan(0);
+		for (const name of holding) {
+			const file = name.replace(/-(journal|wal|shm)$/, "");
+			expect(mockPhone.files.get(file)).toMatch(/^[0-9a-f]{64}$/);
+		}
+		expect(JSON.stringify([...mockKeystore])).not.toContain(secret);
+		expect(JSON.stringify([...disk])).not.toContain(secret);
+	}
 });
 
 describe("a protected phone with no connection", () => {
@@ -1548,6 +1581,9 @@ describe("protection turned off on another phone", () => {
 
 	it("needs the password also with nothing to send, and then the account is an ordinary one", async () => {
 		const app = await ended();
+		const cleared = () =>
+			app.account.store.durable.get(`protection.cleared:${SCOPE}`);
+		await until(async () => (await cleared()) !== null);
 		expect(await confirm(app, false)).toEqual({
 			ok: false,
 			reason: "password",
@@ -1558,6 +1594,8 @@ describe("protection turned off on another phone", () => {
 		expect(waiting(app)).toBeNull();
 		expect(await rowsOf(app)).toBe(0);
 		expect(posts()).toEqual([]);
+		// Plain copies come back from here on, so the next ON has to clear again.
+		expect(await cleared()).toBeNull();
 	});
 
 	it("sends what only this phone has, once, before its own copy goes", async () => {
@@ -1598,6 +1636,31 @@ describe("protection turned off on another phone", () => {
 		expect(await confirm(app)).toEqual({ ok: true });
 		expect(posts()).toEqual([]);
 	});
+
+	it.each([
+		["with one change", 1],
+		["with a second one still to send", 2],
+	])(
+		"P47: turned on again by another phone while the changes go out, %s: it stays protected with its rows and what was not sent",
+		async (_, changes) => {
+			const app = await ended();
+			for (let n = 0; n < changes; n++) await book(app);
+			const rows = await rowsOf(app);
+			const kept = () => app.account.store.durable.keys(ACTIONS);
+			const unsent = await kept();
+			expect(unsent.length).toBeGreaterThanOrEqual(changes);
+			server.after = async (path) => {
+				if (path !== "/expenses") return;
+				server.protection = "ON";
+				throw { status: 403, code: "protected_account" };
+			};
+			expect(await confirm(app)).toEqual({ ok: false, reason: "changed" });
+			expect(posts()).toHaveLength(1);
+			expect(app.protectionState.peek(SCOPE)).toBe("protected");
+			expect(await rowsOf(app)).toBe(rows);
+			expect(await kept()).toEqual(unsent);
+		},
+	);
 
 	it("gives nothing up when the proof is gone by the time everything was sent", async () => {
 		const app = await ended();
@@ -2623,6 +2686,17 @@ describe("a server that ended the session and has no keys for the account any mo
 			const leaving = queued + (period ? 1 : 0);
 			expect(posts()).toHaveLength(leaving);
 			expect(offered).toEqual({ waiting: leaving });
+		},
+	);
+
+	it.each(["keySetChanged", "unreadable"] as const)(
+		"nor when nothing else is in its way, and the keys are %s: they may be the last copy",
+		async (status) => {
+			const app = await signedInAgain(async () => []);
+			await holdNothing(app);
+			jest.spyOn(app.keySlot, "load").mockResolvedValue(status);
+			expect(await tap(app)).toEqual({ offered: null, ended: false });
+			await nothingLeaves(app);
 		},
 	);
 

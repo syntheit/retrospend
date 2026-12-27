@@ -407,6 +407,16 @@ describe("the keys go with the session", () => {
 		expect(items.size).toBe(1);
 	});
 
+	it("a wipe takes the password's proof with it", async () => {
+		const p = phone();
+		const slot = p.start();
+		slot.proved(ANA, "typed");
+		expect(slot.takeProof(h.idOf(ANA))).toBe("typed");
+		slot.proved(ANA, "typed");
+		await slot.wipe(null);
+		expect(slot.takeProof(h.idOf(ANA))).toBeNull();
+	});
+
 	it("keys used after a wipe throw instead of handing out zeros", async () => {
 		const { ana } = await unlocked();
 		const keys = ana.current();
