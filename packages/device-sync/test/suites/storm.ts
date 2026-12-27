@@ -726,10 +726,17 @@ async function restore(r: Round, { wires, server }: Backup) {
 	await sync(r, first);
 }
 
-const backUp = async (r: Round): Promise<Backup> => ({
-	wires: await r.w.pulled(),
-	server: r.lineage.backup(),
-});
+/** A dump is of one moment: nobody writes meanwhile, or holds the feed back. */
+async function backUp(r: Round): Promise<Backup> {
+	// The task beside an app that slept may still be at it, and do both.
+	await Promise.all(r.tasks.splice(0));
+	await r.release?.();
+	r.release = null;
+	const wires = await r.w.pulled();
+	const head = headId(p, r.w.keys);
+	if (!wires.some(({ id }) => id === head)) throw new Error("Half a dump");
+	return { wires, server: r.lineage.backup() };
+}
 
 /**
  * A restore takes a deletion, and the disk what it was about, while the other
