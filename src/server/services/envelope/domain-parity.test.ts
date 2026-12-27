@@ -27,9 +27,7 @@ describe("toMinor on Prisma Decimals and strings (hand-derived)", () => {
 	for (const c of cases) {
 		it(`${c.amount} ${c.currency}`, () => {
 			expect(toMinor(c.amount, c.currency)).toBe(c.minor);
-			expect(toMinor(new Prisma.Decimal(c.amount), c.currency)).toBe(
-				c.minor,
-			);
+			expect(toMinor(new Prisma.Decimal(c.amount), c.currency)).toBe(c.minor);
 		});
 	}
 });

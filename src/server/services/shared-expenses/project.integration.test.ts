@@ -269,7 +269,6 @@ describe("Suite 2B: New expenses after a period closes", () => {
 
 		expect(result.transaction.billingPeriodId).toBe(newPeriod.id);
 	});
-
 });
 
 // ── Suite 2C: Project membership and permissions ──────────────────────────────
