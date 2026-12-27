@@ -21,6 +21,7 @@ import {
 	type LegAccount,
 	type LegChange,
 } from "@retrospend/domain/accounts/apply-legs";
+import { cappedCounted } from "@retrospend/domain/accounts/places";
 import { rowIdOfFrozenKey } from "@retrospend/domain/envelope/valuer";
 import { dec } from "@retrospend/domain/precise-decimal";
 import { follows, LEG_MOVES } from "./derived";
@@ -195,14 +196,20 @@ export function parentsOf(
 	legsOf: (accountId: string) => Row[],
 ): FullRow[] {
 	const found = new Map<string, FullRow>();
+	const before = (account: Row, id: string) => {
+		const legs = legsOf(id);
+		const transfers = transfersOf(legs)
+			.map((at) => mine("Transfer", at))
+			.filter((row) => row !== undefined);
+		return movedMoney(account, legs, transfers, "delete");
+	};
 	const visit = (table: string, row: Row) => {
 		for (const ref of namedBy(table, row)) {
 			const name = `${ref.table}:${ref.id}`;
 			const copy = found.has(name) ? undefined : mine(ref.table, ref.id);
 			if (!copy) continue;
 			const { table: to, id } = ref;
-			const stored =
-				to === "AssetAccount" ? beforeLegs(copy, legsOf(id)) : copy;
+			const stored = to === "AssetAccount" ? before(copy, id) : copy;
 			found.set(name, { table: to, id, row: stored });
 			visit(to, copy);
 		}
@@ -213,7 +220,7 @@ export function parentsOf(
 			found.set(`${table}:${rowId}`, {
 				table,
 				id: rowId,
-				row: beforeLegs(row, legsOf(rowId)),
+				row: before(row, rowId),
 			});
 		visit(table, row);
 	}
@@ -245,17 +252,44 @@ export const legAccount = (row: Row): LegAccount => ({
 	exchangeRate: row.exchangeRate === null ? null : String(row.exchangeRate),
 });
 
-/** The account without what these legs brought or took. */
-function beforeLegs(account: Row, legs: readonly Row[]): Row {
+/** The transfers these legs are of, each once. */
+export const transfersOf = (legs: readonly Row[]): string[] => [
+	...new Set(legs.flatMap(({ transferId: id }) => (id ? [String(id)] : []))),
+];
+
+/**
+ * The account with all that these legs and transfers brought or took put in
+ * (`insert`), or without it. The units the budget counts are added up as a
+ * whole and held to the balance once: leg by leg the order would show in them.
+ */
+export function movedMoney(
+	account: Row,
+	legs: readonly Row[],
+	transfers: readonly Row[],
+	op: "insert" | "delete",
+): Row {
 	const id = String(account.id);
-	const changes = legs.map(
-		(leg): LegChange => ({ op: "delete", leg: movingLeg(leg) }),
-	);
+	const changes = legs.map((leg): LegChange => ({ op, leg: movingLeg(leg) }));
 	const { accounts } = applyLegs(
 		{ accounts: new Map([[id, legAccount(account)]]), snapshots: [] },
 		changes,
 	);
-	return { ...account, ...moneyOf(accounts.get(id) as LegAccount) };
+	const { balance } = moneyOf(accounts.get(id) as LegAccount);
+	let units = dec(0);
+	for (const leg of legs) units = units.plus(String(leg.countedUnits));
+	for (const row of transfers) {
+		if (row.fromAccountId === id)
+			units = units.minus(String(row.countedFromUnits));
+		if (row.toAccountId === id) units = units.plus(String(row.countedToUnits));
+	}
+	const had = dec(String(account.countedUnits));
+	const counted = op === "insert" ? had.plus(units) : had.minus(units);
+	const countedUnits = cappedCounted(
+		String(account.type),
+		counted.isNegative() ? dec(0) : counted,
+		dec(balance),
+	).toFixed();
+	return { ...account, balance, countedUnits };
 }
 
 /** What legs move in an account, as text. */

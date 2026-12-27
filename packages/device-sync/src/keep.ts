@@ -31,8 +31,10 @@ import {
 	legAccount,
 	MADE_AGAIN,
 	moneyOf,
+	movedMoney,
 	movingLeg,
 	namedBy,
+	transfersOf,
 } from "./aside";
 import { follows } from "./derived";
 import { aloneColumns } from "./edits";
@@ -81,7 +83,17 @@ export function turnedAround(
 		const columns = columnsApart(table, before, after);
 		return columns.length > 0 ? [{ ...more, change: "edited", columns }] : [];
 	});
-	return { rows, parents: [] };
+	// What comes back with an account moves it again, so its copy is of before that.
+	const gone = (table: string) =>
+		changes.flatMap((c) =>
+			c.table === table && c.before && !c.after ? [c.before] : [],
+		);
+	const parents = gone("AssetAccount").map((row): FullRow => {
+		const legs = gone("AccountLeg").filter((leg) => leg.accountId === row.id);
+		const before = movedMoney(row, legs, gone("Transfer"), "delete");
+		return { table: "AssetAccount", id: String(row.id), row: before };
+	});
+	return { rows, parents };
 }
 
 /** The choice a token stands for; no rows for a token that is none. */
@@ -472,7 +484,10 @@ function adder(
 				throw is?.madeAgain ? new MadeAgain(row) : new CannotKeep(code);
 			}
 		}
-		await tables.create(table, row);
+		await tables.create(
+			table,
+			table === "AssetAccount" ? await withItsLegs(tables, row) : row,
+		);
 		under.delete(name);
 		if (later.length > 0)
 			await tables.write(table, { ...row, ...copies.get(name) }, later, at);
@@ -535,6 +550,17 @@ async function putNamed(
 }
 
 // ── Money ─────────────────────────────────────────────────────────────────
+
+/** A copy of an account is of before its legs. The ones that are there without it moved it all the same, and no trigger fires for them again. */
+async function withItsLegs(tables: Tables, account: Row): Promise<Row> {
+	const legs = await tables.all("AccountLeg", { accountId: account.id });
+	const transfers: Row[] = [];
+	for (const id of transfersOf(legs)) {
+		const transfer = await tables.find("Transfer", { id });
+		if (transfer) transfers.push(transfer);
+	}
+	return movedMoney(account, legs, transfers, "insert");
+}
 
 /** An account with its snapshots, as the domain moves them. */
 async function moneyAt(tables: Tables, accountId: string) {

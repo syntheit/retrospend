@@ -1211,6 +1211,95 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await counted(a, w.id.bank)).toBe("0");
 	});
 
+	/** Cash with money the budget counts, and an account with a transfer that took some of it, an expense and a typed balance. */
+	async function accountInUse(w: World, a: Phone) {
+		const record = recordId(p, w.keys, "AssetAccount", w.id.cash);
+		const { row: cash } = (await a.rows())[record] as SealedRow;
+		const counts = { ...cash, countedUnits: "300" };
+		await w.put({ [record]: { table: "AssetAccount", row: counts } as never });
+		await a.sync();
+		const backup = await w.pulled();
+		const { id } = await make(a, "accounts.create", {
+			name: "New",
+			balance: "1000",
+		});
+		await a.sync();
+		const counted = { from: w.id.cash, to: id, amount: "24", counted: "5" };
+		await make(a, "transfers.create", counted);
+		await make(a, "expenses.create", {
+			...spend(w, "Taxi", "4"),
+			accountId: id,
+		});
+		await make(a, "accounts.updateBalance", { id, balance: "900" });
+		await a.sync();
+		const money = async (phone: Phone) =>
+			Promise.all(
+				[id, w.id.cash].map(async (one) => {
+					const { balance, countedUnits } = (await row(phone, one)) ?? {};
+					return [balance, countedUnits];
+				}),
+			);
+		expect(await money(a)).toEqual([
+			["900", "5"],
+			["976", "295"],
+		]);
+		return { id, backup, money };
+	}
+	const keepAll = async (phone: Phone) => {
+		const undos: string[] = [];
+		for (const { id } of await choices(phone))
+			undos.push(ok<{ undo: string }>(await phone.retry(id)).undo);
+		return undos;
+	};
+
+	it("an account that is kept holds what its entries say, the ones the server still had among them (seed 9401462)", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const { id, money } = await accountInUse(w, a);
+		await b.sync();
+		const had = await money(a);
+		// The disk of the server lost the account, and the head with it.
+		const lost = [recordId(p, w.keys, "AssetAccount", id), headId(p, w.keys)];
+		await w.restore((await w.pulled()).filter((r) => !lost.includes(r.id)));
+		await a.sync();
+		expect((await choices(a)).map(tablesOf)).toEqual([["AssetAccount"]]);
+		await keepAll(a);
+		await agree(w, { [id]: 1000 }, a, b);
+		expect(await money(a)).toEqual(had);
+	});
+
+	it("an account that is kept with its transfer counts the units of it once", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const { id, backup, money } = await accountInUse(w, a);
+		const had = await money(a);
+		await w.restore(backup);
+		await a.sync();
+		await keepAll(a);
+		await agree(w, { [id]: 1000 }, a, b);
+		expect(await money(a)).toEqual(had);
+	});
+
+	it("the undo of a kept deletion of an account brings it back with what it held", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const { id, money } = await accountInUse(w, a);
+		const [had, there] = [await money(a), await w.pulled()];
+		ok(await a.do("accounts.delete", { id }));
+		await a.sync();
+		await w.restore(there);
+		await a.sync();
+		const undos = await keepAll(a);
+		await a.sync();
+		expect(await row(a, id)).toBeUndefined();
+		for (const token of undos) {
+			const undo = w.action("x", { token });
+			ok(await a.store.write({ ...undo, route: ["sync", "undo"] }));
+		}
+		await agree(w, { [id]: 1000 }, a, b);
+		expect(await money(a)).toEqual(had);
+	});
+
 	it("the person's own link on a shared cost is a record while it says something, and is kept like any other", async () => {
 		const w = await newWorld();
 		w.shared.push(...sharedCost(w));
