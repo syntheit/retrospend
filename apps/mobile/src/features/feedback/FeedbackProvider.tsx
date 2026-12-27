@@ -34,9 +34,11 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 	}>({ visible: false, captured: null, screen: undefined });
 
 	const open = useCallback(async (options?: { afterSheet?: boolean }) => {
-		const screen = currentScreen();
 		if (options?.afterSheet)
 			await new Promise((resolve) => setTimeout(resolve, SHEET_LEAVES_MS));
+		// Read after the sheet left: a closing account sheet takes its route with
+		// it, and the name has to be of what the picture shows.
+		const screen = currentScreen();
 		const captured = await captureScreen();
 		setState({ visible: true, captured, screen });
 	}, []);

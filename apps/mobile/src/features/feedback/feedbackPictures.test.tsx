@@ -1,6 +1,7 @@
 import "../../../test/harness";
 import * as ImagePicker from "expo-image-picker";
 import { Platform, Pressable } from "react-native";
+import { SHEET_LEAVES_MS } from "@/ui/sheetContext";
 import { disk, File } from "../../../test/fileSystem";
 import {
 	act,
@@ -39,13 +40,28 @@ jest.mock("@/auth/server-connection", () => ({
 }));
 jest.mock("./runtime", () => ({
 	appFacts: () => ({}),
-	currentScreen: () => "/",
+	currentScreen: () => mockRoute,
 	getErrorLog: () => ({ recent: async () => [], lastStop: async () => null }),
 }));
 
+/** The route that is up, as ScreenTracker records it. */
+let mockRoute = "/";
+
 function Open() {
 	const { open } = useFeedback();
-	return <Pressable accessibilityLabel="open" onPress={() => open()} />;
+	return (
+		<>
+			<Pressable accessibilityLabel="open" onPress={() => open()} />
+			{/* From the account sheet: it closes, and the page under it is what is left. */}
+			<Pressable
+				accessibilityLabel="open from a sheet"
+				onPress={() => {
+					open({ afterSheet: true });
+					mockRoute = "/(tabs)/home";
+				}}
+			/>
+		</>
+	);
 }
 
 /** The library's copy of the picture, as iOS and Android leave it. */
@@ -62,6 +78,7 @@ const picks = () =>
 
 const sent: string[] = [];
 beforeEach(() => {
+	mockRoute = "/";
 	disk.clear();
 	sent.length = 0;
 	// The phone's fetch of a file: it fails where there is none.
@@ -109,4 +126,30 @@ it.each([
 
 	expect(sent).toEqual(end === "Send" ? [content] : []);
 	expect([...disk.keys()]).toEqual([]);
+});
+
+it("names the screen that is in the picture, not the sheet that left", async () => {
+	mockRoute = "/account/settings";
+	const submit = jest.fn(async () => ({ id: "f1" }));
+	world.api = {
+		platform: { serverInfo: async () => ({ version: "1" }) },
+		feedback: { submit, attachScreenshot: async () => {} },
+	} as never;
+	const tree = await mount(
+		<FeedbackProvider>
+			<Open />
+		</FeedbackProvider>,
+	);
+	await pressAsync(tree, "open from a sheet");
+	await act(
+		() => new Promise((resolve) => setTimeout(resolve, SHEET_LEAVES_MS + 50)),
+	);
+	await flush();
+	type(tree, "Message", "it broke");
+	await pressAsync(tree, "Send");
+	await flush();
+	expect(submit).toHaveBeenCalledWith(
+		expect.objectContaining({ pageUrl: "app:/(tabs)/home" }),
+		expect.anything(),
+	);
 });
