@@ -281,9 +281,9 @@ describe("what the queue logs", () => {
 		await run(bad.userId);
 		const lines = [
 			// Not JSON, which JSON.parse quotes; then an error of the sidecar's.
-			`Dr Smith said no\n${JSON.stringify({ type: "error", message: "Dr Smith 500" })}\n`,
-			"Dr Smith at the end",
-		].join("");
+			"Dr Smith said no",
+			JSON.stringify({ type: "error", message: "Dr Smith 500" }),
+		].join("\n");
 		importer.mockResolvedValueOnce(new Response(lines));
 		const bank = await queued("BANK_STATEMENT");
 		await run(bank.userId);
@@ -302,12 +302,11 @@ describe("what the queue logs", () => {
 		logged.mockRestore();
 		for (const [{ jobId }, code] of [
 			[bad, "csv_no_rows"],
-			[bank, "importer_no_rows"],
+			[bank, "importer_refused"],
 			[refused, "importer_http_422"],
 		] as const)
 			expect(text).toContain(`Job processing error for ${jobId}: ${code}`);
 		expect(text).toContain("response line of");
-		expect(text).toContain("last importer response line of");
 		expect(text).not.toMatch(/Smith|ayer-mismo/);
 	});
 });

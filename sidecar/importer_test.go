@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"retrospend-sidecar/config"
+	"retrospend-sidecar/importer/pdf"
 )
 
 const runMain = "SIDECAR_TEST_RUN_MAIN"
@@ -81,6 +82,23 @@ func TestAFailedImportIsLoggedByNameOnly(t *testing.T) {
 	}
 }
 
+func TestAPDFOverItsLimitsIsNamedForTheApp(t *testing.T) {
+	for err, code := range map[error]string{
+		fmt.Errorf("PDF extraction failed: %w", &pdf.LimitError{Limit: "longer than 1m0s"}): "too_large",
+		errors.New("PDF parsing failed"): "",
+	} {
+		var answer bytes.Buffer
+		processingFailed(&answer, err, nil)
+		var line StreamMessage
+		if err := json.Unmarshal(answer.Bytes(), &line); err != nil {
+			t.Fatal(err)
+		}
+		if line.Type != "error" || line.Code != code {
+			t.Errorf("%v: type %q, code %q, want %q", err, line.Type, line.Code, code)
+		}
+	}
+}
+
 func TestAnUploadOverTheLimitIsRefused(t *testing.T) {
 	send := func(size int) error {
 		var body bytes.Buffer
@@ -95,8 +113,8 @@ func TestAnUploadOverTheLimitIsRefused(t *testing.T) {
 		r.Header.Set("Content-Type", form.FormDataContentType())
 		return parseUpload(httptest.NewRecorder(), r)
 	}
-	if err := send(10 << 20); err != nil {
-		t.Errorf("10 MB, what the app lets through: %v", err)
+	if err := send(50 << 20); err != nil {
+		t.Errorf("50 MB, a spreadsheet as the app sends it on: %v", err)
 	}
 	var tooLarge *http.MaxBytesError
 	if err := send(maxUploadBytes); !errors.As(err, &tooLarge) {
