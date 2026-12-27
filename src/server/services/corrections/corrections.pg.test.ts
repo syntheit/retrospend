@@ -1154,6 +1154,21 @@ describe("review: a lock does not outlive the payment that earned it", () => {
 });
 
 describe("review: undo only the latest correction, and only while nothing settled on it", () => {
+	it("only the person who made a correction can undo it, though others on it see it", async () => {
+		const w = await settledWorld();
+		const input = toFortyEight(w);
+		await as(w.sofia).apply(correctSplitMutation, input);
+		const undo = { transactionIds: [input.id], resolvedRequests: [] };
+		await expect(
+			as(w.martin).apply(undoCorrectionMutation, undo),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		// Martín owes his 1,000 of the difference as before.
+		expect(await balance(w.sofia, ref(w.martin))).toEqual({ PEN: 1000 });
+
+		await as(w.sofia).apply(undoCorrectionMutation, undo);
+		expect(await balance(w.sofia, ref(w.martin))).toEqual({});
+	});
+
 	it("an earlier correction cannot be undone before the later one", async () => {
 		const w = await settledWorld();
 		const first = toFortyEight(w);
