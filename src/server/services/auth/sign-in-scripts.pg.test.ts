@@ -5,7 +5,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { sessionFor } from "~/server/api/v1/core/__tests__/harness";
+import { rowToken, sessionFor } from "~/server/api/v1/core/__tests__/harness";
 import { accepts, signsIn } from "~/test/credentials";
 import { approvedDeviceCode, deviceCodeRows } from "~/test/device-codes";
 import { adminDb, createTestUser } from "~/test/pg-harness";
@@ -178,7 +178,7 @@ describe("scripts/end-browser-sessions.ts", () => {
 
 		const done = run("scripts/end-browser-sessions.ts", "--apply");
 		expect(done.status, done.text).toBe(0);
-		expect(await left()).toEqual([phone, cli].sort());
+		expect(await left()).toEqual([phone, cli].map(rowToken).sort());
 		expect(await deviceCodeRows(a.id)).toBe(1);
 		expect(await adminDb.session.count({ where: { clientId: null } })).toBe(0);
 	}, 60_000);

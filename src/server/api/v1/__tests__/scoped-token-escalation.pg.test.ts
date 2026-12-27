@@ -11,6 +11,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { env } from "~/env";
 import { appRouter } from "~/server/api/root";
 import { createCallerFactory, createTRPCContext } from "~/server/api/trpc";
+import { rowToken, signedToken } from "~/server/api/v1/core/__tests__/harness";
 import { auth } from "~/server/better-auth";
 import { signUpOldAccount } from "~/test/credentials";
 import { adminDb } from "~/test/pg-harness";
@@ -124,7 +125,7 @@ describe("scoped tokens cannot escalate", () => {
 	beforeAll(async () => {
 		admin = await passwordUser("ADMIN");
 		deviceToken = await deviceSession(admin.id, "read");
-		asBearer = { authorization: `Bearer ${deviceToken}` };
+		asBearer = { authorization: `Bearer ${await signedToken(deviceToken)}` };
 		asCookie = { cookie: await cookieFor(deviceToken) };
 	});
 
@@ -272,7 +273,7 @@ describe("scoped tokens cannot escalate", () => {
 		const body = await token.json();
 		expect(body.scope).toBe("read");
 		const row = await adminDb.session.findUniqueOrThrow({
-			where: { token: body.access_token },
+			where: { token: rowToken(body.access_token) },
 		});
 		expect(row).toMatchObject({ scopes: "read", clientId: "retrospend-cli" });
 
@@ -346,7 +347,7 @@ describe("a bad bearer never falls back to a scoped cookie", () => {
 		});
 		const res = await authRequest("/get-session", {
 			method: "GET",
-			headers: { authorization: `Bearer ${token}` },
+			headers: { authorization: `Bearer ${await signedToken(token)}` },
 		});
 		expect(res.status).toBe(200);
 		expect((await res.json())?.session?.token).toBe(token);
@@ -370,8 +371,7 @@ describe("a bad bearer never falls back to a scoped cookie", () => {
 
 /** The signed cookie value for a token, without the cookie name. */
 async function signedValue(token: string) {
-	const signature = await makeSignature(token, env.BETTER_AUTH_SECRET ?? "");
-	return encodeURIComponent(`${token}.${signature}`);
+	return encodeURIComponent(await signedToken(token));
 }
 
 describe("the guard reads cookies and bearers exactly as better-auth does", () => {
@@ -405,7 +405,7 @@ describe("the guard reads cookies and bearers exactly as better-auth does", () =
 
 	it("treats Bearer with a tab as no bearer, as the bearer plugin does", async () => {
 		const alone = await listSessions({
-			authorization: `Bearer\t${scopedToken}`,
+			authorization: `Bearer\t${await signedToken(scopedToken)}`,
 		});
 		expect(alone.status).not.toBe(200);
 		const withCookie = await listSessions({
@@ -421,7 +421,7 @@ describe("the guard reads cookies and bearers exactly as better-auth does", () =
 		const webToken = await sessionDueForRefresh(user.id);
 		const res = await authRequest("/get-session", {
 			method: "GET",
-			headers: { authorization: `Bearer ${webToken}` },
+			headers: { authorization: `Bearer ${await signedToken(webToken)}` },
 		});
 		expect(res.headers.get("set-cookie")).toBeNull();
 		expect(res.headers.get("set-auth-token")).toBeNull();

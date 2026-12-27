@@ -17,6 +17,7 @@ import { createCallerFactory } from "~/server/api/trpc";
 import {
 	call,
 	expectProblem,
+	rowToken,
 	sessionFor,
 	webCookieFor,
 } from "~/server/api/v1/core/__tests__/harness";
@@ -347,7 +348,9 @@ describe("changeOwnPassword", () => {
 			"protected_password",
 		);
 		expect(await storedHash(a.id)).toBe(before);
-		expect(await adminDb.session.count({ where: { token: other } })).toBe(1);
+		expect(
+			await adminDb.session.count({ where: { token: rowToken(other) } }),
+		).toBe(1);
 	});
 
 	it("waits behind a turn-on in flight and then refuses", async () => {
@@ -382,7 +385,9 @@ describe("changeOwnPassword", () => {
 			error: expect.objectContaining({ code: "CONFLICT" }),
 		});
 		expect(await storedHash(a.id)).toBe(taken);
-		expect(await adminDb.session.count({ where: { token: other } })).toBe(1);
+		expect(
+			await adminDb.session.count({ where: { token: rowToken(other) } }),
+		).toBe(1);
 	});
 
 	it("refuses a keyed account without spending a try: the sixth call still says protected_password", async () => {
@@ -442,7 +447,9 @@ describe("swapCredentialHash", () => {
 		const { result, hashed } = await swap(a, { dropResetLinks: true });
 		expect(result).toMatchObject({ ok: true });
 		expect(await storedHash(a.id)).toBe(hashed);
-		expect(await adminDb.session.count({ where: { token: other } })).toBe(0);
+		expect(
+			await adminDb.session.count({ where: { token: rowToken(other) } }),
+		).toBe(0);
 		expect(await tokenRows(a.id)).toBe(0);
 	});
 
@@ -462,7 +469,9 @@ describe("swapCredentialHash", () => {
 		});
 		expect(result).toEqual({ ok: false, refusal: "hash_changed" });
 		expect(await storedHash(a.id)).toBe(stored);
-		expect(await adminDb.session.count({ where: { token: other } })).toBe(1);
+		expect(
+			await adminDb.session.count({ where: { token: rowToken(other) } }),
+		).toBe(1);
 	});
 
 	it("refuses a keyed account when keys must be absent, and a keyless one when they must be present", async () => {
@@ -554,7 +563,9 @@ describe("the hash writer union", () => {
 		await adminDb.session.deleteMany({ where: { userId: a.id } });
 		const mine = await sessionFor(a.id);
 		const mineId = (
-			await adminDb.session.findUniqueOrThrow({ where: { token: mine } })
+			await adminDb.session.findUniqueOrThrow({
+				where: { token: rowToken(mine) },
+			})
 		).id;
 		await sessionFor(a.id);
 		const rotated = await swapAs(a, "rotate", { keep: mineId });
@@ -812,7 +823,9 @@ describe("auth.resetPassword (email reset)", () => {
 				hash: await storedHash(a.id),
 			}),
 		).toBe(true);
-		expect(await adminDb.session.count({ where: { token: session } })).toBe(0);
+		expect(
+			await adminDb.session.count({ where: { token: rowToken(session) } }),
+		).toBe(0);
 		expect(await tokenRows(a.id)).toBe(0);
 	});
 
@@ -876,7 +889,9 @@ describe("auth.resetPassword (email reset)", () => {
 		expect(error).toBeInstanceOf(ProtectedPasswordError);
 		expect(await storedHash(a.id)).toBe(before);
 		expect(await keyRows(a.id)).toEqual({ sets: 1, wraps: 1 });
-		expect(await adminDb.session.count({ where: { token: session } })).toBe(1);
+		expect(
+			await adminDb.session.count({ where: { token: rowToken(session) } }),
+		).toBe(1);
 		expect(await tokenRows(a.id)).toBe(1);
 	});
 
@@ -1121,7 +1136,7 @@ describe("better-auth session routes", () => {
 		const other = await sessionFor(a.id);
 		const before = await adminDb.session.count({ where: { userId: a.id } });
 		for (const [path, body] of [
-			["/revoke-session", { token: other }],
+			["/revoke-session", { token: rowToken(other) }],
 			["/revoke-sessions", {}],
 			["/revoke-other-sessions", {}],
 		] as const) {
@@ -1170,12 +1185,12 @@ describe("better-auth two-factor routes that check the password", () => {
 	/** A web session: its id, a cookie and a bearer for it. */
 	async function webSession(userId: string) {
 		const { cookie } = await webCookieFor(userId);
-		const token = decodeURIComponent(cookie.split("=")[1] ?? "").split(".")[0];
+		const signed = decodeURIComponent(cookie.split("=")[1] ?? "");
 		const row = await adminDb.session.findFirstOrThrow({
-			where: { token },
+			where: { token: rowToken(signed) },
 			select: { id: true },
 		});
-		return { id: row.id, cookie, bearer: `Bearer ${token}` };
+		return { id: row.id, cookie, bearer: `Bearer ${signed}` };
 	}
 	const post = (
 		path: string,

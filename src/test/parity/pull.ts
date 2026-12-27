@@ -31,6 +31,7 @@ import {
 } from "../../../packages/engine/src/index";
 import {
 	adminDb,
+	rowToken,
 	sessionFor,
 } from "../../server/api/v1/core/__tests__/harness";
 import { handleV1Request } from "../../server/api/v1/handler";
@@ -44,7 +45,7 @@ export type { PullReport };
 export async function longSession(userId: string): Promise<string> {
 	const token = await sessionFor(userId);
 	await adminDb.session.update({
-		where: { token },
+		where: { token: rowToken(token) },
 		data: { expiresAt: new Date("2035-01-01T00:00:00Z") },
 	});
 	return token;

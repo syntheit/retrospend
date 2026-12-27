@@ -46,9 +46,12 @@ export function pluginBearer(headers: Headers): string | null {
 	return header.slice(7).trim() || null;
 }
 
-/** The session token a bearer value names, as the plugin decodes it. */
+/**
+ * The session token a bearer value names, as the plugin decodes it. One without
+ * a signature names none (`requireSignature` in config.ts).
+ */
 export function bearerSessionToken(bearer: string): string {
-	if (!bearer.includes(".")) return bearer;
+	if (!bearer.includes(".")) return "";
 	return sessionTokenOf(bearer.includes("%") ? tryDecode(bearer) : bearer);
 }
 

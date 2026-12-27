@@ -16,6 +16,7 @@ import {
 	expectBody,
 	expectProblem,
 	fixtureDb,
+	rowToken,
 	sessionFor,
 } from "../../core/__tests__/harness";
 
@@ -302,7 +303,7 @@ describe("/api/v1/push-devices", () => {
 				p.register,
 			);
 			const session = await adminDb.session.findUniqueOrThrow({
-				where: { token },
+				where: { token: rowToken(token) },
 			});
 			expect(await deviceOf(user, "fcm:signout")).toMatchObject({
 				sessionId: session.id,
@@ -330,7 +331,9 @@ describe("/api/v1/push-devices", () => {
 				await register(kept, { ...fcm, token: "fcm:kept" }),
 				p.register,
 			);
-			await adminDb.session.deleteMany({ where: { token } });
+			await adminDb.session.deleteMany({
+				where: { token: rowToken(token) },
+			});
 			expect(await deviceOf(user, "fcm:revoked")).toBeNull();
 			expect(await deviceOf(user, "fcm:kept")).not.toBeNull();
 		});

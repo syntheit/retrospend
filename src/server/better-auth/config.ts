@@ -14,6 +14,7 @@ import type { BetterAuthPlugin } from "better-auth";
 import { BASE_ERROR_CODES, betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError, createAuthMiddleware } from "better-auth/api";
+import { makeSignature } from "better-auth/crypto";
 import { bearer, deviceAuthorization, twoFactor } from "better-auth/plugins";
 import crypto from "crypto";
 import { headers } from "next/headers";
@@ -163,7 +164,12 @@ const scopeDeviceSession = createAuthMiddleware(async (ctx) => {
 			clientId: (ctx.body as { client_id?: string } | undefined)?.client_id,
 		},
 	});
-	return ctx.json({ ...returned, scope: scopes });
+	return ctx.json({
+		...returned,
+		// Signed, as set-auth-token hands it to the phone: bearer() takes no other.
+		access_token: `${newSession.session.token}.${await makeSignature(newSession.session.token, ctx.context.secret)}`,
+		scope: scopes,
+	});
 });
 
 /** Whether a get-session response is for a scoped (mobile or device) session. */
@@ -608,9 +614,11 @@ export const auth = betterAuth({
 		twoFactor({
 			issuer: "Retrospend",
 		}),
-		// Mobile: `Authorization: Bearer <session token>` (token from the
-		// set-auth-token header at sign-in) and the Expo origin handling.
-		bearer(),
+		// Mobile: `Authorization: Bearer <session token>.<signature>` (as the
+		// set-auth-token header gives it at sign-in) and the Expo origin handling.
+		// A token without the signature is what the session table holds, so
+		// reading the table, or a dump of it, is not a sign-in.
+		bearer({ requireSignature: true }),
 		tokenHandout,
 		expo(),
 		// Personal access tokens for scripts and integrations: shown once,
