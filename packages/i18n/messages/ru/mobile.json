@@ -1592,6 +1592,7 @@
 		"card": {
 			"leftIn": "Можно потратить: {month}",
 			"spentIn": "Потрачено: {month}",
+			"overPlan": "Сверх плана в этом месяце",
 			"left": "осталось",
 			"spent": "потрачено",
 			"perDay": "{amount} в день на {days, plural, one {# день} few {# дня} many {# дней} other {# дня}}",

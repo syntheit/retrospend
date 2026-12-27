@@ -1592,6 +1592,7 @@
 		"card": {
 			"leftIn": "Noch verfügbar im {month}",
 			"spentIn": "Ausgegeben im {month}",
+			"overPlan": "Über Plan diesen Monat",
 			"left": "übrig",
 			"spent": "ausgegeben",
 			"perDay": "{amount} pro Tag für {days, plural, one {# Tag} other {# Tage}}",

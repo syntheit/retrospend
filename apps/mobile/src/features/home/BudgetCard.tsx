@@ -2,7 +2,6 @@ import { router } from "expo-router";
 import { Pressable, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useVerdictText } from "@/features/budget/useVerdictText";
-import { verdictLabel } from "@/features/budget/verdict";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { useTheme } from "@/theme";
 import { Glyph } from "@/ui/Glyph";
@@ -46,9 +45,9 @@ function SpendBar({ spent, time }: { spent: number; time: number }) {
  * Home's budget card, its own part under the hero: Left to spend this month
  * with a day's allowance, a word when spending runs faster than planned and
  * the spend bar with a mark for today. What was spent is the hero above it and
- * what is not planned yet is a tile, so neither is said again here. Over
- * budget it reads as the Budget page does: the verdict's label and how far
- * over, said once, never a minus. Nothing without a ready budget. Every
+ * what is not planned yet is a tile, so neither is said again here. Overspending
+ * reads "Over plan this month", as the web's Home says it; an over verdict with
+ * no overspending of its own reads as on the Budget page. Nothing without a ready budget. Every
  * number is the server's figure; the whole card opens Budget.
  */
 export function BudgetCard({ glance }: { glance: Glance }) {
@@ -63,14 +62,15 @@ export function BudgetCard({ glance }: { glance: Glance }) {
 	const month = dates.month(glance.period.from);
 
 	const label =
-		status.kind === "over"
-			? verdictText(
-					verdictLabel(status.verdict, status.verdict.style === "SAVE_FIRST"),
-				)
-			: t("leftIn", { month });
+		status.kind === "left"
+			? t("leftIn", { month })
+			: status.label
+				? verdictText(status.label)
+				: t("overPlan");
+	const sign = status.kind === "over" ? status.sign : "auto";
 	const unit = status.kind === "left" ? t("left") : null;
-	// Over budget the label is the status word and the figure is how far over;
-	// the verdict's sentence would say that figure again, so it stays on Budget.
+	// Over, the label and the figure say it all; the verdict's sentence would
+	// say that figure again, so it stays on Budget.
 	const sentence =
 		status.kind === "over"
 			? null
@@ -82,7 +82,7 @@ export function BudgetCard({ glance }: { glance: Glance }) {
 	const shares = status.kind === "left" ? barShares(glance) : null;
 	const spoken = [
 		label,
-		format(status.amount),
+		format(status.amount, { sign }),
 		unit,
 		sentence,
 		faster ? t("faster") : null,
@@ -122,7 +122,13 @@ export function BudgetCard({ glance }: { glance: Glance }) {
 					marginTop: space[1],
 				}}
 			>
-				<MoneyAmount align="left" size="section" strong value={status.amount} />
+				<MoneyAmount
+					align="left"
+					sign={sign}
+					size="section"
+					strong
+					value={status.amount}
+				/>
 				{unit ? <Text tone="fg2">{unit}</Text> : null}
 			</View>
 			{sentence ? (

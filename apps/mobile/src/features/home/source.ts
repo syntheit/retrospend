@@ -2,7 +2,11 @@ import type { RetrospendClient } from "@retrospend/api-client";
 import type { Money } from "@retrospend/domain/money-minor";
 import type { DeviceReads } from "@/data/device-engine";
 import type { ActivityPage } from "@/features/activity/source";
-import { verdictIsOver } from "@/features/budget/verdict";
+import {
+	type VerdictLine,
+	verdictIsOver,
+	verdictLabel,
+} from "@/features/budget/verdict";
 import { approxSides } from "@/features/people/groups";
 import type { CacheKey } from "@/features/read/loadCached";
 import type { NeedsYouList } from "./needs";
@@ -76,9 +80,7 @@ export function spentOf(glance: Glance): Spent {
 	};
 }
 
-type ReadyBudget = Extract<NonNullable<Glance["budget"]>, { state: "ready" }>;
-
-/** The budget part's status: what is left to spend, or how far over, in the verdict's words. */
+/** The budget part's status: what is left to spend, or a figure that is over. */
 export type BudgetStatus =
 	| {
 			kind: "left";
@@ -88,10 +90,15 @@ export type BudgetStatus =
 			spent: Money;
 	  }
 	| {
-			/** Over budget: the verdict words it (how far over), never a minus sign. */
 			kind: "over";
-			verdict: ReadyBudget["verdict"];
 			amount: Money;
+			/**
+			 * The verdict's label for its own figure. Null where only the month's
+			 * spending is over: "Over plan this month", as the web's Home says it.
+			 */
+			label: VerdictLine | null;
+			/** "never" where the label says over, "auto" where the sign has to (To assign). */
+			sign: "never" | "auto";
 	  };
 
 /** Null without a ready budget (none set, paused, or a rate missing). */
@@ -99,32 +106,42 @@ export function budgetStatusOf(glance: Glance): BudgetStatus | null {
 	const budget = glance.budget;
 	if (budget?.state !== "ready") return null;
 	const { leftToSpend, verdict } = budget;
-	if (verdictIsOver(verdict)) {
-		return { kind: "over", verdict, amount: verdict.lead.amount };
-	}
-	// As the web glance does: any `over` figure means over, whatever state
-	// the verdict is in, and Left to spend is never shown below zero.
-	const over =
-		verdict.style === "LIMITS" && verdict.over.minor > 0
-			? verdict.over
-			: leftToSpend.over.minor > 0
-				? leftToSpend.over
-				: leftToSpend.left.minor < 0
-					? {
-							minor: -leftToSpend.left.minor,
-							currency: leftToSpend.left.currency,
-						}
-					: null;
-	if (over) {
+	const limits = verdict.style === "LIMITS";
+	const worded = (sign: "never" | "auto"): BudgetStatus => ({
+		kind: "over",
+		amount: verdict.lead.amount,
+		label: verdictLabel(verdict, verdict.style === "SAVE_FIRST"),
+		sign,
+	});
+	const overPlan = (amount: Money): BudgetStatus => ({
+		kind: "over",
+		amount,
+		label: null,
+		sign: "never",
+	});
+	// Given out too much: the web's Home shows this as its To assign row, signed.
+	if (verdict.state === "OVER_ASSIGNED") return worded("auto");
+	// The web glance's line: the month's overspending, the limits' in a Limits book.
+	const over = limits ? verdict.over : leftToSpend.over;
+	if (over.minor > 0) return overPlan(over);
+	if (verdictIsOver(verdict)) return worded("never");
+	// A Limits book reads its limits, not Left to spend, which takes the hidden
+	// To assign off.
+	if (limits) {
 		return {
-			kind: "over",
-			verdict: {
-				...verdict,
-				state: "OVER_BUDGET",
-				lead: { ...verdict.lead, amount: over },
-			},
-			amount: over,
+			kind: "left",
+			amount: verdict.lead.amount,
+			perDay: verdict.perDay,
+			daysLeft: verdict.daysLeft,
+			spent: leftToSpend.spent,
 		};
+	}
+	// Left to spend is never shown below zero.
+	if (leftToSpend.left.minor < 0) {
+		return overPlan({
+			minor: -leftToSpend.left.minor,
+			currency: leftToSpend.left.currency,
+		});
 	}
 	return {
 		kind: "left",

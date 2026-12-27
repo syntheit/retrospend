@@ -1,4 +1,4 @@
-import { type Glance, budgetStatusOf, notPlannedOf, spentOf } from "./source";
+import { budgetStatusOf, type Glance, notPlannedOf, spentOf } from "./source";
 
 const money = (minor: number) => ({ minor, currency: "ARS" });
 
@@ -87,11 +87,13 @@ describe("budgetStatusOf", () => {
 
 	it("says how far over once the verdict is over, not a negative Left to spend", () => {
 		const verdict = {
+			style: "FLEX",
 			state: "OVER_BUDGET",
+			month: 202610,
 			lead: {
 				kind: "LEFT_TO_SPEND",
 				figureId: "budget.leftToSpend",
-				amount: money(192030),
+				amount: money(-192030),
 			},
 		};
 		const status = budgetStatusOf({
@@ -99,10 +101,15 @@ describe("budgetStatusOf", () => {
 			budget: {
 				state: "ready",
 				verdict,
-				leftToSpend: { left: money(-192030) },
+				leftToSpend: { left: money(-192030), over: money(0) },
 			},
 		} as unknown as Glance);
-		expect(status).toEqual({ kind: "over", verdict, amount: money(192030) });
+		expect(status).toMatchObject({
+			kind: "over",
+			amount: money(-192030),
+			sign: "never",
+			label: { key: "label.overBudget" },
+		});
 	});
 
 	it("is over whenever leftToSpend.over is positive, whatever the verdict says", () => {
@@ -121,10 +128,7 @@ describe("budgetStatusOf", () => {
 			},
 		} as unknown as Glance);
 		expect(status).toMatchObject({ kind: "over", amount: money(500) });
-		if (status?.kind === "over") {
-			expect(status.verdict.state).toBe("OVER_BUDGET");
-			expect(status.verdict.lead.amount).toEqual(money(500));
-		}
+		expect(status).toMatchObject({ label: null });
 	});
 
 	it("never leads with a negative Left to spend", () => {
