@@ -595,6 +595,50 @@ export function doubtSuite(newWorld: NewWorld) {
 		expect(await cash(w, fresh)).toBe("900");
 	});
 
+	it("an old try of an upload is not taken for the one that was stored on the same head after a restore (seed 9600878)", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		ok(await b.do("categories.update", { id: w.id.red, name: "Rojo" }));
+		await b.sync();
+		await a.sync();
+		// Two actions are tried on this head, and never get there.
+		const { expense } = await buy(w, a, "Taxi");
+		await buy(w, a, "Tea");
+		a.faults.writes = async () => {
+			throw new Error("offline");
+		};
+		await a.sync();
+		a.faults.writes = undefined;
+		// The restored server takes them on the head before it.
+		await w.restore(backup);
+		expect(await a.sync()).toMatchObject({ status: "ok" });
+		for (const { id } of await a.issues()) await a.discard(id);
+		await b.sync();
+		for (const { id } of await b.issues()) await b.discard(id);
+		const tried = (await a.actions.entries("batch:")).length;
+		expect(tried).toBeGreaterThan(0);
+		// And the delete on the same one as the try.
+		ok(await a.do("expenses.delete", { params: { id: expense.id } }));
+		losesAnswer(w, a);
+		expect(await a.sync()).toMatchObject({ status: "offline" });
+		const bases = (await a.actions.entries("batch:")).map(
+			([, text]) => JSON.parse(text).base,
+		);
+		expect(bases).toHaveLength(tried + 1);
+		expect(new Set(bases).size).toBe(1);
+		// Then the head is damaged, and written again by a phone that knows neither.
+		const head = headId(p, w.keys);
+		await w.backend.damage(head);
+		await b.sync();
+		await b.discard(head);
+		await b.sync();
+		await a.sync();
+		expect(await kinds(a)).toEqual([]);
+		expect(await titles(a)).toEqual(["Lunch", "Tea"]);
+		expect(await titles(await w.fresh())).toEqual(["Lunch", "Tea"]);
+	});
+
 	it("a crash while actions that come to nothing are settled lists none of them", async () => {
 		for (let crashIn = 0; ; crashIn++) {
 			const w = await newWorld();

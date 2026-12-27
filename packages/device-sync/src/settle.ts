@@ -60,17 +60,26 @@ export function createSettling(core: Core) {
 	 * a head, and the one that did has all the rows that show another one was,
 	 * and what the other lacks. When nothing tells them apart any more it is the
 	 * one that did less: what the other did beyond it runs again, and is stored or
-	 * listed then.
+	 * listed then. One with nothing left to settle comes last: after a restore an
+	 * old try is on the same head, and its rows are there by a later upload.
 	 */
 	function unnamed(over: readonly Batch[], head: Payload): Batch[] {
 		const found = new Map<number, { batch: Batch; shown: number }>();
+		const isOpen = ({ settles }: Batch) =>
+			settles.some(({ key }) => {
+				const entry = log.entries.get(key);
+				return entry && !entry.sentAt;
+			});
 		const byWork = [...over].sort(
 			(a, b) => a.settles.length - b.settles.length,
 		);
-		for (const batch of byWork) {
-			const shown = shownOf(batch, head);
-			if (shown > (found.get(batch.base)?.shown ?? 0))
-				found.set(batch.base, { batch, shown });
+		for (const some of [byWork.filter(isOpen), byWork]) {
+			const settled = new Set(found.keys());
+			for (const batch of some) {
+				const shown = settled.has(batch.base) ? 0 : shownOf(batch, head);
+				if (shown > (found.get(batch.base)?.shown ?? 0))
+					found.set(batch.base, { batch, shown });
+			}
 		}
 		return [...found.values()]
 			.map(({ batch }) => batch)
