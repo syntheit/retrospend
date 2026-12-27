@@ -117,6 +117,13 @@ function dollarRow(dto: GlanceDTO, label?: DollarLabel): GlanceRow[] {
 	];
 }
 
+/** The shared rule's word on pace, as the phone's budget card reads it. */
+function isFaster(dto: GlanceDTO): boolean {
+	if (dto.budget?.state !== "ready") return false;
+	const line = glanceBudgetLine(dto.budget);
+	return line.kind !== "overPlan" && line.faster;
+}
+
 export function toGlanceVM(
 	dto: GlanceDTO,
 	options: {
@@ -134,7 +141,7 @@ export function toGlanceVM(
 		spent: dto.spent.value,
 		spentFigure: dto.spent.id,
 		line: lineOf(dto, options.named),
-		fasterThanPlanned: budget?.leftToSpend.fasterThanPlanned ?? false,
+		fasterThanPlanned: isFaster(dto),
 		pace: {
 			currency: dto.home,
 			// Last month alone still draws (this month at zero so far).

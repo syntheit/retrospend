@@ -21,6 +21,7 @@
 			"continue": "Continuar",
 			"shared": "Projetos, mesmo aqueles em que só você está, e despesas compartilhadas continuam visíveis para o servidor e para as pessoas neles.",
 			"backups": "Backups antigos do servidor mantêm uma cópia até expirarem, 30 dias por padrão.",
+			"noEmail": "Este servidor não envia e-mails: uma senha esquecida não pode ser recuperada, nem com a chave de recuperação.",
 			"features": "Alguns recursos são desativados.",
 			"seeWhich": "Ver quais",
 			"unchanged": "Seus dados e valores."

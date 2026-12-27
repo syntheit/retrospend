@@ -7,8 +7,13 @@ import { subscribeEntryChanges } from "@/features/entry/events";
  * while this screen is the one in front. A tab kept warm behind another, or a
  * list under a detail screen, skips it: the entry announcement ended the
  * freshness of every read, so the screen asks again when it regains focus.
+ * `paged`: a list that shows more than its reload brings. A store that changed
+ * by itself leaves it where it is scrolled to, only stale.
  */
-export function useReloadOnEntryChange(reload: () => unknown): void {
+export function useReloadOnEntryChange(
+	reload: () => unknown,
+	{ paged = false }: { paged?: boolean } = {},
+): void {
 	const focused = useRef(true);
 	useFocusEffect(
 		useCallback(() => {
@@ -20,9 +25,9 @@ export function useReloadOnEntryChange(reload: () => unknown): void {
 	);
 	useEffect(
 		() =>
-			subscribeEntryChanges(() => {
-				if (focused.current) void reload();
+			subscribeEntryChanges((fromStore) => {
+				if (focused.current && !(paged && fromStore)) void reload();
 			}),
-		[reload],
+		[reload, paged],
 	);
 }

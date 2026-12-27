@@ -12,6 +12,7 @@ import {
 } from "../../../packages/device-account/src/reads";
 import type { OnParts } from "../../../packages/device-account/src/switch";
 import { adminDb, openTransactionsEnded } from "../pg-harness";
+import { onOneDay } from "./one-day";
 import { openPhone } from "./phone-kit";
 import {
 	on,
@@ -149,50 +150,53 @@ describe("turning off, and the export", () => {
 	);
 
 	it("P41: every figure is after turning off what it was before turning on, and people and projects are the same in between", async () => {
-		const w = await on();
-		const own = personalReads(w.before.rows as never, Date.now(), "UTC");
-		expect(await w.off()).toEqual({ ok: true });
-		// This account's figures, asked while it is an ordinary one.
-		const shared = await sharedReads(w);
-		const [mine, theirs] = [
-			await answersOf(w, own),
-			await answersOf(w, shared),
-		];
+		// The account's own zone, where its days begin.
+		await onOneDay(PROFILE.timeZone as string, async () => {
+			const w = await on();
+			const own = personalReads(w.before.rows as never, Date.now(), "UTC");
+			expect(await w.off()).toEqual({ ok: true });
+			// This account's figures, asked while it is an ordinary one.
+			const shared = await sharedReads(w);
+			const [mine, theirs] = [
+				await answersOf(w, own),
+				await answersOf(w, shared),
+			];
 
-		await adminDb.$executeRaw`DELETE FROM "api_rate_limit"`;
-		const marker = { get: async () => null, set: async () => undefined };
-		expect(await w.on({ marker })).toEqual({ ok: true });
-		// Which category a shared cost has is the person's own, and sealed now.
-		const amounts = (answers: Map<string, unknown>) =>
-			JSON.parse(
-				JSON.stringify([...answers], (key, value) =>
-					/category/i.test(key) ? undefined : value,
-				),
+			await adminDb.$executeRaw`DELETE FROM "api_rate_limit"`;
+			const marker = { get: async () => null, set: async () => undefined };
+			expect(await w.on({ marker })).toEqual({ ok: true });
+			// Which category a shared cost has is the person's own, and sealed now.
+			const amounts = (answers: Map<string, unknown>) =>
+				JSON.parse(
+					JSON.stringify([...answers], (key, value) =>
+						/category/i.test(key) ? undefined : value,
+					),
+				);
+			expect(amounts(await answersOf(w, shared))).toEqual(amounts(theirs));
+			await openTransactionsEnded();
+			const phone = await openPhone(w.input);
+			expect((await phone.store.sync()).status).toBe("ok");
+			await adminDb.$executeRaw`DELETE FROM "api_rate_limit"`;
+			expect(await w.off({ marker }, phone)).toEqual({ ok: true });
+			expect(await answersOf(w, shared)).toEqual(theirs);
+			const after = await answersOf(w, own);
+			for (const [asked, answer] of mine)
+				expect(after.get(asked), asked).toEqual(answer);
+
+			const routes = (reads: Read[]) => new Set(reads.map((r) => r.route));
+			expect(routes(shared)).toEqual(
+				new Set([
+					"people.list",
+					"projects.list",
+					"people.get",
+					"projects.summary",
+				]),
 			);
-		expect(amounts(await answersOf(w, shared))).toEqual(amounts(theirs));
-		await openTransactionsEnded();
-		const phone = await openPhone(w.input);
-		expect((await phone.store.sync()).status).toBe("ok");
-		await adminDb.$executeRaw`DELETE FROM "api_rate_limit"`;
-		expect(await w.off({ marker }, phone)).toEqual({ ok: true });
-		expect(await answersOf(w, shared)).toEqual(theirs);
-		const after = await answersOf(w, own);
-		for (const [asked, answer] of mine)
-			expect(after.get(asked), asked).toEqual(answer);
-
-		const routes = (reads: Read[]) => new Set(reads.map((r) => r.route));
-		expect(routes(shared)).toEqual(
-			new Set([
-				"people.list",
-				"projects.list",
-				"people.get",
-				"projects.summary",
-			]),
-		);
-		expect(
-			[...mine.values()].filter((a) => "value" in (a as object)).length,
-		).toBeGreaterThan(60);
-	}, 400_000);
+			expect(
+				[...mine.values()].filter((a) => "value" in (a as object)).length,
+			).toBeGreaterThan(60);
+		});
+	}, 800_000);
 
 	it("gives the server every row back as it was, and this phone's later write with them", async () => {
 		const w = await on();

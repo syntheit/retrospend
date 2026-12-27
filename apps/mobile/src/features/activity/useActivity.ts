@@ -58,6 +58,8 @@ function useServerActivity(filter: ActivityFilter) {
 	const source = useMemo(() => (api ? createActivitySource(api) : null), [api]);
 	const [state, setState] = useState<ActivityState>({ status: "loading" });
 	const [loadingMore, setLoadingMore] = useState(false);
+	/** Rows beyond the first page show, which a reload would drop. */
+	const [isPaged, setPaged] = useState(false);
 	const text = filterString(filter);
 	// The newest request wins: an older answer for another filter is dropped.
 	const request = useRef(0);
@@ -76,11 +78,13 @@ function useServerActivity(filter: ActivityFilter) {
 				if (current()) setState(cached);
 			},
 		);
-		if (current()) setState(next);
+		if (!current()) return;
+		setState(next);
+		setPaged(false);
 	}, [source, local]);
 
 	// An entry added, undone or sent from the outbox changes the list.
-	useReloadOnEntryChange(reload);
+	useReloadOnEntryChange(reload, { paged: isPaged || loadingMore });
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `text` is the trigger
 	useEffect(() => {
@@ -119,6 +123,7 @@ function useServerActivity(filter: ActivityFilter) {
 		try {
 			const page = await source.list({ cursor, filter: text || undefined });
 			if (request.current === mine) {
+				setPaged(true);
 				setState((prev) =>
 					prev.status === "ready"
 						? { ...prev, data: appendPage(prev.data, page) }

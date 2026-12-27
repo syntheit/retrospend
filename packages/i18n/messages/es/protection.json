@@ -21,6 +21,7 @@
 			"continue": "Continuar",
 			"shared": "Los proyectos, incluso aquellos en los que solo estás tú, y los gastos compartidos siguen visibles para el servidor y para las personas que participan.",
 			"backups": "Las copias de seguridad antiguas del servidor conservan una copia hasta que caducan, 30 días por defecto.",
+			"noEmail": "Este servidor no envía correos: si olvidas tu contraseña, no podrás recuperarla, ni con la clave de recuperación.",
 			"features": "Algunas funciones se desactivan.",
 			"seeWhich": "Ver cuáles",
 			"unchanged": "Tus datos y cifras."

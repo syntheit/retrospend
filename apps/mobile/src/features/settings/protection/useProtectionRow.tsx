@@ -19,6 +19,7 @@ import { protectionRun } from "./run";
 import { useNewKey } from "./useNewKey";
 import { useProtectionRun } from "./useProtectionRun";
 import { useProtectionStatus } from "./useProtectionStatus";
+import { useSendsNoEmail } from "./useSendsNoEmail";
 import { useTurnedOffElsewhere, useWayOut } from "./useTurnedOffElsewhere";
 
 /**
@@ -41,6 +42,7 @@ export function useProtectionRow() {
 		me?.id,
 	);
 	const [open, setOpen] = useState(false);
+	const noEmail = useSendsNoEmail(me ? api : null);
 	const newKey = useNewKey();
 	const lifecycle = useLifecycle();
 	const protectedNow = useProtected();
@@ -169,6 +171,7 @@ export function useProtectionRow() {
 				<EnableSheet
 					account={me.email}
 					makeKeys={callbacks.makeKeys}
+					noEmail={noEmail}
 					onClose={() => {
 						setOpen(false);
 						void reload();

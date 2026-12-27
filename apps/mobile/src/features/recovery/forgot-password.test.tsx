@@ -36,7 +36,13 @@ jest.mock("@/auth/server-connection", () => ({
 		connection: { status: "connected", baseUrl: "https://example.test" },
 	}),
 }));
-jest.mock("@/auth/public-api", () => ({ publicAuthApi: () => ({}) }));
+const mockServerInfo = jest.fn();
+// One object, as the screen's memo keeps one.
+const mockPlatform = { platform: { serverInfo: () => mockServerInfo() } };
+jest.mock("@/auth/public-api", () => ({
+	publicAuthApi: () => ({}),
+	publicPlatformApi: () => mockPlatform,
+}));
 const mockAsk = {
 	requestResetCode: jest.fn(),
 	redeemResetCode: jest.fn(),
@@ -108,6 +114,7 @@ beforeEach(() => {
 	])
 		fn.mockReset();
 	mockRouter.canGoBack.mockReturnValue(true);
+	mockServerInfo.mockReset().mockResolvedValue({ features: {} });
 	world.status = "signedOut";
 	mockAsk.requestResetCode.mockResolvedValue({ ok: true, value: null });
 	mockAsk.phoneRecoveryCallbacks.mockReturnValue(callbacks);
@@ -421,4 +428,13 @@ describe("Forgot password, the choices", () => {
 		});
 		expect(mockRouter.replace).toHaveBeenCalledWith("/sign-in");
 	});
+});
+
+it("promises no code from a server that sends no email", async () => {
+	mockServerInfo.mockResolvedValue({ features: { sendsEmail: false } });
+	const tree = await show();
+	await act(async () => undefined);
+	expect(words(tree)).toContain("This server can't send email.");
+	expect(words(tree)).not.toContain("we will send you a code");
+	expect(disabled(tree, "Send code")).toBe(true);
 });

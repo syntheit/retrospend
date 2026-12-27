@@ -139,7 +139,9 @@ export function createSync(core: Core) {
 			});
 		// Rows of the pages before were stored and never put in the database.
 		if (isOther) rows.forget();
-		if (partial) core.changed();
+		// Only when something is new. Under a head nobody can read every pull is
+		// partial, and a screen that reads again on each would sync again.
+		if (partial && (isNews || isOther)) core.changed();
 		if (!complete) return fresh.length;
 		await naming.noteHead(before, !wentBack);
 		const wrote = core.storedBatch()?.wrote ?? {};

@@ -1,4 +1,5 @@
 import type { PersonalStore } from "@retrospend/device-server";
+import { subscribeEntryChanges } from "@/features/entry/events";
 import { isFresh, loadShared } from "@/features/read/readLedger";
 import { localStore } from "./local-store";
 
@@ -50,6 +51,19 @@ it("a change in the open store makes every read stale; a closed store's change d
 	localStore.close();
 	change();
 	expect(isFresh(null, "home")).toBe(true);
+});
+
+it("a change also has an open page read again, once per change", () => {
+	const { store, change } = fakeStore();
+	const reload = jest.fn();
+	const stop = subscribeEntryChanges(reload);
+	localStore.open("a", store);
+	change();
+	expect(reload).toHaveBeenCalledTimes(1);
+	localStore.close();
+	change();
+	expect(reload).toHaveBeenCalledTimes(1);
+	stop();
 });
 
 it("belongs to one account, and a new one replaces it", () => {

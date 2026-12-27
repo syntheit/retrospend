@@ -101,6 +101,7 @@ function world() {
 			},
 		});
 	return {
+		store,
 		log,
 		jobs,
 		change,
@@ -605,6 +606,29 @@ it("the budget month is only read while a record cannot be: what is shown withou
 	w.partial(false);
 	await read();
 	expect(w.log.at(-1)).toBe("close budget.month");
+});
+
+it("a page that reads again at every change starts no sync, while a record cannot be read", async () => {
+	const w = world();
+	w.partial(true);
+	// A head nobody can read: every sync reports a change (device-sync, sync.ts).
+	w.during(async () => w.change());
+	const drive = await w.start();
+	// The page reads one thing after another, as the debt payoff budget does.
+	const read = async () => {
+		for (const route of ["budget.month", "budget.payoffProjection"])
+			await drive.forClient.read({ route: route.split("."), input: {} });
+	};
+	let reloads = 0;
+	w.store.onChange(() => {
+		reloads++;
+		if (reloads < 20) void read();
+	});
+	await drive.kick();
+	await vi.advanceTimersByTimeAsync(30_000);
+	expect(w.log.filter((line) => line === "sync")).toHaveLength(1);
+	expect(reloads).toBe(1);
+	await drive.close();
 });
 
 it("goes on with the vault of a later period only when the server proves that this one ended", async () => {

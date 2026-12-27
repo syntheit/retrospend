@@ -32,6 +32,9 @@ export type Sent<W> = { answer: W } | { later: Promise<W | Unkept> };
  * refused, whichever comes first. After a write that got no answer the server is
  * asked by that key what it did (@retrospend/domain/save-outcome), and the form
  * ends on the write that is found, with the words of the press that sent it.
+ * When the server could not be asked, a press of Save with the same form asks
+ * once and, when nothing is stored under the key, sends the same write under it
+ * again, so the server still stores it once however late the first arrives.
  */
 export function useSentWrite({
 	api,
@@ -54,10 +57,16 @@ export function useSentWrite({
 	const isEarlier = useRef(false);
 	const latest = useRef({ api, typed, onFailed });
 	latest.current = { api, typed, onFailed };
+	/** Which opening of the sheet this is; 0 while it is closed. */
+	const opening = useRef({ now: 0, last: 0 });
 	useEffect(() => {
 		if (!visible) return;
+		opening.current.now = ++opening.current.last;
 		isEarlier.current = false;
+		// An opening starts clean.
+		lost.current = [];
 		return () => {
+			opening.current.now = 0;
 			// Left without knowing: the screen behind reads again, and shows it if it is there.
 			if (lost.current.length > 0) announceEntryChange();
 			lost.current = [];
@@ -80,6 +89,7 @@ export function useSentWrite({
 		state,
 		run: look,
 		reread,
+		hold,
 	} = useUnsure<Found>({
 		visible,
 		read: async ({ signal }) => {
@@ -98,10 +108,17 @@ export function useSentWrite({
 	const stateNow = useRef<Unsure>(state);
 	stateNow.current = state;
 
-	/** At a press of Save: true while nobody can tell how the last one ended, which is then asked again. */
+	/**
+	 * At a press of Save: true while nobody can tell how the last one ended,
+	 * which is then asked again. Not for the same write once it could not be
+	 * asked about: `send` asks, and sends it again.
+	 */
 	const isAsking = useCallback((): boolean => {
-		if (stateNow.current === "waiting") void look();
-		return stateNow.current !== null;
+		if (stateNow.current !== "waiting") return stateNow.current !== null;
+		const { typed } = latest.current;
+		if (lost.current.some((one) => one.typed === typed)) return false;
+		void look();
+		return true;
 	}, [look]);
 	/**
 	 * At a dry run that failed: whether that is for the form to say. A write that
@@ -129,7 +146,32 @@ export function useSentWrite({
 			write: (client: RetrospendClient | null) => Promise<W>,
 		): Promise<Sent<W> | null> => {
 			isEarlier.current = false;
-			const { api = null, typed } = latest.current;
+			// What the form held at the press, which is what `write` sends.
+			const { typed } = latest.current;
+			const pressedIn = opening.current.now;
+			/** The sheet it was pressed in was left: nothing of it is this one's. */
+			const isLeft = () => opening.current.now !== pressedIn;
+			const isAgain = stateNow.current === "waiting";
+			if (isAgain) {
+				hold("checking");
+				let isFound = false;
+				const isAnswered = await asks.current.reread((found) => {
+					isFound = asks.current.settle(found);
+				});
+				// Nothing is sent for a sheet that was left meanwhile, nor for a
+				// form that was changed: it stays open on what is typed now.
+				const isEdited = latest.current.typed !== typed;
+				if (!isFound && !isAnswered && !isLeft()) {
+					// Still nobody can tell, and it stays said.
+					if (isEdited) hold("waiting");
+					else void look();
+				} else if (isFound || isLeft() || isEdited) hold(null);
+				if (isFound || !isAnswered || isLeft() || isEdited) return null;
+			}
+			const answered = () => {
+				if (isAgain) hold(null);
+			};
+			const { api = null } = latest.current;
 			const noted: { sent: KeyedWrite | null } = { sent: null };
 			const client =
 				api &&
@@ -141,10 +183,17 @@ export function useSentWrite({
 				// It is done: its key must never be sent for another one.
 				spendKey(key);
 				lost.current = [];
+				answered();
 				return { answer };
 			} catch (error) {
+				answered();
 				const { sent } = noted;
 				if (sent && isUnheard(error)) {
+					if (isLeft()) {
+						// It may be stored: the screen behind reads again.
+						announceEntryChange();
+						return null;
+					}
 					const later = new Promise<W | Unkept>((finish) => {
 						const one = { sent, typed, finish: finish as Lost["finish"] };
 						lost.current = [one, ...lost.current];
@@ -157,7 +206,7 @@ export function useSentWrite({
 				return null;
 			}
 		},
-		[look],
+		[look, hold],
 	);
 
 	return {

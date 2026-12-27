@@ -4,7 +4,8 @@
 
 import { invalidateReads } from "@/features/read/readLedger";
 
-type Listener = () => void;
+/** `fromStore`: a protected account's store changed by itself, a pull for one. */
+type Listener = (fromStore: boolean) => void;
 const listeners = new Set<Listener>();
 
 export function subscribeEntryChanges(listener: Listener): () => void {
@@ -12,8 +13,11 @@ export function subscribeEntryChanges(listener: Listener): () => void {
 	return () => listeners.delete(listener);
 }
 
-export function announceEntryChange(): void {
+function announce(fromStore: boolean): void {
 	// Whatever was read before this no longer counts as fresh.
 	invalidateReads();
-	for (const listener of [...listeners]) listener();
+	for (const listener of [...listeners]) listener(fromStore);
 }
+
+export const announceEntryChange = (): void => announce(false);
+export const announceStoreChange = (): void => announce(true);

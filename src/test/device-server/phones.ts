@@ -35,6 +35,8 @@ export interface Person {
 	headers: Record<string, string>;
 	zone: string;
 	bundle: typeof Bundle;
+	/** A `busy` answer (503, nothing stored) is asked again, as a person does. */
+	retriesBusy?: boolean;
 }
 
 /** What left the phones of a person, and the next answer to lose. */
@@ -66,7 +68,18 @@ export const newDisk = () => ({ actions: memoryStore(), cache: memoryStore() });
 /** Asked more than a person asks in a minute, by a test. */
 export const forgetLimits = () => adminDb.apiRateLimit.deleteMany({});
 
-export function phonesOf({ userId, headers, zone, bundle }: Person) {
+const BUSY_TRIES = 4;
+
+const isBusy = async (answer: Response) =>
+	answer.status === 503 && (await answer.clone().json()).code === "busy";
+
+export function phonesOf({
+	userId,
+	headers,
+	zone,
+	bundle,
+	retriesBusy,
+}: Person) {
 	const net: Net = { sent: [], bodies: [], lose: null };
 	const keys = keysOf(userId);
 	/** The server, as a signed-in phone without the router reaches it. */
@@ -79,7 +92,12 @@ export function phonesOf({ userId, headers, zone, bundle }: Person) {
 			net.sent.push(route);
 			if (request.method !== "GET" && !route.includes("/vault/"))
 				net.bodies.push(await request.clone().text());
-			const answer = await answerV1(request);
+			let answer = await answerV1(request.clone());
+			for (let n = 1; retriesBusy && n < BUSY_TRIES; n++) {
+				if (!(await isBusy(answer))) break;
+				await new Promise((done) => setTimeout(done, 500 * n));
+				answer = await answerV1(request.clone());
+			}
 			if (route !== net.lose) return answer;
 			net.lose = null;
 			throw new TypeError("Network request failed");

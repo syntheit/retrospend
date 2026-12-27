@@ -55,6 +55,10 @@ export const serverInfoSchema = z
 					description:
 						"Whether a refused budget write answers a stable `reason` (contract 1.19.0: budget_month_closed, budget_over_cap with `availableMinor`, budget_id_reused, budget_already_undone, and the rest). A server before 1.19.0 leaves this out and answers these refusals with `code` alone. An app books and queues assign, move and cover on the device only when this is true.",
 				}),
+				sendsEmail: z.boolean().optional().meta({
+					description:
+						"Whether this server can send email (contract 1.28.0). False means a forgotten password cannot be recovered on a protected account. A server before 1.28.0 leaves this out, which says nothing either way.",
+				}),
 			})
 			.meta({ description: "Optional server capabilities." }),
 		auth: z.object({
