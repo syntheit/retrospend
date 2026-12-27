@@ -141,6 +141,7 @@ describe("who uses the movement rules", () => {
 			// What is left in each envelope around a kept choice; it only reads.
 			"packages/device-server/src/preview-write.ts": ["snapshot"],
 			[`${E}/change-undo.service.ts`]: ["NewMovement", "Snapshot"],
+			[`${E}/closed-projects.service.ts`]: ["lockBook"],
 			[`${E}/combine.service.ts`]: ["NewMovement", "Snapshot", "snapshot"],
 			[`${E}/crud-shared.ts`]: [
 				"NewMovement",

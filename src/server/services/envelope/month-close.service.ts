@@ -4,7 +4,8 @@
  * the book's advisory lock, each with its summary (month-close.ts) and
  * checkpoint. Closed months whose rows changed since (budget_dirty marks)
  * are recomputed: updated in place inside the late window, revised after
- * it (month-revise.ts). A Limits book (funding source TARGETS, SPEC §5.6)
+ * it (month-revise.ts). A close from before it kept where projects counted
+ * is filled in first (closed-projects.service.ts). A Limits book (funding source TARGETS, SPEC §5.6)
  * then opens the month with one PLAN_FUND batch that gives every targeted
  * envelope its need.
  *
@@ -29,7 +30,9 @@ import {
 } from "@retrospend/domain/envelope/months";
 import { fromMinor } from "@retrospend/domain/envelope/units";
 import type { Prisma } from "~prisma";
+import { hasBareClose } from "./bare-close.sql";
 import { loadCloseRows, loadDirtyMarks } from "./close-rows";
+import { fillClosedProjects } from "./closed-projects.service";
 import { forgetMonthViews, monthViewIn } from "./month-read";
 import { closeAndRevise } from "./month-revise";
 import { lockBook } from "./movement-state";
@@ -156,9 +159,12 @@ export async function ensureMonthsClosed(
 	const quick =
 		(await loadDirtyMarks(tx, b.id)).length > 0 ||
 		(await openMonths(tx, b)).length > 0 ||
+		(await hasBareClose(tx, b.id)) ||
 		(await bookNeedsFunding(tx, b));
 	if (!quick) return none;
 	await lockBook(tx, b.id);
+	// Before anything is computed again: a close keeps where its projects counted.
+	const projectsAt = await fillClosedProjects(tx, userId);
 	// Again under the lock: a concurrent first read may have done it.
 	const dirty = await loadDirtyMarks(tx, b.id);
 	const open = await openMonths(tx, b);
@@ -173,7 +179,7 @@ export async function ensureMonthsClosed(
 					tx,
 					userId,
 					now,
-					{ reviseFrom: from, open, changes },
+					{ reviseFrom: from, open, changes, projectsAt },
 					closes,
 				)
 			: { closed: [], late: [], revised: [] };

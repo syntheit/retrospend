@@ -166,6 +166,7 @@ export const ROW_IDS: Readonly<Record<string, RowIds>> = {
 			"envelopes[].sweepToId": "Envelope",
 			"links.{}": "Category",
 			"links.*": "Envelope",
+			"projects.*": "Envelope",
 		},
 		reader: CLOSE,
 	},
@@ -240,6 +241,8 @@ export const OPAQUE: Readonly<Record<string, string>> = {
 	"MonthClose.summary held[].currency": "a currency code",
 	"MonthClose.summary held[].counterparty":
 		"someone the person shares costs with: compared between two closes, never looked up",
+	"MonthClose.summary projects.{}":
+		"a shared project: compared with the projects of the person's own shares, never looked up",
 	"MonthClose.checkpoint missingRates[].currency": "a currency code",
 	"MonthClose.checkpoint missingRates[].rateType": "a rate type",
 	"MonthClose.checkpoint print": "a digest",
