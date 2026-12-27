@@ -115,15 +115,14 @@ export async function planFundingIn(
 	return planFunding(rows, p.month, p.currency);
 }
 
-/** The PLAN_FUND row that takes this month's funding from `funded` to `to` (none when equal). */
+/** The PLAN_FUND row that adds `delta` to this month's funding, or takes it (none for 0). */
 export function fundDelta(p: {
 	id: string;
 	envelopeId: string;
 	month: MonthKey;
-	funded: Minor;
-	to: Minor;
+	delta: Minor;
 }): NewMovement[] {
-	const delta = p.to - p.funded;
+	const { delta } = p;
 	if (delta === 0) return [];
 	return [
 		{

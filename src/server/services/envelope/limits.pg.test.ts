@@ -144,7 +144,10 @@ describe("A2 a Limits user on Postgres", () => {
 		expect(r.value.envelopes).toEqual([
 			{ id: ids.Dining, before: usd(5_000), after: usd(10_000) },
 		]);
-		expect(r.undo).toMatchObject({ kind: "mirror", mutation: "envelope.undo" });
+		expect(r.undo).toMatchObject({
+			kind: "revert",
+			mutation: "envelope.revertLimit",
+		});
 		const env = await adminDb.envelope.findUniqueOrThrow({
 			where: { id: ids.Dining },
 		});

@@ -223,6 +223,7 @@ describe("who uses the movement rules", () => {
 			D,
 			DEVICE_WRITE,
 			`${E}/kept-movement.ts`,
+			`${E}/limits.service.ts`,
 			`${E}/movement.service.ts`,
 		]);
 		expect(mentions("Tracker")).toEqual([
@@ -303,7 +304,12 @@ describe("who uses the movement rules", () => {
 			"Tracker",
 			"checkEnvelope",
 		]);
-		for (const f of ["combine", "crud", "limits", "target"])
+		// The undo of a limit for a month that has closed.
+		expect(imported(`${E}/limits.service.ts`)).toEqual([
+			"checkEnvelope",
+			"checkMonth",
+		]);
+		for (const f of ["combine", "crud", "target"])
 			expect(imported(`${E}/${f}.service.ts`), f).toEqual(["checkEnvelope"]);
 	});
 

@@ -193,9 +193,9 @@ export const setLimitResultSchema = movementResultSchema.extend({
 	envelopeId: idSchema,
 	/** As typed, in its currency. */
 	limit: moneySchema,
-	/** The same limit in the book currency at today's rate: what this month is funded to. */
+	/** The same limit in the book currency at today's rate: what this month is set to. */
 	limitInBook: moneySchema,
-	/** What this month's plan funding gave the envelope before (the undo funds it back to this). */
+	/** What the envelope was assigned this month before: its limit, when it had one. */
 	previous: moneySchema,
 	scope: z.enum(["THIS_MONTH", "FROM_NOW_ON"]),
 	/** The stored target before the change; the undo (revertLimit) writes it back. */

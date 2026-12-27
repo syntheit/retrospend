@@ -66,22 +66,21 @@ export const setLimitMutation: MoneyMutation<SetLimitInput, SetLimitResult> = {
 	scope: (input) => ({ envelopeId: input.envelopeId }),
 	run: async (tx, input, actor) => {
 		const value = await setLimit(tx, actor.userId, input, new Date());
-		// "From now on" stored a new target too: revertLimit writes back previousTarget and the funding.
-		const undo: UndoToken =
-			input.scope === "FROM_NOW_ON"
-				? {
-						kind: "revert",
-						mutation: "envelope.revertLimit",
-						rows: [
-							{ table: "envelope", id: value.envelopeId },
-							...value.movements.map((m) => ({
-								table: "budget_movement",
-								id: m.id,
-							})),
-						],
-					}
-				: movementUndo(value);
-		return { value, undo };
+		// revertLimit writes back the target, the kind and the funding, whatever the scope.
+		return {
+			value,
+			undo: {
+				kind: "revert",
+				mutation: "envelope.revertLimit",
+				rows: [
+					{ table: "envelope", id: value.envelopeId },
+					...value.movements.map((m) => ({
+						table: "budget_movement",
+						id: m.id,
+					})),
+				],
+			},
+		};
 	},
 };
 
