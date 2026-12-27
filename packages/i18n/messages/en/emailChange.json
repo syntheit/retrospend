@@ -1,5 +1,9 @@
 {
-	"working": "Canceling the email change",
+	"stop": {
+		"title": "Cancel the email change?",
+		"body": "Your account keeps this address, or gets it back.",
+		"button": "Cancel email change"
+	},
 	"stopped": {
 		"title": "Email change canceled",
 		"body": "Every device is signed out. If it was not you, reset your password."
@@ -16,5 +20,21 @@
 		"other": "Something went wrong. Try again."
 	},
 	"resetPassword": "Reset password",
-	"signIn": "Sign in"
+	"signIn": "Sign in",
+	"confirm": {
+		"title": "Confirm your new email",
+		"button": "Confirm email",
+		"doneTitle": "Email updated",
+		"doneBody": "Sign in with your new email from now on.",
+		"failedTitle": "Couldn't confirm your email",
+		"dead": "This link does not work any more. Start the change again in your profile."
+	},
+	"verify": {
+		"title": "Verify your email",
+		"button": "Verify email",
+		"doneTitle": "Email verified",
+		"failedTitle": "Couldn't verify your email",
+		"dead": "This link does not work any more. Sign in to get a new one."
+	},
+	"continue": "Continue"
 }

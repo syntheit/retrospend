@@ -1,5 +1,9 @@
 {
-	"working": "Cancelando a mudança de e-mail",
+	"stop": {
+		"title": "Cancelar a mudança de e-mail?",
+		"body": "Sua conta mantém este endereço, ou o recupera.",
+		"button": "Cancelar a mudança"
+	},
 	"stopped": {
 		"title": "Mudança de e-mail cancelada",
 		"body": "Todos os dispositivos foram desconectados. Se não foi você, redefina sua senha."
@@ -16,5 +20,21 @@
 		"other": "Algo deu errado. Tente de novo."
 	},
 	"resetPassword": "Redefinir senha",
-	"signIn": "Entrar"
+	"signIn": "Entrar",
+	"confirm": {
+		"title": "Confirme seu novo e-mail",
+		"button": "Confirmar e-mail",
+		"doneTitle": "E-mail atualizado",
+		"doneBody": "A partir de agora, entre com seu novo e-mail.",
+		"failedTitle": "Não foi possível confirmar seu e-mail",
+		"dead": "Este link não funciona mais. Comece a mudança de novo no seu perfil."
+	},
+	"verify": {
+		"title": "Verifique seu e-mail",
+		"button": "Verificar e-mail",
+		"doneTitle": "E-mail verificado",
+		"failedTitle": "Não foi possível verificar seu e-mail",
+		"dead": "Este link não funciona mais. Entre para receber outro."
+	},
+	"continue": "Continuar"
 }

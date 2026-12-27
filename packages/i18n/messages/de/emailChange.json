@@ -1,5 +1,9 @@
 {
-	"working": "E-Mail-Änderung wird abgebrochen",
+	"stop": {
+		"title": "E-Mail-Änderung abbrechen?",
+		"body": "Dein Konto behält diese Adresse oder bekommt sie zurück.",
+		"button": "Änderung abbrechen"
+	},
 	"stopped": {
 		"title": "E-Mail-Änderung abgebrochen",
 		"body": "Alle Geräte sind abgemeldet. Wenn du das nicht warst, setze dein Passwort zurück."
@@ -16,5 +20,21 @@
 		"other": "Etwas ist schiefgelaufen. Versuche es noch einmal."
 	},
 	"resetPassword": "Passwort zurücksetzen",
-	"signIn": "Anmelden"
+	"signIn": "Anmelden",
+	"confirm": {
+		"title": "Bestätige deine neue E-Mail",
+		"button": "E-Mail bestätigen",
+		"doneTitle": "E-Mail aktualisiert",
+		"doneBody": "Melde dich ab jetzt mit deiner neuen E-Mail an.",
+		"failedTitle": "Deine E-Mail konnte nicht bestätigt werden",
+		"dead": "Dieser Link funktioniert nicht mehr. Starte die Änderung in deinem Profil neu."
+	},
+	"verify": {
+		"title": "Bestätige deine E-Mail",
+		"button": "E-Mail bestätigen",
+		"doneTitle": "E-Mail bestätigt",
+		"failedTitle": "Deine E-Mail konnte nicht bestätigt werden",
+		"dead": "Dieser Link funktioniert nicht mehr. Melde dich an, um einen neuen zu bekommen."
+	},
+	"continue": "Weiter"
 }

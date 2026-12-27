@@ -1,5 +1,9 @@
 {
-	"working": "Annulation du changement d’e-mail",
+	"stop": {
+		"title": "Annuler le changement d’e-mail ?",
+		"body": "Ton compte garde cette adresse, ou la retrouve.",
+		"button": "Annuler le changement"
+	},
 	"stopped": {
 		"title": "Changement d’e-mail annulé",
 		"body": "Tous les appareils sont déconnectés. Si ce n’était pas toi, réinitialise ton mot de passe."
@@ -16,5 +20,21 @@
 		"other": "Un problème est survenu. Réessaie."
 	},
 	"resetPassword": "Réinitialiser le mot de passe",
-	"signIn": "Se connecter"
+	"signIn": "Se connecter",
+	"confirm": {
+		"title": "Confirme ton nouvel e-mail",
+		"button": "Confirmer l’e-mail",
+		"doneTitle": "E-mail mis à jour",
+		"doneBody": "Connecte-toi désormais avec ton nouvel e-mail.",
+		"failedTitle": "Impossible de confirmer ton e-mail",
+		"dead": "Ce lien ne fonctionne plus. Recommence le changement dans ton profil."
+	},
+	"verify": {
+		"title": "Vérifie ton e-mail",
+		"button": "Vérifier l’e-mail",
+		"doneTitle": "E-mail vérifié",
+		"failedTitle": "Impossible de vérifier ton e-mail",
+		"dead": "Ce lien ne fonctionne plus. Connecte-toi pour en recevoir un nouveau."
+	},
+	"continue": "Continuer"
 }
