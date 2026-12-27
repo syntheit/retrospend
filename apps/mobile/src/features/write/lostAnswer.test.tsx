@@ -484,6 +484,35 @@ describe("while nobody can tell", () => {
 		);
 	});
 
+	it.each(["Assign", "Update balance", "New rule"])(
+		"%s: with the server back, the first Save sends it once under the same key",
+		async (name) => {
+			const sheet = byName(name);
+			const { server, tree, onClose } = await openSheet(sheet);
+			await enter(sheet, tree, "", "500");
+			server.next = "late";
+			await pressAsync(tree, sheet.submit);
+			server.isOffline = true;
+			await pass(8_000);
+			expect(words(tree)).toContain("checking needs a connection");
+			// Still away: asked about, and nothing sent.
+			await pressAsync(tree, sheet.submit);
+			await pass(8_000);
+			expect(server.sent).toBe(1);
+			server.isOffline = false;
+			await pressAsync(tree, sheet.submit);
+			await pass(0);
+			// The first one arrives after all, and is refused by its key.
+			server.arrive();
+			await pass(8_000);
+			expect(server.sent).toBe(2);
+			expect(amountsOf(sheet, server)).toEqual([500]);
+			expect(onClose).toHaveBeenCalledTimes(1);
+			expect(world.toast.show).toHaveBeenCalledTimes(1);
+			expect(lastToast().message).not.toContain(EARLIER);
+		},
+	);
+
 	it("waits for a write the server is still busy with", async () => {
 		const { server, tree, onClose } = await openSheet(assign);
 		await enter(assign, tree, "", "500");
@@ -741,6 +770,30 @@ describe("a payment that got no answer", () => {
 		unpriced: [],
 		lines: [],
 	};
+
+	it("is recorded by the first Record once the server is back", async () => {
+		const { server, result, pick } = await openSettle();
+		await pick(50_000);
+		server.next = "late";
+		const ends: unknown[] = [];
+		const record = () =>
+			act(async () => {
+				void result.current.record().then((end) => ends.push(end));
+			});
+		await record();
+		server.isOffline = true;
+		await pass(8_000);
+		expect(result.current.unsure).toBe("waiting");
+		server.isOffline = false;
+		await record();
+		await pass(0);
+		expect(server.sent).toBe(2);
+		expect(server.stored).toHaveLength(1);
+		expect(ends.filter(Boolean)).toEqual([
+			{ status: "CONFIRMED", undoToken: "undo-1" },
+		]);
+		expect(result.current.unsure).toBeNull();
+	});
 
 	it("is never recorded beside a corrected one", async () => {
 		const { server, result, pick } = await openSettle();

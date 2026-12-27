@@ -32,6 +32,9 @@ export type Sent<W> = { answer: W } | { later: Promise<W | Unkept> };
  * refused, whichever comes first. After a write that got no answer the server is
  * asked by that key what it did (@retrospend/domain/save-outcome), and the form
  * ends on the write that is found, with the words of the press that sent it.
+ * When the server could not be asked, a press of Save with the same form asks
+ * once and, when nothing is stored under the key, sends the same write under it
+ * again, so the server still stores it once however late the first arrives.
  */
 export function useSentWrite({
 	api,
@@ -80,6 +83,7 @@ export function useSentWrite({
 		state,
 		run: look,
 		reread,
+		hold,
 	} = useUnsure<Found>({
 		visible,
 		read: async ({ signal }) => {
@@ -98,10 +102,17 @@ export function useSentWrite({
 	const stateNow = useRef<Unsure>(state);
 	stateNow.current = state;
 
-	/** At a press of Save: true while nobody can tell how the last one ended, which is then asked again. */
+	/**
+	 * At a press of Save: true while nobody can tell how the last one ended,
+	 * which is then asked again. Not for the same write once it could not be
+	 * asked about: `send` asks, and sends it again.
+	 */
 	const isAsking = useCallback((): boolean => {
-		if (stateNow.current === "waiting") void look();
-		return stateNow.current !== null;
+		if (stateNow.current !== "waiting") return stateNow.current !== null;
+		const { typed } = latest.current;
+		if (lost.current.some((one) => one.typed === typed)) return false;
+		void look();
+		return true;
 	}, [look]);
 	/**
 	 * At a dry run that failed: whether that is for the form to say. A write that
@@ -129,6 +140,21 @@ export function useSentWrite({
 			write: (client: RetrospendClient | null) => Promise<W>,
 		): Promise<Sent<W> | null> => {
 			isEarlier.current = false;
+			const isAgain = stateNow.current === "waiting";
+			if (isAgain) {
+				hold("checking");
+				let isFound = false;
+				const isAnswered = await asks.current.reread((found) => {
+					isFound = asks.current.settle(found);
+				});
+				if (!isFound && !isAnswered) void look();
+				// The sheet was left meanwhile: nothing is sent for it.
+				else if (isFound || lost.current.length === 0) hold(null);
+				if (isFound || !isAnswered || lost.current.length === 0) return null;
+			}
+			const answered = () => {
+				if (isAgain) hold(null);
+			};
 			const { api = null, typed } = latest.current;
 			const noted: { sent: KeyedWrite | null } = { sent: null };
 			const client =
@@ -141,8 +167,10 @@ export function useSentWrite({
 				// It is done: its key must never be sent for another one.
 				spendKey(key);
 				lost.current = [];
+				answered();
 				return { answer };
 			} catch (error) {
+				answered();
 				const { sent } = noted;
 				if (sent && isUnheard(error)) {
 					const later = new Promise<W | Unkept>((finish) => {
@@ -157,7 +185,7 @@ export function useSentWrite({
 				return null;
 			}
 		},
-		[look],
+		[look, hold],
 	);
 
 	return {

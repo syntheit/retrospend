@@ -79,6 +79,8 @@ export function useUnsure<R>({
 	return {
 		state,
 		run,
+		/** For a caller that sends the same save again: it says so while that is out, and when it is over. */
+		hold: setState,
 		/** One read, for a save or a dry run that was refused because the row changed. False when it got no answer. */
 		reread: async (take: (row: R) => void): Promise<boolean> => {
 			const isOpen = openNow();
