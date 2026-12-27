@@ -985,3 +985,10 @@ describe("EnableSheet, a running job is not cut off", () => {
 		expect(drafts[0]?.wipe).toHaveBeenCalledTimes(1);
 	});
 });
+
+it("says first what a server without email means for a forgotten password, and nothing otherwise", () => {
+	const line =
+		"This server sends no email, so a forgotten password can't be recovered, even with your recovery key.";
+	expect(render({ noEmail: true }).texts()).toContain(line);
+	expect(render().texts()).not.toContain(line);
+});

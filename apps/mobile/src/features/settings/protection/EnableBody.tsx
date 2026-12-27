@@ -19,6 +19,7 @@ export function EnableBody({
 	notReady,
 	go,
 	twoFactor,
+	noEmail,
 	next,
 	password,
 	code,
@@ -39,6 +40,7 @@ export function EnableBody({
 	notReady: boolean;
 	go: (to: EnableStep) => void;
 	twoFactor: boolean;
+	noEmail: boolean;
 	next: {
 		value: string;
 		again: string;
@@ -60,7 +62,7 @@ export function EnableBody({
 	if (final) return <StepError text={error} />;
 	switch (step) {
 		case "what":
-			return <WhatStep />;
+			return <WhatStep noEmail={noEmail} />;
 		case "password":
 			return (
 				<PasswordStep

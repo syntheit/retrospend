@@ -21,6 +21,7 @@
 			"continue": "Continuer",
 			"shared": "Les projets, même ceux où il n'y a que toi, et les dépenses partagées restent visibles pour le serveur et les personnes concernées.",
 			"backups": "Les anciennes sauvegardes du serveur gardent une copie jusqu'à leur expiration, 30 jours par défaut.",
+			"noEmail": "Ce serveur n’envoie pas d’e-mails : un mot de passe oublié ne peut pas être récupéré, même avec la clé de récupération.",
 			"features": "Certaines fonctions sont désactivées.",
 			"seeWhich": "Voir lesquelles",
 			"unchanged": "Tes données et tes chiffres."

@@ -11,6 +11,7 @@ import { Button } from "@/ui/Button";
 import { ChangeList } from "@/ui/ChangeList";
 import { Glyph } from "@/ui/Glyph";
 import { ListGroup, ListRow } from "@/ui/List";
+import { Note } from "@/ui/Note";
 import { Text } from "@/ui/Text";
 import { TextAction } from "@/ui/TextAction";
 import { FieldError, TextField } from "@/ui/TextField";
@@ -31,7 +32,7 @@ export function StepError({ text }: { text: string | null }) {
 }
 
 /** E1: what turning protection on changes and what it leaves alone. */
-export function WhatStep() {
+export function WhatStep({ noEmail }: { noEmail: boolean }) {
 	const t = useTranslations("protection.enable.what");
 	const [listed, setListed] = useState(false);
 	const { size, space } = useTheme();
@@ -40,7 +41,7 @@ export function WhatStep() {
 		label: text,
 		value: "",
 	});
-	return (
+	const list = (
 		<ChangeList
 			afterChanges={
 				listed ? (
@@ -64,6 +65,12 @@ export function WhatStep() {
 			holds={[line("unchanged", t("unchanged"))]}
 			status="ready"
 		/>
+	);
+	return (
+		<View style={{ gap: space[3] }}>
+			{noEmail ? <Note tone="attention">{t("noEmail")}</Note> : null}
+			{list}
+		</View>
 	);
 }
 

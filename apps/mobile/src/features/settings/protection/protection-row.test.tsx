@@ -76,7 +76,9 @@ jest.mock("@/protection/made-keys", () => ({
 
 type Answer<T> = () => Promise<T>;
 function setApi(over: {
-	info?: Answer<{ features: { advancedProtection: boolean } }>;
+	info?: Answer<{
+		features: { advancedProtection: boolean; sendsEmail?: boolean };
+	}>;
 	keys?: Answer<unknown>;
 }) {
 	world.api = {
@@ -376,4 +378,17 @@ describe("the row with the wiring in place", () => {
 			direction: "on",
 		});
 	});
+});
+
+it("tells the enable sheet when the server sends no email", async () => {
+	setApi({
+		info: async () => ({
+			features: { advancedProtection: true, sendsEmail: false },
+		}),
+		keys: async () => {
+			throw missing();
+		},
+	});
+	await show();
+	expect(mockSheet.mock.calls.at(-1)?.[0]).toMatchObject({ noEmail: true });
 });

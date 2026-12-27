@@ -53,6 +53,8 @@ export type EnableSheetProps = {
 	) => Promise<void>;
 	/** The keys are saved: on to sealing. Without it the sheet ends at "keys ready". */
 	onContinue?: () => void;
+	/** The server said it sends no email: the first step says what that means. */
+	noEmail?: boolean;
 	/** Tests only: the choice of which two groups to ask for. */
 	random?: (below: number) => number;
 };
@@ -89,6 +91,7 @@ export function EnableSheet({
 	makeKeys,
 	save,
 	onContinue,
+	noEmail = false,
 	random,
 }: EnableSheetProps) {
 	const t = useTranslations("protection");
@@ -306,6 +309,7 @@ export function EnableSheet({
 					keySaved={keySaved}
 					keyText={keyText}
 					next={{ value: next, again, set: setNext, setAgain }}
+					noEmail={noEmail}
 					notReady={notReady}
 					onType={(i, v) => {
 						setTyped((was) => (i === 0 ? [v, was[1]] : [was[0], v]));

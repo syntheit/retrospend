@@ -807,3 +807,27 @@ it("has words for every reason a run ends for, in every language", () => {
 		expect(new Set(Object.values(reason)).size).toBe(reasons.length);
 	}
 });
+
+it.each([
+	[false, true],
+	[true, false],
+	[undefined, false],
+])(
+	"sendsEmail %s: the confirm step claims the key is a way back only where it is one",
+	async (sendsEmail, warns) => {
+		world.api = {
+			protection: {},
+			platform: {
+				me: readMe,
+				serverInfo: async () => ({ features: { sendsEmail } }),
+			},
+		} as never;
+		const tree = await open("on");
+		await flush();
+		const said = words(tree);
+		expect(said.includes("This server sends no email")).toBe(warns);
+		expect(said.includes("your recovery key is the only way back.")).toBe(
+			!warns,
+		);
+	},
+);

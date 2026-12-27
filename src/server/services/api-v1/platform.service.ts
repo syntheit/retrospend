@@ -2,6 +2,7 @@ import type { Me, ServerInfo } from "@retrospend/api-contract";
 import { env } from "~/env";
 import { APP_VERSION } from "~/lib/version";
 import type { db as globalDb } from "~/server/db";
+import { isEmailDeliveryEnabled } from "~/server/lib/email-delivery";
 import {
 	ACCOUNT_EDITS,
 	WEALTH_WRITES,
@@ -50,6 +51,7 @@ export async function getServerInfo(
 			categoryWrites: CATEGORY_WRITES,
 			budgetMoves: BUDGET_MOVES,
 			envelopeEdits: ENVELOPE_EDITS,
+			sendsEmail: await isEmailDeliveryEnabled(),
 		},
 		auth: {
 			methods: ["password", "totp", "bearer", "apiKey", "deviceAuthorization"],

@@ -6,7 +6,14 @@ import { createRetrospendClient } from "@retrospend/api-client";
 import { newClientId } from "@/data/ids";
 import type { RecoveryApi } from "./recovery";
 
+const publicClient = (baseUrl: string) =>
+	createRetrospendClient({ baseUrl, newIdempotencyKey: newClientId });
+
 export function publicAuthApi(baseUrl: string): RecoveryApi {
-	return createRetrospendClient({ baseUrl, newIdempotencyKey: newClientId })
-		.auth;
+	return publicClient(baseUrl).auth;
+}
+
+/** GET /server-info needs no session either. */
+export function publicPlatformApi(baseUrl: string) {
+	return publicClient(baseUrl).platform;
 }

@@ -21,6 +21,7 @@
 			"continue": "Weiter",
 			"shared": "Projekte, auch solche nur mit dir, und geteilte Ausgaben bleiben für den Server und die Beteiligten sichtbar.",
 			"backups": "Ältere Server-Backups behalten eine Kopie, bis sie ablaufen, standardmäßig 30 Tage.",
+			"noEmail": "Dieser Server sendet keine E-Mails: Ein vergessenes Passwort lässt sich nicht wiederherstellen, auch nicht mit dem Wiederherstellungsschlüssel.",
 			"features": "Einige Funktionen werden ausgeschaltet.",
 			"seeWhich": "Welche das sind",
 			"unchanged": "Deine Daten und Zahlen."

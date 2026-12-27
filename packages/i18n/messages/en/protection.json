@@ -21,6 +21,7 @@
 			"continue": "Continue",
 			"shared": "Projects, even ones only you are in, and shared expenses stay visible to the server and the people in them.",
 			"backups": "Older server backups keep a copy until they expire, 30 days by default.",
+			"noEmail": "This server sends no email, so a forgotten password can't be recovered, even with your recovery key.",
 			"features": "Some features turn off.",
 			"seeWhich": "See which",
 			"unchanged": "Your data and figures."

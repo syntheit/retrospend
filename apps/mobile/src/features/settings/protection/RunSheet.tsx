@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
+import { useSession } from "@/auth/session";
 import { EntryComposer } from "@/features/entry/EntryComposer";
 import { useFeedback } from "@/features/feedback/FeedbackProvider";
 import { SheetBody } from "@/features/write/parts";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { ChangeList } from "@/ui/ChangeList";
+import { Note } from "@/ui/Note";
 import { Sheet, useSheetBodySize } from "@/ui/Sheet";
 import { Text } from "@/ui/Text";
 import { TextAction } from "@/ui/TextAction";
@@ -19,6 +21,7 @@ import { StoppingExpenses } from "./StoppingExpenses";
 import { usePasswordCheck } from "./usePasswordCheck";
 import { useProtectedExport } from "./useProtectedExport";
 import { useProtectionRun } from "./useProtectionRun";
+import { useSendsNoEmail } from "./useSendsNoEmail";
 import { useStoppingRows } from "./useStoppingRows";
 import { useTurnedOffElsewhere, useWayOut } from "./useTurnedOffElsewhere";
 import {
@@ -119,6 +122,7 @@ export function RunSheet({
 		onTried: () => setTriedIn(run),
 	});
 	const stopping = useStoppingRows(run);
+	const noEmail = useSendsNoEmail(useSession().api?.platform);
 	/** The expense that is open in this sheet, of the run that named it. */
 	const [open, setOpen] = useState<{ of: Run; id: string } | null>(null);
 	const composerSize = useSheetBodySize();
@@ -236,16 +240,23 @@ export function RunSheet({
 				) : isWithout ? (
 					<WithoutChanges preview={preview} />
 				) : on ? (
-					<ChangeList
-						changes={[
-							line(t("turnOn.deleted")),
-							line(t("enable.what.backups")),
-							line(t("enable.what.shared")),
-							line(t("turnOn.web")),
-							line(t("turnOn.key")),
-						]}
-						status="ready"
-					/>
+					<>
+						{noEmail ? (
+							<Note tone="attention">{t("enable.what.noEmail")}</Note>
+						) : null}
+						<ChangeList
+							changes={[
+								line(t("turnOn.deleted")),
+								line(t("enable.what.backups")),
+								line(t("enable.what.shared")),
+								line(t("turnOn.web")),
+								// Not true where no email can be sent: the key alone
+								// is no way back then.
+								...(noEmail ? [] : [line(t("turnOn.key"))]),
+							]}
+							status="ready"
+						/>
+					</>
 				) : (
 					<ChangeList
 						changes={[line(t("turnOff.readable"))]}

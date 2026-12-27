@@ -11,6 +11,7 @@ const env = vi.hoisted(() => ({
 	RECURRING_AUTO_POST: undefined as string | undefined,
 }));
 const flags = vi.hoisted(() => ({
+	sendsEmail: true,
 	categoryWrites: true,
 	budgetMoves: true,
 	envelopeEdits: true,
@@ -30,6 +31,9 @@ vi.mock("~/server/services/envelope/envelope-edits", () => ({
 	get ENVELOPE_EDITS() {
 		return flags.envelopeEdits;
 	},
+}));
+vi.mock("~/server/lib/email-delivery", () => ({
+	isEmailDeliveryEnabled: vi.fn(async () => flags.sendsEmail),
 }));
 vi.mock("~/server/db", () => ({ db: {} }));
 vi.mock("~/server/services/preview", () => ({ forUser: vi.fn() }));
@@ -136,7 +140,18 @@ describe("server-info features.autoPost", () => {
 			categoryWrites: true,
 			budgetMoves: true,
 			envelopeEdits: true,
+			sendsEmail: true,
 		});
 		env.ADVANCED_PROTECTION_ENABLED = false;
 	});
+});
+
+describe("server-info features.sendsEmail", () => {
+	it.each([true, false])(
+		"says %s as the delivery check does",
+		async (sends) => {
+			flags.sendsEmail = sends;
+			expect((await getServerInfo(NO_PUSH)).features.sendsEmail).toBe(sends);
+		},
+	);
 });

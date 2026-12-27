@@ -8,7 +8,7 @@ import { useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import { Platform, View } from "react-native";
 import { useTranslations } from "use-intl";
-import { publicAuthApi } from "@/auth/public-api";
+import { publicAuthApi, publicPlatformApi } from "@/auth/public-api";
 import {
 	type CodeFailure,
 	checkRecoveryLink,
@@ -18,10 +18,12 @@ import {
 } from "@/auth/recovery";
 import { useServerConnection } from "@/auth/server-connection";
 import { useSession } from "@/auth/session";
+import { useSendsNoEmail } from "@/features/settings/protection/useSendsNoEmail";
 import { openWebPage } from "@/features/settings/webPages";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { ListGroup, ListRow } from "@/ui/List";
+import { Note } from "@/ui/Note";
 import { Screen } from "@/ui/Screen";
 import { Text } from "@/ui/Text";
 import { TextAction } from "@/ui/TextAction";
@@ -62,6 +64,14 @@ export function ForgotPasswordScreen({
 		[baseUrl],
 	);
 
+	const platform = useMemo(
+		() => (baseUrl ? publicPlatformApi(baseUrl) : null),
+		[baseUrl],
+	);
+	// No code can arrive from a server that sends no email: say so instead of
+	// promising one.
+	const noEmail = useSendsNoEmail(platform);
+
 	const [step, setStep] = useState<Step>("email");
 	const [email, setEmail] = useState(initialEmail);
 	const [code, setCode] = useState("");
@@ -91,7 +101,7 @@ export function ForgotPasswordScreen({
 	};
 
 	async function send() {
-		if (!api || busy) return;
+		if (!api || busy || noEmail) return;
 		setBusy(true);
 		setFailure(null);
 		const sent = await requestResetCode(api, email);
@@ -165,7 +175,11 @@ export function ForgotPasswordScreen({
 		<Screen>
 			{step === "email" ? (
 				<View style={{ gap: space[4] }}>
-					<Text tone="fg2">{t("emailBody")}</Text>
+					{noEmail ? (
+						<Note tone="attention">{t("errors.cannotSend")}</Note>
+					) : (
+						<Text tone="fg2">{t("emailBody")}</Text>
+					)}
 					<TextField
 						autoComplete="email"
 						disabled={busy}
@@ -185,7 +199,7 @@ export function ForgotPasswordScreen({
 					<StepError text={failure ? words(failure) : null} />
 					<Button
 						busy={busy}
-						disabled={busy || !email.includes("@")}
+						disabled={busy || noEmail || !email.includes("@")}
 						label={busy ? t("sending") : t("sendCode")}
 						onPress={send}
 					/>
