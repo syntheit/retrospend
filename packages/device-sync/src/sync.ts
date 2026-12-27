@@ -361,10 +361,10 @@ export function createSync(core: Core) {
 		inStep: (isInStep: boolean) => void,
 	): Promise<"ok" | "syncing"> {
 		if (!(await hold(isInVault))) return "syncing";
-		// The app may have died halfway through this. What the held rows have is
-		// settled before the server is asked: once it was restored its head would
-		// not name the upload, and the rest of it would run after newer actions.
-		if (held.feed().complete && core.storedBatch()) await hold(settleKnown);
+		// The app died before all of an upload was settled. That is finished before
+		// the server is asked: once it was restored its head does not name the
+		// upload, and the rest would run again after newer actions.
+		if (core.takenIn()) await hold(settleKnown);
 		const askRates = async () => {
 			const came = await pullPlain();
 			inStep(came === "in step");

@@ -732,11 +732,11 @@ export function doubtSuite(newWorld: NewWorld) {
 		});
 	});
 
-	it("an upload is settled by the head the server has now, not by one this phone remembers", async () => {
+	it("an upload this phone took in before the server was restored is listed, not sent again", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		const backup = await w.pulled();
-		await buy(w, a, "Taxi");
+		const taxi = await buy(w, a, "Taxi");
 		losesAnswer(w, a);
 		await a.sync();
 		// The pull that names it is stored, and the app stops before it is settled.
@@ -757,13 +757,56 @@ export function doubtSuite(newWorld: NewWorld) {
 		};
 		await a.restart();
 		for (let n = 0; n < 2; n++) await a.sync();
-		expect(await countUnsent(a.actions)).toBe(1);
+		// It is what the phone had confirmed, so it is listed and not sent again.
+		expect(await countUnsent(a.actions)).toBe(0);
+		expect(await a.issues()).toContainEqual(
+			expect.objectContaining({ kind: "missing", rowId: taxi.expense.id }),
+		);
 		a.faults.changes = undefined;
 		for (let n = 0; n < 2; n++) {
 			for (const issue of await a.issues()) await a.retry(issue.id);
 			await a.sync();
 		}
 		expect(await titles(await w.fresh())).toEqual(["Lunch", "Taxi"]);
+	});
+
+	it("an upload whose rows never all came in is sent again after a restore, whatever head this phone remembers", async () => {
+		for (const what of ["a row held back", "a first pull cut off"]) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const backup = await w.pulled();
+			const { expense } = await buy(w, a, "Taxi");
+			losesAnswer(w, a);
+			await a.sync();
+			const hidden = recordId(p, w.keys, "Expense", expense.id);
+			const isCut = what.startsWith("a first");
+			if (isCut) await a.wipeCache();
+			// The pull that names it is stored, and the app stops before it is settled.
+			let asked = 0;
+			a.faults.changes = async (q) => {
+				if (isCut && asked++ > 0) throw new Error("offline");
+				const page = isCut
+					? { ...(await w.vault.changes(q)), hasMore: true }
+					: await w.vault.changes(q);
+				if (isCut) return page;
+				const records = page.records.filter(({ id }) => id !== hidden);
+				return { ...page, records };
+			};
+			w.backend.pageSize = 100;
+			const { swap } = a.actions;
+			a.actions.swap = async (key, from, to) => {
+				if (key === "vault" && !isCut) throw new Crash("stopped");
+				return swap(key, from, to);
+			};
+			await a.sync().catch(() => undefined);
+			a.actions.swap = swap;
+			a.faults.changes = undefined;
+			expect(await a.actions.entries("batch:"), what).toHaveLength(1);
+			await w.restore(backup);
+			await a.restart();
+			for (let n = 0; n < 2; n++) await a.sync();
+			expect(await titles(await w.fresh()), what).toEqual(["Lunch", "Taxi"]);
+		}
 	});
 
 	it("wherever the app dies while it settles an edit that was refused and its undo, nobody is told of an undo that failed", async () => {

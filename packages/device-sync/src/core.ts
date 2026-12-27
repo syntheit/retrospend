@@ -129,6 +129,19 @@ export async function openCore(host: Host) {
 		return batches.get(String(phones?.[phone()]));
 	}
 
+	/**
+	 * The stored upload, once all of it is in the held rows: what a restore takes
+	 * of it from then on is listed. While they lack any of it, it is not over.
+	 */
+	function takenIn(): Batch | undefined {
+		const batch = storedBatch();
+		if (!batch || batch.local) return batch;
+		const isIn = Object.entries(batch.wrote).every(
+			([id, { version }]) => (held.records.get(id)?.v ?? 0) >= version,
+		);
+		return held.feed().complete && isIn ? batch : undefined;
+	}
+
 	/** Whether the held records add up to the newest head, but for ones nobody could open. */
 	function isSound(): boolean {
 		const now = head();
@@ -228,6 +241,7 @@ export async function openCore(host: Host) {
 			stale = true;
 		},
 		storedBatch,
+		takenIn,
 		catchUp,
 		/** Reads what another opener stored since. */
 		async upToDate() {
