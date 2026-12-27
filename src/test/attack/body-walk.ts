@@ -62,6 +62,7 @@ export function walkers() {
 			).mockResolvedValue();
 		rates = await seedParityRates(30);
 		world.base = await Base.open();
+		await world.base.startEmpty();
 		world.victim = await person(world.base, 5, { planted: true });
 		const rows = await world.base.rows();
 		world.theirs = new Set(
@@ -125,6 +126,14 @@ export function itWalks(
 			),
 		).toEqual([]);
 		// And no reason outlives its need.
+		expect(
+			all
+				.map((w) => w.name)
+				.filter(
+					(name) =>
+						name in RULES.sayNothing && !walk.result.saidNothing.has(name),
+				),
+		).toEqual([]);
 		const names = new Set(turnedAway.map((t) => t.name));
 		expect(
 			all

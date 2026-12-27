@@ -499,12 +499,18 @@ const BY_LINK: Rules["byLink"] = because(
 	"POST /projects/join",
 );
 
+const SAY_NOTHING: Rules["sayNothing"] = because(
+	"marking a cost as seen answers yes for one the caller is not on, and does nothing; the event stays in their own feed",
+	"POST /shared-expenses/{id}/seen",
+);
+
 export const RULES: Rules = {
 	right: RIGHT,
 	refused: REFUSED,
 	accountWrites: ACCOUNT_WRITES,
 	mayName: MAY_NAME,
 	byLink: BY_LINK,
+	sayNothing: SAY_NOTHING,
 	hints: (caller) => ({
 		month: 202610,
 		fromMonth: 202610,
