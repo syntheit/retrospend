@@ -41,6 +41,7 @@ import {
 	TypedPasswordError,
 	verify,
 } from "~/server/services/auth/credential";
+import { holdInvite, settleInvite } from "~/server/services/auth/invite-claim";
 import { seedDefaultCategories } from "~/server/services/category.service";
 import { migrateGuestDataForVerifiedUser } from "~/server/services/guest-migration.service";
 import { cleanName } from "~/server/services/profile-name";
@@ -439,17 +440,8 @@ export const auth = betterAuth({
 							throw new Error("Invite code required for new users");
 						}
 
-						// Verify invite code exists, is active, and unused
-						const validInvite = await db.inviteCode.findFirst({
-							where: {
-								code: inviteCode,
-								isActive: true,
-								usedById: null,
-								OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-							},
-						});
-
-						if (!validInvite) {
+						// Last here: whoever is refused above has not held the code.
+						if (!(await holdInvite(inviteCode, user.email))) {
 							throw new Error("Invalid or expired invite code");
 						}
 					}
@@ -469,13 +461,7 @@ export const auth = betterAuth({
 							?.split("=")[1];
 
 						if (inviteCode) {
-							// Atomic conditional update to prevent TOCTOU race conditions
-							const result = await db.$executeRaw`
-								UPDATE "invite_code"
-								SET "usedById" = ${user.id}, "usedAt" = NOW(), "isActive" = false
-								WHERE "code" = ${inviteCode} AND "usedById" IS NULL AND "isActive" = true
-							`;
-							if (result === 0) {
+							if (!(await settleInvite(inviteCode, user))) {
 								console.warn(
 									`An invite code was already consumed (race condition) for user ${user.id}`,
 								);

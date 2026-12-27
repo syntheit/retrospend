@@ -47,6 +47,137 @@ beforeAll(async () => {
 	await createTestUser();
 });
 
+describe("an invite code", () => {
+	const address = () => `${randomUUID()}@pg-test.invalid`;
+	async function invited() {
+		const { user } = await createTestUser();
+		const invite = await adminDb.inviteCode.create({
+			data: { code: randomBytes(4).toString("hex"), createdById: user.id },
+		});
+		sent.cookie = `retro_invite_code=${invite.code}`;
+		return invite;
+	}
+	const username = () => `n${randomBytes(6).toString("hex")}`;
+	const signUp = async (email: string, name = username()) => {
+		await authPost("/sign-up/email", {
+			email,
+			password: madeCredential().text,
+			name: "N",
+			username: name,
+		});
+		return adminDb.user.count({ where: { email } });
+	};
+	const inviteNow = (id: string) =>
+		adminDb.inviteCode.findUniqueOrThrow({ where: { id } });
+	const holds = (id: string) =>
+		adminDb.verification.findMany({
+			where: { identifier: { contains: id } },
+		});
+	/** Two minutes and more later. */
+	const holdIsOver = (id: string) =>
+		adminDb.verification.updateMany({
+			where: { identifier: { contains: id } },
+			data: { createdAt: new Date(Date.now() - 121_000) },
+		});
+	/** The database refuses every new account until `run` is over. */
+	async function refusingAccounts<T>(run: () => Promise<T>): Promise<T> {
+		const client = new Client({ connectionString: superUrl() });
+		await client.connect();
+		try {
+			await client.query(`
+				CREATE FUNCTION no_account() RETURNS trigger LANGUAGE plpgsql AS $$
+				BEGIN RAISE EXCEPTION 'no'; END $$;
+				CREATE TRIGGER no_account BEFORE INSERT ON "user"
+				FOR EACH ROW EXECUTE FUNCTION no_account()`);
+			return await run();
+		} finally {
+			await client.query("DROP FUNCTION IF EXISTS no_account() CASCADE");
+			await client.end();
+		}
+	}
+
+	beforeEach(() => updateAppSettings({ inviteOnlyEnabled: true }));
+	afterEach(async () => {
+		await updateAppSettings({ inviteOnlyEnabled: false });
+		sent.cookie = "";
+	});
+
+	it("makes one account of two sign-ups at once", async () => {
+		const invite = await invited();
+		const [a, b] = [address(), address()];
+		const made = await holdLock(
+			(tx) =>
+				tx.$queryRaw`SELECT 1 FROM "invite_code" WHERE "id" = ${invite.id} FOR UPDATE`,
+			() =>
+				vi.waitFor(
+					async () => {
+						const [row] = await adminDb.$queryRaw<{ n: number }[]>`
+							SELECT count(*)::int AS n FROM pg_stat_activity
+							WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+						expect(row?.n).toBeGreaterThan(1);
+					},
+					{ timeout: 10_000 },
+				),
+			() => Promise.all([signUp(a), signUp(b)]),
+		);
+		expect(made[0] + made[1]).toBe(1);
+		const winner = await adminDb.user.findFirstOrThrow({
+			where: { email: { in: [a, b] } },
+		});
+		expect(await inviteNow(invite.id)).toMatchObject({
+			usedById: winner.id,
+			isActive: false,
+		});
+		expect(await holds(invite.id)).toEqual([]);
+	});
+
+	it("is not touched by a sign-up refused for its username or its address", async () => {
+		const invite = await invited();
+		const { user } = await createTestUser();
+		const taken = username();
+		await adminDb.user.update({
+			where: { id: user.id },
+			data: { username: taken },
+		});
+		expect(await signUp(address(), taken)).toBe(0);
+		await signUp(user.email);
+		expect(await holds(invite.id)).toEqual([]);
+		expect(await signUp(address())).toBe(1);
+	});
+
+	it("is good again after a sign-up the database refused: at once for the same address, soon for another", async () => {
+		for (const later of ["same", "another"]) {
+			const invite = await invited();
+			const email = address();
+			expect(await refusingAccounts(() => signUp(email))).toBe(0);
+			expect(await inviteNow(invite.id)).toMatchObject({
+				usedById: null,
+				usedAt: null,
+				isActive: true,
+			});
+			if (later === "same") {
+				expect(await signUp(email)).toBe(1);
+				continue;
+			}
+			expect(await signUp(address())).toBe(0);
+			await holdIsOver(invite.id);
+			expect(await signUp(address())).toBe(1);
+		}
+	});
+
+	it("is used when the server stopped between the account and the note of its use", async () => {
+		const invite = await invited();
+		const { user } = await createTestUser();
+		expect(await holdInvite(invite.code, user.email)).toBe(true);
+		await holdIsOver(invite.id);
+		expect(await signUp(address())).toBe(0);
+		expect(await inviteNow(invite.id)).toMatchObject({
+			usedById: user.id,
+			isActive: false,
+		});
+	});
+});
+
 describe("a project link for one", () => {
 	beforeAll(openGates);
 	afterAll(closeGates);
