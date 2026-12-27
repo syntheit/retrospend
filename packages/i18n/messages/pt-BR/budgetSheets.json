@@ -706,6 +706,7 @@
 		"toast": "{count, plural, one {# envelope combinado em {name}} other {# envelopes combinados em {name}}}",
 		"dropped": "{count, plural, one {# meta não pôde ser somada e ficou de fora} other {# metas não puderam ser somadas e ficaram de fora}}",
 		"payoff": "Seu plano de quitação de dívidas segue o envelope que você mantém.",
+		"closedMonths": "Os meses fechados continuam como estão.",
 		"summed": "Metas",
 		"summedCount": "{count} somadas",
 		"rules": "Regras de renda",

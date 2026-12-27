@@ -706,6 +706,7 @@
 		"toast": "{count, plural, one {Combined # envelope into {name}} other {Combined # envelopes into {name}}}",
 		"dropped": "{count, plural, one {# target could not be added up and was left out} other {# targets could not be added up and were left out}}",
 		"payoff": "Your debt payoff plan follows the envelope you keep.",
+		"closedMonths": "Closed months stay as they are.",
 		"summed": "Targets",
 		"summedCount": "{count} added up",
 		"rules": "Income rules",

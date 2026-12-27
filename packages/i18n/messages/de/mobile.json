@@ -765,6 +765,7 @@
 			"leftOf": "Übrig in {name}",
 			"leftOfIn": "Übrig in {name} im {month}",
 			"envelopeFallback": "Umschlag",
+			"closedMonths": "Abgeschlossene Monate bleiben, wie sie sind.",
 			"notAvailable": "Nicht verfügbar (noch kein Kurs)",
 			"targetOf": "Ziel von {name}",
 			"needOf": "Nötig für {name}",

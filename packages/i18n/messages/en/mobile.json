@@ -765,6 +765,7 @@
 			"leftOf": "{name} left",
 			"leftOfIn": "{name} left in {month}",
 			"envelopeFallback": "Envelope",
+			"closedMonths": "Closed months stay as they are.",
 			"notAvailable": "Not available (no rate yet)",
 			"targetOf": "Target of {name}",
 			"needOf": "Needed for {name}",
