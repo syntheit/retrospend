@@ -100,7 +100,7 @@ export const CATEGORY_LEFT_ALONE = [
 	{
 		model: "UndoStashCategory",
 		field: "categoryId",
-		why: "a category that is gone is left off when a deleted or edited split comes back; the row goes with the category",
+		why: "the undo of a deleted or edited split leaves a category off that is gone, and finds it again once the merge is undone",
 	},
 ] as const;
 

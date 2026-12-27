@@ -13,7 +13,8 @@ import { turnOn } from "~/server/api/v1/protection/__tests__/switch-phone";
 import { lostRace } from "~/server/db-contention";
 import { userTransaction } from "~/server/db-tx";
 import { cleanUpKeys } from "~/server/services/protection/switch-test-support";
-import { adminDb, createTestUser } from "~/test/pg-harness";
+import { asMobile } from "~/server/api/v1/core/__tests__/harness";
+import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
 import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { Base } from "./changes";
 import { COPIES, edit, herShare, send, undo } from "./copies";
@@ -154,6 +155,43 @@ describe("what waits a day for the undo of his write", () => {
 			expect(back.status, back.text).toBe(200);
 			expect(await category(s)).toBeNull();
 			await expectNothingPlain(base, s);
+		});
+	});
+
+	it("brings her category back when she merged it into another meanwhile, and took that back", async () => {
+		const s = await scene();
+		const { body } = await removal(s);
+		const [category] = s.personal;
+		const into = await fixtureDb.category.create({
+			data: { userId: s.ana, name: "Going out", color: "teal" },
+		});
+		const headers = await asMobile(s.ana);
+		const merged = await send(
+			s,
+			"POST",
+			`/categories/${category}/merge`,
+			{ targetId: into.id },
+			headers,
+		);
+		expect(merged.status, merged.text).toBe(200);
+		expect(
+			await adminDb.category.count({ where: { id: category as string } }),
+		).toBe(0);
+		const { undo: token } = merged.body;
+		const taken = await send(s, "POST", "/categories/undo", { token }, headers);
+		expect(taken.status, taken.text).toBe(200);
+		expect((await undo(s, body.undo)).status).toBe(200);
+		expect((await herShare(s, s.dinner))?.categoryId).toBe(category);
+	});
+
+	it("comes back without a category that is gone for good", async () => {
+		const s = await scene();
+		const { body } = await removal(s);
+		await adminDb.category.delete({ where: { id: s.personal[0] } });
+		expect((await undo(s, body.undo)).status).toBe(200);
+		expect(await herShare(s, s.dinner)).toMatchObject({
+			categoryId: null,
+			categorySource: null,
 		});
 	});
 

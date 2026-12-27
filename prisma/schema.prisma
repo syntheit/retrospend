@@ -326,7 +326,6 @@ model Category {
   sharedTransactions   SharedTransaction[]
   envelopeLinks        EnvelopeCategory[]
   shareCategories      SplitParticipant[]   @relation("ShareCategory")
-  stashedFor           UndoStashCategory[]
 
   @@unique([name, userId])
   @@unique([userId, nameIndex])
@@ -2318,9 +2317,10 @@ model IdempotencyKey {
 }
 
 /// A category an undo of a shared expense puts back on a share or the expense
-/// ("rowId"), kept beside its stash and not in it, so it goes with the
-/// category, whoever deletes that (20261227200000_undo_stash_category). Read
-/// and written by services/entry/undo-stash.ts alone.
+/// ("rowId"), kept beside its stash and not in it, so that turning protection
+/// on finds and deletes it (20261227200000_undo_stash_category). No foreign
+/// key: a category may come back under its id. Read and written by
+/// services/entry/undo-stash.ts.
 model UndoStashCategory {
   stashId        String
   rowId          String
@@ -2329,7 +2329,6 @@ model UndoStashCategory {
   categorySource ShareCategorySource?
   stash          IdempotencyKey       @relation(fields: [stashId], references: [id], onDelete: Cascade)
   user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
-  category       Category             @relation(fields: [categoryId], references: [id], onDelete: Cascade)
 
   @@id([stashId, rowId])
   @@index([categoryId])

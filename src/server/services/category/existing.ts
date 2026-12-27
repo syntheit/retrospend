@@ -12,6 +12,7 @@ export async function existingCategoryIds(
 	tx: Pick<Prisma.TransactionClient, "$queryRaw">,
 	ids: readonly string[],
 ): Promise<{ id: string }[]> {
+	if (ids.length === 0) return [];
 	return tx.$queryRaw<{ id: string }[]>`
 		SELECT category_ids_existing(${[...ids]}::text[]) AS id`;
 }

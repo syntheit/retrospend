@@ -63,13 +63,10 @@ const NO_CATEGORY_IDS: Readonly<Record<string, string>> = {
 };
 
 describe("every holder of a category id has a rule", () => {
-	it("a foreign key to Category is a listed holder or left alone with a reason, and the list names no foreign key that is gone", () => {
+	it("a foreign key to Category is a listed holder, and the list names no foreign key that is gone", () => {
 		expect(foreignKeys.length).toBeGreaterThan(0);
-		const alone = CATEGORY_LEFT_ALONE.map((h) => `${h.model}.${h.field}`);
 		const listed = CATEGORY_HOLDERS.map((h) => `${h.model}.${h.field}`);
-		expect(listed.sort()).toEqual(
-			foreignKeys.filter((k) => !alone.includes(k)).sort(),
-		);
+		expect(listed.sort()).toEqual([...foreignKeys].sort());
 	});
 
 	it("a Json column is a holder, left as written with a reason, or holds no category id", () => {

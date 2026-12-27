@@ -84,6 +84,7 @@ BEGIN
       ('shared_transaction', ARRAY['description', 'notes', 'receiptUrl']),
       ('split_participant', ARRAY['rejectionReason']),
       ('transfer', ARRAY['note', 'fromAmount', 'toAmount', 'countedFromUnits', 'countedToUnits']),
+      ('undo_stash_category', ARRAY['categoryId']),
       ('user', ARRAY['name', 'monthlyIncome', 'defaultAccounts']),
       ('user_page_setting', ARRAY['settings']),
       ('wealth_transfer', ARRAY['note', 'amount']),

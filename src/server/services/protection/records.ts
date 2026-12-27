@@ -249,6 +249,15 @@ export async function lockRecords(
 		const count = await takeRows(tx, table, own, strength);
 		if (isSealedModel(model)) counts.set(model, count);
 	}
+	// And what waits for other people's undos and names a category of these: an
+	// undo that is running deletes its rows before it is done.
+	const category = accountRows("Category", owner);
+	await takeRows(
+		tx,
+		tableSql("undo_stash_category"),
+		Prisma.sql`"categoryId" IN (SELECT "id" FROM ${category.table} WHERE ${category.own})`,
+		"UPDATE",
+	);
 	return counts;
 }
 

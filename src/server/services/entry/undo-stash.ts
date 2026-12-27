@@ -16,7 +16,7 @@
  * Nor may the body name another person's category: they may turn Advanced
  * protection on, and nothing could find the id in here. The categories of a
  * shared expense and its shares are rows of their own (`undo_stash_category`),
- * which go with the category.
+ * which the turn-on deletes.
  */
 
 import { randomUUID } from "node:crypto";
@@ -27,6 +27,7 @@ import {
 import { UNDO_NOT_VALID } from "@retrospend/domain/expense-write/refusals";
 import { TRPCError } from "@trpc/server";
 import type { Prisma, ShareCategorySource } from "~prisma";
+import { existingCategoryIds } from "../category/existing";
 
 type Tx = Prisma.TransactionClient;
 
@@ -108,8 +109,19 @@ export async function putUndoStash(
 			expiresAt,
 		},
 	});
+	// Held until this commits, so a turn-on of its owner sees the row it left.
+	const there = new Set(
+		(
+			await existingCategoryIds(
+				tx,
+				categories.flatMap((c) => (c.categoryId ? [c.categoryId] : [])),
+			)
+		).map((c) => c.id),
+	);
 	const filed = categories.flatMap(({ categoryId, ...of }) =>
-		categoryId ? [{ ...of, categoryId, stashId: row.id, userId }] : [],
+		categoryId && there.has(categoryId)
+			? [{ ...of, categoryId, stashId: row.id, userId }]
+			: [],
 	);
 	if (filed.length > 0) await tx.undoStashCategory.createMany({ data: filed });
 	if (files.length > 0)
@@ -131,7 +143,7 @@ export const takeUndoStash = async <T>(
 	stash: string,
 ): Promise<T> => (await takeStashWithCategories<T>(tx, userId, stash)).body;
 
-/** The same, with the categories that are left of the ones it was put with, by row id. */
+/** The same, with the categories it was put with, by row id. One may be gone since: ask `withLiveCategories` before writing it. */
 export async function takeStashWithCategories<T>(
 	tx: Tx,
 	userId: string,
