@@ -8,6 +8,7 @@
 		"inApp": "Turn it on in the phone app",
 		"makeNewKey": "Make new key",
 		"verifyEmailFirst": "Verify your email first",
+		"askAdminToVerify": "Ask an admin to verify your email",
 		"loadFailed": "Couldn't load",
 		"retry": "Try again",
 		"on": "On"

@@ -494,7 +494,8 @@ export const auth = betterAuth({
 
 					// First Born Logic: Promote first user to ADMIN
 					const userCount = await db.user.count();
-					if (userCount === 1) {
+					const isFirst = userCount === 1;
+					if (isFirst) {
 						await db.user.update({
 							where: { id: user.id },
 							data: { role: "ADMIN" },
@@ -506,12 +507,15 @@ export const auth = betterAuth({
 
 					// Email Verification Logic
 					if (!(await isEmailDeliveryEnabled())) {
-						// Bypass verification if mail can't go out (no SMTP, or the
-						// admin turned email off): the user could never verify.
-						await db.user.update({
-							where: { id: user.id },
-							data: { emailVerified: true },
-						});
+						// No mail can prove the address (no SMTP, or the admin
+						// turned email off). The account works without it, but
+						// collects no guest data until an admin marks it verified.
+						// Nobody could mark the first one, the server's own admin.
+						if (isFirst)
+							await db.user.update({
+								where: { id: user.id },
+								data: { emailVerified: true },
+							});
 					} else {
 						// Ensure emailVerified is null
 						await db.user.update({
@@ -572,8 +576,9 @@ export const auth = betterAuth({
 					}
 
 					// Absorb guest sessions and ghosts with this email, but only once
-					// the email is verified. With email off it was auto-verified above;
-					// otherwise this is a no-op here and runs from auth.verifyEmail.
+					// the email is verified: only the first account of a server without
+					// email is, here. For the rest this is a no-op and runs from
+					// auth.verifyEmail or the admin's action.
 					// The helper re-reads emailVerified and never throws.
 					await migrateGuestDataForVerifiedUser(db, user.id, {
 						ipAddress,

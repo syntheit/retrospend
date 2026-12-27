@@ -245,6 +245,10 @@ The migrations run again on start, in order, and are safe to repeat. An empty ke
 docker exec retrospend-postgres psql -U retrospend_owner -d retrospend -c 'UPDATE "user" SET "dataKeySince" = NULL WHERE "dataKeySince" IS NOT NULL AND (SELECT "fieldEncryptionSince" IS NULL FROM app_settings LIMIT 1) AND NOT EXISTS (SELECT 1 FROM keystore.user_data_key k WHERE k."userId" = "user".id)'
 ```
 
+## Running without email
+
+Without `SMTP_HOST`, or with email turned off in the admin settings, nothing can prove that a new account's address belongs to the person who typed it. The first account counts as verified. Every other new account works as usual, but is not verified, so it does not collect what was shared with its address before it existed, and it cannot turn on Advanced protection. When you know the person, open Admin, Users, and choose "Mark email verified" for them. The same goes for an account that changes its address. Accounts made by an older release keep the state they had. When you turn email on later, people can verify their address themselves.
+
 ## Letting one person back in
 
 An admin can reset anyone's password in Settings, and the reset page works when the server sends email. If the only admin is locked out and there is no email, run this in the app container:

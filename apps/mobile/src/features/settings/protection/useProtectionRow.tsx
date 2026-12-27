@@ -160,7 +160,7 @@ export function useProtectionRow() {
 				sub={
 					verified
 						? t(status === "foreign" ? "row.foreignKeys" : "row.off")
-						: t("row.verifyEmailFirst")
+						: t(noEmail ? "row.askAdminToVerify" : "row.verifyEmailFirst")
 				}
 				title={title}
 			/>
