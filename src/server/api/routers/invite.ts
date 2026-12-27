@@ -159,9 +159,7 @@ export const inviteRouter = createTRPCRouter({
 				});
 			}
 
-			await db.inviteCode.delete({
-				where: { id: input.id },
-			});
+			await db.inviteCode.delete({ where: { id: input.id } });
 			await forgetHold(input.id);
 
 			return { success: true };
@@ -302,9 +300,7 @@ export const inviteRouter = createTRPCRouter({
 				});
 			}
 
-			await db.inviteCode.delete({
-				where: { id: input.id },
-			});
+			await db.inviteCode.delete({ where: { id: input.id } });
 			await forgetHold(input.id);
 
 			return { success: true };

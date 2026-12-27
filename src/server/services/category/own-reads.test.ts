@@ -287,6 +287,11 @@ const WRITE_ALLOWED: readonly {
 		reason: "its spread is only { participantType, participantId }; the rows it makes name no category at all, so no id is written",
 	},
 	{
+		file: "src/server/services/shared-expenses/edit-shares.ts",
+		calls: ["splitParticipant.createMany"],
+		reason: "writes a split anew: kept-share.ts copies each person's category from their own row of this expense, there now or in the server-held stash of an earlier edit; nothing in the input names one",
+	},
+	{
 		file: "src/server/services/shared-expenses/remove-self.mutation.ts",
 		calls: ["splitParticipant.createMany"],
 		reason: "puts back the person's own removed share from a server-held, user-bound record, keeping a category only if it still exists",
