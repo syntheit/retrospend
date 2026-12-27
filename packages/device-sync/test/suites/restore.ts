@@ -952,6 +952,49 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect((await choices(a)).map(({ rows }) => rows.length)).toEqual([9]);
 	});
 
+	it("a delete that was taken back does not run again after a crash and a restore (seed 9600031)", async () => {
+		for (const isDuring of [true, false])
+			for (let crashIn = 0; ; crashIn++) {
+				const w = await newWorld();
+				const [a] = await w.phones(1);
+				const backup = await w.pulled();
+				const { expense } = await make(
+					a,
+					"expenses.create",
+					spend(w, "Taxi", "100"),
+				);
+				await a.sync();
+				// Several actions in one upload: each is settled by a write of its own.
+				await make(a, "expenses.create", spend(w, "Tea", "10"));
+				const { undo } = await make(a, "expenses.delete", {
+					params: { id: expense.id },
+				});
+				a.faults.crashIn = crashIn;
+				await a.sync().catch((error) => {
+					if (!(error instanceof Crash)) throw error;
+				});
+				const unused = a.faults.crashIn !== undefined;
+				a.faults.crashIn = undefined;
+				await a.restart();
+				await w.restore(backup);
+				const back = w.action("expenses.undo", { token: undo });
+				const syncing = isDuring ? a.sync() : undefined;
+				ok(await a.store.write(back));
+				await syncing;
+				for (let n = 0; n < 3; n++) await a.sync();
+				const step = `step ${crashIn}, ${isDuring}`;
+				// Each is there or listed, and nothing twice.
+				const listed = (await choices(a)).flatMap(({ rows }) =>
+					rows.flatMap((r) => (r.table === "Expense" ? [r.mine?.title] : [])),
+				);
+				const all = [...(await titles(a)), ...listed].sort();
+				expect(new Set(all), step).toEqual(new Set(["Lunch", "Taxi", "Tea"]));
+				const [stored, byLegs] = (await books(a))[w.id.cash] ?? [];
+				expect(stored, step).toBe(byLegs);
+				if (unused) break;
+			}
+	}, 120_000);
+
 	it("an expense that was edited since is one choice with its leg, and a lost account goes again with what was in it", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
