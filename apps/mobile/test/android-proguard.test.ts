@@ -28,6 +28,12 @@ describe("Android proguard plugin", () => {
 		expect(text).toContain("com.swmansion.reanimated");
 	});
 
+	it("keeps the constructor of the InputMerger every run is started with", () => {
+		expect(addRules(TEMPLATE)).toContain(
+			"-keep class * extends androidx.work.InputMerger { <init>(); }",
+		);
+	});
+
 	it("adds the rules once", () => {
 		const once = addRules(TEMPLATE) as string;
 		expect(addRules(once)).toBe(once);

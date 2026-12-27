@@ -7,6 +7,11 @@
 // androidx.startup ("Failed to create an instance of class
 // androidx.work.impl.WorkDatabase"). Debug builds and minify-off builds hide it.
 //
+// WorkManager also builds each run's InputMerger from its class name. Its own
+// consumer rule keeps the class and not the constructor, so without ours no
+// background run ever starts ("Could not create Input Merger") and a release
+// build shows no notification.
+//
 // The rules are appended to the generated android/app/proguard-rules.pro
 // (which `expo prebuild` rewrites from its template every run).
 const fs = require("node:fs");
@@ -20,6 +25,8 @@ const RULES = `${MARKER}
 -keep class * extends androidx.room.RoomDatabase { <init>(); }
 # WorkManager creates its workers (expo-background-task's poll) by reflection.
 -keep class * extends androidx.work.ListenableWorker { <init>(...); }
+# WorkManager creates the InputMerger of every run by reflection, before its worker.
+-keep class * extends androidx.work.InputMerger { <init>(); }
 `;
 
 /** The rules file's text with ours added once. */
