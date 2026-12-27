@@ -75,8 +75,9 @@ function stringFormat(def: Def): string | null {
 }
 
 function pickString(schema: unknown, key: string, hints: Hints): string | null {
-	const hinted = hints[key];
-	if (typeof hinted === "string" && accepts(schema, hinted)) return hinted;
+	// A hint may be several values, for a field that takes only one form of an id.
+	for (const hinted of [hints[key]].flat())
+		if (typeof hinted === "string" && accepts(schema, hinted)) return hinted;
 	const format = stringFormat(defOf(schema));
 	if (format === "uuid" || format === "guid") return randomUUID();
 	for (const candidate of [
@@ -93,7 +94,9 @@ function pickString(schema: unknown, key: string, hints: Hints): string | null {
 	return null;
 }
 
-function pickNumber(schema: unknown, key: string): number | null {
+function pickNumber(schema: unknown, key: string, hints: Hints): number | null {
+	const hinted = hints[key];
+	if (typeof hinted === "number" && accepts(schema, hinted)) return hinted;
 	for (const candidate of [...(NUMBERS[key] ?? []), ...GENERIC_NUMBERS])
 		if (accepts(schema, candidate)) return candidate;
 	for (const check of defOf(schema).checks ?? []) {
@@ -133,7 +136,7 @@ function sample(
 		case "string":
 			return pickString(schema, key, hints);
 		case "number":
-			return pickNumber(schema, key);
+			return pickNumber(schema, key, hints);
 		case "boolean":
 			return false;
 		case "bigint":

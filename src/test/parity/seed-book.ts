@@ -84,7 +84,8 @@ async function atDate<T>(at: Date, fn: () => Promise<T>): Promise<T> {
  */
 export async function seedParityBook(ctx: SeedContext): Promise<ParityBook> {
 	const first = ctx.clocks[0] as Date;
-	await atDate(new Date(first.getTime() - MONTHS_BACK * 30 * DAY), () =>
+	const { monthsBack = MONTHS_BACK, movements: moves = MOVEMENTS } = ctx.size;
+	await atDate(new Date(first.getTime() - monthsBack * 30 * DAY), () =>
 		forUser(ctx.userId).apply(setupEnvelopeBook, {
 			...setupOf(ctx),
 			currency: ctx.home,
@@ -104,9 +105,9 @@ export async function seedParityBook(ctx: SeedContext): Promise<ParityBook> {
 			data: { rateType: "blue" },
 		});
 	const finish = async () => {
-		const movements = Array.from({ length: MOVEMENTS }, (_, i) => {
+		const movements = Array.from({ length: moves }, (_, i) => {
 			// A month key from the book's start month on, a few per envelope.
-			const offset = i % MONTHS_BACK;
+			const offset = i % monthsBack;
 			const startYear = Math.floor(book.startMonth / 100);
 			const month0 = (book.startMonth % 100) - 1 + offset;
 			const month =
