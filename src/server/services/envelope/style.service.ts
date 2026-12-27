@@ -132,6 +132,11 @@ export async function setStyle(
 			},
 		},
 	});
+	// The undo of a limit belongs to the style it was set in (limits.service.ts).
+	await tx.envelope.updateMany({
+		where: { bookId: book.id, limitUndo: { not: Prisma.DbNull } },
+		data: { limitUndo: Prisma.DbNull },
+	});
 	for (const r of ruleChanges)
 		await tx.envelope.update({
 			where: { id: r.envelopeId },
