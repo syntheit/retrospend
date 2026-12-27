@@ -53,7 +53,7 @@ export async function longSession(userId: string): Promise<string> {
 /** A fresh address per request, so no per-IP limit window is shared with another call or file. */
 export const freshIp = () => {
 	const [a = 0, b = 0, c = 0] = randomBytes(3);
-	return { "x-real-ip": `10.${a}.${b}.${c}` };
+	return { "x-forwarded-for": `10.${a}.${b}.${c}` };
 };
 
 /** A session takes 300 requests a minute (tokenRateLimit); this leaves room. */
