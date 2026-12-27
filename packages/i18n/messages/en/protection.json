@@ -47,6 +47,7 @@
 		"saveBody": "Without this key or your password, nobody can open your sealed data, including us.",
 		"copy": "Copy",
 		"copied": "Copied",
+		"fileSaved": "Key saved",
 		"download": "Download",
 		"print": "Print",
 		"saveFiles": "Save to Files",
@@ -97,7 +98,8 @@
 			"unconfirmed": "We couldn't confirm it. Try again."
 		},
 		"checking": "Checking your key",
-		"signInNew": "Sign in with your new password."
+		"signInNew": "Sign in with your new password.",
+		"passwordChanged": "Password changed. Sign in with the new one."
 	},
 	"newKey": {
 		"title": "Make new key",
@@ -252,6 +254,7 @@
 		"full": "Your account is full, so new changes stay on this phone.",
 		"issues": "Sync issues",
 		"export": "Export your data",
+		"exported": "Data exported",
 		"exportFailed": "Couldn't export.",
 		"exportTitle": "Export a readable copy?",
 		"exportBody": "Anyone who has the file can read it.",

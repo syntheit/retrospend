@@ -18,6 +18,7 @@ const { act, create } = renderer;
 
 jest.mock("expo-router", () => ({
 	Stack: { Screen: () => null },
+	useLocalSearchParams: () => ({}),
 	useRouter: () => ({ push: jest.fn() }),
 }));
 jest.mock("use-intl", () => ({

@@ -47,6 +47,7 @@
 		"saveBody": "Sem esta chave ou sua senha, ninguém consegue abrir seus dados selados, nem nós.",
 		"copy": "Copiar",
 		"copied": "Copiado",
+		"fileSaved": "Chave salva",
 		"download": "Baixar",
 		"print": "Imprimir",
 		"saveFiles": "Salvar em Arquivos",
@@ -97,7 +98,8 @@
 			"unconfirmed": "Não foi possível confirmar. Tente de novo."
 		},
 		"checking": "Verificando sua chave",
-		"signInNew": "Entre com sua nova senha."
+		"signInNew": "Entre com sua nova senha.",
+		"passwordChanged": "Senha trocada. Entre com a nova."
 	},
 	"newKey": {
 		"title": "Criar nova chave",
@@ -252,6 +254,7 @@
 		"full": "Sua conta está cheia, então as novas alterações ficam neste celular.",
 		"issues": "Problemas de sincronização",
 		"export": "Exportar seus dados",
+		"exported": "Dados exportados",
 		"exportFailed": "Não foi possível exportar.",
 		"exportTitle": "Exportar uma cópia legível?",
 		"exportBody": "Quem tiver o arquivo pode ler.",

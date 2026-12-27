@@ -47,6 +47,7 @@
 		"saveBody": "Sin esta clave ni tu contraseña, nadie puede abrir tus datos sellados, ni siquiera nosotros.",
 		"copy": "Copiar",
 		"copied": "Copiado",
+		"fileSaved": "Clave guardada",
 		"download": "Descargar",
 		"print": "Imprimir",
 		"saveFiles": "Guardar en Archivos",
@@ -97,7 +98,8 @@
 			"unconfirmed": "No se pudo confirmar. Inténtalo de nuevo."
 		},
 		"checking": "Comprobando tu clave",
-		"signInNew": "Inicia sesión con tu contraseña nueva."
+		"signInNew": "Inicia sesión con tu contraseña nueva.",
+		"passwordChanged": "Contraseña cambiada. Inicia sesión con la nueva."
 	},
 	"newKey": {
 		"title": "Crear clave nueva",
@@ -252,6 +254,7 @@
 		"full": "Tu cuenta está llena, así que los cambios nuevos se quedan en este teléfono.",
 		"issues": "Problemas de sincronización",
 		"export": "Exportar tus datos",
+		"exported": "Datos exportados",
 		"exportFailed": "No se pudo exportar.",
 		"exportTitle": "¿Exportar una copia legible?",
 		"exportBody": "Cualquiera que tenga el archivo puede leerlo.",

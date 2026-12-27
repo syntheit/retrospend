@@ -38,12 +38,13 @@ export function useProtectedExport({
 			const { uri } = await lifecycle.exportData(records && { records });
 			// A zip, or the records as they are for an account whose files can't be made.
 			const isZip = uri.endsWith(".zip");
-			await shareThenDelete(new File(uri), (file) =>
+			const saved = await shareThenDelete(new File(uri), (file) =>
 				saveFile(file, {
 					mimeType: isZip ? "application/zip" : "application/json",
 					UTI: isZip ? "public.zip-archive" : "public.json",
 				}),
 			);
+			if (saved) toast.show({ message: t("exported") });
 		} catch {
 			toast.show({ message: t("exportFailed") });
 		} finally {

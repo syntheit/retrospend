@@ -26,8 +26,19 @@ jest.mock("@/protection/app-cover", () => ({
 }));
 const mockCover = jest.fn();
 jest.mock("@/crypto/native", () => ({ getPrimitives: jest.fn() }));
+// The app's own toast, and the one of the sheet, which is over it.
 const mockToast = { show: jest.fn(), dismiss: jest.fn() };
-jest.mock("@/ui/Toast", () => ({ useToast: () => mockToast }));
+const mockSheetToast = { show: jest.fn(), dismiss: jest.fn() };
+jest.mock("@/ui/Toast", () => {
+	const { createContext, useContext } = require("react");
+	const Shown = createContext(null);
+	return {
+		useToast: () => useContext(Shown) ?? mockToast,
+		ToastProvider: ({ children }: { children: unknown }) => (
+			<Shown.Provider value={mockSheetToast}>{children}</Shown.Provider>
+		),
+	};
+});
 jest.mock("@/ui/Glyph", () => ({ Glyph: () => null }));
 jest.mock("@/ui/Sheet", () => {
 	const { View, Text } = require("react-native");
@@ -263,6 +274,7 @@ beforeEach(() => {
 	for (const fn of [makeKeys, saveKeys, onClose, mockCopy, mockSave])
 		fn.mockReset();
 	mockToast.show.mockReset();
+	mockSheetToast.show.mockReset();
 	drafts.length = 0;
 	makeKeys.mockImplementation(async () => draftOf());
 	saveKeys.mockResolvedValue(undefined);
@@ -434,10 +446,15 @@ describe("EnableSheet, save the key", () => {
 
 		await s.press("Copy");
 		expect(mockCopy).toHaveBeenCalledWith(KEY);
-		expect(mockToast.show).toHaveBeenCalledWith({ message: "Copied" });
+		expect(mockSheetToast.show).toHaveBeenLastCalledWith({ message: "Copied" });
 
 		mockSave.mockResolvedValue(true);
 		await s.press("Save to Files");
+		expect(mockSheetToast.show).toHaveBeenLastCalledWith({
+			message: "Key saved",
+		});
+		// Nothing goes to the toast the sheet covers.
+		expect(mockToast.show).not.toHaveBeenCalled();
 		expect(mockSave).toHaveBeenCalledTimes(1);
 		const [labels, file] = mockSave.mock.calls[0] as [
 			Record<string, string>,
@@ -454,18 +471,29 @@ describe("EnableSheet, save the key", () => {
 		});
 	});
 
-	it("says so when the file cannot be saved", async () => {
+	it.each([
+		["no place was chosen", false],
+		["nobody knows (iOS)", null],
+	])("does not say the key is saved when %s", async (_, answer) => {
 		const s = render();
 		await toMethods(s);
 		await s.press("Create key");
-		mockSave.mockResolvedValue(false);
+		mockSave.mockResolvedValue(answer);
 		await s.press("Save to Files");
-		expect(s.texts()).toContain("Couldn't finish. Try again.");
-		mockSave.mockRejectedValue(new Error("closed"));
-		mockCopy.mockRejectedValue(new Error("no clipboard"));
-		mockToast.show.mockClear();
-		await s.press("Copy");
-		expect(mockToast.show).not.toHaveBeenCalled();
+		expect(mockSheetToast.show).not.toHaveBeenCalled();
+		expect(s.texts()).not.toContain("Couldn't finish. Try again.");
+	});
+
+	it.each([
+		["Save to Files", () => mockSave.mockRejectedValue(new Error("full"))],
+		["Copy", () => mockCopy.mockRejectedValue(new Error("no clipboard"))],
+	] as const)("says so when %s fails", async (button, fails) => {
+		const s = render();
+		await toMethods(s);
+		await s.press("Create key");
+		fails();
+		await s.press(button);
+		expect(mockSheetToast.show).not.toHaveBeenCalled();
 		expect(s.texts()).toContain("Couldn't finish. Try again.");
 	});
 
@@ -953,13 +981,13 @@ describe("EnableSheet, nothing stays in a closed sheet", () => {
 		s.setVisible(true);
 		await s.press("Continue");
 		expect(s.title()).toBe("Set a new password");
-		mockToast.show.mockClear();
 		await settle(() => {
 			failSave(new Error("closed"));
 			doneCopy();
 		});
 		expect(s.texts()).not.toContain("Couldn't finish. Try again.");
 		expect(mockToast.show).not.toHaveBeenCalled();
+		expect(mockSheetToast.show).not.toHaveBeenCalled();
 	});
 });
 

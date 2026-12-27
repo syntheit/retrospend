@@ -30,6 +30,7 @@ import { TextAction } from "@/ui/TextAction";
 import { TextField } from "@/ui/TextField";
 import { useToast } from "@/ui/Toast";
 import { StepError } from "../settings/protection/EnableSteps";
+import { PASSWORD_WORDS } from "./passwordWords";
 import { RecoverSheet } from "./RecoverSheet";
 
 type Step = "email" | "code" | "choices";
@@ -157,13 +158,15 @@ export function ForgotPasswordScreen({
 		}
 	}
 
-	function done() {
-		toast.show({ message: p("recover.signInNew") });
+	function done(result: "set" | "linkSpent") {
 		// Opened from the unlock screen: the new password ended this phone's
 		// session on the server, so the phone's own goes and sign-in shows.
-		if (state.status === "signedIn") return void endSession();
-		if (router.canGoBack()) router.back();
-		else router.replace("/sign-in");
+		if (state.status === "signedIn") {
+			toast.show({ message: p(PASSWORD_WORDS[result]) });
+			return void endSession();
+		}
+		// Said on the sign-in screen itself, for as long as it is needed there.
+		router.dismissTo({ pathname: "/sign-in", params: { password: result } });
 	}
 
 	// A link that leads to no recovery key (made before the proof existed)
@@ -320,9 +323,9 @@ export function ForgotPasswordScreen({
 					begin={callbacks.begin}
 					finish={callbacks.finish}
 					onClose={() => setSheet(false)}
-					onDone={() => {
+					onDone={(result) => {
 						setSheet(false);
-						done();
+						done(result);
 					}}
 					visible={sheet}
 				/>

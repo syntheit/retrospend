@@ -100,13 +100,13 @@ export async function whilePicking<T>(use: () => Promise<T>): Promise<T> {
 	}
 }
 
-/** Shares the file, then deletes it once the share sheet has closed. */
-export async function shareThenDelete(
+/** Shares the file, then deletes it once the share sheet has closed. Answers what `share` did. */
+export async function shareThenDelete<T>(
 	file: File,
-	share: (file: File) => Promise<void>,
-): Promise<void> {
+	share: (file: File) => Promise<T>,
+): Promise<T> {
 	try {
-		await share(file);
+		return await share(file);
 	} finally {
 		removeFile(file);
 	}

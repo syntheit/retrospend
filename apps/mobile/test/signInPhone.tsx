@@ -50,6 +50,7 @@ jest.mock("expo-web-browser", () => ({
 }));
 jest.mock("expo-router", () => ({
 	Stack: { Screen: () => null },
+	useLocalSearchParams: () => ({}),
 	useRouter: () => ({ push: jest.fn() }),
 }));
 jest.mock("@/auth/server-connection", () => ({

@@ -13,7 +13,7 @@ import { getPrimitives } from "@/crypto/native";
 import { useSecretCover } from "@/protection/useSecretCover";
 import { useTheme } from "@/theme";
 import { Sheet, useSheetBodySize } from "@/ui/Sheet";
-import { useToast } from "@/ui/Toast";
+import { ToastProvider, useToast } from "@/ui/Toast";
 import { EnableBody } from "./EnableBody";
 import { backOf, EnableFooter } from "./EnableFooter";
 import { confirmYouReady, passwordStepReady } from "./EnableSteps";
@@ -292,37 +292,40 @@ export function EnableSheet({
 			title={t(TITLES[step])}
 			visible={visible}
 		>
-			<ScrollView
-				contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
-				keyboardShouldPersistTaps="handled"
-				style={body}
-			>
-				<EnableBody
-					busy={busy}
-					code={code}
-					error={error}
-					final={final}
-					go={go}
-					keyActions={keyActions}
-					keySaved={keySaved}
-					keyText={keyText}
-					next={{ value: next, again, set: setNext, setAgain }}
-					noEmail={noEmail}
-					notReady={notReady}
-					onType={(i, v) => {
-						setTyped((was) => (i === 0 ? [v, was[1]] : [was[0], v]));
-						setWrong([false, false]);
-					}}
-					pair={pair}
-					password={password}
-					setCode={setCode}
-					setPassword={setPassword}
-					step={step}
-					twoFactor={twoFactor}
-					typed={typed}
-					wrong={wrong}
-				/>
-			</ScrollView>
+			{/* The app's own toast is under this sheet, so what a step says shows in here. */}
+			<ToastProvider>
+				<ScrollView
+					contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
+					keyboardShouldPersistTaps="handled"
+					style={body}
+				>
+					<EnableBody
+						busy={busy}
+						code={code}
+						error={error}
+						final={final}
+						go={go}
+						keyActions={keyActions}
+						keySaved={keySaved}
+						keyText={keyText}
+						next={{ value: next, again, set: setNext, setAgain }}
+						noEmail={noEmail}
+						notReady={notReady}
+						onType={(i, v) => {
+							setTyped((was) => (i === 0 ? [v, was[1]] : [was[0], v]));
+							setWrong([false, false]);
+						}}
+						pair={pair}
+						password={password}
+						setCode={setCode}
+						setPassword={setPassword}
+						step={step}
+						twoFactor={twoFactor}
+						typed={typed}
+						wrong={wrong}
+					/>
+				</ScrollView>
+			</ToastProvider>
 		</Sheet>
 	);
 }

@@ -25,11 +25,7 @@ jest.mock("@/ui/Button", () => require("../../../test/native").buttonMock);
 jest.mock("@/ui/Screen", () => ({
 	Screen: ({ children }: { children: unknown }) => children,
 }));
-const mockRouter = {
-	back: jest.fn(),
-	replace: jest.fn(),
-	canGoBack: jest.fn(() => true),
-};
+const mockRouter = { dismissTo: jest.fn() };
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter }));
 jest.mock("@/auth/server-connection", () => ({
 	useServerConnection: () => ({
@@ -109,11 +105,9 @@ beforeEach(() => {
 		...Object.values(mockAsk),
 		mockOpenWeb,
 		mockSheet,
-		mockRouter.back,
-		mockRouter.replace,
+		mockRouter.dismissTo,
 	])
 		fn.mockReset();
-	mockRouter.canGoBack.mockReturnValue(true);
 	mockServerInfo.mockReset().mockResolvedValue({ features: {} });
 	world.status = "signedOut";
 	mockAsk.requestResetCode.mockResolvedValue({ ok: true, value: null });
@@ -398,15 +392,17 @@ describe("Forgot password, the choices", () => {
 		expect(lastSheet().visible).toBe(false);
 	});
 
-	it("a new password goes back to sign-in with the words that say to use it", async () => {
-		const tree = await show();
-		await toChoices(tree, true);
-		act(() => lastSheet().onDone("set"));
-		expect(world.toast.show).toHaveBeenCalledWith({
-			message: "Sign in with your new password.",
-		});
-		expect(mockRouter.back).toHaveBeenCalledTimes(1);
-	});
+	it.each(["set", "linkSpent"] as const)(
+		"goes back to sign-in, which is told how it ended (%s)",
+		async (result) => {
+			const tree = await show();
+			await toChoices(tree, true);
+			act(() => lastSheet().onDone(result));
+			expect(mockRouter.dismissTo.mock.calls).toEqual([
+				[{ pathname: "/sign-in", params: { password: result } }],
+			]);
+		},
+	);
 
 	it("opened from the unlock screen, a finished recovery ends this phone's session, and discards nothing", async () => {
 		world.status = "signedIn";
@@ -415,18 +411,10 @@ describe("Forgot password, the choices", () => {
 		act(() => lastSheet().onDone("set"));
 		expect(world.endSession).toHaveBeenCalledTimes(1);
 		expect(world.signOut).not.toHaveBeenCalled();
-		expect(mockRouter.back).not.toHaveBeenCalled();
-	});
-
-	it("a spent link says the same, and a screen with nothing to go back to opens sign-in", async () => {
-		mockRouter.canGoBack.mockReturnValue(false);
-		const tree = await show();
-		await toChoices(tree, true);
-		act(() => lastSheet().onDone("linkSpent"));
+		expect(mockRouter.dismissTo).not.toHaveBeenCalled();
 		expect(world.toast.show).toHaveBeenCalledWith({
-			message: "Sign in with your new password.",
+			message: "Password changed. Sign in with the new one.",
 		});
-		expect(mockRouter.replace).toHaveBeenCalledWith("/sign-in");
 	});
 });
 

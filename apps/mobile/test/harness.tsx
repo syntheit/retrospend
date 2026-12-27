@@ -122,7 +122,10 @@ jest.mock("@/auth/session", () => ({
 		},
 	}),
 }));
-jest.mock("@/ui/Toast", () => ({ useToast: () => mockWorld().toast }));
+jest.mock("@/ui/Toast", () => ({
+	useToast: () => mockWorld().toast,
+	ToastProvider: ({ children }: { children: unknown }) => children,
+}));
 jest.mock("@/data/ids", () => ({ newClientId: () => mockWorld().nextId() }));
 jest.mock("@/lib/intl", () => ({ useFormatLocale: () => mockWorld().locale }));
 jest.mock("expo-network", () => ({

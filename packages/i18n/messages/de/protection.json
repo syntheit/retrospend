@@ -47,6 +47,7 @@
 		"saveBody": "Ohne diesen Schlüssel oder dein Passwort kann niemand deine versiegelten Daten öffnen, auch wir nicht.",
 		"copy": "Kopieren",
 		"copied": "Kopiert",
+		"fileSaved": "Schlüssel gespeichert",
 		"download": "Herunterladen",
 		"print": "Drucken",
 		"saveFiles": "In Dateien sichern",
@@ -97,7 +98,8 @@
 			"unconfirmed": "Das konnte nicht bestätigt werden. Versuch es erneut."
 		},
 		"checking": "Dein Schlüssel wird geprüft",
-		"signInNew": "Melde dich mit deinem neuen Passwort an."
+		"signInNew": "Melde dich mit deinem neuen Passwort an.",
+		"passwordChanged": "Passwort geändert. Melde dich mit dem neuen an."
 	},
 	"newKey": {
 		"title": "Neuen Schlüssel erstellen",
@@ -252,6 +254,7 @@
 		"full": "Dein Konto ist voll, neue Änderungen bleiben daher auf diesem Telefon.",
 		"issues": "Synchronisierungsprobleme",
 		"export": "Daten exportieren",
+		"exported": "Daten exportiert",
 		"exportFailed": "Export fehlgeschlagen.",
 		"exportTitle": "Lesbare Kopie exportieren?",
 		"exportBody": "Wer die Datei hat, kann sie lesen.",

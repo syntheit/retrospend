@@ -10,6 +10,7 @@ const { act, create } = renderer;
 const mockSignIn = jest.fn();
 jest.mock("expo-router", () => ({
 	Stack: { Screen: () => null },
+	useLocalSearchParams: () => ({}),
 	useRouter: () => ({ push: jest.fn() }),
 }));
 jest.mock("use-intl", () => ({

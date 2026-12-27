@@ -47,6 +47,7 @@
 		"saveBody": "Sans cette clé ni ton mot de passe, personne ne peut ouvrir tes données scellées, nous non plus.",
 		"copy": "Copier",
 		"copied": "Copié",
+		"fileSaved": "Clé enregistrée",
 		"download": "Télécharger",
 		"print": "Imprimer",
 		"saveFiles": "Enregistrer dans Fichiers",
@@ -97,7 +98,8 @@
 			"unconfirmed": "Impossible de confirmer. Réessaie."
 		},
 		"checking": "Vérification de ta clé",
-		"signInNew": "Connecte-toi avec ton nouveau mot de passe."
+		"signInNew": "Connecte-toi avec ton nouveau mot de passe.",
+		"passwordChanged": "Mot de passe changé. Connecte-toi avec le nouveau."
 	},
 	"newKey": {
 		"title": "Créer une nouvelle clé",
@@ -252,6 +254,7 @@
 		"full": "Ton compte est plein, les nouvelles modifications restent donc sur ce téléphone.",
 		"issues": "Problèmes de synchronisation",
 		"export": "Exporter tes données",
+		"exported": "Données exportées",
 		"exportFailed": "Impossible d'exporter.",
 		"exportTitle": "Exporter une copie lisible ?",
 		"exportBody": "Toute personne qui a le fichier peut le lire.",
