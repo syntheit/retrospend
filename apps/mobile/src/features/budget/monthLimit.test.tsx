@@ -1,4 +1,5 @@
 import { Text } from "react-native";
+import { EnvelopeOverview } from "./EnvelopeOverview";
 import { EnvelopeRow } from "./EnvelopeRow";
 import type { Tree } from "./harness";
 import { LimitForm } from "./LimitForm";
@@ -64,14 +65,35 @@ function words(element: React.ReactElement): string {
 	return text.replace(/\s/g, " ");
 }
 
-const row = (e: BudgetEnvelope, kind: "open" | "closed" = "open") =>
+const row = (
+	e: BudgetEnvelope,
+	kind: "open" | "closed" = "open",
+	wide = false,
+) =>
 	words(
 		<EnvelopeRow
 			envelope={e}
 			kind={kind}
 			onOpen={() => {}}
 			style="LIMITS"
-			wide={false}
+			wide={wide}
+		/>,
+	);
+
+const month = {
+	book: { currency: "ARS", style: "LIMITS" },
+	month: { key: 202612, state: "OPEN" },
+	toAssign: { poolName: "NOT_PLANNED_YET" },
+	groups: [],
+} as unknown as BudgetMonth;
+
+const sheet = (e: BudgetEnvelope) =>
+	words(
+		<EnvelopeOverview
+			data={month}
+			envelope={e}
+			kind="open"
+			onMode={() => {}}
 		/>,
 	);
 
@@ -98,6 +120,30 @@ describe("a month-only limit on the phone", () => {
 		expect(text).not.toContain("Only this month");
 	});
 
+	it("shows what was spent and no Limit or Left without a limit, on the wide row and in the sheet", () => {
+		// 10,000 moved in, 30,000 spent: Left is -20,000.
+		const none = envelope(1_000_000, 3_000_000, { hasLimit: false });
+		expect(row(none)).not.toMatch(/20,000|30,000/);
+		const wide = row(none, "open", true);
+		expect(wide).toContain("30,000");
+		expect(wide).not.toMatch(/[12]0,000/);
+		expect(sheet(none)).toContain("30,000");
+		expect(sheet(none)).not.toMatch(/[12]0,000|Left/);
+		// With a limit both are there.
+		const limited = envelope(8_000_000, 3_000_000);
+		expect(row(limited, "open", true)).toMatch(/80,000.*30,000.*50,000/);
+		expect(sheet(limited)).toMatch(/80,000.*30,000.*Left.*50,000/);
+	});
+
+	it("still says how far over it is when an older server says so", () => {
+		const e = envelope(0, 3_000_000, {
+			hasLimit: undefined,
+			status: "OVERSPENT",
+		});
+		expect(row(e)).toMatch(/Over by \D*30,000/);
+		expect(sheet(e)).toContain("Left");
+	});
+
 	it("does not say whose month it was once the month is closed", () => {
 		const text = row(envelope(8_000_000, 3_000_000), "closed");
 		expect(text).not.toMatch(/No limit|Only this month/);
@@ -112,14 +158,7 @@ describe("a month-only limit on the phone", () => {
 	])("names this month's limit in the form, %s", (_, target) => {
 		const text = words(
 			<LimitForm
-				data={
-					{
-						book: { currency: "ARS", style: "LIMITS" },
-						month: { key: 202612, state: "OPEN" },
-						toAssign: { poolName: "NOT_PLANNED_YET" },
-						groups: [],
-					} as unknown as BudgetMonth
-				}
+				data={month}
 				envelope={envelope(8_000_000, 3_000_000, { target })}
 				month={202612}
 				onClose={() => {}}

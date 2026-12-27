@@ -32,12 +32,12 @@ type Scope = SetLimitInput["scope"];
 function LimitSheet({
 	open,
 	onClose,
-	month,
 	fixedEnvelopeId,
 	startEnvelopeId,
 }: SheetProps & { fixedEnvelopeId?: string; startEnvelopeId?: string }) {
 	const t = useTranslations("budgetSheets.limit");
-	const m = useMonth(month);
+	// A limit is set for this month, whatever month the page shows.
+	const m = useMonth(undefined);
 	const pool = usePoolName(m.data);
 	const { money } = useBudgetWrite();
 	const currency = m.data?.book.currency ?? "";
@@ -65,8 +65,7 @@ function LimitSheet({
 	);
 	const preview = api.envelope.setLimitPreview.useMutation();
 	const revert = api.envelope.revertLimit.useMutation();
-	// This month's limit saved as it stands is no change. The server counts only
-	// what limits gave, so sending it would add moved money a second time.
+	// This month's limit saved as it stands is no change.
 	const unchanged = scope === "THIS_MONTH" && amount.minor === limit?.minor;
 	const input: SetLimitInput | null =
 		envelopeId && amount.minor !== null && !unchanged

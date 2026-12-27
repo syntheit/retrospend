@@ -12,7 +12,13 @@ import { StatusText, type StatusTone } from "@/ui/StatusText";
 import { Text } from "@/ui/Text";
 import type { EnvelopeMode } from "./EnvelopeSheet";
 import type { MonthKind } from "./months";
-import { envelopeActions, isLimits, type StatusLine, statusLine } from "./rows";
+import {
+	envelopeActions,
+	isLimits,
+	onlyTracks,
+	type StatusLine,
+	statusLine,
+} from "./rows";
 import type { BudgetEnvelope, BudgetMonth } from "./source";
 import { useTargetText } from "./useTargetText";
 
@@ -86,6 +92,7 @@ export function EnvelopeOverview({
 	const { space } = useTheme();
 	const style = data.book.style;
 	const limits = isLimits(style);
+	const tracks = onlyTracks(e, style);
 	const a = envelopeActions(e, style, kind);
 	const status = statusLine(e);
 
@@ -172,16 +179,20 @@ export function EnvelopeOverview({
 				/>
 			) : null}
 			<View style={{ flexDirection: "row", gap: space[2] }}>
-				<Figure
-					label={limits ? t("limit") : t("assigned")}
-					value={money(e.assigned)}
-				/>
+				{tracks ? null : (
+					<Figure
+						label={limits ? t("limit") : t("assigned")}
+						value={money(e.assigned)}
+					/>
+				)}
 				<Figure label={t("spent")} value={money(e.spent)} />
-				<Figure
-					label={t("left")}
-					tone={e.left.minor < 0 ? "attention" : "fg"}
-					value={money(e.left)}
-				/>
+				{tracks ? null : (
+					<Figure
+						label={t("left")}
+						tone={e.left.minor < 0 ? "attention" : "fg"}
+						value={money(e.left)}
+					/>
+				)}
 			</View>
 			{kind === "closed" ? <Note>{t("closedHint")}</Note> : null}
 			{primary ? (

@@ -16,7 +16,7 @@ import type { MenuItem } from "@/ui/types";
 import type { EnvelopeMode } from "./EnvelopeSheet";
 import { envelopeSpentPercent, leftAtom } from "./envelopeLine";
 import type { MonthKind } from "./months";
-import { envelopeActions, isLimits } from "./rows";
+import { envelopeActions, isLimits, onlyTracks } from "./rows";
 import type { BudgetEnvelope, BudgetStyle } from "./source";
 import { useTargetText } from "./useTargetText";
 
@@ -76,7 +76,8 @@ function useEnvelopeMenu(
  * One envelope: its category tile, name, a bar of what it spent, the target
  * sentence and, at the end, its Left (a plain amount, quiet at zero) or a
  * "Over by" pill, with "more needed" under a short one. Phones show Left
- * only; a wide screen adds the Assigned (or Limit) and Spent columns. On iOS
+ * only; a wide screen adds the Assigned (or Limit) and Spent columns. An
+ * envelope without a limit has no Limit and no Left to show. On iOS
  * a swipe starts Move or Cover and Target; both platforms have the same
  * actions in the long-press menu.
  */
@@ -95,6 +96,7 @@ export function EnvelopeRow({
 	onOpen: (mode: EnvelopeMode) => void;
 }) {
 	const t = useTranslations("mobile.budget.row");
+	const tc = useTranslations("mobile.budget.column");
 	const money = useMoneyText();
 	const targetText = useTargetText();
 	const column = useColumnWidth();
@@ -104,6 +106,7 @@ export function EnvelopeRow({
 	const atom = leftAtom(envelope);
 	const left = money(envelope.left);
 	const over = envelope.status === "OVERSPENT";
+	const tracks = onlyTracks(envelope, style);
 	const percent = envelopeSpentPercent(envelope);
 	const { menu, leading, trailing } = useEnvelopeMenu(
 		envelope,
@@ -111,18 +114,22 @@ export function EnvelopeRow({
 		kind,
 		onOpen,
 	);
+	const figures = () => {
+		if (atom.kind === "over")
+			return t("overBy", { amount: money(atom.amount, { sign: "never" }) });
+		const spent = money(envelope.spent);
+		if (tracks) return wide ? `${tc("spent")} ${spent}` : null;
+		if (!wide) return t("leftSpoken", { amount: left });
+		return t(limits ? "wideSpokenLimit" : "wideSpoken", {
+			assigned: money(envelope.assigned),
+			spent,
+			left,
+		});
+	};
 	const spoken = [
 		envelope.name,
 		line?.text,
-		atom.kind === "over"
-			? t("overBy", { amount: money(atom.amount, { sign: "never" }) })
-			: wide
-				? t(limits ? "wideSpokenLimit" : "wideSpoken", {
-						assigned: money(envelope.assigned),
-						spent: money(envelope.spent),
-						left,
-					})
-				: t("leftSpoken", { amount: left }),
+		figures(),
 		atom.kind === "needed"
 			? t("moreNeeded", { amount: money(atom.need) })
 			: null,
@@ -146,9 +153,9 @@ export function EnvelopeRow({
 	if (wide) {
 		end = (
 			<>
-				{cell(money(envelope.assigned))}
+				{cell(tracks ? "" : money(envelope.assigned))}
 				{cell(money(envelope.spent))}
-				{cell(left, true)}
+				{cell(tracks ? "" : left, true)}
 			</>
 		);
 	} else if (atom.kind === "over") {
@@ -157,7 +164,7 @@ export function EnvelopeRow({
 				text={t("overBy", { amount: money(atom.amount, { sign: "never" }) })}
 			/>
 		);
-	} else {
+	} else if (!tracks) {
 		end = (
 			<View style={{ alignItems: "flex-end", gap: space[1] }}>
 				<MoneyAmount

@@ -16,6 +16,7 @@ const s = vi.hoisted(() => ({
 	env: {} as unknown,
 	field: "",
 	sent: null as unknown,
+	asked: null as unknown,
 	type: (() => {}) as (text: string) => void,
 }));
 const ars = (minor: number) => ({ minor, currency: "ARS" });
@@ -34,12 +35,15 @@ vi.mock("~/trpc/react", () => {
 	};
 });
 vi.mock("./use-month", () => ({
-	useMonth: () => ({
-		data: { book: { currency: "ARS" } },
-		loading: false,
-		byId: new Map([["e1", s.env]]),
-		envelopes: [],
-	}),
+	useMonth: (month?: number) => {
+		s.asked = month;
+		return {
+			data: { book: { currency: "ARS" } },
+			loading: false,
+			byId: new Map([["e1", s.env]]),
+			envelopes: [],
+		};
+	},
 }));
 vi.mock("./pool", () => ({ usePoolName: () => "" }));
 vi.mock("./use-write", () => ({
@@ -118,6 +122,11 @@ describe("the limit sheet's line", () => {
 		// The 10 it holds was moved in: that is no limit.
 		expect(line(1_000, null, { hasLimit: false })).toMatch(/spent\.$/);
 		expect(s.field).toBe("");
+	});
+
+	it("reads this month, the one a limit is set for, on any month's page", () => {
+		line(8_000, null);
+		expect(s.asked).toBeUndefined();
 	});
 
 	it("sends nothing while this month's limit stands as it is", () => {

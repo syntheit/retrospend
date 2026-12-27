@@ -1,3 +1,4 @@
+import { limitKind } from "@retrospend/domain/envelope/limit";
 import type { Money } from "@retrospend/domain/money-minor";
 import type { BudgetEnvelope, BudgetGroup, BudgetStyle } from "./source";
 
@@ -48,6 +49,11 @@ export function groupKey(group: Pick<BudgetGroup, "id">): string {
 /** Limits books call the assigned column Limit, and hide the pool (SPEC 6.1). */
 export function isLimits(style: BudgetStyle): boolean {
 	return style === "LIMITS";
+}
+
+/** A Limits envelope without a limit: it only tracks, so its row has no Left to show. */
+export function onlyTracks(e: BudgetEnvelope, style: BudgetStyle): boolean {
+	return isLimits(style) && limitKind(e) === "none" && e.status !== "OVERSPENT";
 }
 
 /** The Left a group header shows: in Limits only the envelopes that have a limit count. */
