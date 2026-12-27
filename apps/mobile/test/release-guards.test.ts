@@ -130,3 +130,55 @@ describe("check-release-bundle.sh", () => {
 		expect(source).toContain('export const TAG = "RetrospendDeviceEngine"');
 	});
 });
+
+describe("check-android-keeps.sh", () => {
+	const check = join(scripts, "check-android-keeps.sh");
+	function run(usage: string) {
+		const dir = mkdtempSync(join(tmpdir(), "android-keeps-"));
+		try {
+			writeFileSync(join(dir, "usage.txt"), usage);
+			return spawnSync("bash", [check, join(dir, "usage.txt")], {
+				encoding: "utf8",
+			});
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+
+	it("runs in the Android release script", () => {
+		expect(read(join(scripts, "android-release.sh"))).toMatch(
+			/^bash "\$app\/scripts\/check-android-keeps\.sh"$/m,
+		);
+	});
+
+	// As R8 wrote it for the build of 2026-11-14, whose background checks never ran.
+	it.each([
+		[
+			"androidx.work.OverwritingInputMerger",
+			"androidx.work.OverwritingInputMerger:\n    public void <init>()\n",
+		],
+		[
+			"androidx.work.impl.WorkDatabase_Impl",
+			"androidx.work.impl.WorkDatabase_Impl:\n    public void <init>()\n",
+		],
+		[
+			"expo.modules.backgroundtask.BackgroundTaskWork",
+			"expo.modules.backgroundtask.BackgroundTaskWork\n",
+		],
+	])("fails when %s can't be created", (name, usage) => {
+		const result = run(`a.b.C:\n    int x\n${usage}d.E\n`);
+		expect(result.status).toBe(1);
+		expect(result.stderr).toContain(name);
+	});
+
+	it("passes when only other members went", () => {
+		const result = run(
+			"androidx.work.impl.WorkDatabase_Impl:\n    void clearAllTables()\nandroidx.work.ArrayCreatingInputMerger:\n    public void <init>()\n",
+		);
+		expect(result.status).toBe(0);
+	});
+
+	it("fails without a list", () => {
+		expect(run("").status).toBe(1);
+	});
+});

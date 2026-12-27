@@ -64,6 +64,8 @@ CI=1 pnpm exec expo prebuild --platform android --clean --no-install
 
 # Release must stay free of Google services, like the debug build.
 bash "$app/scripts/check-google-free.sh" >/dev/null
+# Background checks, and with them notifications, must be able to run.
+bash "$app/scripts/check-android-keeps.sh"
 
 apk=$app/android/app/build/outputs/apk/release/app-release.apk
 [[ -f "$apk" ]] || { echo "no APK at $apk" >&2; exit 1; }
