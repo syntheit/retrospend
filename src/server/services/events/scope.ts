@@ -66,20 +66,23 @@ export async function recordMutationEvent(
 
 /**
  * After a v1 write whose service used no mutation: appends the route's
- * event from the request and its answer (ids and Money only). Never throws:
- * the write has committed, and failing the request would only make a client
- * retry it.
+ * event from its answer (ids and Money only). `routeId` is the id the route's
+ * own path names, for an answer that has none. Never an id out of the body:
+ * the body is whatever was sent, and an event outlives turning Advanced
+ * protection on. Never throws: the write has committed, and failing the
+ * request would only make a client retry it.
  */
 export async function appendRouteEvent(
 	db: typeof globalDb,
 	actor: Actor,
 	type: string,
-	input: unknown,
+	routeId: string | null,
 	output: unknown,
 ): Promise<void> {
 	try {
 		const fromOutput = extractEventData(output);
-		const entityId = fromOutput.entityId ?? extractEventData(input).entityId;
+		const entityId =
+			fromOutput.entityId ?? extractEventData({ id: routeId }).entityId;
 		await userTransaction(db, actor.userId, (tx) =>
 			appendEvent(tx, {
 				type,

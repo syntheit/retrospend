@@ -419,20 +419,12 @@ const readable = ({ table, text }: { table: string; text: string }) =>
 			].join("\n")
 		: text;
 
-/**
- * Found by these tests and reported, not mended yet: the event of rows sent
- * back for a turn-off names the first of them, and stays when she is on again.
- */
-const isStagedEvent = (r: { table: string; text: string }) =>
-	r.table === '"public"."api_event"' &&
-	JSON.parse(r.text).type === "user.protection_rows_staged";
-
 /** Protected means protected: no row of any table names a thing of hers. */
 export async function expectNothingPlain(base: Base, s: Scene): Promise<void> {
 	expect(await stateOf(s.ana)).toBe("ON");
 	const found = (await base.rows())
 		.filter((r) => s.personal.some((id) => readable(r).includes(id)))
-		.filter((r) => !isTombstone(r) && !isStagedEvent(r))
+		.filter((r) => !isTombstone(r))
 		.map((r) => `${r.table} ${r.text}`);
 	expect(found).toEqual([]);
 	// Nor what she chose for a shared row, which is no id.
