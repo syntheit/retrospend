@@ -2,6 +2,7 @@ import {
 	PASSWORD_MAX_LENGTH,
 	PASSWORD_MIN_LENGTH,
 	passwordFirstIssue,
+	USERNAME_PATTERN,
 } from "@retrospend/api-contract";
 
 export type SignupErrorKey =
@@ -35,7 +36,7 @@ export function signupError(input: {
 	}
 	if (input.termsRequired && !input.termsAccepted) return "mustAgreeToTerms";
 	if (!input.username.trim()) return "usernameRequired";
-	if (!/^[a-zA-Z0-9]+$/.test(input.username.trim())) {
+	if (!USERNAME_PATTERN.test(input.username.trim())) {
 		return "usernameAlphanumericOnly";
 	}
 	const issue = passwordFirstIssue(input.password);

@@ -1,4 +1,4 @@
-import { newPasswordSchema } from "@retrospend/api-contract";
+import { newPasswordSchema, usernameSchema } from "@retrospend/api-contract";
 import { userText } from "@retrospend/api-contract/common";
 import { z } from "zod";
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
@@ -19,15 +19,7 @@ export const userRouter = createTRPCRouter({
 						.string()
 						.min(1, "Name is required")
 						.pipe(userText("user.name", 100)),
-					username: z
-						.string()
-						.min(1, "Username is required")
-						.max(50)
-						.regex(
-							/^[a-zA-Z0-9]+$/,
-							"Username can only contain letters and numbers",
-						)
-						.transform((v) => v.toLowerCase()),
+					username: usernameSchema.transform((v) => v.toLowerCase()),
 					email: z
 						.email("Invalid email address")
 						.max(254)

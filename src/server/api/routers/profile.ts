@@ -2,6 +2,7 @@ import {
 	credentialTextSchema,
 	currentPasswordSchema,
 	newPasswordSchema,
+	usernameSchema,
 } from "@retrospend/api-contract";
 import { fromMinorUnits } from "@retrospend/domain/money";
 import { roundedMinor } from "@retrospend/domain/money-minor";
@@ -148,15 +149,7 @@ export const profileRouter = createTRPCRouter({
 			// (or an Undo) never carries another field's older value.
 			z.object({
 				name: z.string().min(1, "Name is required").max(100).optional(),
-				username: z
-					.string()
-					.min(1, "Username is required")
-					.max(50)
-					.regex(
-						/^[a-zA-Z0-9]+$/,
-						"Username can only contain letters and numbers",
-					)
-					.optional(),
+				username: usernameSchema.optional(),
 				email: z.email("Invalid email address").max(254).optional(),
 				currentPassword: z.string().min(1).optional(),
 			}),

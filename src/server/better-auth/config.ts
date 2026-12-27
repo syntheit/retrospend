@@ -3,6 +3,7 @@ import { expo } from "@better-auth/expo";
 import {
 	PASSWORD_MAX_LENGTH,
 	PASSWORD_MIN_LENGTH,
+	usernameSchema,
 } from "@retrospend/api-contract";
 import {
 	DEVICE_CLIENT_IDS,
@@ -42,6 +43,7 @@ import {
 } from "~/server/services/auth/credential";
 import { seedDefaultCategories } from "~/server/services/category.service";
 import { migrateGuestDataForVerifiedUser } from "~/server/services/guest-migration.service";
+import { cleanName } from "~/server/services/profile-name";
 import { isInviteOnlyEnabled } from "~/server/services/settings";
 import { USERNAME_RESERVATION_DAYS } from "~/server/services/username.service";
 
@@ -116,6 +118,26 @@ function guardSignUpPassword(path: string, body: unknown) {
 				error instanceof TypedPasswordError
 					? "Reload the page and try again."
 					: "Choose another password",
+		});
+	}
+}
+
+/**
+ * A new account's username and name follow the profile's rules (usernameSchema,
+ * cleanName); the username is stored in lower case and the name cleaned.
+ */
+function applyIdentityRules(user: { name: string; username?: unknown }) {
+	const username = usernameSchema.safeParse(user.username);
+	if (!username.success)
+		throw new APIError("BAD_REQUEST", {
+			message: username.error.issues[0]?.message,
+		});
+	user.username = username.data.toLowerCase();
+	try {
+		user.name = cleanName(user.name);
+	} catch {
+		throw new APIError("BAD_REQUEST", {
+			message: "Enter a name of 1 to 100 characters",
 		});
 	}
 }
@@ -372,17 +394,7 @@ export const auth = betterAuth({
 		user: {
 			create: {
 				before: async (user) => {
-					// Normalize username to lowercase
-					if (user.username) {
-						user.username = (user.username as string).toLowerCase();
-					}
-
-					// Validate username format (alphanumeric only)
-					if (user.username && !/^[a-z0-9]+$/.test(user.username as string)) {
-						throw new APIError("BAD_REQUEST", {
-							message: "Username can only contain letters and numbers",
-						});
-					}
+					applyIdentityRules(user);
 
 					// Check if username is already taken
 					if (user.username) {

@@ -1,8 +1,3 @@
-import {
-	SealedTextError,
-	stripUserTextControls,
-	userText,
-} from "@retrospend/api-contract/common";
 import { TRPCError } from "@trpc/server";
 import { env } from "~/env";
 import {
@@ -29,6 +24,7 @@ import {
 	NO_PENDING_CHANGE,
 	newEmailChangeTokens,
 } from "~/server/services/email-change-tokens";
+import { cleanName } from "~/server/services/profile-name";
 import { lockCredential } from "~/server/services/protection-keys/password-writes";
 import { changeUsername } from "~/server/services/username.service";
 
@@ -76,14 +72,6 @@ export type UpdatedIdentity = {
 	username: string;
 	email: string;
 };
-
-/**
- * A name is user text, but Undo of a name change sends the previous stored
- * name back, and an old name may hold a control character. So the transports
- * take any string and the name is cleaned here: the characters userText
- * refuses are dropped, then it must pass userText.
- */
-const nameText = userText("user.name", 100);
 
 /**
  * The fields to change. A field left out keeps its stored value and is not
@@ -218,18 +206,8 @@ export async function updateProfile(
 	passwordChecked: boolean;
 }> {
 	const userId = current.id;
-	let name: string | undefined;
-	try {
-		name =
-			input.name === undefined ? undefined : stripUserTextControls(input.name);
-	} catch (error) {
-		if (!(error instanceof SealedTextError)) throw error;
-		throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid name" });
-	}
-	if (name !== undefined && !nameText.safeParse(name).success)
-		throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid name" });
 	const write: IdentityWrite = {
-		...(name !== undefined ? { name } : {}),
+		...(input.name !== undefined ? { name: cleanName(input.name) } : {}),
 	};
 	const username = input.username?.toLowerCase();
 	const email = input.email?.toLowerCase().trim();

@@ -1,5 +1,6 @@
 "use client";
 
+import { USERNAME_PATTERN } from "@retrospend/api-contract";
 import { TRPCClientError } from "@trpc/client";
 import { useTranslations } from "next-intl";
 import { type KeyboardEvent, useEffect, useState } from "react";
@@ -25,8 +26,6 @@ function usernameError(
 	if (code === "TOO_MANY_REQUESTS") return t("usernameTooSoon");
 	return undefined;
 }
-
-const USERNAME = /^[a-zA-Z0-9]+$/;
 
 function commitOnEnter(e: KeyboardEvent<HTMLInputElement>) {
 	if (e.key === "Enter") {
@@ -86,7 +85,7 @@ export function NameFields({
 	const nextUsername = username.trim().toLowerCase();
 	const commitUsername = () => {
 		if (nextUsername === identity.username) return;
-		if (!USERNAME.test(nextUsername)) {
+		if (!USERNAME_PATTERN.test(nextUsername)) {
 			setUsername(identity.username);
 			toast.failed(t("usernameInvalid"));
 			return;
