@@ -9,6 +9,7 @@
  * What must hold at the end is in `verdict`, and whenever a phone would vouch
  * for the rows in `vouch`.
  */
+import { createHash } from "node:crypto";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import type { Aside } from "../../src/aside";
 import { LEASE_MS } from "../../src/lease";
@@ -102,6 +103,8 @@ export interface Tally {
 	/** Records still lost at the end, and whether the head is among them. */
 	lost: number;
 	headless: boolean;
+	/** A print of every byte that was uploaded, in its order. */
+	print: string;
 }
 
 type Dice = ReturnType<typeof dice>;
@@ -1150,9 +1153,11 @@ export async function stormRound(
 	const log: string[] = [];
 	const lineage = createLineage();
 	const past: Past = { from: new Map(), rows: new Map() };
+	const uploads = createHash("sha256");
 	const store = backend.vault.writes;
 	backend.vault.writes = async (batch) => {
 		const answer = await store(batch);
+		uploads.update(JSON.stringify(batch.writes));
 		remember({ w, past, log, lineage }, batch.writes);
 		return answer;
 	};
@@ -1171,6 +1176,7 @@ export async function stormRound(
 			vouched: 0,
 			lost: 0,
 			headless: false,
+			print: "",
 		},
 		rots: d.chance(0.5),
 		types,
@@ -1233,10 +1239,12 @@ export async function stormRound(
 		for (const phone of [...phones, ...phones]) await sync(r, phone);
 		await listen(r);
 		for (const phone of phones) await vouch(r, phone);
-		return { ...r.tally, wrong: await verdict(r), log: r.log };
+		const wrong = await verdict(r);
+		return { ...r.tally, print: uploads.digest("hex"), wrong, log: r.log };
 	} catch (error) {
 		return {
 			...r.tally,
+			print: uploads.digest("hex"),
 			wrong: `threw ${(error as Error).stack}`,
 			log: r.log,
 		};

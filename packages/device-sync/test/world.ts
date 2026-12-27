@@ -5,7 +5,7 @@
  * app on them. Faults are injected at the seams a phone really has: each write
  * to a store and each call to the vault.
  */
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import type { VaultWriteDto } from "@retrospend/api-contract/vault";
 import { rowIdKey, setSumKey } from "@retrospend/crypto";
@@ -377,6 +377,16 @@ export async function newWorld(
 		return one;
 	}
 
+	/** Drawn apart from the round's own numbers, so what is written past the phones is the same bytes again too. */
+	let drawn = 0;
+	const own = {
+		...p,
+		randomBytes: (n: number) =>
+			new Uint8Array(
+				createHash("sha512").update(`past the phones ${drawn++}`).digest(),
+			).slice(0, n),
+	};
+
 	/** Records written past any phone, with a head that speaks of them as a phone's upload would. */
 	async function put(
 		records: Record<string, Payload | VaultWriteDto>,
@@ -393,7 +403,7 @@ export async function newWorld(
 		const writes = Object.entries(records).map(([id, record]) =>
 			"ciphertext" in record
 				? (record as VaultWriteDto)
-				: sealWrite(p, keys, id, now.get(id)?.s ?? 0, record as Payload),
+				: sealWrite(own, keys, id, now.get(id)?.s ?? 0, record as Payload),
 		);
 		const base = now.get(head)?.s ?? 0;
 		const sum = createChecksum(p, () => keys).after(
@@ -401,7 +411,7 @@ export async function newWorld(
 			now,
 			writes,
 		);
-		writes.push(sealWrite(p, keys, head, base, { ...last, sum, ...more }));
+		writes.push(sealWrite(own, keys, head, base, { ...last, sum, ...more }));
 		await vault.writes({ writes });
 	}
 
