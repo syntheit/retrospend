@@ -144,6 +144,39 @@ export function withheldSuite(newWorld: NewWorld) {
 		expect(await (await w.fresh()).issues()).toEqual([]);
 	});
 
+	it("no false alarm when the head of a restored server is damaged and has the number of the one this phone remembers (seed 9000035)", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const head = headId(p, w.keys);
+		const versionOf = async () =>
+			(await w.pulled()).find(({ id }) => id === head)?.version;
+		const backup = await w.pulled();
+		ok(await a.do("categories.update", { id: w.id.red, name: "Rojo" }));
+		await a.sync();
+		const remembered = await versionOf();
+		await w.restore(backup);
+		await made(b, w, "Tea");
+		await b.sync();
+		expect(await versionOf()).toBe(remembered);
+		await w.backend.damage(head);
+		await a.sync();
+		expect(await kinds(a)).toEqual(["altered", "older"]);
+		// The person lets the head be written again, and takes the server's rows.
+		await a.discard(head);
+		await a.discard(recordId(p, w.keys, "Category", w.id.red));
+		a.faults.writes = async () => {
+			throw new Error("offline");
+		};
+		for (let n = 0; n < 2; n++) {
+			expect(await a.sync()).toMatchObject({ status: "offline" });
+			expect(await a.issues()).toEqual([]);
+		}
+		a.faults.writes = undefined;
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+		expect(await b.sync()).toMatchObject({ status: "ok", issues: 0 });
+		expect(await a.rows()).toEqual(await b.rows());
+	});
+
 	it("a feed that is behind loses, refuses and accuses nothing, and says it is syncing", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);

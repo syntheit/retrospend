@@ -84,6 +84,9 @@ export function createJudge(core: Core) {
 		const head = merged.changed.get(id) ?? held.records.get(id);
 		const { given } = merged;
 		if (!head || given?.version !== head.s) return "unknown";
+		// After a restore the numbers are used again: the head this phone remembers
+		// is another one than the damaged one the server has under its number.
+		if (head.bad && head.v === 0) return "unknown";
 		const { payload } = given;
 		return checksum.counted(payload, new Map(after(merged)))
 			? "whole"
