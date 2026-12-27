@@ -14,12 +14,15 @@ import type { LimitTotals } from "./verdict";
  * row, "Left in your limits", overspending and what a purchase is asked
  * against. In a Limits book it has one when it has a target that had started
  * by that month (one without a rate today counts), or when the month's plan
- * funding gave it money ("Only this month" stores no target).
+ * funding gave it money ("Only this month" stores no target). A closed month
+ * that ran on income before the switch to Limits had no limits: there every
+ * envelope with a target or money counts, and going below zero was going over.
  */
 export function hasLimit(r: Row, p: MonthViewInput): boolean {
 	if (p.book.fundingSource !== "TARGETS") return false;
 	const { env } = r;
 	const target = env.target !== null || env.targetIncomplete;
+	if (!p.planFunding) return target || r.m.assigned !== 0 || r.m.carryIn !== 0;
 	if (target && (env.targetStartMonth ?? p.month) <= p.month) return true;
 	return (p.planFunding.get(env.id) ?? 0) !== 0;
 }
@@ -30,7 +33,11 @@ export function hasLimit(r: Row, p: MonthViewInput): boolean {
  * invariant stay as computed).
  */
 export function tracksOnly(r: Row, p: MonthViewInput): boolean {
-	return p.book.fundingSource === "TARGETS" && !hasLimit(r, p);
+	return (
+		p.book.fundingSource === "TARGETS" &&
+		p.planFunding !== null &&
+		!hasLimit(r, p)
+	);
 }
 
 /**

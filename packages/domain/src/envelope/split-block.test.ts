@@ -90,6 +90,7 @@ const book: BookRowCore = {
 	startMonth: 202611,
 	defaultEnvelopeId: "spending",
 	startingBalanceExpenseId: "start",
+	planFundFrom: null,
 	periods: [{ fromMonth: 202611, startDay: 5, rateType: "blue" }],
 	groups: [],
 	envelopes: [env("dining", "Dining", 0), env("spending", "Spending", 1)],

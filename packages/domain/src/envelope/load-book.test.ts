@@ -58,6 +58,7 @@ const book = (o: Partial<BookRowCore> = {}): BookRowCore => ({
 	startMonth: 202611,
 	defaultEnvelopeId: "spending",
 	startingBalanceExpenseId: null,
+	planFundFrom: null,
 	periods: [{ fromMonth: 202611, startDay: 1, rateType: "blue" }],
 	groups: [],
 	envelopes: [env("dining", "Dining", 0), env("spending", "Spending", 1)],
