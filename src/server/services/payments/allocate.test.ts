@@ -220,6 +220,29 @@ describe("allocatePayment", () => {
 		expect(cop.overpay).toBe(50);
 	});
 
+	it("clears an ARS debt paid in a weaker currency to within ARS 1, and no more", () => {
+		// VND has no decimals; at 18 per ARS, ARS 1,000 is VND 18,000.
+		const pay = (amount: number) =>
+			allocatePayment({
+				lines: [
+					{ scope: null, currency: "ARS", owed: 100_000, oldest: "2026-10-01" },
+				],
+				currency: "VND",
+				amount,
+				quotes: new Map([["ARS", quote("18", "blue")]]),
+			});
+		// 17,990 / 18 = ARS 999.44: the ARS 0.56 left is dust.
+		const near = pay(17_990);
+		expect(cash(near)).toEqual([[null, "ARS", 100_000, 17_990]]);
+		expect(near.remainder).toEqual([]);
+		// 17,982 / 18 = ARS 999: a whole ARS 1 is still owed.
+		const short = pay(17_982);
+		expect(cash(short)).toEqual([[null, "ARS", 99_900, 17_982]]);
+		expect(short.remainder).toEqual([
+			{ scope: null, currency: "ARS", amount: 100 },
+		]);
+	});
+
 	it("measures overpay against everything owed, net, and books it whole Outside projects (rule 6)", () => {
 		// The payee owes more overall (USD 80 against USD 50): the payer owes
 		// nothing, so the whole payment is an overpayment.

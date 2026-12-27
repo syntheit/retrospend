@@ -5,6 +5,7 @@
 import type { VaultHead } from "@retrospend/api-contract";
 import { db } from "~/server/db";
 import { isSerializationFailure } from "~/server/db-contention";
+import { LONGEST_TRANSACTION_MS } from "~/server/db-pool-config";
 import { userTransaction, withOwnerRole } from "~/server/db-tx";
 import { Prisma } from "~prisma";
 import { countProvedRun } from "../account-security.service";
@@ -17,8 +18,11 @@ import { ProtectionSwitchError } from "./errors";
 
 type Tx = Prisma.TransactionClient;
 
-/** Tens of thousands of rows are read, digested and written in one transaction. */
-export const COMMIT_TIMEOUT_MS = 120_000;
+/**
+ * Tens of thousands of rows are read, digested and written in one transaction,
+ * so it gets the most there is: 100,000 expenses took about 11 s.
+ */
+export const COMMIT_TIMEOUT_MS = LONGEST_TRANSACTION_MS;
 const TRIES = 3;
 
 /** A first look, with no lock, so nothing is prepared for an account that is there already. `lockUser` decides. */

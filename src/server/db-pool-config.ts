@@ -5,10 +5,17 @@ import type { PoolConfig } from "pg";
  * a statement before it ends that connection. A transaction left open
  * anywhere in the cluster holds back `pg_snapshot_xmin`, which stalls the
  * events feed and the sync cursor for every user. It is above the longest
- * interactive transaction the app opens (the 60 s import) and fires only
- * between statements, so a long statement is never cut.
+ * interactive transaction the app opens (LONGEST_TRANSACTION_MS) and fires
+ * only between statements, so a long statement is never cut.
  */
 export const IDLE_IN_TRANSACTION_TIMEOUT_MS = 120_000;
+
+/**
+ * The most an interactive transaction may ask for. Half a minute under the
+ * limit above, so Prisma always ends a slow transaction itself, with its own
+ * error, before Postgres ends the connection under it.
+ */
+export const LONGEST_TRANSACTION_MS = IDLE_IN_TRANSACTION_TIMEOUT_MS - 30_000;
 
 const SETTING = "idle_in_transaction_session_timeout";
 

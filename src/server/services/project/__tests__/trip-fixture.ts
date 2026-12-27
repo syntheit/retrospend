@@ -40,9 +40,9 @@ export async function namedUser(name: string): Promise<TestUser> {
 	return { ...created, user };
 }
 
-/** A tRPC caller signed in as `user`, through the real procedures (RLS on). */
-export function callerFor(user: TestUser["user"]) {
-	return createCaller({
+/** The context of a request from `user`, for a caller of any router (RLS on). */
+export function contextOf(user: TestUser["user"]) {
+	return {
 		db: adminDb,
 		session: {
 			user: {
@@ -55,7 +55,12 @@ export function callerFor(user: TestUser["user"]) {
 			},
 		} as never,
 		headers: new Headers(),
-	});
+	};
+}
+
+/** A tRPC caller signed in as `user`, through the real procedures (RLS on). */
+export function callerFor(user: TestUser["user"]) {
+	return createCaller(contextOf(user));
 }
 
 /** A caller with no session, optionally carrying a guest token or viewer link. */

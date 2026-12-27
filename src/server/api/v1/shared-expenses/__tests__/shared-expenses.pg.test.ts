@@ -13,6 +13,7 @@ import { adminDb } from "~/test/pg-harness";
 import {
 	ars,
 	arsUser,
+	seedProject,
 	seedRates,
 	type TestUser,
 	today,
@@ -1114,6 +1115,50 @@ describe("/api/v1/shared-expenses", () => {
 			"conflict",
 		);
 		expect(await row(made.id)).not.toBeNull();
+	});
+
+	it("refuses an amount of zero or below, adding and editing", async () => {
+		const made = await add({ description: "Above zero" });
+		const added = () =>
+			adminDb.sharedTransaction.count({
+				where: { createdById: sofia.user.id },
+			});
+		const before = await added();
+		for (const amount of ["0", "0.00", "-100"]) {
+			await expectProblem(
+				await post("/shared-expenses", body({ amount })),
+				400,
+				"validation_failed",
+			);
+			await expectProblem(
+				await put(`/shared-expenses/${made.id}`, {
+					id: made.id,
+					...body({ amount }),
+				}),
+				400,
+				"validation_failed",
+			);
+		}
+		expect(await added()).toBe(before);
+		expect((await row(made.id))?.amount.toString()).toBe("90");
+	});
+
+	it("refuses to charge somebody outside the project, on the preview too", async () => {
+		const projectId = await seedProject(sofia, [
+			{ user: martin, role: "CONTRIBUTOR" },
+		]);
+		const input = body({
+			projectId,
+			splitWith: [
+				{ type: "user", id: sofia.user.id },
+				{ type: "user", id: lucia.user.id },
+			],
+		});
+		for (const path of ["/shared-expenses/preview", "/shared-expenses"])
+			await expectProblem(await post(path, input), 400, "bad_request");
+		expect(
+			await adminDb.sharedTransaction.count({ where: { projectId } }),
+		).toBe(0);
 	});
 
 	it("needs write:expenses to write", async () => {
