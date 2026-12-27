@@ -283,8 +283,8 @@ export const deleteAccountMutation: MoneyMutation<
 			iconKind === "IMAGE" &&
 				typeof iconValue === "string" &&
 				isPictureOf(input.id, iconValue)
-				? [iconValue]
-				: [],
+				? { files: [iconValue] }
+				: {},
 		);
 		return {
 			value: { id: input.id, stash },

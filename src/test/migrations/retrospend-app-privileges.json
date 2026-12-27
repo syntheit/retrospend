@@ -507,6 +507,12 @@
 			"forceRls": false,
 			"policies": ["two_factor_isolation:ALL"]
 		},
+		"undo_stash_category": {
+			"privileges": ["INSERT", "SELECT"],
+			"rls": true,
+			"forceRls": false,
+			"policies": ["undo_stash_category_own:ALL"]
+		},
 		"user": {
 			"privileges": [],
 			"rls": true,

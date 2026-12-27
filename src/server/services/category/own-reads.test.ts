@@ -287,7 +287,7 @@ const WRITE_ALLOWED: readonly {
 	},
 	{
 		file: "src/server/services/shared-expenses/snapshot.ts",
-		calls: ["sharedTransaction.create", "splitParticipant.createMany"],
+		calls: ["sharedTransaction.create"],
 		reason: "restores a deleted split from the creator's sealed, user-bound stash; a category id is kept only if category_ids_existing says it still exists, never invented",
 	},
 ];

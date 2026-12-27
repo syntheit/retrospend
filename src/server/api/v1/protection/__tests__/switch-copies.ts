@@ -88,7 +88,12 @@ export async function seedCopies(
 	const heldIconPath = `accounts/${randomUUID()}-${Date.now()}-0123abcd.webp`;
 	await uploadFile(heldIconPath, file, "image/webp");
 	await createUserScopedDb(userId).$transaction((tx) =>
-		putUndoStash(tx, userId, { title: "deleted dinner" }, [heldIconPath]),
+		putUndoStash(
+			tx,
+			userId,
+			{ title: "deleted dinner" },
+			{ files: [heldIconPath] },
+		),
 	);
 	const later = new Date(Date.now() + 3_600_000);
 	await fixtureDb.importJob.create({

@@ -107,6 +107,7 @@ model User {
   apiKeys                 Apikey[]
   deviceCodes             DeviceCode[]
   idempotencyKeys         IdempotencyKey[]
+  undoStashCategories UndoStashCategory[]
   pushDevices             PushDevice[]
   exportJobs              ExportJob[]
   apiEvents               ApiEvent[]
@@ -325,6 +326,7 @@ model Category {
   sharedTransactions   SharedTransaction[]
   envelopeLinks        EnvelopeCategory[]
   shareCategories      SplitParticipant[]   @relation("ShareCategory")
+  stashedFor           UndoStashCategory[]
 
   @@unique([name, userId])
   @@unique([userId, nameIndex])
@@ -2309,8 +2311,30 @@ model IdempotencyKey {
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, key])
+  stashCategories UndoStashCategory[]
+
   @@index([expiresAt])
   @@map("idempotency_key")
+}
+
+/// A category an undo of a shared expense puts back on a share or the expense
+/// ("rowId"), kept beside its stash and not in it, so it goes with the
+/// category, whoever deletes that (20261227200000_undo_stash_category). Read
+/// and written by services/entry/undo-stash.ts alone.
+model UndoStashCategory {
+  stashId        String
+  rowId          String
+  userId         String
+  categoryId     String
+  categorySource ShareCategorySource?
+  stash          IdempotencyKey       @relation(fields: [stashId], references: [id], onDelete: Cascade)
+  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category       Category             @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([stashId, rowId])
+  @@index([categoryId])
+  @@index([userId])
+  @@map("undo_stash_category")
 }
 
 // API v1 rate limit counters (M16): fixed windows per key ("ip:<addr>",

@@ -438,6 +438,12 @@ export const DROPPED_TABLES: Readonly<Record<string, DroppedTable>> = {
 			"createdAt expiresAt",
 		),
 	},
+	UndoStashCategory: {
+		table: "undo_stash_category",
+		as: "dropped",
+		why: "The category a deleted or edited shared expense had, for its undo, whoever may undo it. A row goes with the category it names and with the stored copy it belongs to",
+		columns: cols("stashId rowId userId categoryId categorySource"),
+	},
 	ExportJob: {
 		table: "export_job",
 		as: "dropped",

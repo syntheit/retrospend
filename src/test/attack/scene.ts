@@ -401,15 +401,23 @@ const isTombstone = (r: { table: string; text: string }) =>
 	r.table === '"public"."sync_change"' && JSON.parse(r.text).op === "D";
 
 /**
- * Found by these tests and reported, not mended yet: a deleted cost waits for
- * its undo in a row of the person who deleted it, with her category's id on her
- * share. It goes after a day; the category itself is not in it.
+ * The text of a stored answer, with what the undo tokens in it say: signed,
+ * and readable to anyone. A token is looked for from its first letter only, or
+ * a long text without one takes minutes.
  */
-const isUndoOfAnother = (s: Scene, r: { table: string; text: string }) => {
-	if (r.table !== '"public"."idempotency_key"') return false;
-	const row = JSON.parse(r.text);
-	return row.requestHash === "undo-stash" && row.userId !== s.ana;
-};
+const readable = ({ table, text }: { table: string; text: string }) =>
+	table === '"public"."idempotency_key"'
+		? [
+				text,
+				...[
+					...text.matchAll(
+						/(?<![A-Za-z0-9_-])([A-Za-z0-9_-]{40,})\.[0-9a-f]{64}/g,
+					),
+				].map(([, data = ""]) =>
+					Buffer.from(data, "base64url").toString("utf8"),
+				),
+			].join("\n")
+		: text;
 
 /**
  * Found by these tests and reported, not mended yet: the event of rows sent
@@ -423,10 +431,8 @@ const isStagedEvent = (r: { table: string; text: string }) =>
 export async function expectNothingPlain(base: Base, s: Scene): Promise<void> {
 	expect(await stateOf(s.ana)).toBe("ON");
 	const found = (await base.rows())
-		.filter((r) => s.personal.some((id) => r.text.includes(id)))
-		.filter(
-			(r) => !isTombstone(r) && !isUndoOfAnother(s, r) && !isStagedEvent(r),
-		)
+		.filter((r) => s.personal.some((id) => readable(r).includes(id)))
+		.filter((r) => !isTombstone(r) && !isStagedEvent(r))
 		.map((r) => `${r.table} ${r.text}`);
 	expect(found).toEqual([]);
 	// Nor what she chose for a shared row, which is no id.

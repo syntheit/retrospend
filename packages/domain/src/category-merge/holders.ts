@@ -76,7 +76,7 @@ export const CATEGORY_LOOSE_HOLDERS = [
 ] as const satisfies readonly Holder[];
 
 /**
- * Json and text columns that name a category id and are left as written. The
+ * Columns that name a category id and are left as written. The
  * body of a pending file upload is sealed user text the server must not open
  * (6.4); a history record describes what was; the links of a closed month are
  * checked instead (closedMonthClash refuses a merge that would change them).
@@ -96,6 +96,11 @@ export const CATEGORY_LEFT_ALONE = [
 		model: "MonthClose",
 		field: "summary",
 		why: "a closed month keeps its links; a merge that would change its routing is refused",
+	},
+	{
+		model: "UndoStashCategory",
+		field: "categoryId",
+		why: "a category that is gone is left off when a deleted or edited split comes back; the row goes with the category",
 	},
 ] as const;
 

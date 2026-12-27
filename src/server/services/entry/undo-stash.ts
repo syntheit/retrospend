@@ -12,6 +12,11 @@
  * stash keeps. Each file gets a row of its own instead, with no body: key
  * `undo-icon:<stash>:<path>` (the path is a server-made name), same expiry,
  * taken with the stash.
+ *
+ * Nor may the body name another person's category: they may turn Advanced
+ * protection on, and nothing could find the id in here. The categories of a
+ * shared expense and its shares are rows of their own (`undo_stash_category`),
+ * which go with the category.
  */
 
 import { randomUUID } from "node:crypto";
@@ -21,7 +26,7 @@ import {
 } from "@retrospend/api-contract/common";
 import { UNDO_NOT_VALID } from "@retrospend/domain/expense-write/refusals";
 import { TRPCError } from "@trpc/server";
-import type { Prisma } from "~prisma";
+import type { Prisma, ShareCategorySource } from "~prisma";
 
 type Tx = Prisma.TransactionClient;
 
@@ -65,20 +70,34 @@ export const invalidUndo = () =>
 		message: UNDO_NOT_VALID,
 	});
 
+/** The category of a shared expense or of a share on it: `rowId` is that row's. */
+export interface StashedCategory {
+	readonly rowId: string;
+	readonly categoryId: string | null;
+	readonly categorySource?: ShareCategorySource | null;
+}
+
 /**
- * Keeps `body` for as long as an undo token lives (24 hours), and the
- * uploaded `files` it needs until then. Returns the stash id.
+ * Keeps `body` for as long as an undo token lives (24 hours), with the
+ * uploaded `files` it needs until then and the `categories` of shared rows,
+ * which the body itself must leave out. Returns the stash id.
  */
 export async function putUndoStash(
 	tx: Tx,
 	userId: string,
 	body: unknown,
-	files: readonly string[] = [],
+	{
+		files = [],
+		categories = [],
+	}: {
+		files?: readonly string[];
+		categories?: readonly StashedCategory[];
+	} = {},
 ): Promise<string> {
 	const stash = randomUUID();
 	const now = new Date();
 	const expiresAt = new Date(now.getTime() + IDEMPOTENCY_TTL_MS);
-	await tx.idempotencyKey.create({
+	const row = await tx.idempotencyKey.create({
 		data: {
 			userId,
 			key: stashKey(stash),
@@ -89,6 +108,10 @@ export async function putUndoStash(
 			expiresAt,
 		},
 	});
+	const filed = categories.flatMap(({ categoryId, ...of }) =>
+		categoryId ? [{ ...of, categoryId, stashId: row.id, userId }] : [],
+	);
+	if (filed.length > 0) await tx.undoStashCategory.createMany({ data: filed });
 	if (files.length > 0)
 		await tx.idempotencyKey.createMany({
 			data: files.map((path) => ({
@@ -102,13 +125,31 @@ export async function putUndoStash(
 }
 
 /** Takes the body out of the stash; the undo's transaction removes it. */
-export async function takeUndoStash<T>(
+export const takeUndoStash = async <T>(
 	tx: Tx,
 	userId: string,
 	stash: string,
-): Promise<T> {
+): Promise<T> => (await takeStashWithCategories<T>(tx, userId, stash)).body;
+
+/** The same, with the categories that are left of the ones it was put with, by row id. */
+export async function takeStashWithCategories<T>(
+	tx: Tx,
+	userId: string,
+	stash: string,
+): Promise<{
+	body: T;
+	categories: ReadonlyMap<
+		string,
+		{ categoryId: string; categorySource: ShareCategorySource | null }
+	>;
+}> {
 	const row = await tx.idempotencyKey.findUnique({
 		where: { userId_key: { userId, key: stashKey(stash) } },
+		include: {
+			stashCategories: {
+				select: { rowId: true, categoryId: true, categorySource: true },
+			},
+		},
 	});
 	// Only a stash this module wrote: a client key can never be taken as one.
 	if (!row || row.requestHash !== STASH_HASH || row.expiresAt <= new Date())
@@ -123,5 +164,10 @@ export async function takeUndoStash<T>(
 		},
 	});
 	if (!row.responseBody) throw invalidUndo();
-	return row.responseBody as T;
+	return {
+		body: row.responseBody as T,
+		categories: new Map(
+			row.stashCategories.map(({ rowId, ...filed }) => [rowId, filed]),
+		),
+	};
 }
