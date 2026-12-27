@@ -6,6 +6,7 @@ import { useId, useMemo, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
 import { useToast } from "~/components/ui/toast";
+import { useProtectedAccount } from "~/features/protection/protected-account";
 import { NewKeySheet } from "~/features/recovery/new-key-sheet";
 import { useSession } from "~/hooks/use-session";
 import { KEYS_STATUS_KEY, readKeysStatus } from "~/lib/protection/keys-status";
@@ -15,18 +16,23 @@ import { SettingRow } from "../setting-row";
 
 /**
  * The Advanced protection row of Security. Not drawn until the server says it
- * offers protection (a flag that has not loaded, or is off, shows nothing), so
- * it fails closed. Then: loading, could not load with Retry, keys ready with
- * Make new key, or where to turn it on. That is the phone app only: whoever
- * serves this page could read a password typed here and the keys made of it
- * (threat-model.md section 9).
+ * offers protection (a flag that has not loaded, or is off, shows nothing), or
+ * that this account has it on. Then: loading, could not load with Retry, On, or
+ * where to turn it on, and Make new key beside either for an account with keys.
+ * Turning it on is the phone app's only: whoever serves this page could read a
+ * password typed here and the keys made of it (threat-model.md section 9).
+ *
+ * "On" is what the server said when it drew the page, like the rest of the
+ * page: it says nothing of whether the data is sealed. The phone keeps its own
+ * record of that and is the one to believe when they differ.
  */
 export function ProtectionRow() {
 	const t = useTranslations("protection");
 	const toast = useToast();
 	const { data: session } = useSession();
 	const flags = api.system.getFeatureFlags.useQuery();
-	const offered = flags.data?.advancedProtection === true;
+	const isOn = useProtectedAccount();
+	const offered = isOn || flags.data?.advancedProtection === true;
 	const status = useQuery({
 		queryKey: KEYS_STATUS_KEY,
 		queryFn: () => readKeysStatus(),
@@ -69,11 +75,12 @@ export function ProtectionRow() {
 				{t("row.retry")}
 			</Button>,
 		);
+	const state = t(isOn ? "row.on" : "row.inApp");
 	if (status.data === "keyed")
 		return (
 			<>
 				{row(
-					t("row.keysReady"),
+					state,
 					<Button
 						aria-describedby={metaId}
 						disabled={!newKey}
@@ -101,5 +108,5 @@ export function ProtectionRow() {
 			</>
 		);
 
-	return row(t("row.inApp"));
+	return row(state);
 }
