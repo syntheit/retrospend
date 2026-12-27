@@ -46,7 +46,6 @@ import {
 } from "../parity/rates";
 import { adminDb } from "../pg-harness";
 import { endsWithProtectionOff } from "../protected-accounts";
-import { onOneDay } from "./one-day";
 import { forgetLimits, newDisk, phonesOf } from "./phones";
 
 endsWithProtectionOff();
@@ -560,9 +559,9 @@ describe("own shares after protection is turned on", () => {
 	}
 
 	beforeAll(async () => {
-		styles.FLEX = await onOneDay(ZONE, () => lookAt("FLEX"));
-		styles.LIMITS = await onOneDay(ZONE, () => lookAt("LIMITS"));
-	}, 900_000);
+		styles.FLEX = await lookAt("FLEX");
+		styles.LIMITS = await lookAt("LIMITS");
+	}, 500_000);
 
 	it("asks every read the phone answers", () => {
 		const reads = listContractRoutes(contract)
