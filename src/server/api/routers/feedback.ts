@@ -15,6 +15,7 @@ import {
 import { db } from "~/server/db";
 import { getFeedbackNotificationTemplate } from "~/server/email-templates";
 import { emailSubject } from "~/server/email-copy";
+import { describeError } from "~/server/error-code";
 import { sendEmail } from "~/server/mailer";
 import { deleteFile } from "~/server/storage";
 
@@ -201,7 +202,7 @@ export const feedbackRouter = createTRPCRouter({
 				try {
 					await deleteFile(row.screenshotPath);
 				} catch (err) {
-					console.warn("Failed to delete feedback screenshot:", err);
+					console.warn("Failed to delete feedback screenshot:", describeError(err));
 				}
 			}
 			return { success: true };

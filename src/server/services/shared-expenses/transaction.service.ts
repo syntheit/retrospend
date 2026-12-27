@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { describeError } from "~/server/error-code";
 import { noticeChanges } from "~/server/services/notification-text";
 import { userTransaction, WRITE_TRANSACTION } from "~/server/db-tx";
 import { findExchangeRate } from "~/server/exchange-rates";
@@ -55,7 +56,7 @@ export class SharedTransactionService {
 
 	private notify(kind: string, send: () => Promise<void>) {
 		const run = () =>
-			send().catch((err) => console.error(`[Notification Error] ${kind}:`, err));
+			send().catch((err) => console.error(`[Notification Error] ${kind}:`, describeError(err)));
 		if (this.options.defer) this.options.defer.push(run);
 		else void run();
 	}

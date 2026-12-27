@@ -8,6 +8,7 @@ import { TRPCError } from "@trpc/server";
 import { type AccountIcon, isAccountIcon } from "~/lib/account-icons";
 import { db } from "~/server/db";
 import { userTransaction } from "~/server/db-tx";
+import { describeError } from "~/server/error-code";
 import {
 	INVALID_IMAGE_MESSAGE,
 	processAccountIcon,
@@ -22,7 +23,7 @@ async function deleteQuietly(accountId: string, path: string) {
 	try {
 		await deletePicture(accountId, path);
 	} catch (err) {
-		console.warn("Failed to delete an old account icon:", err);
+		console.warn("Failed to delete an old account icon:", describeError(err));
 	}
 }
 

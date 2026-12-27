@@ -1,4 +1,5 @@
 import { db } from "~/server/db";
+import { describeError } from "~/server/error-code";
 import { getAppSettings } from "~/server/services/settings";
 import type { EventType, Prisma } from "~prisma";
 
@@ -97,7 +98,7 @@ export async function logEvent(params: LogEventParams): Promise<void> {
 		});
 	} catch (error) {
 		// Log the error but don't throw to avoid disrupting the main flow
-		console.error("Failed to log audit event:", error);
+		console.error("Failed to log audit event:", describeError(error));
 	}
 }
 

@@ -42,6 +42,7 @@ import {
 	textLeaves,
 } from "../src/server/crypto/plaintext-sql";
 import { SEALING_FLOOR } from "../src/server/crypto/release";
+import { errorCode } from "../src/server/error-code";
 
 type Sql = Pick<PoolClient, "query">;
 
@@ -421,10 +422,7 @@ async function main() {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
 	main().catch((error: unknown) => {
 		// A database error can quote a value; print its code only.
-		const code =
-			typeof error === "object" && error !== null && "code" in error
-				? String((error as { code: unknown }).code)
-				: "unknown";
+		const code = errorCode(error);
 		console.error(`Verify failed (${code})`);
 		process.exit(2);
 	});

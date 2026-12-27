@@ -9,6 +9,7 @@ import {
 import type { PrismaClient } from "~prisma";
 import { db as globalDb } from "~/server/db";
 import { verifyClaimToken } from "~/lib/claim-token";
+import { describeError } from "~/server/error-code";
 import { validateLinkOrThrow } from "~/server/lib/magic-link";
 import { createNotification } from "~/server/services/notifications";
 import { mintClaimLink } from "~/server/services/shadow-profile.service";
@@ -313,7 +314,7 @@ export const claimRouter = createTRPCRouter({
 				} catch (notifyErr) {
 					console.error(
 						"[Notification Error] ghost claimed via invite chooser:",
-						notifyErr,
+						describeError(notifyErr),
 					);
 				}
 

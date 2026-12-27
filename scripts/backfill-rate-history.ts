@@ -19,7 +19,8 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { CRYPTO_CURRENCIES } from "@retrospend/domain/currencies";
 import { Pool } from "pg";
-import { PrismaClient } from "../generated/prisma/client";
+import { describeError } from "../src/server/error-code";
+import { createPrisma } from "../src/server/prisma-client";
 import {
 	type CommitRef,
 	type HistoryDayRow,
@@ -41,7 +42,7 @@ if (!connectionString) {
 }
 
 const pool = new Pool({ connectionString });
-const db = new PrismaClient({ adapter: new PrismaPg(pool) });
+const db = createPrisma(new PrismaPg(pool));
 
 const headers: Record<string, string> = {
 	Accept: "application/vnd.github+json",
@@ -133,7 +134,7 @@ async function main() {
 
 main()
 	.catch((e) => {
-		console.error(e);
+		console.error(describeError(e));
 		process.exitCode = 1;
 	})
 	.finally(async () => {

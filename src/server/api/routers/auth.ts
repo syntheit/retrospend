@@ -13,6 +13,7 @@ import {
 	getPasswordChangedAlertTemplate,
 	getVerificationEmailTemplate,
 } from "~/server/email-templates";
+import { describeError } from "~/server/error-code";
 import { isEmailDeliveryEnabled } from "~/server/lib/email-delivery";
 import {
 	clientBucket,
@@ -203,7 +204,7 @@ export const authRouter = createTRPCRouter({
 				const htmlContent = getPasswordChangedAlertTemplate();
 
 				sendEmail(user.email, emailSubject.passwordChanged, htmlContent).catch(
-					(error) => console.error("Failed to send security alert:", error),
+					(error) => console.error("Failed to send security alert:", describeError(error)),
 				);
 			}
 

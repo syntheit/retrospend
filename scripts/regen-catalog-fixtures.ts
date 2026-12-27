@@ -20,6 +20,7 @@ import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "pg";
+import { describeError } from "../src/server/error-code";
 import {
 	onlyTables,
 	type Queryable,
@@ -110,6 +111,6 @@ async function main() {
 }
 
 main().catch((error) => {
-	console.error(error);
+	console.error(describeError(error));
 	process.exit(1);
 });

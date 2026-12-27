@@ -47,6 +47,7 @@
 import { fromMinor } from "@retrospend/domain/envelope/units";
 import { currencyDecimals } from "@retrospend/domain/money";
 import { db } from "../src/server/db";
+import { describeError } from "../src/server/error-code";
 import {
 	migrateUsers,
 	needsAttention,
@@ -171,7 +172,7 @@ main()
 		process.exitCode = code;
 	})
 	.catch((error) => {
-		console.error(error);
+		console.error(describeError(error));
 		process.exitCode = 1;
 	})
 	.finally(async () => {

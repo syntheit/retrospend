@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { type NextRequest, NextResponse } from "next/server";
 import { refuseProtected } from "~/server/api/protection/refuse";
 import { getWebSession } from "~/server/better-auth/web-session";
+import { describeError } from "~/server/error-code";
 import { uploadAccountIcon } from "~/server/services/accounts/icon";
 
 const STATUS = {
@@ -49,7 +50,7 @@ export async function POST(request: NextRequest) {
 			const status = STATUS[err.code as keyof typeof STATUS] ?? 500;
 			return NextResponse.json({ error: err.message }, { status });
 		}
-		console.error("Account icon upload failed:", err);
+		console.error("Account icon upload failed:", describeError(err));
 		return NextResponse.json(
 			{ error: "Failed to upload image. Please try again." },
 			{ status: 500 },

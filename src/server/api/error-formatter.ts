@@ -9,6 +9,7 @@ import { ProtectedAccountError } from "~/server/api/protection/guard";
 import { uniqueViolation } from "~/server/api/unique-violation";
 import { textUnavailableProblem } from "~/server/crypto/field-open";
 import { TransactionTimeoutError } from "~/server/db-tx";
+import { describeError } from "~/server/error-code";
 import { AdminFailureError } from "~/server/services/admin-failure";
 import {
 	CredentialMismatchError,
@@ -66,43 +67,14 @@ export function problemCode(error: TRPCError) {
 export const INTERNAL_MESSAGE = "Something went wrong";
 
 /**
- * The stack frames of an error, without its header. V8 starts a stack with
- * `${name}: ${message}`, and a message can run over several lines and even
- * look like a frame, so the header is cut by the message itself. A stack
- * that does not carry the message gives no frames: fail closed.
- */
-function framesOf(error: Error): string[] {
-	const stack = error.stack ?? "";
-	const at = error.message ? stack.indexOf(error.message) : stack.indexOf("\n");
-	if (at < 0) return [];
-	const after = stack.slice(at + error.message.length);
-	return after
-		.split("\n")
-		.filter((line) => line.startsWith("    at "))
-		.slice(0, 8);
-}
-
-/**
  * The line the server logs for an unexpected failure, with nothing the user
- * wrote in it: Prisma's and a plain error's message can carry values, so only
- * the error's name, the database's code and table, and the stack frames go.
+ * wrote in it (error-code.ts).
  */
-export function describeInternalError(
+export const describeInternalError = (
 	path: string | undefined,
 	error: TRPCError,
-) {
-	const cause = error.cause ?? error;
-	const name = cause instanceof Error ? cause.name : typeof cause;
-	const meta = cause as { code?: unknown; meta?: { modelName?: unknown } };
-	const detail = [meta.code, meta.meta?.modelName]
-		.filter((part): part is string => typeof part === "string")
-		.join(" ");
-	const frames = cause instanceof Error ? framesOf(cause) : [];
-	return [
-		`[trpc] ${path ?? "unknown"} failed: ${name}${detail ? ` ${detail}` : ""}`,
-		...frames,
-	].join("\n");
-}
+) =>
+	`[trpc] ${path ?? "unknown"} failed: ${describeError(error.cause ?? error)}`;
 
 /**
  * The tRPC handler's `onError`: the client gets a generic message for what

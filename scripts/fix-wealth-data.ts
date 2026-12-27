@@ -1,6 +1,7 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
-import { PrismaClient } from "../generated/prisma/client";
+import { describeError } from "../src/server/error-code";
+import { createPrisma } from "../src/server/prisma-client";
 import { unprotectedAmong } from "../src/server/services/protection/unprotected";
 
 const connectionString = process.env.DATABASE_URL;
@@ -11,7 +12,7 @@ if (!connectionString) {
 
 const pool = new Pool({ connectionString });
 const adapter = new PrismaPg(pool);
-const db = new PrismaClient({ adapter });
+const db = createPrisma(adapter);
 
 const STRONG_CURRENCIES = ["GBP", "EUR", "KWD", "BHD", "OMR", "JOD", "USD"];
 const DRY_RUN = true;
@@ -99,7 +100,7 @@ async function main() {
 
 main()
 	.catch((e) => {
-		console.error(e);
+		console.error(describeError(e));
 		process.exit(1);
 	})
 	.finally(async () => {

@@ -32,6 +32,7 @@ import { getWebSession } from "~/server/better-auth/web-session";
 import { assertNoSealedText } from "~/server/crypto/response-guard";
 import { createUserScopedDb, db } from "~/server/db";
 import { TransactionTimeoutError } from "~/server/db-tx";
+import { describeError } from "~/server/error-code";
 import {
 	type AdminListView,
 	isFirstPage,
@@ -394,7 +395,7 @@ export const protectedProcedure = baseProcedure
 		try {
 			await claimTimeZone(userDb, ctx.session.user.id, storedZone, requestZone);
 		} catch (error) {
-			console.error("[time-zone] could not store the browser's zone", error);
+			console.error("[time-zone] could not store the browser's zone", describeError(error));
 		}
 
 		return next({

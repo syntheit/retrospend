@@ -40,6 +40,7 @@ import { RETRACT_WINDOW_MS, retractSplitNotices } from "./notices";
 import { keepRemovedShares, takeRemovedShares } from "./removed-shares";
 import { putUndoStash, takeUndoStash } from "./undo-stash";
 import { toFloat } from "@retrospend/domain/precise-decimal";
+import { describeError } from "~/server/error-code";
 
 type Tx = Prisma.TransactionClient;
 type Service = SharedTransactionService;
@@ -371,7 +372,7 @@ export const restoreSharedExpense: MoneyMutation<
 		});
 		notify?.push(() =>
 			noticeRestored(restored, actor.userId).catch((err) =>
-				console.error("[Notification Error] EXPENSE_SPLIT:", err),
+				console.error("[Notification Error] EXPENSE_SPLIT:", describeError(err)),
 			),
 		);
 		return {

@@ -14,9 +14,9 @@ import {
 	countHits,
 	type Git,
 	loadBaseline,
-	raiseGuard,
-	raisedSince,
 	REPO_ROOT,
+	raisedSince,
+	raiseGuard,
 	SINKS,
 	sourceFiles,
 } from "./repo";
@@ -130,7 +130,7 @@ describe("LOG-010: log calls", () => {
 		for (const src of bad) expect(rules(ts(src)), src).toEqual(["LOG-010"]);
 	});
 
-	it("passes ids, codes, counts, statuses and error objects", () => {
+	it("passes ids, codes, counts, statuses and error objects (bareError.test.ts has those)", () => {
 		const good = [
 			"console.error(`Export ${row.id} could not be recorded`, error);",
 			'console.error("[Notification Error] PERIOD_CLOSED:", err);',
@@ -192,7 +192,7 @@ describe("LOG-010: log calls", () => {
 
 	it("catches who a mail goes to and invite codes", () => {
 		const bad = [
-			"console.log(`[Email Skipped]: Would have sent \"${subject}\" to ${to}`);",
+			'console.log(`[Email Skipped]: Would have sent "${subject}" to ${to}`);',
 			"console.log(to);",
 			"console.warn(`Invite code ${inviteCode} was already consumed`);",
 			"console.warn(`sent to ${recipient}`);",

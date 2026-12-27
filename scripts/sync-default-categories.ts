@@ -1,5 +1,6 @@
 import { pathToFileURL } from "node:url";
 import { db } from "../src/server/db";
+import { describeError } from "../src/server/error-code";
 import { seedDefaultCategories } from "../src/server/services/category.service";
 import { unprotectedAmong } from "../src/server/services/protection/unprotected";
 import { compareText } from "../src/server/services/text-order";
@@ -36,7 +37,7 @@ async function main() {
 		} catch (error) {
 			console.error(
 				`Failed to sync categories for user ${user.username} (${user.id}):`,
-				error,
+				describeError(error),
 			);
 		}
 	}
@@ -71,7 +72,7 @@ async function main() {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
 	main()
 		.catch((err) => {
-			console.error("Script failed:", err);
+			console.error("Script failed:", describeError(err));
 			process.exit(1);
 		})
 		.finally(async () => {

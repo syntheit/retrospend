@@ -1,6 +1,7 @@
 import { AVATAR_MAX_BYTES } from "@retrospend/api-contract";
 import { TRPCError } from "@trpc/server";
 import type { db as globalDb } from "~/server/db";
+import { describeError } from "~/server/error-code";
 import {
 	INVALID_IMAGE_MESSAGE,
 	processAvatar,
@@ -71,6 +72,6 @@ async function deleteQuietly(path: string) {
 	try {
 		await deleteFile(path);
 	} catch (err) {
-		console.warn("Failed to delete old avatar (may already be gone):", err);
+		console.warn("Failed to delete old avatar (may already be gone):", describeError(err));
 	}
 }

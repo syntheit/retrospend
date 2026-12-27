@@ -1,5 +1,6 @@
 import { env } from "~/env";
 import { db } from "~/server/db";
+import { describeError } from "~/server/error-code";
 import { isProtectedNow } from "~/server/services/protection/now";
 import { getAppSettings } from "~/server/services/settings";
 import type { WebhookDelivery } from "~prisma";
@@ -281,7 +282,7 @@ export async function processDueDeliveries(
 			} catch (error) {
 				// Count it as a failed attempt, so a delivery that always throws
 				// runs out of retries instead of being picked up forever.
-				console.error(`Webhook delivery ${delivery.id} failed:`, error);
+				console.error(`Webhook delivery ${delivery.id} failed:`, describeError(error));
 				await settle(
 					delivery,
 					{ ok: false, error: "internal_error", statusCode: null },
@@ -335,7 +336,7 @@ async function fanOutAll(
 			counted.fannedOut += n;
 		}
 	} catch (error) {
-		console.error("Webhook fan-out failed:", error);
+		console.error("Webhook fan-out failed:", describeError(error));
 	}
 }
 
@@ -426,10 +427,10 @@ export function kickWebhookDeliveries(): void {
 				await runWebhookWorker();
 			} while (s.again);
 		} catch (error) {
-			console.error("Webhook worker failed:", error);
+			console.error("Webhook worker failed:", describeError(error));
 		}
 		await scheduleNext().catch((error) =>
-			console.error("Webhook worker could not schedule:", error),
+			console.error("Webhook worker could not schedule:", describeError(error)),
 		);
 		s.running = false;
 	});

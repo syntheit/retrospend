@@ -17,12 +17,13 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 import { USD } from "@retrospend/domain/money";
 import { type Decimal, dec } from "@retrospend/domain/precise-decimal";
+import { describeError } from "../src/server/error-code";
 import {
 	findInconsistentExpenses,
 	type RepairFinding,
 } from "../src/server/money-repair";
 import { unprotectedAmong } from "../src/server/services/protection/unprotected";
-import { PrismaClient } from "../generated/prisma/client";
+import { createPrisma } from "../src/server/prisma-client";
 
 const APPLY = process.argv.includes("--apply");
 
@@ -33,7 +34,7 @@ if (!connectionString) {
 }
 
 const pool = new Pool({ connectionString });
-const db = new PrismaClient({ adapter: new PrismaPg(pool) });
+const db = createPrisma(new PrismaPg(pool));
 
 function maskUrl(url: string): string {
 	return url.replace(/\/\/([^:@/]+):[^@]*@/, "//$1:***@");
@@ -209,7 +210,7 @@ async function main() {
 
 main()
 	.catch((error) => {
-		console.error(error);
+		console.error(describeError(error));
 		process.exitCode = 1;
 	})
 	.finally(async () => {

@@ -6,6 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { WRITE_TRANSACTION } from "~/server/db-tx";
+import { describeError } from "~/server/error-code";
 import type { FigureDb } from "~/server/figures/registry";
 import { noticeMoney } from "~/server/services/notification-text";
 import { createNotification } from "~/server/services/notifications";
@@ -202,7 +203,7 @@ export async function notifySquaredUp(
 			fromParticipantId: me.participantId,
 		},
 	}).catch((err) =>
-		console.error("[Notification Error] SETTLEMENT_RECEIVED:", err),
+		console.error("[Notification Error] SETTLEMENT_RECEIVED:", describeError(err)),
 	);
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { errorCode } from "./error-code";
+import { describeError, errorCode } from "./error-code";
 
 describe("errorCode", () => {
 	it("is the code, the cause's code or the name, never the message", () => {
@@ -22,5 +22,52 @@ describe("errorCode", () => {
 		expect(errorCode(Object.assign(new Error("x"), { code: 7 }))).toBe("Error");
 		for (const thrown of ["Dr Smith", null, undefined])
 			expect(errorCode(thrown)).toBe("unknown");
+	});
+});
+
+describe("describeError", () => {
+	const firstLine = (error: unknown) => describeError(error).split("\n")[0];
+
+	it("names each error of a chain and where the first one was thrown", () => {
+		const first = Object.assign(new TypeError("Dr Smith"), { code: "E_A" });
+		const line = describeError(
+			new Error("Dr Smith's", { cause: new Error("Smith", { cause: first }) }),
+		);
+		expect(line.split("\n")[0]).toBe(
+			"Error, caused by Error, caused by TypeError E_A",
+		);
+		expect(line).toMatch(/\n {4}at .*error-code\.test\.ts/);
+		expect(line).not.toContain("Smith");
+	});
+
+	it("drops a code or a name that is a sentence", () => {
+		const odd = Object.assign(new Error("x"), {
+			code: "Dinner with Ana",
+			table: 'user" (Ana)',
+			constraint: "user_email_key",
+		});
+		expect(firstLine(odd)).toBe("Error user_email_key");
+	});
+
+	it("reads the table and the constraint in Postgres' own sentences only", () => {
+		const said = (code: string) =>
+			firstLine(
+				Object.assign(
+					new Error('new row for relation "user" violates constraint "Ana"'),
+					{ code },
+				),
+			);
+		expect(said("23514")).toBe("Error 23514 user Ana");
+		// Raised by a function of ours, which may quote anything.
+		expect(said("P0001")).toBe("Error P0001");
+	});
+
+	it("says something of what is no error, and ends on a circle", () => {
+		expect(describeError("Dr Smith")).toBe("string");
+		expect(describeError(null)).toBe("object");
+		expect(describeError({ name: "Dr Smith" })).toBe("object");
+		const round = new Error("a");
+		round.cause = round;
+		expect(firstLine(round)).toBe("Error");
 	});
 });

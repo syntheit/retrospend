@@ -23,6 +23,7 @@ import "dotenv/config";
 import { pathToFileURL } from "node:url";
 import { db } from "../src/server/db";
 import { userTransaction } from "../src/server/db-tx";
+import { describeError, errorCode } from "../src/server/error-code";
 import { categoryNameIndexFor } from "../src/server/services/category-name-index.service";
 import { ensureUserKeyringWhenSealing } from "../src/server/services/keys/data-key.service";
 import { unprotectedAmong } from "../src/server/services/protection/unprotected";
@@ -72,7 +73,7 @@ const stats = {
 	additions: new Map<string, number>(),
 	colorFixes: new Map<string, number>(),
 	skipped: 0,
-	errors: [] as { userId: string; username: string; error: string }[],
+	errors: [] as { userId: string; username: string; code: string }[],
 };
 
 function incr(map: Map<string, number>, key: string) {
@@ -361,9 +362,9 @@ async function main() {
 				console.log(`  ... processed ${i + 1}/${users.length} users`);
 			}
 		} catch (error) {
-			const msg = error instanceof Error ? error.message : String(error);
-			stats.errors.push({ userId: user.id, username: user.username, error: msg });
-			console.error(`  ERROR [${user.username}] (${user.id}): ${msg}`);
+			const code = errorCode(error);
+			stats.errors.push({ userId: user.id, username: user.username, code });
+			console.error(`  ERROR [${user.username}] (${user.id}): ${code}`);
 		}
 	}
 
@@ -406,7 +407,7 @@ async function main() {
 	console.log(`Errors: ${stats.errors.length}`);
 	if (stats.errors.length > 0) {
 		for (const e of stats.errors) {
-			console.log(`  ${e.username} (${e.userId}): ${e.error}`);
+			console.log(`  ${e.username} (${e.userId}): ${e.code}`);
 		}
 	}
 
@@ -417,7 +418,7 @@ async function main() {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
 	main()
 		.catch((err) => {
-			console.error("Script failed:", err);
+			console.error("Script failed:", describeError(err));
 			process.exit(1);
 		})
 		.finally(async () => {

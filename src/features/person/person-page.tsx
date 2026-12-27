@@ -4,6 +4,7 @@ import { TRPCError } from "@trpc/server";
 import { notFound } from "next/navigation";
 import { PeopleUnavailable } from "~/features/people/people-states";
 import { dayKey } from "@retrospend/domain/time-zone";
+import { describeError } from "~/server/error-code";
 import { api } from "~/trpc/server";
 import { PersonScreen } from "./person-screen";
 
@@ -23,7 +24,7 @@ export async function PersonPage({ type, id }: { type: string; id: string }) {
 		page = await api.people.page({ participantType: type, participantId: id });
 	} catch (error) {
 		if (error instanceof TRPCError && error.code === "NOT_FOUND") notFound();
-		console.error("[person] the page could not load", error);
+		console.error("[person] the page could not load", describeError(error));
 		return <PeopleUnavailable />;
 	}
 	return <PersonScreen page={page} today={dayKey(new Date())} />;
