@@ -1,0 +1,653 @@
+[
+	{
+		"id": "guard.trpc",
+		"what": "tRPC: a protected account is refused what is not listed",
+		"file": "src/server/api/trpc.ts",
+		"find": "\tif (user && !ctx.guardedByV1)\n\t\tassertAllowed(isProtected(user.protectionState), path, TRPC_ALLOWED);\n",
+		"replace": "",
+		"tests": ["src/server/api/protection/__tests__/walk.test.ts"]
+	},
+	{
+		"id": "guard.v1",
+		"what": "v1: a protected account is refused what is not listed",
+		"file": "src/server/api/v1/middleware.ts",
+		"find": "\t\t\tthrow problem(\"protected_account\");\n",
+		"replace": "\t\t\tvoid 0;\n",
+		"tests": ["src/server/api/protection/__tests__/walk.test.ts"]
+	},
+	{
+		"id": "allow.trpc.addExpense",
+		"what": "tRPC list widened: `expense.listV2`",
+		"file": "src/server/api/protection/allowed.ts",
+		"find": "\t\"auth.recordConsent\": \"Identity: stores the consent on the user row\",\n",
+		"replace": "\t\"auth.recordConsent\": \"Identity: stores the consent on the user row\",\n\t\"expense.listV2\": \"Identity: stores the consent on the user row\",\n",
+		"tests": ["src/server/api/v1/__tests__/completeness.test.ts"]
+	},
+	{
+		"id": "allow.v1.addExport",
+		"what": "v1 list widened by a route that gives rows",
+		"file": "packages/api-contract/src/protection/v1-allowed.ts",
+		"find": "\t\"GET /me\": \"Identity: the signed-in account's own row\",\n",
+		"replace": "\t\"GET /me\": \"Identity: the signed-in account's own row\",\n\t\"GET /me/protection/rows\": \"Identity: the signed-in account's own row\",\n",
+		"tests": ["src/server/api/protection/__tests__/walk.test.ts"]
+	},
+	{
+		"id": "state.unknown",
+		"what": "Only an explicit OFF is unprotected",
+		"file": "packages/api-contract/src/protection/state.ts",
+		"find": "return state !== \"OFF\";",
+		"replace": "return state === \"ON\";",
+		"tests": ["packages/api-contract/src/protection/state.test.ts"]
+	},
+	{
+		"id": "principal.sessionProtected",
+		"what": "State read on the session path",
+		"file": "src/server/services/api-v1/principal.service.ts",
+		"find": "\t\t\tprotected: isProtected(session.user.protectionState),\n",
+		"replace": "\t\t\tprotected: false,\n",
+		"tests": ["src/server/api/protection/__tests__/guard.pg.test.ts"]
+	},
+	{
+		"id": "principal.apiKeyProtected",
+		"what": "State read on the API key path",
+		"file": "src/server/services/api-v1/principal.service.ts",
+		"find": "\t\t\tprotected: isProtected(user.protectionState),\n",
+		"replace": "\t\t\tprotected: false,\n",
+		"tests": ["src/server/api/protection/__tests__/guard.pg.test.ts"]
+	},
+	{
+		"id": "scope.keysWeb",
+		"what": "No web session makes keys",
+		"file": "src/server/api/v1/scopes.ts",
+		"find": "return [...ACCOUNT_SESSION_SCOPES, \"sync\", \"vault\"];",
+		"replace": "return [...ACCOUNT_SESSION_SCOPES, \"sync\", \"vault\", \"account:keys\"];",
+		"tests": ["src/server/api/v1/account/__tests__/session-scopes.test.ts"]
+	},
+	{
+		"id": "bridge.noGuard",
+		"what": "In-process tRPC calls refuse a protected account",
+		"file": "src/server/services/api-v1/trpc-bridge.ts",
+		"find": "\tif (!guard && isProtected(row.protectionState))\n\t\tthrow new ProtectedAccountError();\n",
+		"replace": "",
+		"tests": [
+			"src/server/services/api-v1/__tests__/trpc-bridge-protection.pg.test.ts"
+		]
+	},
+	{
+		"id": "db.scopedRaw",
+		"what": "Raw SQL refused on a scoped client",
+		"file": "src/server/db-core.ts",
+		"find": "\t\"$queryRawUnsafe\",\n\t\"$executeRawUnsafe\",\n\t\"$queryRawTyped\",",
+		"replace": "\t\"$queryRawTyped\",",
+		"tests": ["src/server/__tests__/db.test.ts"]
+	},
+	{
+		"id": "db.role",
+		"what": "Every scoped query runs as the app role",
+		"file": "src/server/db-core.ts",
+		"find": "SELECT set_config('app.current_user_id', ${userId}, true),\n\t\t\t\t\t\t\t                      set_config('role', 'retrospend_app', true)`",
+		"replace": "SELECT set_config('app.current_user_id', ${userId}, true)`",
+		"tests": ["src/server/__tests__/rls.pg.test.ts"]
+	},
+	{
+		"id": "csrf",
+		"what": "No cross-site write with a web cookie",
+		"file": "src/server/api/v1/csrf.ts",
+		"find": "\tif (principal?.kind === \"web\" && isCrossSiteWrite(headers, origin))\n\t\tthrow problem(\"forbidden\", \"This request came from another site\");\n",
+		"replace": "",
+		"tests": ["src/server/api/v1/vault/__tests__/vault-limits.pg.test.ts"]
+	},
+	{
+		"id": "csp.nonce",
+		"what": "Scripts need the nonce",
+		"file": "src/lib/csp.ts",
+		"find": "`script-src 'self' 'nonce-${nonce}' 'strict-dynamic'",
+		"replace": "`script-src 'self' 'unsafe-inline' 'nonce-${nonce}' 'strict-dynamic'",
+		"tests": ["src/lib/__tests__/csp.test.ts"]
+	},
+	{
+		"id": "images.prefix",
+		"what": "Only picture folders are served",
+		"file": "src/app/api/images/[...path]/route.ts",
+		"find": "\tif (!PUBLIC_PREFIXES.includes(folder)) {",
+		"replace": "\tif (false as boolean) {",
+		"tests": ["src/app/api/images/__tests__/serving-route.test.ts"]
+	},
+	{
+		"id": "jobs.newWorker",
+		"what": "A new background job is reviewed",
+		"file": "src/instrumentation.ts",
+		"find": "\tstartRecurringAutoPost();\n",
+		"replace": "\tstartRecurringAutoPost();\n\tsetInterval(() => {}, 3600_000);\n",
+		"tests": ["src/test/background-jobs.test.ts"]
+	},
+	{
+		"id": "inst.gateOrder",
+		"what": "The start gates run at start",
+		"file": "src/instrumentation.ts",
+		"find": "\tawait assertStartGates();\n",
+		"replace": "\tvoid assertStartGates;\n",
+		"tests": ["src/instrumentation.test.ts"]
+	},
+	{
+		"id": "inv.keepColumn",
+		"what": "Inventory names every column",
+		"file": "packages/api-contract/src/protection/inventory.ts",
+		"find": "\t\t\tamountMode: \"String\",\n",
+		"replace": "",
+		"tests": ["src/server/services/protection/inventory.test.ts"]
+	},
+	{
+		"id": "idem.redact",
+		"what": "No password in a request fingerprint",
+		"file": "src/server/services/api-v1/idempotency.service.ts",
+		"find": "canonicalJson(await describeFiles(redactSecrets(input)))",
+		"replace": "canonicalJson(await describeFiles(input))",
+		"tests": [
+			"src/server/services/api-v1/__tests__/idempotency-fingerprint.test.ts"
+		]
+	},
+	{
+		"id": "commit.lockUser.lock",
+		"what": "User row lock of both commits, which every guarded writer waits for",
+		"file": "src/server/services/protection/commit.ts",
+		"find": "WHERE \"id\" = ${userId} FOR ${Prisma.raw(strength)}`;",
+		"replace": "WHERE \"id\" = ${userId} AND ${strength}::text IS NOT NULL`;",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/turn-on.pg.test.ts :: P38: runs again when it loses a deadlock to a writer"
+		]
+	},
+	{
+		"id": "commit.lockVault.version",
+		"what": "Vault head must stand at the version the phone names",
+		"file": "src/server/services/protection/commit.ts",
+		"find": "\t\t  AND \"version\" = ${head.version} AND \"deletedAt\" IS NULL`;",
+		"replace": "\t\t  AND ${head.version}::int IS NOT NULL AND \"deletedAt\" IS NULL`;",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/turn-on.pg.test.ts :: P38: refuses when the vault's head is not the version the phone wrote"
+		]
+	},
+	{
+		"id": "commit.sameSecret",
+		"what": "Credential re-checked under its lock inside the commit",
+		"file": "src/server/services/protection/commit.ts",
+		"find": "\t\t\t\t\t\tawait withOwnerRole(tx, () =>\n\t\t\t\t\t\t\trequireSameSecret(tx, userId, checked),\n\t\t\t\t\t\t);\n",
+		"replace": "",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/turn-on.pg.test.ts :: refuses when the password changed between the check and the commit"
+		]
+	},
+	{
+		"id": "on.recovery",
+		"what": "Turning on needs a recovery key (P36)",
+		"file": "src/server/services/protection/turn-on.ts",
+		"find": "\t\tawait requireRecoveryKey(tx, userId);\n",
+		"replace": "",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/turn-on.pg.test.ts :: refuses an account with no keys, or keys without a recovery wrap or proof"
+		]
+	},
+	{
+		"id": "on.waitingImport",
+		"what": "Commit refuses while an import waits",
+		"file": "src/server/services/protection/turn-on.ts",
+		"find": "\t\tawait refuseWaitingImport(tx, userId);\n",
+		"replace": "",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/turn-on.pg.test.ts :: that is QUEUED stops it before anything is sealed and in the commit, unless it is over"
+		]
+	},
+	{
+		"id": "on.digest",
+		"what": "Digest of all plain rows equals the phone's, before any delete",
+		"file": "src/server/services/protection/turn-on.ts",
+		"find": "\tif ((await digestOf(records)) !== body.digest)\n\t\tthrow new ProtectionSwitchError(\"stale\");\n",
+		"replace": "",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/turn-on.pg.test.ts :: P38: refuses until the picture itself is among the sealed rows"
+		]
+	},
+	{
+		"id": "on.heldCount",
+		"what": "Rows locked as owner = rows read as the person: none is deleted unsealed",
+		"file": "src/server/services/protection/turn-on.ts",
+		"find": "\t\tif (records.filter((r) => r.table === model).length !== count)\n\t\t\tthrow new Error(`${model} has rows its owner cannot read`);",
+		"replace": "\t\tvoid [model, count];",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/turn-on.pg.test.ts :: is never deleted unsealed: the commit refuses"
+		]
+	},
+	{
+		"id": "on.copies.idem",
+		"what": "Copies: stored answers and undo copies deleted",
+		"file": "src/server/services/protection/turn-on.ts",
+		"find": "\tawait tx.idempotencyKey.deleteMany({\n\t\twhere: { userId, key: { not: keepKey } },\n\t});\n",
+		"replace": "",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/turn-on.pg.test.ts :: P40: has no import, export, stored answer, personal event or delivery, and no file"
+		]
+	},
+	{
+		"id": "on.deleteRows#2",
+		"what": "Turning on empties every sealed table",
+		"file": "src/server/services/protection/turn-on.ts",
+		"find": "\tfor (const model of DELETE_ORDER) await deleteRecords(tx, model, owner);\n",
+		"replace": "\tfor (const model of DELETE_ORDER) if (model !== \"RecurringTemplate\") await deleteRecords(tx, model, owner);\n",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/turn-on.pg.test.ts :: P40: had a row in every sealed table and has none after"
+		]
+	},
+	{
+		"id": "on.endSessions",
+		"what": "Every other session ends at turn-on",
+		"file": "src/server/services/protection/turn-on.ts",
+		"find": "const signedOut = await endSessions(tx, userId, { keep: sessionId });",
+		"replace": "const signedOut = 0; void sessionId; void endSessions;",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/turn-on.pg.test.ts :: signs out every other session, writes an audit entry with ids only, and keeps this one"
+		]
+	},
+	{
+		"id": "on.clearAuditIds",
+		"what": "Category and envelope ids leave the shared history",
+		"file": "src/server/services/protection/turn-on.ts",
+		"find": "\t\tawait clearAuditIds(tx, owner, audit);\n",
+		"replace": "",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/turn-on.pg.test.ts :: P40: loses the person's own category and envelope ids, whoever wrote the entry, and nothing else"
+		]
+	},
+	{
+		"id": "off.digest",
+		"what": "Staged rows equal the phone's digest",
+		"file": "src/server/services/protection/turn-off.ts",
+		"find": "\tif ((await digestOf(staged)) !== body.digest)\n\t\tthrow new ProtectionSwitchError(\"stale\");\n",
+		"replace": "",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/turn-off.pg.test.ts :: P55: an abort removes every staged row and leaves protection on"
+		]
+	},
+	{
+		"id": "off.ownRows",
+		"what": "Rows sent back name only the caller and each other",
+		"file": "src/server/services/protection/turn-off.ts",
+		"find": "\tawait requireOwnRows(db, staged, userId);\n",
+		"replace": "",
+		"tests": ["src/server/api/v1/protection/__tests__/turn-off-ids.pg.test.ts"]
+	},
+	{
+		"id": "off.emptyVault",
+		"what": "No turn-off with nothing sent back while the vault holds records",
+		"file": "src/server/services/protection/turn-off.ts",
+		"find": "\t\tawait requireEmptyVault(tx, body.head.id);\n",
+		"replace": "\t\tvoid requireEmptyVault;\n",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/turn-off.pg.test.ts :: P55: refuses to delete a vault with records when no row came back, unless that is said"
+		]
+	},
+	{
+		"id": "off.requireExact",
+		"what": "Stored rows read back and compared before the vault is deleted",
+		"file": "src/server/services/protection/turn-off.ts",
+		"find": "\tif (sentDigest === (await digestOf(stored))) return;",
+		"replace": "\tif (sentDigest || (await digestOf(stored))) return;",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/turn-off.pg.test.ts :: P55: a refused commit writes nothing: a stale vault, other rows, or rows that do not fit"
+		]
+	},
+	{
+		"id": "off.deleteStaged",
+		"what": "Staged plain rows removed at the commit",
+		"file": "src/server/services/protection/turn-off.ts",
+		"find": "\t\tawait tx.protectionRestoreRow.deleteMany({ where: { userId } });\n",
+		"replace": "",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/turn-off.pg.test.ts :: empties the vault and the staging table, keeps the keys, and can go on again"
+		]
+	},
+	{
+		"id": "off.receiptFor",
+		"what": "Receipt must name the head the commit compares",
+		"file": "src/server/services/protection/turn-off.ts",
+		"find": "\trequireReceiptFor(body.head, body.receipt);\n",
+		"replace": "",
+		"tests": ["src/server/api/v1/protection/__tests__/receipts.pg.test.ts"]
+	},
+	{
+		"id": "stage.lockUser",
+		"what": "Staging only while ON, under the user row lock",
+		"file": "src/server/services/protection/staging.ts",
+		"find": "\t\tawait withOwnerRole(tx, () => lockUser(tx, userId, \"ON\", \"SHARE\"));\n",
+		"replace": "",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/turn-off.pg.test.ts :: takes no plain row and no commit while protection is off"
+		]
+	},
+	{
+		"id": "hold.noop",
+		"what": "Import and export writes refuse a protected account and hold the user row",
+		"file": "src/server/services/protection/hold-unprotected.ts",
+		"find": "\t\tawait withOwnerRole(tx, () => lockUser(tx, userId, \"OFF\", \"SHARE\"));\n",
+		"replace": "\t\tvoid tx; void userId; void withOwnerRole; void lockUser;\n",
+		"tests": ["src/server/services/import/import-protected.pg.test.ts"]
+	},
+	{
+		"id": "vault.currentKeys",
+		"what": "Every record's key id is one the account holds",
+		"file": "src/server/services/vault/vault-api.service.ts",
+		"find": "\t\t\tawait requireCurrentKeys(tx, userId, decoded);\n",
+		"replace": "",
+		"tests": ["src/server/services/vault/vault-keyset.pg.test.ts"]
+	},
+	{
+		"id": "vault.casWhere",
+		"what": "Compare-and-swap in the upsert itself",
+		"file": "src/server/services/vault/vault.service.ts",
+		"find": "\t\t\t\tWHERE \"vault_record\".\"version\" = excluded.\"version\" - 1\n",
+		"replace": "",
+		"tests": ["src/server/services/vault/vault.pg.test.ts"]
+	},
+	{
+		"id": "vault.cursor.xmax",
+		"what": "A cursor ahead of the cluster is 410",
+		"file": "src/server/services/vault/vault.service.ts",
+		"find": "(after.e !== state.epoch || BigInt(after.t) >= BigInt(state.xmax))",
+		"replace": "after.e !== state.epoch",
+		"tests": ["src/server/services/vault/vault.pg.test.ts"]
+	},
+	{
+		"id": "vault.forShare",
+		"what": "Upload holds the key set row, so a reset or switch waits",
+		"file": "src/server/services/vault/vault-api.service.ts",
+		"find": "WHERE \"userId\" = ${userId} FOR SHARE`;",
+		"replace": "WHERE \"userId\" = ${userId}`;",
+		"tests": ["src/server/services/vault/vault-keyset.pg.test.ts"]
+	},
+	{
+		"id": "vault.read.both",
+		"what": "The vault is read by its owner only",
+		"file": "src/server/services/vault/vault.service.ts",
+		"find": "WHERE v.\"userId\" = ${userId} AND v.\"txid\" < st.\"xmin\"",
+		"replace": "WHERE v.\"txid\" < st.\"xmin\"",
+		"tests": ["src/server/services/vault/vault.pg.test.ts"],
+		"also": [
+			{
+				"file": "prisma/migrations/20261116100000_vault_record/migration.sql",
+				"find": "  USING (\"userId\" = current_setting('app.current_user_id', TRUE))\n",
+				"replace": "  USING (true)\n"
+			}
+		]
+	},
+	{
+		"id": "rel.roles.keysOpen",
+		"what": "keys/open never releases the recovery wrap",
+		"file": "src/server/services/protection-keys/release.ts",
+		"find": "keysOpen: { roles: OPEN_WRAP_ROLES, digest: true },",
+		"replace": "keysOpen: { roles: [...OPEN_WRAP_ROLES, \"ak-recovery\"], digest: true },",
+		"tests": ["src/server/services/protection-keys/release.pg.test.ts"]
+	},
+	{
+		"id": "rel.verify",
+		"what": "keys/open, rotate begin, on and off need the right secret",
+		"file": "src/server/services/protection-keys/release.ts",
+		"find": "\tif (!(await verify({ password: proof.authKey, hash: checked }))) {\n",
+		"replace": "\tif (!(await verify({ password: proof.authKey, hash: checked })) && false) {\n",
+		"tests": ["src/server/services/protection-keys/release.pg.test.ts"]
+	},
+	{
+		"id": "rel.recoveryProof",
+		"what": "Recovery proof compared",
+		"file": "src/server/services/protection-keys/release.ts",
+		"find": "\tif (!recoveryProofMatches(set.recoveryHash, input.recoveryAuthKey))\n\t\tthrow new ReleaseError(\"wrong_proof\");\n",
+		"replace": "",
+		"tests": ["src/server/services/protection-keys/recover.pg.test.ts"]
+	},
+	{
+		"id": "rec.spendToken",
+		"what": "Link spent in the commit",
+		"file": "src/server/services/protection-keys/recover.ts",
+		"find": "\t\tawait spendResetToken(tx, {\n\t\t\ttoken: input.token,\n\t\t\tuserId,\n\t\t\torigins: RECOVERY_ORIGINS,\n\t\t});\n",
+		"replace": "\t\tvoid spendResetToken; void RECOVERY_ORIGINS;\n",
+		"tests": ["src/server/services/protection-keys/recover.pg.test.ts"]
+	},
+	{
+		"id": "en.verify",
+		"what": "Current secret",
+		"file": "src/server/services/protection-keys/enable.ts",
+		"find": "\tif (!(await verify({ password: body.currentPassword, hash: checked }))) {\n",
+		"replace": "\tif (!(await verify({ password: body.currentPassword, hash: checked })) && false) {\n",
+		"tests": ["src/server/services/protection-keys/enable.pg.test.ts"]
+	},
+	{
+		"id": "en.totp",
+		"what": "Two-factor code",
+		"file": "src/server/services/protection-keys/enable.ts",
+		"find": "\t\tif (!(await verifyTwoFactorCode(userId, body.totpCode)))\n\t\t\tthrow new EnableProtectionError(\"wrong_two_factor_code\");\n",
+		"replace": "",
+		"tests": ["src/server/services/protection-keys/enable.pg.test.ts"]
+	},
+	{
+		"id": "pw.whileOff",
+		"what": "Key set replaced only while protection is off",
+		"file": "src/server/services/protection-keys/password-writes.ts",
+		"find": "\tif (rule.whileOff && isProtected(locked.protectionState))\n\t\treturn { ok: false, refusal: \"protected\" };\n",
+		"replace": "",
+		"tests": ["src/server/services/protection-keys/password-writes.pg.test.ts"]
+	},
+	{
+		"id": "pw.settle.protected",
+		"what": "P05: reset refused while protected",
+		"file": "src/server/services/protection-keys/password-writes.ts",
+		"find": "\tif (protection) throw new ProtectedPasswordError();\n",
+		"replace": "",
+		"tests": ["src/server/services/protection-keys/password-writes.pg.test.ts"]
+	},
+	{
+		"id": "rt.codeTries",
+		"what": "5 tries at a code an hour",
+		"file": "src/server/services/auth/reset-tokens.ts",
+		"find": "\tif (!decision.allowed)\n\t\tthrow new ResetCodeTriesExceededError(decision.retryAfterSeconds);\n",
+		"replace": "",
+		"tests": ["src/server/api/v1/auth/__tests__/reset-code.pg.test.ts"]
+	},
+	{
+		"id": "autopost.sql",
+		"what": "Auto-post skips protected accounts in SQL",
+		"file": "src/server/services/recurring-auto-post.ts",
+		"find": "\t\t\tAND u.\"protectionState\" = 'OFF'\n",
+		"replace": "",
+		"tests": ["src/server/services/recurring-auto-post.pg.test.ts"]
+	},
+	{
+		"id": "push.worker",
+		"what": "A personal push queued before is not sent",
+		"file": "src/server/services/push/worker.ts",
+		"find": "\tif (!tellsProtected(data.type) && (await isProtectedNow(device.userId)))\n\t\treturn failWithout(delivery, lease, \"protected_account\");\n",
+		"replace": "",
+		"tests": ["src/server/services/push/protected.pg.test.ts"]
+	},
+	{
+		"id": "wh.worker",
+		"what": "A webhook delivery queued before is not sent",
+		"file": "src/server/services/webhooks/worker.ts",
+		"find": "\tif (isNowProtected || !delivery.webhook.enabled || !delivery.event) {",
+		"replace": "\tif (!delivery.webhook.enabled || !delivery.event) {",
+		"tests": ["src/server/services/webhooks/worker-protected.pg.test.ts"]
+	},
+	{
+		"id": "feed.protected",
+		"what": "Feed of a protected account filtered",
+		"file": "src/server/services/events/feed.ts",
+		"find": "${access.protectedAccount ? Prisma.sql`AND ${protectedFeedFilter()}` : Prisma.empty}",
+		"replace": "${access.protectedAccount ? Prisma.empty : Prisma.empty}",
+		"tests": ["src/server/api/v1/events/__tests__/events-visibility.pg.test.ts"]
+	},
+	{
+		"id": "shared.hiddenEmail",
+		"what": "Shared rows never carry an email",
+		"file": "packages/api-contract/src/protection/shared-rows.ts",
+		"find": "\t\t\timage: \"String?\",\n",
+		"replace": "\t\t\timage: \"String?\",\n\t\t\temail: \"String\",\n",
+		"tests": ["src/server/services/protection/inventory.test.ts"]
+	},
+	{
+		"id": "import.next",
+		"what": "An import job is never read for a protected account",
+		"file": "src/server/services/import/job-selects.ts",
+		"find": "\tif (await isProtectedNow(userId)) {\n",
+		"replace": "\tif (false as boolean) {\n",
+		"tests": ["src/server/services/import/import-protected.pg.test.ts"]
+	},
+	{
+		"id": "fc.aadRow",
+		"what": "Ciphertext bound to its row",
+		"file": "src/server/crypto/field-crypto.ts",
+		"find": "\t\tlengthPrefixed(aad.rowId),\n",
+		"replace": "",
+		"tests": ["src/server/crypto/field-crypto.test.ts"]
+	},
+	{
+		"id": "fo.ownerCheck",
+		"what": "Another person's cell is never tried",
+		"file": "src/server/crypto/field-open.ts",
+		"find": "\t\tif (owner === keys.userId) entitled.push(cell);",
+		"replace": "\t\tif (owner) entitled.push(cell);",
+		"tests": ["src/server/crypto/field-open.test.ts"]
+	},
+	{
+		"id": "fo.lostKeyFail",
+		"what": "A lost key fails the read, not hides it",
+		"file": "src/server/crypto/field-open.ts",
+		"find": "\tfor (const cell of retry) if (!tryOpen(keys, cell)) fail(keys, cell);",
+		"replace": "\tfor (const cell of retry) if (!tryOpen(keys, cell)) hide(cell);",
+		"tests": ["src/server/crypto/field-open.test.ts"]
+	},
+	{
+		"id": "fs.refuseSealed",
+		"what": "A value that looks sealed is refused",
+		"file": "src/server/crypto/field-seal.ts",
+		"find": "\tif (w.mode !== \"verbatim\" || w.depth > 0)\n\t\tthrow new FieldCryptoError(\"bad_plaintext\");\n",
+		"replace": "\tif (w.mode !== \"verbatim\") return;\n",
+		"tests": ["src/server/crypto/field-seal.test.ts"]
+	},
+	{
+		"id": "fs.foreignCreate",
+		"what": "User text only for the client's own user",
+		"file": "src/server/crypto/field-seal.ts",
+		"find": "(w.userId === undefined || ownerOf(model, next) !== w.userId)",
+		"replace": "w.userId === undefined",
+		"tests": ["src/server/crypto/field-seal.test.ts"]
+	},
+	{
+		"id": "map.dropExpenseTitle",
+		"what": "The field map names every text column",
+		"file": "src/server/crypto/fields.ts",
+		"find": "columns: { title: \"user\", description: \"user\", location: \"user\" },",
+		"replace": "columns: { description: \"user\", location: \"user\" },",
+		"tests": ["src/server/crypto/fields.test.ts"]
+	},
+	{
+		"id": "epoch.unknown",
+		"what": "An unknown epoch counts as set",
+		"file": "src/server/crypto/epoch.ts",
+		"find": "\t(reader !== undefined && (failed || known === undefined));",
+		"replace": "\tfalse;",
+		"tests": ["src/server/crypto/epoch.test.ts"]
+	},
+	{
+		"id": "gate.floor",
+		"what": "Rollback floor",
+		"file": "src/server/services/keys/floor.ts",
+		"find": "\tif (stored > floor)\n",
+		"replace": "\tif (stored > floor && false)\n",
+		"tests": ["src/server/services/keys/floor.pg.test.ts"]
+	},
+	{
+		"id": "gate.noMaster",
+		"what": "No start without a master key once text is sealed",
+		"file": "src/server/services/keys/floor.ts",
+		"find": "\tif (!masterKeyring) throw new StartGateError(\"epoch_without_master_key\");\n",
+		"replace": "\tif (!masterKeyring) return { usersWithoutKey: 0 };\n",
+		"tests": ["src/server/services/keys/floor.pg.test.ts"]
+	},
+	{
+		"id": "canary.verify",
+		"what": "A wrong master key is found out at the start",
+		"file": "src/server/services/keys/master-canary.service.ts",
+		"find": "\t\tverify(existing, masterKeyring);\n",
+		"replace": "",
+		"tests": ["src/server/services/keys/instance-key.service.pg.test.ts"]
+	},
+	{
+		"id": "dk.aad",
+		"what": "Wrapped key bound to its user",
+		"file": "src/server/services/keys/data-key.service.ts",
+		"find": "\t\trowId: `${userId}:${keyId}`,",
+		"replace": "\t\trowId: `${keyId}`,",
+		"tests": ["src/server/services/keys/data-key.service.pg.test.ts"]
+	},
+	{
+		"id": "exp.underUploads",
+		"what": "No export where pictures are served from",
+		"file": "src/server/export-storage.ts",
+		"find": "\tif (!outside) throw new Error(\"EXPORT_DIR must not be inside UPLOAD_DIR\");\n",
+		"replace": "\tvoid outside;\n",
+		"tests": ["src/server/__tests__/export-storage.test.ts"]
+	},
+	{
+		"id": "off.dropPictures",
+		"what": "A turn-off that failed leaves no picture",
+		"file": "src/server/services/protection/turn-off.ts",
+		"find": "\t\tif (uploaded) await dropPictures(uploaded);\n",
+		"replace": "\t\tvoid uploaded; void dropPictures;\n",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/turn-off-pictures.pg.test.ts"
+		]
+	},
+	{
+		"id": "pic.listFirst",
+		"what": "A picture is listed for deletion before it is written",
+		"file": "src/server/services/protection/pictures.ts",
+		"find": "\tconst pendingIds = await listPendingFiles(\n\t\tdb,\n\t\tfiles,\n\t\tnew Date(Date.now() + COMMIT_WAIT_MS),\n\t);\n\tfor (const { path, bytes } of files)\n\t\tawait uploadFile(path, bytes, \"image/webp\");\n",
+		"replace": "\tfor (const { path, bytes } of files)\n\t\tawait uploadFile(path, bytes, \"image/webp\");\n\tconst pendingIds = await listPendingFiles(\n\t\tdb,\n\t\tfiles,\n\t\tnew Date(Date.now() + COMMIT_WAIT_MS),\n\t);\n",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/turn-off-pictures.pg.test.ts"
+		]
+	},
+	{
+		"id": "pic.keep",
+		"what": "A commit names no picture the sweep took",
+		"file": "src/server/services/protection/pictures.ts",
+		"find": "\tif (!(await keepPendingFiles(tx, uploaded.pendingIds)))\n\t\tthrow new ProtectionSwitchError(\"stale\");\n",
+		"replace": "\tawait keepPendingFiles(tx, uploaded.pendingIds);\n",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/turn-off-pictures.pg.test.ts"
+		]
+	},
+	{
+		"id": "on.copies.webhook",
+		"what": "Turning on deletes every queued webhook delivery",
+		"file": "src/server/services/protection/turn-on.ts",
+		"find": "\tawait tx.webhookDelivery.deleteMany({ where: { userId } });\n",
+		"replace": "",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/turn-on.pg.test.ts :: P40: has no import, export, stored answer"
+		]
+	},
+	{
+		"id": "script.importDates",
+		"what": "repair-import-dates prints nothing of a protected account",
+		"file": "scripts/repair-import-dates.ts",
+		"find": "if (!(await unprotectedAmong(db, [user.id])).has(user.id)) {",
+		"replace": "if (!(await unprotectedAmong(db, [user.id]))) {",
+		"tests": ["src/test/owner-scripts-protected.pg.test.ts"]
+	},
+	{
+		"id": "script.migrateDefaults",
+		"what": "migrate-default-categories prints nothing of a protected account",
+		"file": "scripts/migrate-default-categories.ts",
+		"find": "where: { id: { in: [...open] } },",
+		"replace": "where: open ? {} : {},",
+		"tests": ["src/test/owner-scripts-protected.pg.test.ts"]
+	}
+]

@@ -1,0 +1,358 @@
+[
+	{
+		"id": "fmt.aad-header",
+		"what": "A record is bound to its header",
+		"file": "packages/crypto/src/format.ts",
+		"find": "toHex(header),\n\t\tctx.userId",
+		"replace": "\"x\",\n\t\tctx.userId",
+		"tests": ["packages/crypto/test/format.test.ts"]
+	},
+	{
+		"id": "fmt.aad-user",
+		"what": "A record is bound to its account",
+		"file": "packages/crypto/src/format.ts",
+		"find": "\t\tctx.userId,\n\t\tctx.collectionId,\n\t\tsafeInt",
+		"replace": "\t\t\"u\",\n\t\tctx.collectionId,\n\t\tsafeInt",
+		"tests": ["packages/crypto/test/format.test.ts"]
+	},
+	{
+		"id": "fmt.version",
+		"what": "Another format version is refused",
+		"file": "packages/crypto/src/format.ts",
+		"find": "header.version !== FORMAT_VERSION ||\n",
+		"replace": "",
+		"tests": ["packages/crypto/test/format.test.ts"]
+	},
+	{
+		"id": "keys.derive-check",
+		"what": "No weaker key derivation than the accepted one",
+		"file": "packages/crypto/src/keys.ts",
+		"find": "\tcheckArgon2Params(params);\n\tconst bytes",
+		"replace": "\tconst bytes",
+		"tests": ["packages/crypto/test/keys.test.ts"]
+	},
+	{
+		"id": "keys.wrap-aad-role",
+		"what": "A wrap is bound to its role",
+		"file": "packages/crypto/src/keys.ts",
+		"find": "|${role}|${id}`;",
+		"replace": "|x|${id}`;",
+		"tests": ["packages/crypto/test/keys.test.ts"]
+	},
+	{
+		"id": "fmt.nonce-random",
+		"what": "A fresh nonce for each record",
+		"file": "packages/crypto/src/format.ts",
+		"find": "\t\trecord,\n\t\tp.randomBytes(NONCE_BYTES),",
+		"replace": "\t\trecord,\n\t\tnew Uint8Array(NONCE_BYTES),",
+		"tests": ["packages/crypto/test/format.test.ts"]
+	},
+	{
+		"id": "ef.replace-guard",
+		"what": "No second key set on a device that knows one",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "if (keyed !== null && !held.replaced) throw new KeyFlowError(\"downgrade\");",
+		"replace": "",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: are never sent as one otherwise, and a device that knows the keys still refuses"
+		]
+	},
+	{
+		"id": "rb.digest",
+		"what": "The recovery wrap the server stores is the one that was sent",
+		"file": "packages/crypto/src/client/enable-readback.ts",
+		"find": "if (!sameBytes(digest, mine)) throw fail();",
+		"replace": "",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: is a final error when the server answers another ak-recovery digest"
+		]
+	},
+	{
+		"id": "ok.downgrade",
+		"what": "An account with keys never signs in without",
+		"file": "packages/crypto/src/client/open-keys.ts",
+		"find": "if (!kdf) throw new KeyFlowError(\"downgrade\");",
+		"replace": "if (!kdf) throw new KeyFlowError(\"failed\");",
+		"tests": [
+			"packages/crypto/test/client-open-keys.test.ts :: says wrongPassword for a wrong password and downgrade when the server says there are no keys"
+		]
+	},
+	{
+		"id": "sc.seen",
+		"what": "No typed password to a server that says the account never moved",
+		"file": "packages/crypto/src/client/secret.ts",
+		"find": "if (seen) throw new KeyFlowError(\"downgrade\");",
+		"replace": "",
+		"tests": [
+			"packages/crypto/test/client-secret.test.ts :: refuses old for an address seen on Argon2id"
+		]
+	},
+	{
+		"id": "ro.checkopens",
+		"what": "A new wrap is opened before the old one goes",
+		"file": "packages/crypto/src/client/rotate.ts",
+		"find": "\t\tcheckOpens(p, bin, {",
+		"replace": "\t\tif (false) checkOpens(p, bin, {",
+		"tests": [
+			"packages/crypto/test/client-rotate.test.ts :: refuses a new wrap that does not open"
+		]
+	},
+	{
+		"id": "rec.place",
+		"what": "A record in another one's place is refused",
+		"file": "packages/device-sync/src/records.ts",
+		"find": "return recordId(p, keys, place.table, place.rowId) === wire.id",
+		"replace": "return true",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: P11: an authentic row sealed under another row's record id is refused"
+		]
+	},
+	{
+		"id": "rec.version-aad",
+		"what": "A record is bound to its version",
+		"file": "packages/device-sync/src/records.ts",
+		"find": "\tversion,\n\t...(head",
+		"replace": "\tversion: 1,\n\t...(head",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: P11: a record the server moved, swapped, altered or deleted is refused and listed"
+		]
+	},
+	{
+		"id": "rec.newer-header",
+		"what": "A record of a newer app is never given up as damaged",
+		"file": "packages/device-sync/src/records.ts",
+		"find": "\t\tif (\n\t\t\theader.version !== FORMAT_VERSION ||\n\t\t\theader.algorithm !== ALGORITHM_XCHACHA20_POLY1305\n\t\t)\n\t\t\treturn NEWER;\n",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a header of a form this app does not know may be a newer app's as well as damage, and is never given up"
+		]
+	},
+	{
+		"id": "held.forked",
+		"what": "A fork is listed, and replaces nothing",
+		"file": "packages/device-sync/src/held.ts",
+		"find": ": { ...kept, bad: \"forked\", theirs: payload };",
+		"replace": ": { v: version, s: version, p: payload };",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: P52: a fork (same version, different content) is refused and listed"
+		]
+	},
+	{
+		"id": "held.older",
+		"what": "An older version replaces nothing",
+		"file": "packages/device-sync/src/held.ts",
+		"find": "\tif (version < kept.v) return { ...kept, bad: \"older\", theirs: payload };\n",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: P12: an older version of a record never replaces a newer one"
+		]
+	},
+	{
+		"id": "cs.fits",
+		"what": "A vault that does not add up is noticed",
+		"file": "packages/device-sync/src/checksum.ts",
+		"find": "text(told(head)) === text(own(records));",
+		"replace": "true;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: P12: an older version of a record never replaces a newer one"
+		]
+	},
+	{
+		"id": "pd.tag",
+		"what": "A receipt has to carry this period's tag",
+		"file": "packages/device-sync/src/period.ts",
+		"find": "if (!isWhole && tag !== tagOf(\"turned-off-incomplete\")) return null;",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: without a receipt that fits nothing is dropped or sent, and the unsent writes are held and listed"
+		]
+	},
+	{
+		"id": "pd.known",
+		"what": "A receipt has to know this phone's uploads",
+		"file": "packages/device-sync/src/period.ts",
+		"find": "return isWhole && isKnownTo(mine, theirs) ? \"whole\" : \"incomplete\";",
+		"replace": "return isWhole ? \"whole\" : \"incomplete\";",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: without a receipt that fits nothing is dropped or sent, and the unsent writes are held and listed"
+		]
+	},
+	{
+		"id": "up.readback-all",
+		"what": "An upload is read back and compared",
+		"file": "packages/device-sync/src/upload.ts",
+		"find": "\t\t\tstatus === \"ok\" &&\n\t\t\tissues === 0 &&\n\t\t\tfound.digest === expected &&\n",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an upload that does not read back as it was sent fails with not_read_back"
+		]
+	},
+	{
+		"id": "up.clear-old",
+		"what": "An upload run again takes back rows that are gone",
+		"file": "packages/device-sync/src/upload.ts",
+		"find": "next.set(id, { table: place.table, id: place.rowId, deleted: true });",
+		"replace": "void 0;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an upload run again sends only what changed since, and takes back a row that is gone"
+		]
+	},
+	{
+		"id": "ru.done",
+		"what": "A change another phone booked is not booked again",
+		"file": "packages/device-sync/src/runner.ts",
+		"find": "if (await isDone(entry)) return stopped(told ?? { ok: true, value: null });",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a write another phone kept after a restore is stored once, and its own phone neither books it again nor lists it"
+		]
+	},
+	{
+		"id": "al.keepsent-unsent",
+		"what": "An action that was not sent is never dropped for its age",
+		"file": "packages/device-sync/src/action-log.ts",
+		"find": "if (!done || done >= at - KEEP_SENT_MS) continue;",
+		"replace": "if (done && done >= at - KEEP_SENT_MS) continue;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: P17: an offline phone keeps its writes through a restart and sends them once"
+		]
+	},
+	{
+		"id": "sy.period-read",
+		"what": "An old phone writes no head into the vault of a new period",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "return state === \"ON\" && period.read(receipts) === null;",
+		"replace": "return state === \"ON\";",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an old phone puts no head into the half-made vault of a second turn-on, and keeps its change"
+		]
+	},
+	{
+		"id": "sv.refusesealed-both",
+		"what": "No request carries sealed text",
+		"file": "packages/device-server/src/index.ts",
+		"find": "if (sealed.length > 0) throw new SealedFieldError(route, sealed);",
+		"replace": "",
+		"tests": ["packages/device-server/test/router.test.ts"]
+	},
+	{
+		"id": "sv.gate",
+		"what": "A locked route is refused on the phone",
+		"file": "packages/device-server/src/index.ts",
+		"find": "if (place !== \"phone\" || !phone) throw protectedAccountError();",
+		"replace": "if (!phone) throw protectedAccountError();",
+		"tests": ["packages/device-server/test/router.test.ts"]
+	},
+	{
+		"id": "pl2.P21-router",
+		"what": "A personal route is on no list of what may leave",
+		"file": "packages/api-contract/src/protection/v1-allowed.ts",
+		"find": "\t\"GET /me\": \"Identity",
+		"replace": "\t\"POST /expenses\": \"x\",\n\t\"GET /me\": \"Identity",
+		"tests": ["packages/device-server/test/router.test.ts"]
+	},
+	{
+		"id": "to.proof",
+		"what": "A phone gives its rows up for a receipt that fits",
+		"file": "packages/device-account/src/turn-off.ts",
+		"find": "\tif (!(await parts.store.period.fits(receipts, how)))\n\t\tthrow new Stop(\"server_incomplete\");\n",
+		"replace": "",
+		"tests": ["packages/device-account/src/switch.test.ts"]
+	},
+	{
+		"id": "so.aside-kept",
+		"what": "What was set aside outlives the protected account",
+		"file": "packages/device-account/src/send-on.ts",
+		"find": "\t\tif (key.startsWith(ASIDE)) continue;\n",
+		"replace": "",
+		"tests": ["packages/device-account/src/send-on.test.ts"]
+	},
+	{
+		"id": "sw.marker-first",
+		"what": "A commit is noted before it is sent",
+		"file": "packages/device-account/src/switch.ts",
+		"find": "\tawait parts.marker.set({ flow, sent: idempotencyKey });\n",
+		"replace": "",
+		"tests": ["packages/device-account/src/switch.test.ts"]
+	},
+	{
+		"id": "w.shell",
+		"what": "The web shows a protected account its notice only",
+		"file": "src/features/protection/protected-shell.tsx",
+		"find": "{open ? children : <ProtectedNotice />}",
+		"replace": "{children}",
+		"tests": ["src/features/protection/protected-web.test.ts"]
+	},
+	{
+		"id": "w.record",
+		"what": "The web remembers an account that moved to a derived secret",
+		"file": "src/lib/protection/device-records.ts",
+		"find": "return (await recordedKeySet({ keys: { get, set, forget } })) !== null;",
+		"replace": "return false;",
+		"tests": ["src/lib/protection/sign-in-secret.test.ts"]
+	},
+	{
+		"id": "prim.checked-out",
+		"what": "No key and no random bytes that are too short",
+		"file": "packages/crypto/src/primitives.ts",
+		"find": "isBytes(out) && out.length === length ? out : bad();",
+		"replace": "(isBytes(out) || length > 0) ? out : bad();",
+		"tests": ["packages/crypto/test/primitives.test.ts"]
+	},
+	{
+		"id": "vf.rowkey",
+		"what": "Rows are found under the key they were named with",
+		"file": "packages/crypto/src/keys.ts",
+		"find": "SUBKEY_ROW_ID = 3;",
+		"replace": "SUBKEY_ROW_ID = 5;",
+		"tests": ["packages/device-sync/test/vault-format.test.ts"]
+	},
+	{
+		"id": "vf.sumkey",
+		"what": "The vault's sum has the key it was made with",
+		"file": "packages/crypto/src/keys.ts",
+		"find": "SUBKEY_SET_SUM = 4;",
+		"replace": "SUBKEY_SET_SUM = 6;",
+		"tests": ["packages/device-sync/test/vault-format.test.ts"]
+	},
+	{
+		"id": "vf.headid",
+		"what": "The head is found under its id",
+		"file": "packages/device-sync/src/records.ts",
+		"find": "derivedId(p, keys.idKey, [\"head\"])",
+		"replace": "derivedId(p, keys.idKey, [\"top\"])",
+		"tests": ["packages/device-sync/test/vault-format.test.ts"]
+	},
+	{
+		"id": "vf.recordid",
+		"what": "A row is found under its id",
+		"file": "packages/device-sync/src/records.ts",
+		"find": "derivedId(p, keys.idKey, [table, rowId])",
+		"replace": "derivedId(p, keys.idKey, [rowId, table])",
+		"tests": ["packages/device-sync/test/vault-format.test.ts"]
+	},
+	{
+		"id": "vf.row-entity",
+		"what": "Rows keep their entity number and collection",
+		"file": "packages/crypto/src/vault-entities.ts",
+		"find": "{ entity: 6, collectionId: \"rows\" }",
+		"replace": "{ entity: 16, collectionId: \"rowz\" }",
+		"tests": ["packages/device-sync/test/vault-format.test.ts"]
+	},
+	{
+		"id": "vf.head-entity",
+		"what": "The head keeps its entity number and collection",
+		"file": "packages/crypto/src/vault-entities.ts",
+		"find": "{ entity: 7, collectionId: \"head\" }",
+		"replace": "{ entity: 17, collectionId: \"hed\" }",
+		"tests": ["packages/device-sync/test/vault-format.test.ts"]
+	},
+	{
+		"id": "so.dropall-refused",
+		"what": "A change the server refused outlives the protected account",
+		"file": "packages/device-account/src/send-on.ts",
+		"find": "\t\t\tif (value && (JSON.parse(value) as KeptIssue).kind === \"refused\")\n\t\t\t\tcontinue;\n",
+		"replace": "\t\t\tvoid value;\n",
+		"tests": ["packages/device-account/src/send-on.test.ts"]
+	}
+]
