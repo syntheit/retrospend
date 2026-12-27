@@ -538,6 +538,22 @@ async function takeBack(
 	return true;
 }
 
+/** Whether they asked for a deleted row elsewhere, by an undo or a Keep: that may be sent after its deletion is kept here. */
+async function isAskedBack(r: Round, one: Saved): Promise<boolean> {
+	if (one.undoneBy.some((u) => u.back)) return true;
+	for (const phone of r.phones)
+		for (const [, text] of await phone.actions.entries("action:")) {
+			const { action, sentAt } = JSON.parse(text);
+			const rows: SetAsideRow[] = action?.input?.rows ?? [];
+			if (
+				!sentAt &&
+				rows.some((x) => x.rowId === one.id && x.change === "added")
+			)
+				return true;
+		}
+	return false;
+}
+
 /** The person decides over what is listed. */
 async function decide(r: Round, phone: Phone, keeps: number) {
 	for (const issue of await phone.issues()) {
@@ -600,9 +616,7 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 			const one = r.saved.get(rowId);
 			if (one) one.judged = true;
 			if (one) delete one.goneBy;
-			// Not while they asked for it back elsewhere: that may be sent later.
-			const isAskedBack = one?.undoneBy.some((u) => u.back);
-			if (one && isKept && change === "removed" && !isAskedBack)
+			if (one && isKept && change === "removed" && !(await isAskedBack(r, one)))
 				one.goneBy = { by: phone, key: keepKeyOf(issue.id) };
 			// Dropped, or its deletion kept: the person wants it gone.
 			if (one && isKept === (change === "removed")) one.letGo = true;
