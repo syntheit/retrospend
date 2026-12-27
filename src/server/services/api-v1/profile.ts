@@ -2,8 +2,8 @@ import type { ProfileDto, updateProfileSchema } from "@retrospend/api-contract";
 import type * as z from "zod";
 import type { BackgroundSettings } from "~/lib/background-settings";
 import { removeAvatar, replaceAvatar } from "~/server/services/avatar.service";
+import { clearPendingEmailChange } from "~/server/services/email-change-tokens";
 import {
-	cancelPendingEmailChange,
 	getBackgroundSettings,
 	getProfile,
 	saveBackgroundSettings,
@@ -55,7 +55,7 @@ export async function patchProfile(
 }
 
 export async function dropPendingEmail(caller: Caller) {
-	await cancelPendingEmailChange(caller.db, caller.principal.userId);
+	await clearPendingEmailChange(caller.db, caller.principal.userId);
 	return { ok: true as const };
 }
 

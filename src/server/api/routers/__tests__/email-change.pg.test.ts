@@ -13,8 +13,19 @@ import {
 	call,
 	webCookieFor,
 } from "~/server/api/v1/core/__tests__/harness";
+import { setOneTimePassword } from "~/server/services/auth/one-time-password";
+import {
+	clearPendingEmailChange,
+	NO_PENDING_CHANGE,
+} from "~/server/services/email-change-tokens";
 import { contactHashFor } from "~/server/services/keys/contact-hash";
-import { freshIp, signUpOldAccount } from "~/test/credentials";
+import { lockCredential } from "~/server/services/protection-keys/password-writes";
+import {
+	deriveCredential,
+	freshIp,
+	madeCredential,
+	signUpOldAccount,
+} from "~/test/credentials";
 import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
 
 vi.mock("next/headers", () => ({
@@ -235,16 +246,11 @@ describe("an email change while the server sends mail", () => {
 		});
 		return late;
 	}
-	const NOTHING_PENDING = {
-		pendingEmail: null,
-		pendingEmailToken: null,
-		pendingEmailExpiresAt: null,
-	};
 
 	it("is not confirmed when it is stopped at the same moment", async () => {
 		const c = await changing();
 		const late = await behind(
-			(tx) => tx.user.update({ where: { id: c.id }, data: NOTHING_PENDING }),
+			(tx) => tx.user.update({ where: { id: c.id }, data: NO_PENDING_CHANGE }),
 			() => confirm(c.confirm),
 		);
 		expect(late).toMatchObject(DEAD);
@@ -257,7 +263,7 @@ describe("an email change while the server sends mail", () => {
 			(tx) =>
 				tx.user.update({
 					where: { id: c.id },
-					data: { ...NOTHING_PENDING, email: c.next },
+					data: { ...NO_PENDING_CHANGE, email: c.next },
 				}),
 			() => revert(c.revert),
 		);
@@ -346,5 +352,90 @@ describe("user.updateProfile", () => {
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect((await identity(a.id)).email).toBe(a.email);
 		expect(await waiting.holders()).toEqual(waiting.untouched);
+	});
+});
+
+describe("a new password ends a pending email change", () => {
+	type Changing = Awaited<ReturnType<typeof changing>>;
+	const ways: Record<string, (c: Changing) => Promise<unknown>> = {
+		"a reset by the mailed link": async (c) => {
+			mail.sent.length = 0;
+			await (await api()).auth.requestPasswordReset({ email: c.email });
+			const token = mail.sent[0]?.html.match(/[?&]token=([\w-]+)/)?.[1];
+			if (!token) throw new Error("no reset link in the mail");
+			await (await api()).auth.resetPassword({
+				token,
+				newPassword: madeCredential().text,
+			});
+		},
+		"an admin's reset": async (c) => {
+			const { user } = await createTestUser({ role: "ADMIN" });
+			await (await api(await webCookieFor(user.id))).admin.resetPassword({
+				userId: c.id,
+			});
+		},
+		"a change while signed in": async (c) => {
+			const password = madeCredential().text;
+			await (await api(c.cookie)).profile.changePassword({
+				currentPassword: PASSWORD,
+				newPassword: password,
+				confirmPassword: password,
+			});
+		},
+		"user.updateProfile": async (c) => {
+			await (await api(c.cookie)).user.updateProfile({
+				name: "Lucía",
+				username: c.username,
+				email: c.email,
+				password: madeCredential().text,
+				currentPassword: PASSWORD,
+			});
+		},
+		"the owner's script": (c) =>
+			setOneTimePassword({ email: c.email, form: "argon2id" }),
+	};
+	for (const [way, set] of Object.entries(ways))
+		it(`${way}: both links are dead`, async () => {
+			const c = await changing();
+			await set(c);
+			await expect(confirm(c.confirm)).rejects.toMatchObject(DEAD);
+			await expect(revert(c.revert)).rejects.toMatchObject(DEAD);
+			expect(await identity(c.id)).toEqual({
+				email: c.email,
+				emailVerified: true,
+				pendingEmail: null,
+			});
+		});
+
+	it("a confirm that meets a password write waits for it, and is dead after it", async () => {
+		const c = await changing();
+		// Older accounts are keyed by the address, so a confirm writes both rows.
+		await adminDb.account.updateMany({
+			where: { userId: c.id },
+			data: { accountId: c.email },
+		});
+		let late: Promise<unknown> = Promise.resolve();
+		await adminDb.$transaction(async (tx) => {
+			await lockCredential(tx, c.id);
+			late = confirm(c.confirm).then(
+				() => "done",
+				(error) => error,
+			);
+			await new Promise((r) => setTimeout(r, 500));
+			await clearPendingEmailChange(tx, c.id);
+		});
+		expect(await late).toMatchObject(DEAD);
+		expect((await identity(c.id)).email).toBe(c.email);
+	});
+
+	it("the move to a derived sign-in is no new password: the change goes on", async () => {
+		const c = await changing();
+		const { text } = await deriveCredential(PASSWORD);
+		await (await api(c.cookie)).profile.moveSignIn({
+			currentPassword: PASSWORD,
+			newPassword: text,
+		});
+		await confirm(c.confirm);
+		expect((await identity(c.id)).email).toBe(c.next);
 	});
 });

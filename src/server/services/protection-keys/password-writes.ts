@@ -20,6 +20,7 @@ import {
 	type StoredForm,
 } from "../auth/credential";
 import { deleteUserResetTokens } from "../auth/reset-tokens";
+import { clearPendingEmailChange } from "../email-change-tokens";
 
 /**
  * The account has Advanced protection keys, so the server cannot set its
@@ -119,6 +120,9 @@ export type SwapWriter = (typeof SWAP_WRITERS)[number];
  * stores the same password in the new form, so nobody was signed in with
  * anything else). `from`: the form the row must be in. Turning on needs a
  * derived secret, so typed text never meets a keyed row; a move needs an old one.
+ * `newPassword`: the person has another password after it, which ends a pending
+ * email change (email-change-tokens.ts). The others store the password they
+ * checked in another form, and a move runs by itself at a sign-in.
  * `whileOff`: the write puts another key set in the place of the one there is,
  * which is the only way into sealed data, so protection must be off. A turn-on
  * in flight holds the credential row (protection/commit.ts), so the state read
@@ -129,16 +133,33 @@ const SWAP_RULES: Record<
 	{
 		keys: "absent" | "present";
 		sessions: "keep" | "endAll" | "endNone";
+		newPassword: boolean;
 		from?: StoredForm;
 		whileOff?: true;
 	}
 > = {
-	change: { keys: "absent", sessions: "keep" },
-	enable: { keys: "absent", sessions: "keep", from: "argon2id" },
-	replace: { keys: "present", sessions: "keep", from: "keys", whileOff: true },
-	rotate: { keys: "present", sessions: "keep" },
-	recovery: { keys: "present", sessions: "endAll" },
-	move: { keys: "absent", sessions: "endNone", from: "old" },
+	change: { keys: "absent", sessions: "keep", newPassword: true },
+	enable: {
+		keys: "absent",
+		sessions: "keep",
+		newPassword: false,
+		from: "argon2id",
+	},
+	replace: {
+		keys: "present",
+		sessions: "keep",
+		newPassword: false,
+		from: "keys",
+		whileOff: true,
+	},
+	rotate: { keys: "present", sessions: "keep", newPassword: true },
+	recovery: { keys: "present", sessions: "endAll", newPassword: true },
+	move: {
+		keys: "absent",
+		sessions: "endNone",
+		newPassword: false,
+		from: "old",
+	},
 };
 
 /** Which sessions survive the write: one of them, or none. */
@@ -191,8 +212,8 @@ export async function endBrowserSessions(
  * under the lock, and replaces the hash only if it is still `checked`, so a
  * reset or another change that committed in between is a refusal, not an
  * overwrite. On success the sessions end as `sessions` says (every other one,
- * all, or none), and the user's pending reset links go too when `dropResetLinks` is
- * set (reset-tokens.ts). Nothing is written on a refusal, so the caller throws
+ * all, or none), a pending email change ends when the password is new, and the
+ * user's pending reset links go too when `dropResetLinks` is set (reset-tokens.ts). Nothing is written on a refusal, so the caller throws
  * its own error for it. A `sessions` that does not fit `writer` is a bug in the
  * caller and throws before anything is locked.
  */
@@ -232,6 +253,7 @@ export async function swapCredentialHash(
 	if (swapped.count !== 1) return { ok: false, refusal: "hash_changed" };
 	const signedOut =
 		"endNone" in sessions ? 0 : await endSessions(tx, userId, sessions);
+	if (rule.newPassword) await clearPendingEmailChange(tx, userId);
 	if (input.dropResetLinks) await deleteUserResetTokens(tx, userId);
 	return { ok: true, signedOut };
 }

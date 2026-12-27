@@ -22,8 +22,8 @@ import {
 	changeOwnPassword,
 	moveOwnSignIn,
 } from "~/server/services/account-security.service";
+import { clearPendingEmailChange } from "~/server/services/email-change-tokens";
 import {
-	cancelPendingEmailChange,
 	getBackgroundSettings,
 	saveBackgroundSettings,
 	updateProfile,
@@ -186,7 +186,7 @@ export const profileRouter = createTRPCRouter({
 	}),
 
 	cancelPendingEmailChange: protectedProcedure.mutation(async ({ ctx }) => {
-		await cancelPendingEmailChange(ctx.db, ctx.session.user.id);
+		await clearPendingEmailChange(ctx.db, ctx.session.user.id);
 		return { success: true };
 	}),
 

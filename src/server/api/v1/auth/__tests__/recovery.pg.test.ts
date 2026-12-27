@@ -22,6 +22,7 @@ import { verify } from "~/server/services/auth/credential";
 import { getClientIp, ipBucket } from "~/server/lib/rate-limiter";
 import { RECOVERY_TRIES } from "~/server/services/account-security.service";
 import { hashToken } from "~/server/lib/tokens";
+import { startedEmailChange } from "~/test/email-change";
 import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { stayInWindow } from "~/test/rate-window";
 import { issueLinkFor } from "~/test/reset-links";
@@ -330,6 +331,13 @@ describe("POST /auth/recovery/begin", () => {
 });
 
 describe("POST /auth/recovery", () => {
+	it("ends a pending email change with the old password", async () => {
+		const k = await recoverable();
+		const change = await startedEmailChange(k.id);
+		expect((await commit(commitBody(p, k).input)).status).toBe(200);
+		await change.isDead();
+	});
+
 	it("P04: sets the new password with no Idempotency-Key, ends every session and API key, and spends the link", async () => {
 		const k = await recoverable();
 		await sessionFor(k.id);

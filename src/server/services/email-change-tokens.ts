@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { hashToken } from "~/server/lib/tokens";
+import type { Prisma } from "~prisma";
 
 /**
  * The two links of an email change, and the one owner of how they are stored
@@ -29,6 +30,30 @@ export const confirmedBy = (token: string) => ({
 export const stoppedBy = (token: string) => ({
 	pendingEmailToken: { endsWith: `:${hashToken(token)}` },
 });
+
+/** What a user row holds when no email change is pending. */
+export const NO_PENDING_CHANGE = {
+	pendingEmail: null,
+	pendingEmailToken: null,
+	pendingEmailExpiresAt: null,
+} as const;
+
+/**
+ * Ends the user's pending email change, so neither of its links works: when
+ * the person cancels it, and with every new password (in that transaction).
+ * Someone who knew the old password may have started it to their own mailbox,
+ * and it would outlive the password. Writes, and locks, nothing when none is
+ * pending.
+ */
+export async function clearPendingEmailChange(
+	client: Pick<Prisma.TransactionClient, "user">,
+	userId: string,
+): Promise<void> {
+	await client.user.updateMany({
+		where: { id: userId, pendingEmail: { not: null } },
+		data: NO_PENDING_CHANGE,
+	});
+}
 
 /** The confirm page shows this text. */
 export const deadConfirmLink = () =>

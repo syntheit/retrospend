@@ -9,6 +9,7 @@ import { parseCredentialText } from "@retrospend/crypto";
 import { TRPCError } from "@trpc/server";
 import { MOBILE_CLIENT_ID } from "~/server/api/v1/scopes";
 import { db } from "~/server/db";
+import { clearPendingEmailChange } from "~/server/services/email-change-tokens";
 import {
 	consumeRateLimit,
 	giveBackRateLimit,
@@ -312,7 +313,7 @@ export async function moveOwnSignIn(input: {
  * (settleKeysForReset). `token` is a reset token, spent first in the same
  * transaction (reset-tokens.ts: a spent, expired or other user's token rolls
  * everything back), and every other pending link of the user goes with the
- * reset. Without a credential account the email reset still ends the
+ * reset, a pending email change too. Without a credential account the email reset still ends the
  * sessions (`continue`); the admin reset answers not found and changes nothing.
  * `auditReason` writes the audit entry in the same transaction.
  */
@@ -329,6 +330,8 @@ export async function resetPasswordHash(input: {
 		// them (swapCredentialHash locks, then drops links): the reverse order
 		// could deadlock with a recovery commit on the same user.
 		const locked = await lockCredential(tx, input.userId);
+		// Before any link: making one locks the user row, then the links.
+		await clearPendingEmailChange(tx, input.userId);
 		if (input.token)
 			await spendResetToken(tx, {
 				token: input.token,

@@ -42,6 +42,7 @@ import {
 	signsIn,
 	signUpOldAccount,
 } from "~/test/credentials";
+import { startedEmailChange } from "~/test/email-change";
 import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { stayInWindow } from "~/test/rate-window";
 import { issueLinkFor } from "~/test/reset-links";
@@ -525,6 +526,16 @@ describe("POST /me/protection/password/begin", () => {
 });
 
 describe("POST /me/protection/password", () => {
+	it("ends a pending email change with the old password", async () => {
+		const u = await passwordUser();
+		const k = await keyed(u.id);
+		const change = await startedEmailChange(u.id);
+		const me = await mobile(u.id);
+		const { body } = rotationOf(u.id, k.authKeyText);
+		await expectBody(await rotate(me.headers, body), route.rotatePassword);
+		await change.isDead();
+	});
+
 	it("P03: swaps the hash, salt and wrap, bumps the version, ends other sessions and reset links, records and mails", async () => {
 		const u = await passwordUser();
 		const k = await keyed(u.id);

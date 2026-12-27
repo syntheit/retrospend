@@ -26,8 +26,10 @@ import { sendEmail } from "~/server/mailer";
 import { spendPasswordTry } from "~/server/services/account-security.service";
 import {
 	deadConfirmLink,
+	NO_PENDING_CHANGE,
 	newEmailChangeTokens,
 } from "~/server/services/email-change-tokens";
+import { lockCredential } from "~/server/services/protection-keys/password-writes";
 import { changeUsername } from "~/server/services/username.service";
 
 type AppDb = typeof globalDb;
@@ -296,6 +298,9 @@ export async function applyConfirmedEmail(
 	{ userId, oldEmail, newEmail, stored }: PendingEmailChange,
 ): Promise<void> {
 	await client.$transaction(async (tx) => {
+		// The credential row first, then the user row, as every password write
+		// takes them (they end a pending change): the reverse could deadlock.
+		await lockCredential(tx, userId);
 		// Redundant today: the UPDATE below takes the same row lock. Kept first so a
 		// statement added before the UPDATE stays safe against a link being made.
 		await lockUserRow(tx, userId);
@@ -304,9 +309,7 @@ export async function applyConfirmedEmail(
 			data: {
 				email: newEmail,
 				emailVerified: true,
-				pendingEmail: null,
-				pendingEmailToken: null,
-				pendingEmailExpiresAt: null,
+				...NO_PENDING_CHANGE,
 			},
 		});
 		if (count === 0) throw deadConfirmLink();
@@ -315,18 +318,6 @@ export async function applyConfirmedEmail(
 			data: { accountId: newEmail },
 		});
 		await deleteUserResetTokens(tx, userId);
-	});
-}
-
-export async function cancelPendingEmailChange(db: AppDb, userId: string) {
-	await db.user.update({
-		where: { id: userId },
-		data: {
-			pendingEmail: null,
-			pendingEmailToken: null,
-			pendingEmailExpiresAt: null,
-		},
-		select: { id: true },
 	});
 }
 

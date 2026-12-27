@@ -36,16 +36,15 @@ import {
 	lookupPlainResetToken,
 } from "~/server/services/auth/reset-tokens";
 import {
+	clearPendingEmailChange,
 	confirmedBy,
 	deadConfirmLink,
 	deadStopLink,
+	NO_PENDING_CHANGE,
 	stoppedBy,
 } from "~/server/services/email-change-tokens";
 import { migrateGuestDataForVerifiedUser } from "~/server/services/guest-migration.service";
-import {
-	applyConfirmedEmail,
-	cancelPendingEmailChange,
-} from "~/server/services/profile.service";
+import { applyConfirmedEmail } from "~/server/services/profile.service";
 import { endAllSessions } from "~/server/services/protection-keys/password-writes";
 
 const rateLimiter = new InMemoryRateLimiter();
@@ -304,7 +303,7 @@ export const authRouter = createTRPCRouter({
 				where: { email: user.pendingEmail },
 			});
 			if (emailTaken) {
-				await cancelPendingEmailChange(db, user.id);
+				await clearPendingEmailChange(db, user.id);
 				throw new TRPCError({
 					code: "CONFLICT",
 					message:
@@ -367,11 +366,7 @@ export const authRouter = createTRPCRouter({
 			// Clear this pending change, unless it was confirmed since the read.
 			const { count } = await db.user.updateMany({
 				where: { id: user.id, pendingEmailToken: user.pendingEmailToken },
-				data: {
-					pendingEmail: null,
-					pendingEmailToken: null,
-					pendingEmailExpiresAt: null,
-				},
+				data: NO_PENDING_CHANGE,
 			});
 			if (count === 0) throw deadStopLink();
 
