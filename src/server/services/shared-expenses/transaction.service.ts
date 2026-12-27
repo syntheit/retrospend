@@ -22,7 +22,7 @@ import {
 import { assertShadowsAddable, requireProjectMembers } from "./project-people";
 import { type ParticipantRef, sameParticipant } from "./types";
 import { resolveVerification } from "./auto-accept";
-import { keptShare } from "./kept-share";
+import { rewriteShares } from "./rewrite-shares";
 import {
 	compareParticipants,
 	resolveSplits,
@@ -567,33 +567,29 @@ export class SharedTransactionService {
 
 			// Replace split participants if they changed
 			if (newParticipants !== undefined && diff.splitParticipants) {
-				await tx.splitParticipant.deleteMany({
-					where: { transactionId: input.id },
-				});
-
-				await tx.splitParticipant.createMany({
-					data: newParticipants.map((p) => {
+				await rewriteShares(
+					tx,
+					input.id,
+					newParticipants.map((p) => {
 						const { status, verifiedAt } = this.resolveVerification(
 							p,
 							actor,
 							projectAutoAccept,
 						);
 						return {
-							// A row there now wins over one an earlier edit removed.
-							...keptShare(
-								[...existing.splitParticipants, ...(input.keptShares ?? [])],
-								p,
-							),
-							transactionId: input.id,
 							participantType: p.participantType,
 							participantId: p.participantId,
 							...shareColumns(p),
 							shareUnits: p.shareUnits ?? null,
 							verificationStatus: status,
-							verifiedAt,
+							verifiedAt: verifiedAt ?? null,
+							// Everyone but the editor is told below.
+							hasUnseenChanges: false,
 						};
 					}),
-				});
+					// A row there now wins over one an earlier edit removed.
+					[...existing.splitParticipants, ...(input.keptShares ?? [])],
+				);
 			} else if (changesMoney(diff)) {
 				// Reset verification only when a money field changed (a title or note
 				// edit keeps every answer, a rejected share included). When the project

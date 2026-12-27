@@ -89,18 +89,15 @@ describe.each(Object.entries(DEEDS))("turning on, and %s", (_what, deed) => {
 		await afterwards(s, ready, { on: race.second, other: race.first });
 	});
 
-	it.skipIf(deed.failsDuringTurnOn)(
-		"that comes when hers is written and not committed",
-		async () => {
-			const s = await scene();
-			const ready = await readyToTurnOn(s);
-			const race = await overlap(
-				s.ana,
-				() => turnOn(ready.phone, ready.sealed),
-				() => deed.run(s),
-			);
-			expect(race.first.status).toBe(200);
-			await afterwards(s, ready, { on: race.first, other: race.second });
-		},
-	);
+	it("that comes when hers is written and not committed", async () => {
+		const s = await scene();
+		const ready = await readyToTurnOn(s);
+		const race = await overlap(
+			s.ana,
+			() => turnOn(ready.phone, ready.sealed),
+			() => deed.run(s),
+		);
+		expect(race.first.status).toBe(200);
+		await afterwards(s, ready, { on: race.first, other: race.second });
+	});
 });

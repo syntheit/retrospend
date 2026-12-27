@@ -32,6 +32,7 @@ import {
 	writerOnSplit,
 } from "../category/own";
 import { sharedTransactionPermissions } from "../shared-expenses/transaction-detail";
+import { ProtectionSwitchError } from "./errors";
 import { columnsSpec } from "./records";
 
 type Tx = Prisma.TransactionClient;
@@ -151,7 +152,47 @@ const ENUM_OF: Readonly<Record<string, string>> = {
 const sqlType = (type: string | undefined) =>
 	type?.startsWith("Boolean") ? "boolean" : "text";
 
-/** Raw SQL, so "updatedAt" stays: it is the version other people's edits name. */
+/** The one place a link is put on a row: which rows take it, for the write and for the look after it. */
+function linkSql(
+	model: Link,
+	rows: readonly WireRow[],
+	userId: string,
+	recorded: ReadonlySet<string>,
+) {
+	const { table } = columnsSpec(model);
+	const { columns, refs } = recordSpec(model);
+	const [link] = Object.keys(refs);
+	const names = Object.keys(columns).filter((c) => c !== "id");
+	const list = (of: (c: string) => string) =>
+		Prisma.raw(names.map(of).join(", "));
+	const value = (c: string) => `v."${c}"${ENUM_OF[c] ? `::${ENUM_OF[c]}` : ""}`;
+	return {
+		table: Prisma.raw(`"${table}"`),
+		set: list((c) => `"${c}" = ${value(c)}`),
+		differs: Prisma.sql`(${list((c) => `t."${c}"`)}) IS DISTINCT FROM (${list(value)})`,
+		sent: Prisma.sql`jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
+			AS v(${Prisma.raw(
+				Object.keys(columns)
+					.map((c) => `"${c}" ${sqlType(columns[c])}`)
+					.join(", "),
+			)})`,
+		waits: Prisma.sql`t."id" = v."id" AND t.${Prisma.raw(`"${link}"`)} IS NULL
+			AND (t."id" = ANY(${[...recorded]}::text[]) OR (${OWN_ROW[model](userId)}))`,
+	};
+}
+
+const WRITE_TRIES = 5;
+
+/**
+ * Puts the links on the rows, and looks whether every one is there. An UPDATE
+ * that waited for somebody else's transaction passes over a row which that one
+ * deleted and wrote anew under the same id, whatever code did it; the next
+ * statement sees the new row. A row that has its link is locked by this
+ * transaction, so what the look finds in order stays so. If a link still will
+ * not stay, nothing is committed: the phone sends its rows again.
+ *
+ * Raw SQL, so "updatedAt" stays: it is the version other people's edits name.
+ */
 async function write(
 	tx: Tx,
 	model: Link,
@@ -159,25 +200,17 @@ async function write(
 	userId: string,
 	recorded: ReadonlySet<string>,
 ): Promise<void> {
-	const { table } = columnsSpec(model);
-	const { columns, refs } = recordSpec(model);
-	const names = Object.keys(columns).filter((c) => c !== "id");
-	const [link] = Object.keys(refs);
-	await tx.$executeRaw`
-		UPDATE ${Prisma.raw(`"${table}"`)} t
-		SET ${Prisma.join(
-			names.map((c) =>
-				Prisma.raw(`"${c}" = v."${c}"${ENUM_OF[c] ? `::${ENUM_OF[c]}` : ""}`),
-			),
-		)}
-		FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
-			AS v(${Prisma.raw(
-				Object.keys(columns)
-					.map((c) => `"${c}" ${sqlType(columns[c])}`)
-					.join(", "),
-			)})
-		WHERE t."id" = v."id" AND t.${Prisma.raw(`"${link}"`)} IS NULL
-		  AND (t."id" = ANY(${[...recorded]}::text[]) OR (${OWN_ROW[model](userId)}))`;
+	const sql = linkSql(model, rows, userId, recorded);
+	for (let attempt = 0; attempt < WRITE_TRIES; attempt++) {
+		await tx.$executeRaw`
+			UPDATE ${sql.table} t SET ${sql.set}
+			FROM ${sql.sent} WHERE ${sql.waits}`;
+		const missed = await tx.$queryRaw<{ one: number }[]>`
+			SELECT 1 AS "one" FROM ${sql.table} t, ${sql.sent}
+			WHERE ${sql.waits} AND ${sql.differs} LIMIT 1`;
+		if (missed.length === 0) return;
+	}
+	throw new ProtectionSwitchError("stale");
 }
 
 /**

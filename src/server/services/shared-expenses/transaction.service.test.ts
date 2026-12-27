@@ -473,7 +473,7 @@ describe("SharedTransactionService", () => {
 			});
 		});
 
-		it("amount change on EQUAL split recalculates via deleteMany+createMany", async () => {
+		it("amount change on EQUAL split writes the new shares onto the rows there are", async () => {
 			const { db, txClient } = createMockDb();
 			const existing = {
 				id: "txn-1",
@@ -514,6 +514,10 @@ describe("SharedTransactionService", () => {
 				amount: { toNumber: () => 60, toString: () => "60" },
 			});
 
+			txClient.splitParticipant.findMany.mockResolvedValue(
+				existing.splitParticipants,
+			);
+
 			const service = new SharedTransactionService(db as never, {
 				participantType: "user",
 				participantId: "alice",
@@ -523,19 +527,36 @@ describe("SharedTransactionService", () => {
 				amount: 60,
 			});
 
-			// Amount changed on EQUAL split → splits recalculated → deleteMany + createMany
-			expect(txClient.splitParticipant.deleteMany).toHaveBeenCalledWith({
-				where: { transactionId: "txn-1" },
-			});
-			expect(txClient.splitParticipant.createMany).toHaveBeenCalled();
-
-			// updateMany called once for hasUnseenChanges (NOT for verification reset, which uses delete+create path)
-			expect(txClient.splitParticipant.updateMany).toHaveBeenCalledTimes(1);
-			expect(txClient.splitParticipant.updateMany).toHaveBeenCalledWith(
-				expect.objectContaining({
-					data: { hasUnseenChanges: true },
-				}),
+			// Alice edited and is accepted at once; Bob's share is auto-accepted.
+			// USD 60 by two is 30 each.
+			const written = txClient.splitParticipant.updateMany.mock.calls.map(
+				([call]) => call,
 			);
+			expect(written).toEqual([
+				expect.objectContaining({
+					where: {
+						transactionId: "txn-1",
+						OR: [{ participantType: "user", participantId: "alice" }],
+					},
+					data: expect.objectContaining({
+						shareAmount: "30",
+						verificationStatus: "ACCEPTED",
+					}),
+				}),
+				expect.objectContaining({
+					where: {
+						transactionId: "txn-1",
+						OR: [{ participantType: "user", participantId: "bob" }],
+					},
+					data: expect.objectContaining({
+						shareAmount: "30",
+						verificationStatus: "AUTO_ACCEPTED",
+					}),
+				}),
+				// Everyone but Alice is told; no answer is reset a second time.
+				expect.objectContaining({ data: { hasUnseenChanges: true } }),
+			]);
+			expect(txClient.splitParticipant.createMany).not.toHaveBeenCalled();
 
 			// Audit log has amount diff
 			const firstAuditCall = txClient.auditLogEntry.create.mock.calls[0];

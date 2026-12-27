@@ -66,12 +66,6 @@ const ALLOWED: readonly Allowed[] = [
 		reason: "reads the name only after shownCategoryPairs confirmed the (split, category) pair with category_shown_on_split; the log runs as the owner",
 	},
 	{
-		file: "src/server/services/shared-expenses/remove-self.mutation.ts",
-		call: "findMany",
-		arg: "id: { in: input.removed",
-		reason: "only asks which ids still exist, through the restorer's own scoped client, which sees the categories category_shared_read shows them; selects id only, no name leaves",
-	},
-	{
 		file: "src/server/services/project/public-totals.ts",
 		call: "findMany",
 		arg: "where: { id: { in: ids } }",
@@ -282,9 +276,9 @@ const WRITE_ALLOWED: readonly {
 		reason: "spreads the entry recurringEntryData builds from the person's own template (read by userId); the template's categoryId passed ownCategoryWhere when it was written",
 	},
 	{
-		file: "src/server/services/project/rebalance.mutation.ts",
-		calls: ["splitParticipant.createMany"],
-		reason: "its spread is only { participantType, participantId }; the rows it makes name no category at all, so no id is written",
+		file: "src/server/services/shared-expenses/rewrite-shares.ts",
+		calls: ["splitParticipant.updateMany", "splitParticipant.createMany"],
+		reason: "the update spreads ShareTerms, which has no category; the create gives a person who is put on a split again the row they had, read by the server or out of its stash, keeping a category only if it still exists",
 	},
 	{
 		file: "src/server/services/shared-expenses/remove-self.mutation.ts",

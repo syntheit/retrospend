@@ -22,7 +22,7 @@ import { dayKey } from "@retrospend/domain/time-zone";
 import { logAudit } from "~/server/services/shared-expenses/audit-log";
 import { resolveVerification } from "~/server/services/shared-expenses/auto-accept";
 import { resolveClaimAliases } from "~/server/services/shared-expenses/identity";
-import { keptShare } from "~/server/services/shared-expenses/kept-share";
+import { rewriteShares } from "~/server/services/shared-expenses/rewrite-shares";
 import { sameParticipant } from "~/server/services/shared-expenses/types";
 import { userTimeZone } from "~/server/services/user-time-zone";
 import type { ParticipantType, Prisma } from "~prisma";
@@ -128,11 +128,10 @@ async function pickExpenses(
 }
 
 /**
- * Writes every split row of `e` again with the recomputed equal shares, each
- * keeping what is the person's own (kept-share.ts). Everyone's
- * share changed, so verification is resolved again per row: the actor stays
- * accepted; when the project auto-accepts, others are auto-accepted,
- * otherwise they wait for review.
+ * Gives every person on `e`, and the newcomer, the recomputed equal share
+ * (rewrite-shares.ts). Everyone's share changed, so verification is resolved
+ * again per row: the actor stays accepted; when the project auto-accepts,
+ * others are auto-accepted, otherwise they wait for review.
  */
 async function resplit(
 	tx: Prisma.TransactionClient,
@@ -154,9 +153,10 @@ async function resplit(
 		) as SplitParticipantRef[],
 		paidBy: { participantType: e.paidByType, participantId: e.paidById },
 	});
-	await tx.splitParticipant.deleteMany({ where: { transactionId: e.id } });
-	await tx.splitParticipant.createMany({
-		data: shares.map((p) => {
+	await rewriteShares(
+		tx,
+		e.id,
+		shares.map((p) => {
 			const ref = {
 				participantType: p.participantType as ParticipantType,
 				participantId: p.participantId,
@@ -167,16 +167,17 @@ async function resplit(
 				autoAccept,
 			);
 			return {
-				...keptShare(e.splitParticipants, ref),
-				transactionId: e.id,
 				...ref,
 				shareAmount: columnText(p.shareAmount, 8),
+				sharePercentage: null,
+				shareUnits: null,
 				verificationStatus: status,
-				verifiedAt,
+				verifiedAt: verifiedAt ?? null,
 				hasUnseenChanges: !sameParticipant(ref, actor),
 			};
 		}),
-	});
+		e.splitParticipants,
+	);
 }
 
 /**

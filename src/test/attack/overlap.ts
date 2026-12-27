@@ -45,6 +45,16 @@ export const openGates = () =>
 		await client.query(`
 			CREATE FUNCTION attack_gate() RETURNS trigger LANGUAGE plpgsql AS $$
 			BEGIN
+				IF TG_TABLE_NAME = 'user' AND TG_OP = 'UPDATE' THEN
+					IF NEW."protectionState" <> OLD."protectionState" THEN
+						PERFORM set_config('attack.switch', 'on', true);
+					END IF;
+				END IF;
+				-- A turn-off checks its deferred constraints halfway, which would hold
+				-- it there; the log line is the last thing a switch writes.
+				IF current_setting('attack.switch', true) = 'on' AND TG_TABLE_NAME <> 'event_log' THEN
+					RETURN NULL;
+				END IF;
 				PERFORM pg_advisory_xact_lock_shared(
 					hashtext('attack:' || coalesce(current_setting('app.current_user_id', true), '')));
 				RETURN NULL;

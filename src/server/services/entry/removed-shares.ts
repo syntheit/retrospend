@@ -5,8 +5,8 @@
  * says, and the editor is handed only the stash id.
  */
 import type { Prisma } from "~prisma";
-import { existingCategoryIds } from "../category/existing";
-import type { KeptShare } from "../shared-expenses/kept-share";
+import { withLiveCategories } from "../category/existing";
+import type { KeptShare } from "../shared-expenses/rewrite-shares";
 import { sameParticipant } from "../shared-expenses/types";
 import { invalidUndo, putUndoStash, takeUndoStash } from "./undo-stash";
 
@@ -53,17 +53,5 @@ export async function takeRemovedShares(
 ): Promise<KeptShare[]> {
 	const kept = await takeUndoStash<Partial<RemovedShares>>(tx, userId, stash);
 	if (kept.transactionId !== transactionId || !kept.shares) throw invalidUndo();
-	const there = new Set(
-		(
-			await existingCategoryIds(
-				tx,
-				kept.shares.flatMap((s) => (s.categoryId ? [s.categoryId] : [])),
-			)
-		).map((c) => c.id),
-	);
-	return kept.shares.map((s) =>
-		s.categoryId && !there.has(s.categoryId)
-			? { ...s, categoryId: null, categorySource: null }
-			: s,
-	);
+	return withLiveCategories(tx, kept.shares);
 }
