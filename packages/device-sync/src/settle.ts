@@ -21,6 +21,9 @@ function isOnlyOurs(payload: Payload): boolean {
 	);
 }
 
+/** What a version said, but for the question on a balance: a phone puts its own into a copy that waits to go back. */
+const bare = ({ check: _check, ...payload }: Payload): Payload => payload;
+
 export function createSettling(core: Core) {
 	const { log, held, idOf, idOfHead } = core;
 
@@ -46,7 +49,7 @@ export function createSettling(core: Core) {
 					: now.v === version
 						? now.p
 						: undefined;
-			if (there && !sameContent(there, payload)) return 0;
+			if (there && !sameContent(bare(there), bare(payload))) return 0;
 			if (there || (version === 1 && now.p && isOnlyOurs(now.p))) shown++;
 		}
 		return shown;

@@ -559,6 +559,42 @@ export function doubtSuite(newWorld: NewWorld) {
 			}
 	});
 
+	it("a delete that was stored is not listed as refused while the account waits to go back with a question on it (seed 9502327)", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const tea = await buy(w, a, "Tea");
+		const { expense } = await buy(w, a, "Taxi");
+		await a.sync();
+		await b.sync();
+		const leg = Object.entries(await a.rows()).find(
+			([, { row }]) => row.expenseId === tea.expense.id,
+		)?.[0] as string;
+		ok(await a.do("expenses.delete", { params: { id: expense.id } }));
+		losesAnswer(w, a);
+		expect(await a.sync()).toMatchObject({ status: "offline" });
+		const head = headId(p, w.keys);
+		await w.backend.damage(head);
+		// The rows are in, and no head says that they are this phone's.
+		await a.sync();
+		expect(await kinds(a)).toEqual(["altered"]);
+		// The other phone writes the head again, and an older copy of the account.
+		await w.backend.damage(recordId(p, w.keys, "AssetAccount", w.id.cash));
+		await b.sync();
+		await b.discard(head);
+		await b.sync();
+		// A new one gives up an entry of it, which leaves the balance unexplained.
+		await w.backend.damage(leg);
+		const c = await w.fresh();
+		await c.discard(leg);
+		await c.sync();
+		await a.sync();
+		expect(await kinds(a)).toEqual(["check_balance"]);
+		const fresh = await w.fresh();
+		expect(await titles(a)).toEqual(["Lunch", "Tea"]);
+		expect(await titles(fresh)).toEqual(["Lunch", "Tea"]);
+		expect(await cash(w, fresh)).toBe("900");
+	});
+
 	it("a crash while actions that come to nothing are settled lists none of them", async () => {
 		for (let crashIn = 0; ; crashIn++) {
 			const w = await newWorld();
