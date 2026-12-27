@@ -600,7 +600,9 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 			const one = r.saved.get(rowId);
 			if (one) one.judged = true;
 			if (one) delete one.goneBy;
-			if (one && isKept && change === "removed")
+			// Not while they asked for it back elsewhere: that may be sent later.
+			const isAskedBack = one?.undoneBy.some((u) => u.back);
+			if (one && isKept && change === "removed" && !isAskedBack)
 				one.goneBy = { by: phone, key: keepKeyOf(issue.id) };
 			// Dropped, or its deletion kept: the person wants it gone.
 			if (one && isKept === (change === "removed")) one.letGo = true;
@@ -673,6 +675,7 @@ async function mourn(r: Round) {
 			actions.has(key) && !undoneBy.some((u) => actions.has(u.key));
 		if (undoneBy.length > 0 && isSentAgain && wrote(onServer, id) === 0) {
 			one.kept = true;
+			r.watch.wantsBack(id);
 			r.tally.limits.push("a deletion that was lost");
 		}
 	}
