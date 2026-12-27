@@ -274,7 +274,7 @@ describe("ExpenseService", () => {
 			);
 		});
 
-		it("calls $executeRaw with set_config inside transaction (RLS)", async () => {
+		it("writes in a transaction of the user (db.test.ts holds whose)", async () => {
 			await service.createExpense("user-1", BASE_INPUT);
 
 			expect(db.$executeRaw).toHaveBeenCalled();
@@ -460,7 +460,7 @@ describe("ExpenseService", () => {
 			});
 		});
 
-		it("calls $executeRaw (set_config) inside transaction", async () => {
+		it("deletes in a transaction of the user (db.test.ts holds whose)", async () => {
 			db.expense.findFirst.mockResolvedValue(
 				makeStoredExpense({ id: "exp-1" }),
 			);
