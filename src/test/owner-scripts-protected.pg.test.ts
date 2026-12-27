@@ -189,7 +189,7 @@ async function account(state: "OFF" | "ON") {
 		expense: () =>
 			adminDb.expense.findUniqueOrThrow({
 				where: { id: expense.id },
-				select: { amountInUSD: true, date: true },
+				select: { id: true, amountInUSD: true, date: true },
 			}),
 		usd: async () =>
 			Number(
@@ -309,6 +309,9 @@ describe("owner scripts and protection", () => {
 			]);
 		const done = repair(off.user.id);
 		expect(done.status, done.text).toBe(0);
+		// What it prints of an account it works on, and must not of the other.
+		expect(done.text).toContain((await off.expense()).id);
+		expect(done.text).toContain(MIDNIGHT.toISOString());
 		// Midnight in Buenos Aires is 03:00 UTC.
 		expect((await off.expense()).date).toEqual(
 			new Date("2026-03-01T03:00:00Z"),
@@ -317,6 +320,9 @@ describe("owner scripts and protection", () => {
 		const refused = repair(on.user.id);
 		expect(refused.status, refused.text).toBe(1);
 		expect((await on.expense()).date).toEqual(MIDNIGHT);
+		expect(refused.text).not.toContain((await on.expense()).id);
+		expect(refused.text).not.toContain(MIDNIGHT.toISOString());
+		expect(refused.text).not.toMatch(/imported expenses/);
 	});
 
 	it("P26: fix-wealth-data does not look at a protected account's snapshots", () => {
@@ -358,6 +364,9 @@ describe("owner scripts and protection", () => {
 		const [before, gas] = [await on.categories(), await off.categories()];
 		const out = runOnApp("scripts/migrate-default-categories.ts");
 		expect(out.status, out.text).toBe(0);
+		expect(out.text).toContain("Found 1 users to process");
+		expect(out.text).toContain(off.user.username);
+		expect(out.text).not.toContain(on.user.username);
 		const after = (await off.categories()).map((c) => c.id);
 		expect(after).not.toContain(gas[0]?.id);
 		expect(after.length).toBeGreaterThan(1);
