@@ -14,7 +14,6 @@ import { rowIdKey, setSumKey } from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
 import { fullRow } from "@retrospend/device-db";
 import { expect, vi } from "vitest";
-import { answerV1 } from "~/server/api/v1/core/__tests__/harness";
 import { secretOf } from "~/server/services/protection/switch-test-support";
 import { protectedClient } from "../../../packages/device-server/src";
 import type * as Bundle from "../../../packages/device-server/src/bundle";
@@ -27,6 +26,7 @@ import {
 	uploadAll,
 } from "../../../packages/device-sync/src";
 import { adminDb } from "../pg-harness";
+import { answerTo } from "./phone-kit";
 
 const p = await createWebPrimitives();
 
@@ -68,11 +68,6 @@ export const newDisk = () => ({ actions: memoryStore(), cache: memoryStore() });
 /** Asked more than a person asks in a minute, by a test. */
 export const forgetLimits = () => adminDb.apiRateLimit.deleteMany({});
 
-const BUSY_TRIES = 4;
-
-const isBusy = async (answer: Response) =>
-	answer.status === 503 && (await answer.clone().json()).code === "busy";
-
 export function phonesOf({
 	userId,
 	headers,
@@ -92,12 +87,7 @@ export function phonesOf({
 			net.sent.push(route);
 			if (request.method !== "GET" && !route.includes("/vault/"))
 				net.bodies.push(await request.clone().text());
-			let answer = await answerV1(request.clone());
-			for (let n = 1; retriesBusy && n < BUSY_TRIES; n++) {
-				if (!(await isBusy(answer))) break;
-				await new Promise((done) => setTimeout(done, 500 * n));
-				answer = await answerV1(request.clone());
-			}
+			const answer = await answerTo(request, retriesBusy);
 			if (route !== net.lose) return answer;
 			net.lose = null;
 			throw new TypeError("Network request failed");

@@ -54,7 +54,31 @@ export interface Net {
 	after?: (request: Request, response: Response) => unknown;
 	/** Told the server's time with each answer that arrived (the Date header). */
 	hear?: ((serverTime: number) => void)[];
+	/** A `busy` answer (503, nothing stored) is asked again, as a person does: a loaded machine gives one at any step. */
+	retriesBusy?: boolean;
 }
+
+const BUSY_TRIES = 4;
+
+const isBusy = async (answer: Response) =>
+	answer.status === 503 && (await answer.clone().json()).code === "busy";
+
+/** The server's answer, or with `retriesBusy` the first that is not `busy`. */
+export async function answerTo(
+	request: Request,
+	retriesBusy = false,
+): Promise<Response> {
+	for (let n = 1; ; n++) {
+		const answer = await answerV1(request.clone());
+		if (!retriesBusy || n === BUSY_TRIES || !(await isBusy(answer)))
+			return answer;
+		await new Promise((done) => setTimeout(done, 500 * n));
+	}
+}
+
+/** Asked more than a person asks in a minute, by a test. */
+export const freeRequests = () =>
+	adminDb.$executeRaw`DELETE FROM "api_rate_limit" WHERE "key" LIKE 'tok:%' OR "key" LIKE 'ip:%'`;
 
 /** The API as a signed-in phone reaches it. */
 export const remote = (
@@ -68,7 +92,7 @@ export const remote = (
 			const request = new Request(input, init);
 			net.sent.push(`${request.method} ${new URL(request.url).pathname}`);
 			await net.before?.(request);
-			const response = await answerV1(request);
+			const response = await answerTo(request, net.retriesBusy);
 			await net.after?.(request, response);
 			for (const hear of net.hear ?? []) hear(Date.now());
 			return response;
@@ -110,8 +134,7 @@ export async function hostFor({
 	return {
 		...host,
 		async sleep(ms) {
-			if (ms >= 1000)
-				await adminDb.$executeRaw`DELETE FROM "api_rate_limit" WHERE "key" LIKE 'tok:%' OR "key" LIKE 'ip:%'`;
+			if (ms >= 1000) await freeRequests();
 			// Other test files write to the same cluster, and hold the feed back.
 			if (ms >= 500) await openTransactionsEnded();
 			await new Promise((done) => setTimeout(done, Math.min(ms, 50)));
