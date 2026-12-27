@@ -9,6 +9,7 @@ import { accountStore, signedInAccount } from "@/data/sqlite-store";
 import { AccountGone, type KeyValueStore } from "@/data/store";
 import { protectionState } from "@/protection/state";
 import { createEnabledStore } from "@/push/enabled";
+import { POSTER_TASK } from "@/tasks/names";
 import { type PosterOutcome, type PosterWho, runPosterTask } from "./poster";
 import { postForAccount } from "./posterAccount";
 
@@ -18,8 +19,6 @@ import { postForAccount } from "./posterAccount";
 // runs only under the dev flag, only for the account that armed it, and only
 // while the app is not on screen. Android may run it late when the phone is
 // dozing: a late run posts every missed period (the cap is 31 per run).
-
-export const POSTER_TASK = "retrospend.recurring.post";
 
 /** The account's durable store. Never made here: the account may have left. */
 async function durableOf(who: PosterWho) {
@@ -47,26 +46,20 @@ function postFor(who: PosterWho): Promise<PosterOutcome> {
 	});
 }
 
-TaskManager.defineTask(POSTER_TASK, async () => {
-	try {
-		// A build without the flag may still hold a registration from one with it.
-		if (!deviceFlagOn()) return BackgroundTask.BackgroundTaskResult.Success;
-		const outcome = await runPosterTask({
-			who: async () => {
-				const account = await signedInAccount();
-				return account && armedIn(account.store.durable).get();
-			},
-			appActive: () => AppState.currentState === "active",
-			run: postFor,
-		});
-		if (__DEV__) console.log(`recurring poster ${outcome.status}`);
-		return BackgroundTask.BackgroundTaskResult.Success;
-	} catch (error) {
-		// Offline or the server is down: the next run tries again.
-		console.warn("recurring poster failed", error);
-		return BackgroundTask.BackgroundTaskResult.Failed;
-	}
-});
+/** One run of the task; tasks/define.android.ts calls it. */
+export async function post(): Promise<void> {
+	// A build without the flag may still hold a registration from one with it.
+	if (!deviceFlagOn()) return;
+	const outcome = await runPosterTask({
+		who: async () => {
+			const account = await signedInAccount();
+			return account && armedIn(account.store.durable).get();
+		},
+		appActive: () => AppState.currentState === "active",
+		run: postFor,
+	});
+	if (__DEV__) console.log(`recurring poster ${outcome.status}`);
+}
 
 /** Arms the task for `who`. Only under the dev flag: a build without it registers nothing. */
 export async function startPosterTask(who: PosterWho): Promise<void> {

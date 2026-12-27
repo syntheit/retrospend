@@ -11,7 +11,6 @@ const mockPhone = {} as { store: PhoneStore };
 const mockRegister = jest.fn(async () => undefined);
 const mockUnregister = jest.fn(async () => undefined);
 const mockRegistered = jest.fn(async () => false);
-const mockDefine = jest.fn();
 
 jest.mock("expo-background-task", () => ({
 	registerTaskAsync: (...args: unknown[]) => mockRegister(...(args as [])),
@@ -19,7 +18,6 @@ jest.mock("expo-background-task", () => ({
 	BackgroundTaskResult: { Success: 1, Failed: 2 },
 }));
 jest.mock("expo-task-manager", () => ({
-	defineTask: (...args: unknown[]) => mockDefine(...args),
 	isTaskRegisteredAsync: () => mockRegistered(),
 }));
 jest.mock("@retrospend/api-contract", () => ({}));
@@ -35,10 +33,15 @@ jest.mock("@/data/sqlite-store", () => ({
 }));
 
 import { createEnabledStore, pushScope } from "@/push/enabled";
+import { POSTER_TASK } from "@/tasks/names";
 
-// Loaded once: the task is defined when the module loads, before any test clears the mocks.
 const android = require("./posterTask.android");
-const defined = [...mockDefine.mock.calls];
+/** A run as the task counts it (tasks/define.android.ts): 1 done, 2 failed. */
+const task = () =>
+	android.post().then(
+		() => 1,
+		() => 2,
+	);
 
 const who = { baseUrl: "https://s", meId: "me" };
 const scope = pushScope(who);
@@ -67,17 +70,13 @@ afterEach(() => {
 describe("on Android", () => {
 	const load = () => android;
 
-	it("defines the task when the module loads", () => {
-		expect(defined).toEqual([[android.POSTER_TASK, expect.any(Function)]]);
-	});
-
 	it("opens the account's outbox under the scope push and the session use", async () => {
 		expect((await android.outboxFor(who)).scope).toBe(pushScope(who));
 	});
 
 	it("registers every 15 minutes under the flag, and records who it posts for", async () => {
 		process.env.EXPO_PUBLIC_DEV_DEVICE_ENGINE = "1";
-		const { startPosterTask, POSTER_TASK } = load();
+		const { startPosterTask } = load();
 		await startPosterTask(who);
 		expect(mockRegister).toHaveBeenCalledWith(POSTER_TASK, {
 			minimumInterval: 15,
@@ -101,7 +100,6 @@ describe("on Android", () => {
 	});
 
 	it("a task that wakes without the flag does nothing", async () => {
-		const task = defined[0]?.[1];
 		await (await armed()).set(who);
 		expect(await task()).toBe(1);
 		// Still recorded, and nothing was forgotten or armed.
@@ -111,11 +109,10 @@ describe("on Android", () => {
 
 	it("a task that wakes while the store is not ready fails and forgets no one", async () => {
 		process.env.EXPO_PUBLIC_DEV_DEVICE_ENGINE = "1";
-		jest.spyOn(console, "warn").mockImplementationOnce(() => {});
 		await (await armed()).set(who);
 		phone.secrets.failing.get = true;
 		mockPhone.store = startStore(phone);
-		expect(await defined[0]?.[1]()).toBe(2);
+		expect(await task()).toBe(2);
 		phone.secrets.failing.get = false;
 		expect(await recorded()).toEqual(who);
 		expect(mockUnregister).not.toHaveBeenCalled();
@@ -127,7 +124,7 @@ describe("on Android", () => {
 		// The app signs out in its own JS context; the task still has the store open.
 		await startStore(phone).destroyAccount(scope);
 		const before = phone.files.size;
-		expect(await defined[0]?.[1]()).toBe(1);
+		expect(await task()).toBe(1);
 		await expect(android.outboxFor(who)).rejects.toThrow("no longer");
 		await expect(android.startPosterTask(who)).rejects.toThrow("no longer");
 		expect(phone.secrets.values.get(accountKeyName(scope))).toBe("left");
@@ -142,6 +139,5 @@ describe("not on Android", () => {
 		await startPosterTask(who);
 		await stopPosterTask();
 		expect(mockRegister).not.toHaveBeenCalled();
-		expect(mockDefine).not.toHaveBeenCalled();
 	});
 });

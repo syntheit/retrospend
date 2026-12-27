@@ -3,5 +3,6 @@
 // is posterTask.android.ts.
 import type { PosterWho } from "./poster";
 
+export async function post(): Promise<void> {}
 export async function startPosterTask(_who: PosterWho): Promise<void> {}
 export async function stopPosterTask(): Promise<void> {}
