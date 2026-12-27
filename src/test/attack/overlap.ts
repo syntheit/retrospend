@@ -120,3 +120,75 @@ export async function overlap<A, B>(
 		return { first: x, second: y, waited: how === "waits" };
 	});
 }
+
+const DEADLOCK_MS = 100;
+/**
+ * Postgres looks for a deadlock once, a second into a wait, and ends whoever
+ * looks. Shorter for the connections opened from here on, so that a test can
+ * outwait it; `null` puts it back.
+ */
+export const lookForDeadlocksAfter = (ms: typeof DEADLOCK_MS | null) =>
+	withClient((client) =>
+		client.query(
+			`DO $$ BEGIN EXECUTE format('ALTER DATABASE %I ${
+				ms ? `SET deadlock_timeout = ''${ms}ms''` : "RESET deadlock_timeout"
+			}', current_database()); END $$`,
+		),
+	);
+
+/** Waits until every waiting request has had its look for a deadlock: whoever asks for a lock next is the one that finds it. */
+async function looked(client: Client): Promise<void> {
+	for (;;) {
+		const { rows } = await client.query<{ n: number }>(`
+			SELECT count(*)::int AS n FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'
+			  AND clock_timestamp() - query_start < interval '${2 * DEADLOCK_MS} ms'`);
+		if (rows[0]?.n === 0) return;
+	}
+}
+
+/**
+ * Runs `first` until it stands before the first row it writes in `table`, that
+ * row locked and all it locked before still held, then `second` until it is
+ * over or waits, then lets `first` go on. Null when `first` writes no row there.
+ */
+export async function halfway<A, B>(
+	table: string,
+	firstAs: string,
+	first: () => Promise<A>,
+	second: () => Promise<B>,
+): Promise<{ first: A; second: B } | null> {
+	return withClient(async (client) => {
+		// Named to run before every other trigger of the row.
+		await client.query(`
+			CREATE FUNCTION attack_halfway() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				IF coalesce(current_setting('app.current_user_id', true), '') = TG_ARGV[0] THEN
+					PERFORM pg_advisory_xact_lock_shared(hashtext('attack halfway'));
+				END IF;
+				IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+				RETURN NEW;
+			END $$;
+			CREATE TRIGGER aaa_attack_halfway BEFORE INSERT OR UPDATE OR DELETE ON "${table}"
+			FOR EACH ROW EXECUTE FUNCTION attack_halfway('${firstAs}')`);
+		try {
+			await client.query("BEGIN");
+			await client.query(
+				`SELECT pg_advisory_xact_lock(hashtext('attack halfway'))`,
+			);
+			const a = first();
+			if ((await overOrWaiting(client, a, 1)) === "over") {
+				await a;
+				return null;
+			}
+			const b = second();
+			if ((await overOrWaiting(client, b, 2)) === "waits") await looked(client);
+			await client.query("COMMIT");
+			const [x, y] = await Promise.all([a, b]);
+			return { first: x, second: y };
+		} finally {
+			await client.query("ROLLBACK");
+			await client.query("DROP FUNCTION attack_halfway() CASCADE");
+		}
+	});
+}

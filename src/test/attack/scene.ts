@@ -314,6 +314,21 @@ export const DEEDS: Readonly<Record<string, Deed>> = {
 				).map((r) => +r.shareAmount),
 			).toEqual([13.33, 13.33, 13.34]),
 	},
+	"another role for her in the project": {
+		as: asBeto,
+		run: (s) =>
+			send(s, "PUT", `/projects/${s.project}/members/user/${s.ana}/role`, {
+				role: "VIEWER",
+			}),
+		done: async (s) =>
+			expect(
+				(
+					await adminDb.projectParticipant.findFirst({
+						where: { projectId: s.project, participantId: s.ana },
+					})
+				)?.role,
+			).toBe("VIEWER"),
+	},
 	"her removal from the project": {
 		as: asBeto,
 		run: (s) =>

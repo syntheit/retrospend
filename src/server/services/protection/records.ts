@@ -29,6 +29,7 @@ import {
 } from "@retrospend/api-contract/protection-rows";
 import type { db as globalDb } from "~/server/db";
 import { Prisma } from "~prisma";
+import { takeRows } from "./held-rows";
 import { readPictures, withoutPicturePath } from "./pictures";
 
 type Tx = Prisma.TransactionClient;
@@ -228,9 +229,10 @@ export function accountRows(
 /**
  * Locks every row the records come from, on the owner connection, and returns
  * how many each whole-row table holds. The guard trigger makes a writer hold
- * the user row, but a DELETE and a change of a shared link do not take it, so
- * those are waited out here. Categories and envelopes come first by being
- * whole-row tables: a writer that is just setting a link holds its target.
+ * the user row, but a DELETE and a change of a shared link do not take it: a row
+ * one of those holds ends the attempt (held-rows.ts). Categories and envelopes
+ * come first by being whole-row tables: a writer that is just setting a link
+ * holds its target.
  */
 export async function lockRecords(
 	tx: Tx,
@@ -244,11 +246,8 @@ export async function lockRecords(
 		// requireNamedByNoOther stands on that.
 		const strength = isSealedModel(model) ? "UPDATE" : "NO KEY UPDATE";
 		const { table, own } = accountRows(model, owner);
-		const [row] = await tx.$queryRaw<{ n: number }[]>`
-			SELECT count(*)::int AS n FROM (
-				SELECT 1 FROM ${table} WHERE ${own} FOR ${Prisma.raw(strength)}
-			) locked`;
-		if (isSealedModel(model)) counts.set(model, row?.n ?? 0);
+		const count = await takeRows(tx, table, own, strength);
+		if (isSealedModel(model)) counts.set(model, count);
 	}
 	return counts;
 }

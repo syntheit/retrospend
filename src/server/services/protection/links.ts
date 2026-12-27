@@ -33,6 +33,7 @@ import {
 } from "../category/own";
 import { sharedTransactionPermissions } from "../shared-expenses/transaction-detail";
 import { ProtectionSwitchError } from "./errors";
+import { takeRows } from "./held-rows";
 import { columnsSpec } from "./records";
 
 type Tx = Prisma.TransactionClient;
@@ -181,15 +182,10 @@ function linkSql(
 	};
 }
 
-const WRITE_TRIES = 5;
-
 /**
- * Puts the links on the rows, and looks whether every one is there. An UPDATE
- * that waited for somebody else's transaction passes over a row which that one
- * deleted and wrote anew under the same id, whatever code did it; the next
- * statement sees the new row. A row that has its link is locked by this
- * transaction, so what the look finds in order stays so. If a link still will
- * not stay, nothing is committed: the phone sends its rows again.
+ * Puts the links on the rows, and looks whether every one is there: a link
+ * that will not stay ends the commit, nothing is deleted, and the phone sends
+ * its rows again. Nobody else holds one of the rows (`takeLinkedRows`).
  *
  * Raw SQL, so "updatedAt" stays: it is the version other people's edits name.
  */
@@ -201,16 +197,39 @@ async function write(
 	recorded: ReadonlySet<string>,
 ): Promise<void> {
 	const sql = linkSql(model, rows, userId, recorded);
-	for (let attempt = 0; attempt < WRITE_TRIES; attempt++) {
-		await tx.$executeRaw`
-			UPDATE ${sql.table} t SET ${sql.set}
-			FROM ${sql.sent} WHERE ${sql.waits}`;
-		const missed = await tx.$queryRaw<{ one: number }[]>`
-			SELECT 1 AS "one" FROM ${sql.table} t, ${sql.sent}
-			WHERE ${sql.waits} AND ${sql.differs} LIMIT 1`;
-		if (missed.length === 0) return;
+	await tx.$executeRaw`
+		UPDATE ${sql.table} t SET ${sql.set}
+		FROM ${sql.sent} WHERE ${sql.waits}`;
+	const missed = await tx.$queryRaw<{ one: number }[]>`
+		SELECT 1 AS "one" FROM ${sql.table} t, ${sql.sent}
+		WHERE ${sql.waits} AND ${sql.differs} LIMIT 1`;
+	if (missed.length > 0) throw new ProtectionSwitchError("stale");
+}
+
+/** The rows of one shared table among `records`. */
+const linkRows = (records: readonly WireRecord[], model: Link) =>
+	records.filter((r) => r.table === model).map((r) => r.row);
+
+/**
+ * Locks every shared row that gets a link back, on the owner connection, before
+ * the commit writes anything. A row that somebody else is changing, or deletes
+ * and writes anew under its old id, whatever code does it, is waited for first
+ * (held-rows.ts): an UPDATE that waited for it would pass over the new one.
+ */
+export async function takeLinkedRows(
+	tx: Tx,
+	records: readonly WireRecord[],
+): Promise<void> {
+	for (const model of SEALED_COLUMNS_MODELS) {
+		if (model === "User") continue;
+		const ids = linkRows(records, model).map((row) => String(row.id));
+		await takeRows(
+			tx,
+			Prisma.raw(`"${columnsSpec(model).table}"`),
+			Prisma.sql`"id" = ANY(${ids}::text[])`,
+			"NO KEY UPDATE",
+		);
 	}
-	throw new ProtectionSwitchError("stale");
 }
 
 /**
@@ -254,7 +273,7 @@ export async function restoreLinks(
 		const recorded = new Set(
 			linked.filter((l) => l.entity === model).map((l) => l.rowId),
 		);
-		const sent = records.filter((r) => r.table === model).map((r) => r.row);
+		const sent = linkRows(records, model);
 		const asked = sent.filter((r) => !recorded.has(String(r.id)));
 		const allowed =
 			model === "SharedTransaction"
