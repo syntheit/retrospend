@@ -780,6 +780,30 @@ describe("an undo from the old mailbox after the confirm", () => {
 		expect((await signUp()).status).toBe(200);
 	});
 
+	it("answers for a held address what it answers for one in use, whatever else is wrong", async () => {
+		const c = await changed();
+		const signUp = async (email: string, more: Record<string, unknown>) => {
+			const res = await authPost("/sign-up/email", {
+				email,
+				password: madeCredential().text,
+				name: "Other",
+				username: "fine",
+				...more,
+			});
+			return { status: res.status, body: await res.text() };
+		};
+		for (const more of [
+			{},
+			{ username: "not fine" },
+			{ username: c.username },
+			{ name: "" },
+		]) {
+			const inUse = await signUp(c.next, more);
+			expect(inUse.status).toBe(422);
+			expect(await signUp(c.email, more)).toEqual(inUse);
+		}
+	});
+
 	it("holds no address the account never proved: its owner signs up, and the link still works until then", async () => {
 		const squatted = address();
 		const { user } = await signUpOldAccount({

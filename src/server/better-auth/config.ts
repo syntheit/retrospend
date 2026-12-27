@@ -11,7 +11,7 @@ import {
 	parseScopeList,
 } from "@retrospend/api-contract/common";
 import type { BetterAuthPlugin } from "better-auth";
-import { betterAuth } from "better-auth";
+import { BASE_ERROR_CODES, betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { bearer, deviceAuthorization, twoFactor } from "better-auth/plugins";
@@ -400,6 +400,15 @@ export const auth = betterAuth({
 		user: {
 			create: {
 				before: async (user) => {
+					// The old address of an email change that can still be undone
+					// belongs to that account. First of all, and in the library's own
+					// words, so it cannot be told from an address in use.
+					if (await isHeldForUndo(user.email))
+						throw APIError.from(
+							"UNPROCESSABLE_ENTITY",
+							BASE_ERROR_CODES.USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL,
+						);
+
 					applyIdentityRules(user);
 
 					// Check if username is already taken
@@ -428,14 +437,6 @@ export const auth = betterAuth({
 							});
 						}
 					}
-
-					// The old address of an email change that can still be undone
-					// belongs to that account: answered like any address in use.
-					if (await isHeldForUndo(user.email))
-						throw new APIError("UNPROCESSABLE_ENTITY", {
-							code: "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL",
-							message: "User already exists. Use another email.",
-						});
 
 					// Check if invite-only mode is enabled
 					const inviteOnlyEnabled = await isInviteOnlyEnabled();
