@@ -49,6 +49,12 @@ export const monthCloseSummarySchema = z.object({
 	 * before routing was kept.
 	 */
 	links: z.record(z.string(), z.string()).optional(),
+	/**
+	 * Where your shares of each project with one in the month counted: an
+	 * envelope, or null for by category (D31). A project that is not named, or
+	 * a close made before this was kept, takes today's setting.
+	 */
+	projects: z.record(z.string(), z.string().nullable()).optional(),
 });
 
 /**

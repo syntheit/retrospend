@@ -91,6 +91,7 @@ export interface CloseRowCore {
 			sweepToId: string | null;
 		}>;
 		links?: Record<string, string>;
+		projects?: Record<string, string | null>;
 	};
 	checkpoint: StoredCheckpoint | null;
 }
