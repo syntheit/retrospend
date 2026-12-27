@@ -34,6 +34,7 @@ function makeTx(overrides: Record<string, Record<string, Fn>>) {
 					const fn = vi.fn(async () => {
 						if (method === "findMany") return [];
 						if (method === "count") return 0;
+						if (method === "delete") return {};
 						if (method.endsWith("Many")) return { count: 0 };
 						return null;
 					});
@@ -58,7 +59,10 @@ describe("anonymizeAndDeleteUser", () => {
 	it("deletes the guest sessions its by-address lookup found, by id, and skips the lookup on a lost key", async () => {
 		guestsByEmail.mockResolvedValueOnce([{ id: "g1", projectId: "p1" }]);
 		const deleteMany = vi.fn(async () => ({ count: 1 }));
-		const { tx } = makeTx({ guestSession: { deleteMany } });
+		const { tx } = makeTx({
+			guestSession: { deleteMany },
+			user: { delete: vi.fn(async () => ({ emailVerified: true })) },
+		});
 		const db = {
 			$transaction: vi.fn(async (cb: (t: unknown) => unknown) => cb(tx)),
 		};
