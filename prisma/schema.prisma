@@ -2698,6 +2698,8 @@ model EmailChangeUndo {
   tokenHash     String   @id
   userId        String
   previousEmail String   @db.VarChar(255)
+  /// Kept from other accounts meanwhile: only an address that was verified.
+  held          Boolean  @default(false)
   createdAt     DateTime @default(now())
   expiresAt     DateTime
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)

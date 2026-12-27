@@ -291,6 +291,10 @@ export async function applyConfirmedEmail(
 		await lockCredential(tx, userId);
 		// The address the change replaces, read under the lock a link is made with.
 		const oldEmail = await lockUserRow(tx, userId);
+		const before = await tx.user.findUnique({
+			where: { id: userId },
+			select: { emailVerified: true },
+		});
 		const { count } = await tx.user.updateMany({
 			where: { id: userId, pendingEmailToken: stored },
 			data: {
@@ -303,6 +307,7 @@ export async function applyConfirmedEmail(
 		await keepWayBack(tx, {
 			userId,
 			previousEmail: oldEmail,
+			wasVerified: before?.emailVerified ?? false,
 			newEmail,
 			stored,
 		});

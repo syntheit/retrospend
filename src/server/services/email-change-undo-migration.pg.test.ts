@@ -1,7 +1,8 @@
 /**
- * The migration of the way back after an email change
- * (20261227100000_email_change_undo) and its rollback snippet on real Postgres,
- * in a transaction that always rolls back, as the owner.
+ * The migrations of the way back after an email change
+ * (20261227100000_email_change_undo, 20261227200000_email_change_undo_held) and
+ * their rollback snippets on real Postgres, in a transaction that always rolls
+ * back, as the owner.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,8 +14,10 @@ import { REPO_ROOT } from "~/test/uiRules/paths";
 
 const NAME = "20261227100000_email_change_undo";
 const read = (path: string) => readFileSync(join(REPO_ROOT, path), "utf8");
-const migration = () => read(`prisma/migrations/${NAME}/migration.sql`);
-const snippet = () => read(`prisma/rollback/${NAME}.sql`);
+const HELD = "20261227200000_email_change_undo_held";
+const migration = (name = NAME) =>
+	read(`prisma/migrations/${name}/migration.sql`);
+const snippet = (name = NAME) => read(`prisma/rollback/${name}.sql`);
 
 const one = async (client: Client, sql: string) =>
 	(await client.query(sql)).rows[0];
@@ -65,5 +68,26 @@ it("rolls back twice, and the migration brings the table again", async () => {
 		).toBe(0);
 		await client.query(migration());
 		expect(await table(client)).toBe("email_change_undo");
+	});
+}, 60_000);
+
+it("holds no address of a row from before the column, and rolls back twice", async () => {
+	const { user } = await createTestUser();
+	await inRolledBackTransaction(async (client) => {
+		await client.query(snippet(HELD));
+		await client.query(snippet(HELD));
+		await client.query(
+			`INSERT INTO "email_change_undo" ("tokenHash", "userId", "previousEmail", "expiresAt")
+			 VALUES ('hash', $1, 'old@pg-test.invalid', now() + interval '7 days')`,
+			[user.id],
+		);
+		await client.query(migration(HELD));
+		await client.query(migration(HELD));
+		expect(
+			await one(
+				client,
+				`SELECT "held", "previousEmail" FROM "email_change_undo" WHERE "tokenHash" = 'hash'`,
+			),
+		).toEqual({ held: false, previousEmail: "old@pg-test.invalid" });
 	});
 }, 60_000);

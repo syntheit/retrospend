@@ -12,7 +12,9 @@
  * - A password write leaves the rows alone: whoever changed the address may
  *   have changed the password too.
  * - While a row lives, its address is held (`isHeldForUndo`): nobody else can
- *   sign up with it or change to it, which would block the way back.
+ *   sign up with it or change to it, which would block the way back. Only an
+ *   address the account had proven, or anyone could keep a stranger's from them
+ *   by signing up with it and changing away.
  * - Guest data that moved to the account with the new address stays there.
  * - Keys, the stored password and two-factor are never touched, so an account
  *   with protection on is as sealed after an undo as before: a new password
@@ -52,6 +54,7 @@ export async function isHeldForUndo(
 	const row = await db.emailChangeUndo.findFirst({
 		where: {
 			previousEmail: email,
+			held: true,
 			expiresAt: { gt: new Date() },
 			...(userId === undefined ? {} : { userId: { not: userId } }),
 		},
@@ -70,6 +73,8 @@ export async function keepWayBack(
 	change: {
 		userId: string;
 		previousEmail: string;
+		/** Whether the account had proven it. */
+		wasVerified: boolean;
 		newEmail: string;
 		stored: string;
 	},
@@ -89,6 +94,7 @@ export async function keepWayBack(
 			tokenHash: stopHashOf(change.stored),
 			userId,
 			previousEmail,
+			held: change.wasVerified,
 			createdAt: now,
 			expiresAt: new Date(now.getTime() + UNDO_DAYS * 24 * 60 * 60_000),
 		},

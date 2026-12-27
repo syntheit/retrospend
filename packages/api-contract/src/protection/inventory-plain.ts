@@ -71,7 +71,7 @@ export const KEPT_TABLES: Readonly<Record<string, PlainTable>> = {
 	EmailChangeUndo: {
 		table: "email_change_undo",
 		why: "Sign-in: the address an email change replaced, for 7 days, and its link by hash",
-		columns: cols("tokenHash userId previousEmail createdAt expiresAt"),
+		columns: cols("tokenHash userId previousEmail held createdAt expiresAt"),
 	},
 	ExchangeRate: {
 		table: "exchange_rate",

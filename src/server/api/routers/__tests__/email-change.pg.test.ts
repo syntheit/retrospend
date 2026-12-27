@@ -668,6 +668,36 @@ describe("an undo from the old mailbox after the confirm", () => {
 		expect((await signUp()).status).toBe(200);
 	});
 
+	it("holds no address the account never proved: its owner signs up, and the link still works until then", async () => {
+		const squatted = address();
+		const { user } = await signUpOldAccount({
+			body: {
+				email: squatted,
+				password: PASSWORD,
+				name: "Squatter",
+				username: `s${randomBytes(6).toString("hex")}`,
+			},
+		});
+		expect((await identity(user.id)).emailVerified).toBe(false);
+		mail.sent.length = 0;
+		const own = address();
+		await (await api(await webCookieFor(user.id))).profile.update({
+			email: own,
+			currentPassword: PASSWORD,
+		});
+		const link = tokenIn(squatted, "revert-email");
+		await confirm(tokenIn(own, "confirm-email"));
+		expect(await rows(user.id)).toBe(1);
+		const res = await authPost("/sign-up/email", {
+			email: squatted,
+			password: madeCredential().text,
+			name: "Owner",
+			username: `o${randomBytes(6).toString("hex")}`,
+		});
+		expect(res.status).toBe(200);
+		await expect(revert(link)).rejects.toMatchObject({ code: "CONFLICT" });
+	});
+
 	it("changes nothing when another account has the old address all the same", async () => {
 		const c = await changed();
 		const { user } = await createTestUser();
