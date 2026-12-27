@@ -1,13 +1,14 @@
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
-import { ORPCError, type Router } from "@orpc/server";
+import { ORPCError, onError, type Router } from "@orpc/server";
 import { ResponseHeadersPlugin } from "@orpc/server/plugins";
+import { contract, IMPORT_MAX_BYTES } from "@retrospend/api-contract";
 import {
 	API_PREFIX,
 	PROBLEM_CONTENT_TYPE,
 } from "@retrospend/api-contract/common";
-import { contract, IMPORT_MAX_BYTES } from "@retrospend/api-contract";
 import { SECURITY_HEADERS } from "~/lib/security-headers";
 import { assertNoSealedText } from "~/server/crypto/response-guard";
+import { describeError } from "~/server/error-code";
 import { resolvePrincipal } from "~/server/services/api-v1/principal.service";
 import { notModifiedFor } from "./core/etag";
 import { refuseCrossSite } from "./csrf";
@@ -76,6 +77,7 @@ async function refusedUnread(request: Request): Promise<Response | null> {
 		await refuseOverLimit(own, VAULT_WRITE_LIMIT, resHeaders);
 		return null;
 	} catch (error) {
+		logUnplanned("vault.writes", error);
 		const known = error instanceof ORPCError ? error : problem("internal");
 		return Response.json(encodeProblem(known), {
 			status: known.status,
@@ -132,6 +134,20 @@ async function capUpload(
 	};
 }
 
+/**
+ * The server's line about a failure no code planned for, which the client hears
+ * of as `internal` only. What a handler refuses on purpose has a code of its own.
+ */
+function logUnplanned(route: string, error: unknown): void {
+	if (
+		error instanceof ORPCError &&
+		error.code !== "internal" &&
+		error.code !== "INTERNAL_SERVER_ERROR"
+	)
+		return;
+	console.error(`[api v1] ${route} failed: ${describeError(error)}`);
+}
+
 /** Errors are problem+json (RFC 9457); nothing here may be cached. */
 function withProblemHeaders(res: Response): Response {
 	const headers = new Headers(res.headers);
@@ -147,7 +163,13 @@ function withProblemHeaders(res: Response): Response {
 async function guardSealedText(res: Response): Promise<void> {
 	if (process.env.NODE_ENV !== "test") return;
 	if (!(res.headers.get("content-type") ?? "").includes("json")) return;
-	assertNoSealedText(await res.clone().json().catch(() => null), "v1");
+	assertNoSealedText(
+		await res
+			.clone()
+			.json()
+			.catch(() => null),
+		"v1",
+	);
 }
 
 /** Builds a fetch handler for a v1 router (tests pass their own router). */
@@ -157,6 +179,9 @@ export function createV1Handler(
 ) {
 	const handler = new OpenAPIHandler<V1InitialContext>(router, {
 		plugins: [new ResponseHeadersPlugin()],
+		clientInterceptors: [
+			onError((error, { path }) => logUnplanned(path.join("."), error)),
+		],
 		customErrorResponseBodyEncoder: encodeProblem,
 	});
 
