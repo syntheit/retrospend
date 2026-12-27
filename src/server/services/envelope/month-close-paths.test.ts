@@ -23,7 +23,8 @@
  *   creator (BudgetBook.createdBy, checked below), so deleting a user deletes
  *   their closes and PLAN_FUND rows too.
  * - "plan-fund-literal": any mention of PLAN_FUND (the kind a row is written
- *   or read with, or the contract's enum).
+ *   or read with, or the contract's enum) or of the list that holds it
+ *   (MONTH_FUNDING_KINDS).
  * - "plan-fund-call": `planFund` or `fundDelta`, the two functions that build
  *   PLAN_FUND rows, so a caller that never spells the kind is found too.
  *
@@ -74,7 +75,7 @@ const PATTERNS: ReadonlyArray<readonly [Tag, RegExp]> = [
 	["close-write", /\[\s*["'`]monthClose["'`]\s*\]/],
 	["book-delete", /\.budgetBook\s*\.\s*(delete|deleteMany)\b/],
 	["user-delete", /\.user\s*\.\s*(delete|deleteMany)\b/],
-	["plan-fund-literal", /PLAN_FUND/],
+	["plan-fund-literal", /PLAN_FUND|MONTH_FUNDING_KINDS/],
 	["plan-fund-call", /\b(planFund|fundDelta)\b/],
 ];
 
@@ -193,6 +194,9 @@ describe("tripwire: the files that write month_close or PLAN_FUND rows", () => {
 			["f.ts", ["user-delete"]],
 		]);
 		expect(probe('const kind = "PLAN_FUND"')).toEqual([
+			["f.ts", ["plan-fund-literal"]],
+		]);
+		expect(probe("kind: { in: [...MONTH_FUNDING_KINDS] }")).toEqual([
 			["f.ts", ["plan-fund-literal"]],
 		]);
 		expect(probe("await planFund(tx, userId, now)")).toEqual([

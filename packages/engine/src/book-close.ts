@@ -42,6 +42,7 @@ import { loadBookFrom } from "@retrospend/domain/envelope/load-book";
 import {
 	closeCheckpoint,
 	closeSummary,
+	MONTH_FUNDING_KINDS,
 	needsFunding,
 	type PlanFundRow,
 	planFundRows,
@@ -425,7 +426,7 @@ type Loaded = NonNullable<Awaited<ReturnType<typeof loadBookFrom>>>["loaded"];
 /**
  * The PLAN_FUND rows the current month opens with, or null. The month has none
  * yet is the one condition (the domain's `needsFunding`, which counts every
- * PLAN_FUND row of the month, mid-month included), so a pass that revises a
+ * funding row of the month, mid-month included), so a pass that revises a
  * closed month, or runs on an already funded one, funds nothing. Funding is
  * for the current month alone, from its own view over the closes this pass
  * made.
@@ -448,7 +449,7 @@ async function fundingOf(
 		.filter(
 			(m) =>
 				m.bookId === loaded.row.id &&
-				m.kind === "PLAN_FUND" &&
+				MONTH_FUNDING_KINDS.some((kind) => kind === m.kind) &&
 				m.month === current,
 		).length;
 	if (!needsFunding(head, funded)) return null;

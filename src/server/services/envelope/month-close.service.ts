@@ -18,6 +18,7 @@
 import { randomUUID } from "node:crypto";
 import { addMonths } from "@retrospend/domain/envelope/calendar";
 import {
+	MONTH_FUNDING_KINDS,
 	needsFunding,
 	planFundRows,
 } from "@retrospend/domain/envelope/month-close";
@@ -79,11 +80,15 @@ async function openMonths(tx: Tx, b: BookHead): Promise<number[]> {
 	return due.filter((m) => !done.has(m));
 }
 
-/** The rule is the domain's; this reads how many PLAN_FUND rows the month has (only when the rule needs it). */
+/** The rule is the domain's; this reads how many funding rows the month has (only when the rule needs it). */
 async function bookNeedsFunding(tx: Tx, b: BookHead): Promise<boolean> {
 	if (!needsFunding(b, 0)) return false;
 	const funded = await tx.budgetMovement.count({
-		where: { bookId: b.id, month: b.current, kind: "PLAN_FUND" },
+		where: {
+			bookId: b.id,
+			month: b.current,
+			kind: { in: [...MONTH_FUNDING_KINDS] },
+		},
 	});
 	return needsFunding(b, funded);
 }

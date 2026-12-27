@@ -6,6 +6,7 @@
  * run (budget build plan 02 §6 Safety).
  */
 import { randomUUID } from "node:crypto";
+import { MONTH_FUNDING_KINDS } from "@retrospend/domain/envelope/month-close";
 import { loadEpoch } from "~/server/crypto/epoch";
 import { sealing } from "~/server/crypto/sealing";
 import { userTransaction } from "~/server/db-tx";
@@ -165,7 +166,7 @@ async function changesSince(client: Client, b: BookRow): Promise<string[]> {
 		moves: await client.budgetMovement.count({
 			where: {
 				...book,
-				OR: [{ kind: { not: "PLAN_FUND" } }, { batchId: null }],
+				OR: [{ kind: { notIn: [...MONTH_FUNDING_KINDS] } }, { batchId: null }],
 			},
 		}),
 		envelopes: await client.envelope.count({ where: { ...book, ...edited } }),
