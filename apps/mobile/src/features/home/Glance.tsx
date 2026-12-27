@@ -9,9 +9,9 @@ import { wealthHref } from "@/features/wealth/routes";
 import { useRateFormat } from "@/lib/rateFormat";
 import { useTheme } from "@/theme";
 import { AvatarStack } from "@/ui/Avatar";
+import { fitMoney } from "@/ui/fitMoney";
 import { WRAP_FROM_SCALE } from "@/ui/List";
 import { MoneyAmount, useRateTypeLabel } from "@/ui/Money";
-import { fitMoney } from "@/ui/fitMoney";
 import { Text } from "@/ui/Text";
 import { BudgetCard } from "./BudgetCard";
 import { useHomeDates } from "./dates";
@@ -91,16 +91,20 @@ export function Glance({
 		const label = t(
 			pool.pool === "TO_ASSIGN" ? "tile.toAssign" : "tile.notPlanned",
 		);
+		// Below zero nothing is waiting: the figure's minus says it.
+		const waiting = pool.amount.minor > 0 ? t("tile.waiting") : null;
 		tiles.push(
 			<HomeTile
 				glyph="Wallet"
 				key="pool"
 				label={label}
 				onPress={() => router.navigate("/budget")}
-				spoken={`${label}, ${format(pool.amount)}, ${t("tile.waiting")}`}
+				spoken={[label, format(pool.amount), waiting]
+					.filter(Boolean)
+					.join(", ")}
 			>
 				<TileFigure value={pool.amount} />
-				<TileNote>{t("tile.waiting")}</TileNote>
+				{waiting ? <TileNote>{waiting}</TileNote> : null}
 			</HomeTile>,
 		);
 	}
@@ -178,9 +182,7 @@ export function Glance({
 				spoken={[
 					t("dollarToday"),
 					read.sentence ??
-						(dollar.value
-							? format(dollar.value, { display: "code" })
-							: noRate),
+						(dollar.value ? format(dollar.value, { display: "code" }) : noRate),
 					rate,
 					...others,
 					date,

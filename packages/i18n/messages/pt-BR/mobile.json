@@ -1592,6 +1592,7 @@
 		"card": {
 			"leftIn": "Disponível em {month}",
 			"spentIn": "Gasto em {month}",
+			"overPlan": "Acima do plano este mês",
 			"left": "disponíveis",
 			"spent": "gastos",
 			"perDay": "{amount} por dia durante {days, plural, one {# dia} other {# dias}}",

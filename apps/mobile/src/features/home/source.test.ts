@@ -1,4 +1,4 @@
-import { type Glance, budgetStatusOf, notPlannedOf, spentOf } from "./source";
+import { budgetStatusOf, type Glance, notPlannedOf, spentOf } from "./source";
 
 const money = (minor: number) => ({ minor, currency: "ARS" });
 
@@ -66,13 +66,20 @@ describe("budgetStatusOf", () => {
 			...base,
 			budget: {
 				state: "ready",
-				verdict: { state: "ON_TRACK" },
+				verdict: {
+					style: "FLEX",
+					state: "ON_TRACK",
+					month: 202610,
+					lead: { kind: "LEFT_TO_SPEND", figureId: "x", amount: money(0) },
+				},
 				leftToSpend: {
 					left: money(5916100),
 					over: money(0),
 					perDay: money(537800),
 					daysLeft: 11,
+					assigned: money(276576300),
 					spent: money(270660200),
+					fasterThanPlanned: true,
 				},
 			},
 		} as unknown as Glance);
@@ -81,17 +88,22 @@ describe("budgetStatusOf", () => {
 			amount: money(5916100),
 			perDay: money(537800),
 			daysLeft: 11,
+			label: null,
+			total: money(276576300),
 			spent: money(270660200),
+			faster: true,
 		});
 	});
 
 	it("says how far over once the verdict is over, not a negative Left to spend", () => {
 		const verdict = {
+			style: "FLEX",
 			state: "OVER_BUDGET",
+			month: 202610,
 			lead: {
 				kind: "LEFT_TO_SPEND",
 				figureId: "budget.leftToSpend",
-				amount: money(192030),
+				amount: money(-192030),
 			},
 		};
 		const status = budgetStatusOf({
@@ -99,10 +111,15 @@ describe("budgetStatusOf", () => {
 			budget: {
 				state: "ready",
 				verdict,
-				leftToSpend: { left: money(-192030) },
+				leftToSpend: { left: money(-192030), over: money(0) },
 			},
 		} as unknown as Glance);
-		expect(status).toEqual({ kind: "over", verdict, amount: money(192030) });
+		expect(status).toMatchObject({
+			kind: "over",
+			amount: money(-192030),
+			sign: "never",
+			label: { key: "label.overBudget" },
+		});
 	});
 
 	it("is over whenever leftToSpend.over is positive, whatever the verdict says", () => {
@@ -121,27 +138,25 @@ describe("budgetStatusOf", () => {
 			},
 		} as unknown as Glance);
 		expect(status).toMatchObject({ kind: "over", amount: money(500) });
-		if (status?.kind === "over") {
-			expect(status.verdict.state).toBe("OVER_BUDGET");
-			expect(status.verdict.lead.amount).toEqual(money(500));
-		}
+		expect(status).toMatchObject({ label: null });
 	});
 
-	it("never leads with a negative Left to spend", () => {
+	it("calls nothing over where nothing is overspent, below zero or not", () => {
 		const status = budgetStatusOf({
 			...base,
 			budget: {
 				state: "ready",
 				verdict: {
-					style: "SPENDING",
-					state: "ON_TRACK",
-					lead: { kind: "LEFT_TO_SPEND", figureId: "x", amount: money(0) },
+					style: "FLEX",
+					state: "PLANNED_TOO_MUCH",
+					month: 202610,
+					lead: { kind: "LEFT_TO_SPEND", figureId: "x", amount: money(-700) },
 					over: money(0),
 				},
 				leftToSpend: { left: money(-700), over: money(0) },
 			},
 		} as unknown as Glance);
-		expect(status).toMatchObject({ kind: "over", amount: money(700) });
+		expect(status).toMatchObject({ kind: "left", amount: money(-700) });
 	});
 });
 

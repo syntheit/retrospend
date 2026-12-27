@@ -54,6 +54,79 @@ function ready(left: Partial<Ready["leftToSpend"]>, notPlanned = 85000000) {
 	} as Ready;
 }
 
+// Every state the line can be in, so that the rule can move without a word
+// changing: the phone's Home reads the same answer.
+describe("lineOf in every state", () => {
+	const month = (
+		verdict: Record<string, unknown>,
+		left: Partial<Ready["leftToSpend"]> = {},
+	) => {
+		const budget = ready(left);
+		return {
+			...budget,
+			verdict: {
+				style: "FLEX",
+				state: "ON_TRACK",
+				over: ars(0),
+				daysLeft: 10,
+				perDay: ars(3100),
+				lead: { amount: ars(31000) },
+				...verdict,
+			} as Ready["verdict"],
+		};
+	};
+	const day = (perDay: number) => ({
+		kind: "perDay",
+		perDay: ars(perDay),
+		daysLeft: 11,
+	});
+	const over = (minor: number) => ({ kind: "over", over: ars(minor) });
+
+	it.each([
+		["left", month({}), day(537800)],
+		[
+			"last day",
+			month({}, { daysLeft: 1 }),
+			{ kind: "leftToday", left: ars(5916100) },
+		],
+		["over plan", month({}, { over: ars(500) }), over(500)],
+		[
+			"planned too much",
+			month(
+				{ state: "PLANNED_TOO_MUCH" },
+				{ left: ars(-100000), perDay: ars(0) },
+			),
+			day(0),
+		],
+		[
+			"given out too much",
+			month({ style: "EVERY_DOLLAR", state: "OVER_ASSIGNED" }),
+			day(537800),
+		],
+		[
+			"given out too much and over",
+			month(
+				{ style: "EVERY_DOLLAR", state: "OVER_ASSIGNED" },
+				{ over: ars(1209900) },
+			),
+			over(1209900),
+		],
+		[
+			"limits",
+			month({ style: "LIMITS" }, { over: ars(8000) }),
+			{ kind: "perDay", perDay: ars(3100), daysLeft: 10 },
+		],
+		[
+			"limits, last day",
+			month({ style: "LIMITS", daysLeft: 1 }),
+			{ kind: "leftToday", left: ars(31000) },
+		],
+		["limits, over", month({ style: "LIMITS", over: ars(2500) }), over(2500)],
+	])("%s", (_, budget, line) => {
+		expect(lineOf({ ...BASE, budget })).toEqual(line);
+	});
+});
+
 describe("lineOf in a Limits book", () => {
 	// Left to spend adds the hidden To assign (the whole plan, negative): 0 a day.
 	// The line reads the limits: 310.00 left in them over 10 days is 31.00 a day.

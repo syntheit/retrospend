@@ -1754,6 +1754,37 @@ describe("Add expense at the largest text size", () => {
 	});
 });
 
+describe("Save without a category at the largest text size", () => {
+	it.each([
+		[3, 1],
+		[1, 0],
+	])("at font scale %s says so above the button", async (scale, lines) => {
+		fontScale(scale);
+		const { api } = fakeApi();
+		world.api = api;
+		const tree = await open("expense");
+		type(tree, "Title", "Lunch");
+		if (scale > 1.5) {
+			const amount = find(tree, (p) => p.keyboardType === "decimal-pad")[0];
+			act(() => {
+				(amount?.props.onChangeText as ((text: string) => void) | undefined)?.(
+					"9",
+				);
+			});
+		} else press(tree, "9");
+		await settle();
+		const note = () =>
+			tree.root.findAll(
+				(n) => typeof n.type === "string" && n.props.testID === "sheet.note",
+			);
+		expect(note()).toHaveLength(0);
+		press(tree, "Add expense");
+		await flush();
+		expect(note()).toHaveLength(lines);
+		act(() => tree.unmount());
+	});
+});
+
 describe("Add income on the pager", () => {
 	/** An income category and an account with a balance, beside the expense ones. */
 	function withIncomeData(api: RetrospendClient) {

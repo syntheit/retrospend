@@ -3,6 +3,7 @@
  * amount is one the server sent, and the line is picked by comparing the
  * server's figures, never by subtracting them.
  */
+import { glanceBudgetLine } from "@retrospend/domain/envelope/glance-line";
 import type {
 	GlanceLine,
 	GlanceRow,
@@ -47,18 +48,10 @@ export function lineOf(
 				(c) => !namedElsewhere.includes(c),
 			),
 		};
-	const left = budget.leftToSpend;
-	// A Limits book has no spending pool: its line reads the limits (the
-	// verdict), not Left to spend, which would add the hidden To assign.
-	if (budget.verdict.style === "LIMITS") {
-		const v = budget.verdict;
-		if (v.over.minor > 0) return { kind: "over", over: v.over };
-		if (v.daysLeft <= 1) return { kind: "leftToday", left: v.lead.amount };
-		return { kind: "perDay", perDay: v.perDay, daysLeft: v.daysLeft };
-	}
-	if (left.over.minor > 0) return { kind: "over", over: left.over };
-	if (left.daysLeft <= 1) return { kind: "leftToday", left: left.left };
-	return { kind: "perDay", perDay: left.perDay, daysLeft: left.daysLeft };
+	const line = glanceBudgetLine(budget);
+	if (line.kind === "overPlan") return { kind: "over", over: line.over };
+	if (line.daysLeft <= 1) return { kind: "leftToday", left: line.left };
+	return { kind: "perDay", perDay: line.perDay, daysLeft: line.daysLeft };
 }
 
 type Figure = GlanceDTO["owedToYou"];

@@ -1,8 +1,13 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import { glanceBudgetLine } from "@retrospend/domain/envelope/glance-line";
 import type { Money } from "@retrospend/domain/money-minor";
 import type { DeviceReads } from "@/data/device-engine";
 import type { ActivityPage } from "@/features/activity/source";
-import { verdictIsOver } from "@/features/budget/verdict";
+import {
+	type VerdictLine,
+	verdictIsOver,
+	verdictLabel,
+} from "@/features/budget/verdict";
 import { approxSides } from "@/features/people/groups";
 import type { CacheKey } from "@/features/read/loadCached";
 import type { NeedsYouList } from "./needs";
@@ -76,70 +81,69 @@ export function spentOf(glance: Glance): Spent {
 	};
 }
 
-type ReadyBudget = Extract<NonNullable<Glance["budget"]>, { state: "ready" }>;
-
-/** The budget part's status: what is left to spend, or how far over, in the verdict's words. */
+/** The budget part's status: what is left to spend, or a figure that is over. */
 export type BudgetStatus =
 	| {
 			kind: "left";
 			amount: Money;
 			perDay: Money;
 			daysLeft: number;
+			/** The budget's words for the figure; null: "Left to spend in {month}". */
+			label: VerdictLine | null;
+			/** The bar: `spent` out of `total`, the same pool as `amount`. */
+			total: Money;
 			spent: Money;
+			faster: boolean;
 	  }
 	| {
-			/** Over budget: the verdict words it (how far over), never a minus sign. */
 			kind: "over";
-			verdict: ReadyBudget["verdict"];
 			amount: Money;
+			/**
+			 * The verdict's label for its own figure. Null where only the month's
+			 * spending is over: "Over plan this month", as the web's Home says it.
+			 */
+			label: VerdictLine | null;
+			/** "never" where the label says over, "auto" where the sign has to (To assign). */
+			sign: "never" | "auto";
 	  };
 
 /** Null without a ready budget (none set, paused, or a rate missing). */
 export function budgetStatusOf(glance: Glance): BudgetStatus | null {
 	const budget = glance.budget;
 	if (budget?.state !== "ready") return null;
-	const { leftToSpend, verdict } = budget;
-	if (verdictIsOver(verdict)) {
-		return { kind: "over", verdict, amount: verdict.lead.amount };
+	const { verdict } = budget;
+	const line = glanceBudgetLine(budget);
+	if (line.kind === "overPlan") {
+		return { kind: "over", amount: line.over, label: null, sign: "never" };
 	}
-	// As the web glance does: any `over` figure means over, whatever state
-	// the verdict is in, and Left to spend is never shown below zero.
-	const over =
-		verdict.style === "LIMITS" && verdict.over.minor > 0
-			? verdict.over
-			: leftToSpend.over.minor > 0
-				? leftToSpend.over
-				: leftToSpend.left.minor < 0
-					? {
-							minor: -leftToSpend.left.minor,
-							currency: leftToSpend.left.currency,
-						}
-					: null;
-	if (over) {
+	const words = verdictLabel(verdict, verdict.style === "SAVE_FIRST");
+	// Given out too much reads as the web's To assign row, signed.
+	if (line.kind === "overAssigned" || verdictIsOver(verdict)) {
 		return {
 			kind: "over",
-			verdict: {
-				...verdict,
-				state: "OVER_BUDGET",
-				lead: { ...verdict.lead, amount: over },
-			},
-			amount: over,
+			amount: verdict.lead.amount,
+			label: words,
+			sign: line.kind === "overAssigned" ? "auto" : "never",
 		};
 	}
+	const { left, perDay, daysLeft, total, spent, faster } = line;
 	return {
 		kind: "left",
-		amount: leftToSpend.left,
-		perDay: leftToSpend.perDay,
-		daysLeft: leftToSpend.daysLeft,
-		spent: leftToSpend.spent,
+		amount: left,
+		label: line.kind === "limitsLeft" ? words : null,
+		perDay,
+		daysLeft,
+		total,
+		spent,
+		faster,
 	};
 }
 
 /**
  * Money that has no job yet, when there is some: the amount and what the
  * plan calls it ("Not planned yet", or "To assign" in a plan that says so).
- * Zero, a negative (planned more than there is, which the verdict words) and
- * a missing rate are all nothing to show.
+ * Zero and a missing rate are nothing to show. Nor is a negative one, which the
+ * budget card words, unless the card is saying what is over instead.
  */
 export function notPlannedOf(glance: Glance): {
 	amount: Money;
@@ -148,6 +152,10 @@ export function notPlannedOf(glance: Glance): {
 	const budget = glance.budget;
 	if (budget?.state !== "ready") return null;
 	const amount = budget.notPlannedYet.value;
-	if (!amount || amount.minor <= 0) return null;
+	if (!amount || amount.minor === 0) return null;
+	const unworded =
+		budget.verdict.state === "OVER_ASSIGNED" &&
+		glanceBudgetLine(budget).kind === "overPlan";
+	if (amount.minor < 0 && !unworded) return null;
 	return { amount, pool: budget.verdict.poolName };
 }

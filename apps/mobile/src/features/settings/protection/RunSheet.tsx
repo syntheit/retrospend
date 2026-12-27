@@ -146,6 +146,15 @@ export function RunSheet({
 	if (!run || toasted || moot) return null;
 
 	const on = run.direction === "on";
+	const report = (
+		<TextAction
+			label={ta("feedback")}
+			onPress={() => {
+				protectionRun.close();
+				feedback.open({ afterSheet: true });
+			}}
+		/>
+	);
 	/** Why it ended, then what the server said protection is: never a guess. */
 	function endText(end: Ended): string {
 		if (end.ok) return t("turnOn.done");
@@ -204,15 +213,9 @@ export function RunSheet({
 			return (
 				<>
 					<Text accessibilityRole="alert">{endText(current)}</Text>
-					{!current.ok && !current.stopped && REPORTED.has(current.reason) ? (
-						<TextAction
-							label={ta("feedback")}
-							onPress={() => {
-								protectionRun.close();
-								feedback.open({ afterSheet: true });
-							}}
-						/>
-					) : null}
+					{!current.ok && !current.stopped && REPORTED.has(current.reason)
+						? report
+						: null}
 				</>
 			);
 		if (without && "reason" in without)
@@ -258,6 +261,7 @@ export function RunSheet({
 					secure
 					value={pw.password}
 				/>
+				{pw.failed ? report : null}
 			</View>
 		);
 	}

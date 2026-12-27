@@ -1592,6 +1592,7 @@
 		"card": {
 			"leftIn": "Reste à dépenser en {month}",
 			"spentIn": "Dépensé en {month}",
+			"overPlan": "Au-dessus du plan ce mois-ci",
 			"left": "restants",
 			"spent": "dépensés",
 			"perDay": "{amount} par jour pendant {days, plural, one {# jour} other {# jours}}",
