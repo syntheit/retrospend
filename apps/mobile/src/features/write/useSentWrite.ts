@@ -57,10 +57,16 @@ export function useSentWrite({
 	const isEarlier = useRef(false);
 	const latest = useRef({ api, typed, onFailed });
 	latest.current = { api, typed, onFailed };
+	/** Which opening of the sheet this is; 0 while it is closed. */
+	const opening = useRef({ now: 0, last: 0 });
 	useEffect(() => {
 		if (!visible) return;
+		opening.current.now = ++opening.current.last;
 		isEarlier.current = false;
+		// An opening starts clean.
+		lost.current = [];
 		return () => {
+			opening.current.now = 0;
 			// Left without knowing: the screen behind reads again, and shows it if it is there.
 			if (lost.current.length > 0) announceEntryChange();
 			lost.current = [];
@@ -142,6 +148,9 @@ export function useSentWrite({
 			isEarlier.current = false;
 			// What the form held at the press, which is what `write` sends.
 			const { typed } = latest.current;
+			const pressedIn = opening.current.now;
+			/** The sheet it was pressed in was left: nothing of it is this one's. */
+			const isLeft = () => opening.current.now !== pressedIn;
 			const isAgain = stateNow.current === "waiting";
 			if (isAgain) {
 				hold("checking");
@@ -151,11 +160,13 @@ export function useSentWrite({
 				});
 				// Nothing is sent for a sheet that was left meanwhile, nor for a
 				// form that was changed: it stays open on what is typed now.
-				const isStale =
-					lost.current.length === 0 || latest.current.typed !== typed;
-				if (!isFound && !isAnswered && !isStale) void look();
-				else if (isFound || isStale) hold(null);
-				if (isFound || !isAnswered || isStale) return null;
+				const isEdited = latest.current.typed !== typed;
+				if (!isFound && !isAnswered && !isLeft()) {
+					// Still nobody can tell, and it stays said.
+					if (isEdited) hold("waiting");
+					else void look();
+				} else if (isFound || isLeft() || isEdited) hold(null);
+				if (isFound || !isAnswered || isLeft() || isEdited) return null;
 			}
 			const answered = () => {
 				if (isAgain) hold(null);
@@ -178,6 +189,11 @@ export function useSentWrite({
 				answered();
 				const { sent } = noted;
 				if (sent && isUnheard(error)) {
+					if (isLeft()) {
+						// It may be stored: the screen behind reads again.
+						announceEntryChange();
+						return null;
+					}
 					const later = new Promise<W | Unkept>((finish) => {
 						const one = { sent, typed, finish: finish as Lost["finish"] };
 						lost.current = [one, ...lost.current];

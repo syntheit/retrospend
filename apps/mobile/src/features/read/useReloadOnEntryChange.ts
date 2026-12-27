@@ -7,8 +7,8 @@ import { subscribeEntryChanges } from "@/features/entry/events";
  * while this screen is the one in front. A tab kept warm behind another, or a
  * list under a detail screen, skips it: the entry announcement ended the
  * freshness of every read, so the screen asks again when it regains focus.
- * `paged`: a list whose reload goes back to its first page. A store that
- * changed by itself leaves it where it is scrolled to, only stale.
+ * `paged`: a list that shows more than its reload brings. A store that changed
+ * by itself leaves it where it is scrolled to, only stale.
  */
 export function useReloadOnEntryChange(
 	reload: () => unknown,

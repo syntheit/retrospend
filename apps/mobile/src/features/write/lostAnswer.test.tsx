@@ -536,6 +536,21 @@ describe("while nobody can tell", () => {
 		expect(amountsOf(assign, server)).toEqual([5000]);
 	});
 
+	it("stays in doubt when the form is changed and the question gets no answer", async () => {
+		const { server, tree } = await openSheet(assign);
+		await enter(assign, tree, "", "500");
+		server.next = "late";
+		await pressAsync(tree, assign.submit);
+		server.isOffline = true;
+		await pass(8_000);
+		server.askTakes = 3_000;
+		await pressAsync(tree, assign.submit);
+		await enter(assign, tree, "500", "5000");
+		await pass(8_000);
+		expect(server.sent).toBe(1);
+		expect(words(tree)).toContain("checking needs a connection");
+	});
+
 	it("a sheet closed while Save asks opens with Save live", async () => {
 		const server = keyedServer({ dry, answers: {} });
 		world.api = server.api;
@@ -596,6 +611,8 @@ describe("while nobody can tell", () => {
 		await rerender(true);
 		await pass(30_000);
 		expect(result.current.unsure).toBeNull();
+		// Nothing of it is this opening's: Save waits for its own dry run.
+		expect(result.current.canAsk).toBe(false);
 		expect(onFailed).not.toHaveBeenCalled();
 	});
 

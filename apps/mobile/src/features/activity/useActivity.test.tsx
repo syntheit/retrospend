@@ -27,3 +27,12 @@ it("a store that changes by itself keeps the pages that are loaded", async () =>
 	await act(async () => announceStoreChange());
 	expect(ids()).toEqual(["a", "b"]);
 });
+
+it("a store that changes by itself reads page one again when it is all there is", async () => {
+	list.mockClear();
+	world.api = { expenses: { list } } as never;
+	await renderHook(() => useActivity(DEFAULT_FILTER));
+	const before = list.mock.calls.length;
+	await act(async () => announceStoreChange());
+	expect(list.mock.calls.length).toBe(before + 1);
+});
