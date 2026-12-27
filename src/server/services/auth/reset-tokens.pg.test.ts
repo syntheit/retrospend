@@ -17,6 +17,7 @@ import { keyedHash } from "~/server/lib/keyed-hash";
 import { resetPasswordHash } from "~/server/services/account-security.service";
 import { oldCredential, verify } from "~/server/services/auth/credential";
 import { makeAdminResetLink } from "~/server/services/auth/reset-request";
+import { newEmailChangeTokens } from "~/server/services/email-change-tokens";
 import {
 	applyConfirmedEmail,
 	updateProfile,
@@ -332,13 +333,13 @@ describe("what ends a link", () => {
 		const other = await passwordUser();
 		const token = await issueLinkFor(a.id, "email");
 		await issueLinkFor(other.id, "email");
-		const confirm = `confirm-${randomUUID()}`;
+		const { confirm, stored } = newEmailChangeTokens();
 		const next = `${randomUUID()}@pg-test.invalid`;
 		await adminDb.user.update({
 			where: { id: a.id },
 			data: {
 				pendingEmail: next,
-				pendingEmailToken: sha256(confirm),
+				pendingEmailToken: stored,
 				pendingEmailExpiresAt: new Date(Date.now() + HOUR),
 			},
 		});
@@ -705,8 +706,17 @@ describe("an address change and a new link", () => {
 	it("deletes a link that was being made when the confirmed address change arrived", async () => {
 		const a = await passwordUser();
 		const next = `${randomUUID()}@pg-test.invalid`;
+		await adminDb.user.update({
+			where: { id: a.id },
+			data: { pendingEmail: next, pendingEmailToken: `pending ${a.id}` },
+		});
 		const issuing = await issueInFlight(a.id);
-		const changing = applyConfirmedEmail(adminDb, a.id, a.email, next);
+		const changing = applyConfirmedEmail(adminDb, {
+			userId: a.id,
+			oldEmail: a.email,
+			newEmail: next,
+			stored: `pending ${a.id}`,
+		});
 		expect(await stillWaiting(changing)).toBe(true);
 		await issuing.commit();
 		await changing;

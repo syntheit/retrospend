@@ -36,6 +36,7 @@ import {
 	UNUSABLE,
 	verify,
 } from "~/server/services/auth/credential";
+import { newEmailChangeTokens } from "~/server/services/email-change-tokens";
 import { madeCredential, signsIn, signUpOldAccount } from "~/test/credentials";
 import {
 	approvedDeviceCode,
@@ -742,16 +743,16 @@ describe("device codes end with the sessions", () => {
 
 	it("cancelling an email change from the old address ends them", async () => {
 		const c = await withCodes();
-		const raw = randomBytes(16).toString("hex");
+		const { stop, stored } = newEmailChangeTokens();
 		await adminDb.user.update({
 			where: { id: c.a.id },
 			data: {
 				pendingEmail: `${randomUUID()}@pg-test.invalid`,
-				pendingEmailToken: hashToken(raw),
+				pendingEmailToken: stored,
 				pendingEmailExpiresAt: new Date(Date.now() + 60_000),
 			},
 		});
-		await publicCaller().revertEmailChange({ token: raw });
+		await publicCaller().revertEmailChange({ token: stop });
 		await gone(c);
 	});
 });

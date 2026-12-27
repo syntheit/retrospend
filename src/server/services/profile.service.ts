@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import {
 	SealedTextError,
 	stripUserTextControls,
@@ -18,7 +17,6 @@ import {
 	getEmailChangeVerificationTemplate,
 } from "~/server/email-templates";
 import { isEmailDeliveryEnabled } from "~/server/lib/email-delivery";
-import { hashToken } from "~/server/lib/tokens";
 import { refuseTypedText, verify } from "~/server/services/auth/credential";
 import {
 	deleteUserResetTokens,
@@ -26,7 +24,10 @@ import {
 } from "~/server/services/auth/reset-tokens";
 import { sendEmail } from "~/server/mailer";
 import { spendPasswordTry } from "~/server/services/account-security.service";
-import { migrateGuestDataForVerifiedUser } from "~/server/services/guest-migration.service";
+import {
+	deadConfirmLink,
+	newEmailChangeTokens,
+} from "~/server/services/email-change-tokens";
 import { changeUsername } from "~/server/services/username.service";
 
 type AppDb = typeof globalDb;
@@ -152,8 +153,9 @@ async function assertEmailFree(db: AppDb, userId: string, email: string) {
 }
 
 /**
- * Starts the two-step email change: the new address gets a confirm link,
- * the old one a revert link. Emails go out in the background.
+ * Starts the two-step email change: the new address gets the link that
+ * confirms it, the old one a link that only stops it (email-change-tokens.ts).
+ * Emails go out in the background.
  */
 async function startEmailChange(
 	db: AppDb,
@@ -161,7 +163,7 @@ async function startEmailChange(
 	write: IdentityWrite,
 	newEmail: string,
 ): Promise<UpdatedIdentity> {
-	const token = crypto.randomBytes(32).toString("hex");
+	const { confirm, stop, stored } = newEmailChangeTokens();
 	const appUrl =
 		env.PUBLIC_URL || env.NEXT_PUBLIC_APP_URL || "http://localhost:1997";
 	const updated = await db.user.update({
@@ -170,7 +172,7 @@ async function startEmailChange(
 		data: {
 			...write,
 			pendingEmail: newEmail,
-			pendingEmailToken: hashToken(token),
+			pendingEmailToken: stored,
 			pendingEmailExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
 		},
 	});
@@ -178,7 +180,7 @@ async function startEmailChange(
 		newEmail,
 		emailSubject.emailChangeConfirm,
 		getEmailChangeVerificationTemplate(
-			`${appUrl}/auth/confirm-email?token=${token}`,
+			`${appUrl}/auth/confirm-email?token=${confirm}`,
 			newEmail,
 		),
 	).catch((err) =>
@@ -188,7 +190,7 @@ async function startEmailChange(
 		user.email,
 		emailSubject.emailChangeAlert,
 		getEmailChangeAlertTemplate(
-			`${appUrl}/auth/revert-email?token=${token}`,
+			`${appUrl}/auth/revert-email?token=${stop}`,
 			newEmail,
 		),
 	).catch((err) => console.error("Failed to send email change alert:", err));
@@ -198,8 +200,9 @@ async function startEmailChange(
 /**
  * Changes the given name, username and email. A new email needs the
  * current password; when the server can send email the change waits for
- * the new address to confirm it (`emailChangePending`), otherwise it
- * applies at once and picks up guest data for the address, as at sign-up.
+ * the new address to confirm it (`emailChangePending`). Otherwise it applies
+ * at once, and nobody has proven the address: it is stored as not verified and
+ * collects no guest data until an admin or a later mail verifies it.
  */
 export async function updateProfile(
 	db: AppDb,
@@ -254,7 +257,7 @@ export async function updateProfile(
 					await lockUserRow(tx, userId);
 					const updated = await tx.user.update({
 						where: { id: userId },
-						data: { ...write, email: newEmail },
+						data: { ...write, email: newEmail, emailVerified: false },
 						select: IDENTITY_SELECT,
 					});
 					await deleteUserResetTokens(tx, userId);
@@ -265,10 +268,6 @@ export async function updateProfile(
 					data: write,
 					select: IDENTITY_SELECT,
 				});
-	// Needs the owner connection (guest rows are not the user's yet); the
-	// helper re-checks emailVerified and never throws.
-	if (newEmail !== null)
-		await migrateGuestDataForVerifiedUser(globalDb, userId);
 	return {
 		emailChangePending: false,
 		user,
@@ -276,24 +275,32 @@ export async function updateProfile(
 	};
 }
 
+/** An email change waiting for its new address, as it was read. */
+export interface PendingEmailChange {
+	userId: string;
+	oldEmail: string;
+	newEmail: string;
+	/** `pendingEmailToken` as stored: names this change and no other. */
+	stored: string;
+}
+
 /**
  * The write behind a confirmed email change: the new address, its credential
  * account key (better-auth uses the email as accountId) and the end of every
  * reset link made for the old address, in one transaction so a failure keeps
- * the old address. Runs on the owner connection.
+ * the old address. Refused when the change was stopped, canceled or replaced
+ * since it was read. Runs on the owner connection.
  */
 export async function applyConfirmedEmail(
 	client: Pick<AppDb, "$transaction">,
-	userId: string,
-	oldEmail: string,
-	newEmail: string,
+	{ userId, oldEmail, newEmail, stored }: PendingEmailChange,
 ): Promise<void> {
 	await client.$transaction(async (tx) => {
 		// Redundant today: the UPDATE below takes the same row lock. Kept first so a
 		// statement added before the UPDATE stays safe against a link being made.
 		await lockUserRow(tx, userId);
-		await tx.user.update({
-			where: { id: userId },
+		const { count } = await tx.user.updateMany({
+			where: { id: userId, pendingEmailToken: stored },
 			data: {
 				email: newEmail,
 				emailVerified: true,
@@ -302,6 +309,7 @@ export async function applyConfirmedEmail(
 				pendingEmailExpiresAt: null,
 			},
 		});
+		if (count === 0) throw deadConfirmLink();
 		await tx.account.updateMany({
 			where: { userId, providerId: "credential", accountId: oldEmail },
 			data: { accountId: newEmail },

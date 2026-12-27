@@ -20,7 +20,6 @@ import {
 	InMemoryRateLimiter,
 	requestOrigin,
 } from "~/server/lib/rate-limiter";
-import { hashToken } from "~/server/lib/tokens";
 import { sendEmail } from "~/server/mailer";
 import {
 	resetPasswordHash,
@@ -36,8 +35,17 @@ import {
 	InvalidResetTokenError,
 	lookupPlainResetToken,
 } from "~/server/services/auth/reset-tokens";
+import {
+	confirmedBy,
+	deadConfirmLink,
+	deadStopLink,
+	stoppedBy,
+} from "~/server/services/email-change-tokens";
 import { migrateGuestDataForVerifiedUser } from "~/server/services/guest-migration.service";
-import { applyConfirmedEmail } from "~/server/services/profile.service";
+import {
+	applyConfirmedEmail,
+	cancelPendingEmailChange,
+} from "~/server/services/profile.service";
 import { endAllSessions } from "~/server/services/protection-keys/password-writes";
 
 const rateLimiter = new InMemoryRateLimiter();
@@ -279,20 +287,16 @@ export const authRouter = createTRPCRouter({
 			}
 
 			const { db } = ctx;
-			const hashedToken = hashToken(input.token);
 
 			const user = await db.user.findFirst({
 				where: {
-					pendingEmailToken: hashedToken,
+					...confirmedBy(input.token),
 					pendingEmailExpiresAt: { gt: new Date() },
 				},
 			});
 
-			if (!user || !user.pendingEmail) {
-				throw new TRPCError({
-					code: "NOT_FOUND",
-					message: "Invalid or expired token",
-				});
+			if (!user?.pendingEmail || !user.pendingEmailToken) {
+				throw deadConfirmLink();
 			}
 
 			// Race condition: check if the pending email was taken since the request
@@ -300,14 +304,7 @@ export const authRouter = createTRPCRouter({
 				where: { email: user.pendingEmail },
 			});
 			if (emailTaken) {
-				await db.user.update({
-					where: { id: user.id },
-					data: {
-						pendingEmail: null,
-						pendingEmailToken: null,
-						pendingEmailExpiresAt: null,
-					},
-				});
+				await cancelPendingEmailChange(db, user.id);
 				throw new TRPCError({
 					code: "CONFLICT",
 					message:
@@ -318,7 +315,12 @@ export const authRouter = createTRPCRouter({
 			const oldEmail = user.email;
 			const newEmail = user.pendingEmail;
 
-			await applyConfirmedEmail(db, user.id, oldEmail, newEmail);
+			await applyConfirmedEmail(db, {
+				userId: user.id,
+				oldEmail,
+				newEmail,
+				stored: user.pendingEmailToken,
+			});
 
 			// Clean up any old verification tokens
 			await db.verificationToken
@@ -351,29 +353,27 @@ export const authRouter = createTRPCRouter({
 			}
 
 			const { db } = ctx;
-			const hashedToken = hashToken(input.token);
 
-			// No expiry check - the old email owner should always be able to revert
+			// No expiry check: the old mailbox can stop the change for as long as
+			// it is pending. Once it is confirmed there is nothing left to stop.
 			const user = await db.user.findFirst({
-				where: { pendingEmailToken: hashedToken },
+				where: stoppedBy(input.token),
 			});
 
 			if (!user) {
-				throw new TRPCError({
-					code: "NOT_FOUND",
-					message: "Invalid or already used token",
-				});
+				throw deadStopLink();
 			}
 
-			// Clear the pending email change
-			await db.user.update({
-				where: { id: user.id },
+			// Clear this pending change, unless it was confirmed since the read.
+			const { count } = await db.user.updateMany({
+				where: { id: user.id, pendingEmailToken: user.pendingEmailToken },
 				data: {
 					pendingEmail: null,
 					pendingEmailToken: null,
 					pendingEmailExpiresAt: null,
 				},
 			});
+			if (count === 0) throw deadStopLink();
 
 			// Invalidate all sessions for security (attacker may have the password)
 			await endAllSessions(db, user.id);

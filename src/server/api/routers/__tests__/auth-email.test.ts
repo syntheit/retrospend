@@ -1,6 +1,6 @@
 /**
- * Email availability and the guest-data migration hooks on email
- * verification / direct email change.
+ * Email availability, the guest-data migration on email verification, and none
+ * on a direct email change.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -123,7 +123,7 @@ describe("auth.verifyEmail", () => {
 });
 
 describe("profile.update direct email change", () => {
-	it("migrates guest data for the new address when email is off", async () => {
+	it("stores the new address as not verified and collects no guest data when email is off", async () => {
 		mockDb.account.findFirst.mockResolvedValue({
 			// An old row: the stand-in verifyPassword above accepts it.
 			password: `${"0".repeat(32)}:${"0".repeat(128)}`,
@@ -156,10 +156,13 @@ describe("profile.update direct email change", () => {
 
 		expect(mockDb.user.update).toHaveBeenCalledWith(
 			expect.objectContaining({
-				data: expect.objectContaining({ email: "new@example.com" }),
+				data: expect.objectContaining({
+					email: "new@example.com",
+					emailVerified: false,
+				}),
 			}),
 		);
-		expect(mockMigrate).toHaveBeenCalledWith(mockDb, "user-1");
+		expect(mockMigrate).not.toHaveBeenCalled();
 	});
 
 	it("does not run the migration when only the name changes", async () => {

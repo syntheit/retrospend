@@ -1,0 +1,350 @@
+/**
+ * An address on an account counts as proven only when its own mailbox answered:
+ * the link mailed to the new address confirms a change, the one mailed to the
+ * old address only stops it, and a change nobody confirmed collects nothing
+ * that waits for the address.
+ */
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { appRouter } from "~/server/api/root";
+import { createCallerFactory, createTRPCContext } from "~/server/api/trpc";
+import {
+	asMobile,
+	call,
+	webCookieFor,
+} from "~/server/api/v1/core/__tests__/harness";
+import { contactHashFor } from "~/server/services/keys/contact-hash";
+import { freshIp, signUpOldAccount } from "~/test/credentials";
+import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
+
+vi.mock("next/headers", () => ({
+	headers: async () => new Headers(),
+	cookies: async () => ({ get: () => undefined }),
+}));
+const mail = vi.hoisted(() => ({
+	on: true,
+	sent: [] as { to: string; html: string }[],
+}));
+vi.mock("~/server/lib/email-delivery", () => ({
+	isEmailDeliveryEnabled: async () => mail.on,
+}));
+vi.mock("~/server/mailer", () => ({
+	sendEmail: async (to: string, _subject: string, html: string) => {
+		mail.sent.push({ to, html });
+	},
+}));
+
+type Tx = Parameters<Parameters<typeof adminDb.$transaction>[0]>[0];
+
+const PASSWORD = "Correct horse 1";
+const createCaller = createCallerFactory(appRouter);
+
+/** The API as a request with these headers gets it. */
+const api = async (headers: Record<string, string> = {}) =>
+	createCaller(
+		await createTRPCContext({
+			headers: new Headers({ ...freshIp(), ...headers }),
+		}),
+	);
+
+const address = () => `${randomUUID()}@pg-test.invalid`;
+
+async function account() {
+	const email = address();
+	const username = `e${randomBytes(6).toString("hex")}`;
+	const { user } = await signUpOldAccount({
+		body: { email, password: PASSWORD, name: "Lucía", username },
+	});
+	await adminDb.user.update({
+		where: { id: user.id },
+		data: { emailVerified: true },
+	});
+	mail.sent.length = 0;
+	return { id: user.id, email, username, cookie: await webCookieFor(user.id) };
+}
+
+/** A guest and a ghost of somebody else, both with this address. */
+async function waitingFor(email: string) {
+	const { user } = await createTestUser();
+	const project = await fixtureDb.project.create({
+		data: { name: "Trip", createdById: user.id },
+		select: { id: true },
+	});
+	const link = await adminDb.magicLink.create({
+		data: { projectId: project.id, createdById: user.id },
+	});
+	const guest = await (await api()).guest.register({
+		linkId: link.id,
+		name: "Guest",
+		email,
+	});
+	if (guest.resumeEmailSent) throw new Error("expected a new guest");
+	const ghost = await fixtureDb.shadowProfile.create({
+		data: {
+			name: "Ghost",
+			email,
+			emailHash: await contactHashFor("shadow_profile", email),
+			createdById: user.id,
+		},
+		select: { id: true },
+	});
+	return {
+		/** Who holds the guest's place now, and whether the ghost still waits. */
+		holders: async () => ({
+			member: (
+				await adminDb.projectParticipant.findFirstOrThrow({
+					where: { projectId: project.id },
+				})
+			).participantId,
+			// A claimed ghost is absorbed: its row goes.
+			ghosts: await adminDb.shadowProfile.count({ where: { id: ghost.id } }),
+		}),
+		untouched: { member: guest.guestSessionId, ghosts: 1 },
+	};
+}
+
+const identity = (id: string) =>
+	adminDb.user.findUniqueOrThrow({
+		where: { id },
+		select: { email: true, emailVerified: true, pendingEmail: true },
+	});
+
+/** The token of the link in the one mail this address got. */
+function tokenIn(to: string, page: "confirm-email" | "revert-email") {
+	const mails = mail.sent.filter((m) => m.to === to);
+	expect(mails).toHaveLength(1);
+	const token = mails[0]?.html.match(
+		new RegExp(`/auth/${page}\\?token=([0-9a-f]+)`),
+	)?.[1];
+	if (!token) throw new Error(`no ${page} link in the mail`);
+	return token;
+}
+
+async function changing() {
+	const a = await account();
+	const next = address();
+	const waiting = await waitingFor(next);
+	await (await api(a.cookie)).profile.update({
+		email: next,
+		currentPassword: PASSWORD,
+	});
+	return {
+		...a,
+		next,
+		waiting,
+		confirm: tokenIn(next, "confirm-email"),
+		revert: tokenIn(a.email, "revert-email"),
+	};
+}
+
+const confirm = async (token: string) =>
+	(await api()).auth.confirmEmailChange({ token });
+const revert = async (token: string) =>
+	(await api()).auth.revertEmailChange({ token });
+const DEAD = {
+	code: "NOT_FOUND",
+	message: expect.stringMatching(/link does not work any more/),
+};
+
+beforeEach(() => {
+	mail.on = true;
+	mail.sent.length = 0;
+});
+
+describe("an email change while the server sends mail", () => {
+	it("is confirmed from the new mailbox, and then collects what waited for it", async () => {
+		const c = await changing();
+		expect(await identity(c.id)).toEqual({
+			email: c.email,
+			emailVerified: true,
+			pendingEmail: c.next,
+		});
+		expect(await c.waiting.holders()).toEqual(c.waiting.untouched);
+		await confirm(c.confirm);
+		expect(await identity(c.id)).toEqual({
+			email: c.next,
+			emailVerified: true,
+			pendingEmail: null,
+		});
+		expect(await c.waiting.holders()).toEqual({ member: c.id, ghosts: 0 });
+	});
+
+	it("is not confirmed by the link the old mailbox got", async () => {
+		const c = await changing();
+		await expect(confirm(c.revert)).rejects.toMatchObject(DEAD);
+		expect(await identity(c.id)).toEqual({
+			email: c.email,
+			emailVerified: true,
+			pendingEmail: c.next,
+		});
+		expect(await c.waiting.holders()).toEqual(c.waiting.untouched);
+	});
+
+	it("is stopped from the old mailbox, which ends the sessions and the confirm link", async () => {
+		const c = await changing();
+		await revert(c.revert);
+		expect(await identity(c.id)).toEqual({
+			email: c.email,
+			emailVerified: true,
+			pendingEmail: null,
+		});
+		expect(await adminDb.session.count({ where: { userId: c.id } })).toBe(0);
+		await expect(confirm(c.confirm)).rejects.toMatchObject(DEAD);
+		expect((await identity(c.id)).email).toBe(c.email);
+	});
+
+	it("is not stopped by the link the new mailbox got", async () => {
+		const c = await changing();
+		await expect(revert(c.confirm)).rejects.toMatchObject(DEAD);
+		expect((await identity(c.id)).pendingEmail).toBe(c.next);
+		expect(
+			await adminDb.session.count({ where: { userId: c.id } }),
+		).toBeGreaterThan(0);
+	});
+
+	it("leaves the old mailbox's link without effect once it is confirmed", async () => {
+		const c = await changing();
+		await confirm(c.confirm);
+		await expect(revert(c.revert)).rejects.toMatchObject(DEAD);
+		expect((await identity(c.id)).email).toBe(c.next);
+	});
+
+	it("is not confirmed once it was replaced", async () => {
+		const c = await changing();
+		await (await api(c.cookie)).profile.update({
+			email: c.next,
+			currentPassword: PASSWORD,
+		});
+		await expect(confirm(c.confirm)).rejects.toMatchObject(DEAD);
+		expect((await identity(c.id)).email).toBe(c.email);
+	});
+
+	/** Runs `link` so that it reads the change before `first` is committed, and writes after. */
+	async function behind(
+		first: (tx: Tx) => Promise<unknown>,
+		link: () => Promise<unknown>,
+	) {
+		let late: Promise<unknown> = Promise.resolve();
+		await adminDb.$transaction(async (tx) => {
+			await first(tx);
+			late = link().then(
+				() => "done",
+				(error) => error,
+			);
+			await new Promise((r) => setTimeout(r, 500));
+		});
+		return late;
+	}
+	const NOTHING_PENDING = {
+		pendingEmail: null,
+		pendingEmailToken: null,
+		pendingEmailExpiresAt: null,
+	};
+
+	it("is not confirmed when it is stopped at the same moment", async () => {
+		const c = await changing();
+		const late = await behind(
+			(tx) => tx.user.update({ where: { id: c.id }, data: NOTHING_PENDING }),
+			() => confirm(c.confirm),
+		);
+		expect(late).toMatchObject(DEAD);
+		expect((await identity(c.id)).email).toBe(c.email);
+	});
+
+	it("is not reported as stopped when it is confirmed at the same moment", async () => {
+		const c = await changing();
+		const late = await behind(
+			(tx) =>
+				tx.user.update({
+					where: { id: c.id },
+					data: { ...NOTHING_PENDING, email: c.next },
+				}),
+			() => revert(c.revert),
+		);
+		expect(late).toMatchObject(DEAD);
+		expect((await identity(c.id)).email).toBe(c.next);
+	});
+
+	it("cannot be confirmed after its day, and can still be stopped", async () => {
+		const c = await changing();
+		await adminDb.user.update({
+			where: { id: c.id },
+			data: { pendingEmailExpiresAt: new Date(Date.now() - 1000) },
+		});
+		await expect(confirm(c.confirm)).rejects.toMatchObject(DEAD);
+		await revert(c.revert);
+		expect((await identity(c.id)).pendingEmail).toBeNull();
+	});
+
+	it("refuses both links of a change that was started before the links differed", async () => {
+		const c = await changing();
+		const token = randomBytes(32).toString("hex");
+		await adminDb.user.update({
+			where: { id: c.id },
+			data: {
+				pendingEmailToken: createHash("sha256").update(token).digest("hex"),
+			},
+		});
+		await expect(confirm(token)).rejects.toMatchObject(DEAD);
+		await expect(revert(token)).rejects.toMatchObject(DEAD);
+		expect((await identity(c.id)).email).toBe(c.email);
+	});
+});
+
+describe("an email change while the server sends no mail", () => {
+	const ways = {
+		"profile.update": async (
+			a: Awaited<ReturnType<typeof account>>,
+			email: string,
+		) => {
+			await (await api(a.cookie)).profile.update({
+				email,
+				currentPassword: PASSWORD,
+			});
+		},
+		"PATCH /profile": async (
+			a: Awaited<ReturnType<typeof account>>,
+			email: string,
+		) => {
+			const res = await call("/profile", {
+				method: "PATCH",
+				headers: await asMobile(a.id),
+				body: { email, currentPassword: PASSWORD },
+				idempotent: true,
+			});
+			expect(res.status).toBe(200);
+		},
+	};
+	for (const [way, change] of Object.entries(ways))
+		it(`applies at once through ${way}, unproven, and collects nothing`, async () => {
+			const a = await account();
+			const next = address();
+			const waiting = await waitingFor(next);
+			mail.on = false;
+			await change(a, next);
+			expect(await identity(a.id)).toEqual({
+				email: next,
+				emailVerified: false,
+				pendingEmail: null,
+			});
+			expect(await waiting.holders()).toEqual(waiting.untouched);
+		});
+});
+
+describe("user.updateProfile", () => {
+	it("does not take a new address without the password", async () => {
+		const a = await account();
+		const next = address();
+		const waiting = await waitingFor(next);
+		const caller = await api(a.cookie);
+		await expect(
+			caller.user.updateProfile({
+				name: "Lucía",
+				username: a.username,
+				email: next,
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect((await identity(a.id)).email).toBe(a.email);
+		expect(await waiting.holders()).toEqual(waiting.untouched);
+	});
+});
