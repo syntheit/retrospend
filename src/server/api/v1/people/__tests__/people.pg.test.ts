@@ -21,6 +21,7 @@ import {
 	seedRates,
 	seedShare,
 	type TestUser,
+	verified,
 } from "../../__tests__/g3-fixtures";
 import {
 	asMobile,
@@ -226,6 +227,7 @@ describe("/api/v1/people", () => {
 			}),
 		).resolves.toBe(1);
 
+		await verified(martin);
 		const existing = await expectBody<{
 			type: string;
 			id: string;
@@ -246,7 +248,7 @@ describe("/api/v1/people", () => {
 	});
 
 	it("does not tell whether an email belongs to an account you have no connection with", async () => {
-		const stranger = await arsUser();
+		const stranger = await verified(await arsUser());
 		const id = randomUUID();
 		const typed = stranger.user.email.toUpperCase();
 		const known = await expectBody<Record<string, unknown>>(
@@ -286,7 +288,7 @@ describe("/api/v1/people", () => {
 
 	it("answers the payer's account to the debtor who adds them by email", async () => {
 		// No project: the debtor cannot read the payer's split row, only the expense.
-		const [debtor, payer] = [await arsUser(), await arsUser()];
+		const [debtor, payer] = [await arsUser(), await verified(await arsUser())];
 		await seedShare(ref(payer), ref(debtor), "10", "ARS");
 		const out = await expectBody<{
 			type: string;

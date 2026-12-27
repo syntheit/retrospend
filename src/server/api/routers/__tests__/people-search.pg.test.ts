@@ -13,6 +13,7 @@ import {
 	seedProject,
 	seedShare,
 	type TestUser,
+	verified,
 } from "~/server/api/v1/__tests__/g3-fixtures";
 import { adminDb, fixtureDb, sealedSuite } from "~/test/pg-harness";
 import { makeSession } from "~/test/trpc-test-utils";
@@ -112,6 +113,7 @@ beforeAll(async () => {
 				name,
 				username: `${username}_${u.user.id.slice(0, 8)}`,
 				email: `${i}_${u.user.id.slice(0, 8)}@people.test`,
+				emailVerified: true,
 			},
 		});
 		if (i % 2 === 0) await seedShare(ref(me), ref(u), "100", "ARS");
@@ -207,5 +209,38 @@ describe.skipIf(sealedSuite)("people.search matches the old queries", () => {
 				email: null,
 			},
 		]);
+	});
+});
+
+describe("people.search by address", () => {
+	const idsFor = async (who: TestUser, query: string) =>
+		(await as(who).search({ query })).users.map((u) => u.participantId);
+
+	it("finds an account by an address only once it is verified, a contact's too", async () => {
+		const seeker = await arsUser();
+		const contact = await arsUser();
+		const stranger = await arsUser();
+		await seedShare(ref(seeker), ref(contact), "10", "ARS");
+		for (const u of [contact, stranger])
+			expect(await idsFor(seeker, u.user.email)).toEqual([]);
+		// By name or username they are found as before.
+		expect(await idsFor(seeker, stranger.user.username)).toEqual([
+			stranger.user.id,
+		]);
+		expect(await idsFor(seeker, contact.user.username)).toEqual([
+			contact.user.id,
+		]);
+		for (const u of [contact, stranger]) {
+			await verified(u);
+			expect(await idsFor(seeker, u.user.email)).toEqual([u.user.id]);
+		}
+	});
+
+	it("matches no stranger by a pattern", async () => {
+		const seeker = await arsUser();
+		const stranger = await verified(await arsUser());
+		const { email, username } = stranger.user;
+		for (const query of ["%", `${email.slice(0, 12)}%`, `_${username.slice(1)}`])
+			expect(await idsFor(seeker, query), query).toEqual([]);
 	});
 });

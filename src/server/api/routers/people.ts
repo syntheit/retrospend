@@ -1,6 +1,7 @@
 import { userText } from "@retrospend/api-contract/common";
 import { z } from "zod";
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
+import { escapeLike } from "~/server/lib/escape-like";
 import { getImageUrl } from "~/server/storage";
 import { addShadow, assertEmailCheck, renameShadow } from "~/server/services/shadow-profile.service";
 import { frequentSplitPartners } from "~/server/services/people/frequent-partners";
@@ -92,11 +93,17 @@ export const peopleRouter = createTRPCRouter({
 				userId,
 				[...contactIds],
 				(u) =>
-					inContains(u.name) || inContains(u.email) || inContains(u.username),
+					inContains(u.name) || inContains(u.email ?? "") || inContains(u.username),
 				10,
 			);
 
-			// Non-contacts: match by exact username or exact email
+			// Non-contacts: match by exact username or exact email. An address
+			// counts only once the account has verified it: anybody can sign up
+			// with somebody else's.
+			const exactly = {
+				equals: escapeLike(query),
+				mode: "insensitive" as const,
+			};
 			const nonContactUsers = await ctx.db.user.findMany({
 				where: {
 					id: {
@@ -106,8 +113,8 @@ export const peopleRouter = createTRPCRouter({
 							: {}),
 					},
 					OR: [
-						{ username: { equals: query, mode: "insensitive" } },
-						{ email: { equals: query, mode: "insensitive" } },
+						{ username: exactly },
+						{ email: exactly, emailVerified: true },
 					],
 				},
 				select: { id: true, name: true, username: true, image: true, avatarPath: true },

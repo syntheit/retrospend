@@ -36,6 +36,7 @@ import { loadEpoch } from "~/server/crypto/epoch";
 import { FieldCryptoError, type Keyring } from "~/server/crypto/field-crypto";
 import { TextUnavailableError } from "~/server/crypto/field-open";
 import { getMasterKeyring } from "~/server/crypto/master-key";
+import { escapeLike } from "~/server/lib/escape-like";
 import {
 	findInstanceKeyring,
 	getOrCreateInstanceKeyring,
@@ -48,14 +49,6 @@ const LABELS: Record<ContactTable, string> = {
 	shadow_profile: "retrospend shadow email hash v1",
 	guest_session: "retrospend guest email hash v1",
 };
-
-/**
- * Prisma compiles `equals` with `mode: "insensitive"` to ILIKE and does not
- * escape the value (search-fold.ts), so `_` and `%` in an address would be
- * wildcards. Postgres's default LIKE escape is the backslash: escaping all
- * three makes the database match case-insensitive equality only.
- */
-const escapeLike = (text: string): string => text.replace(/[\\%_]/g, "\\$&");
 
 /** The text two addresses are compared by, on the hash path and the plaintext path. */
 export const normalizeContactEmail = (email: string): string =>
