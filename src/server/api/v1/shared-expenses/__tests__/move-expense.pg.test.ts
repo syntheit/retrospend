@@ -346,7 +346,10 @@ describe("moving a split expense", () => {
 		])
 			await expect(
 				userTransaction(db, mover.user.id, write),
-			).rejects.toBeInstanceOf(ShortShareWriteError);
+			).rejects.toMatchObject({
+				name: "TransactionTimeoutError",
+				cause: expect.any(ShortShareWriteError),
+			});
 		expect(await others(id)).toEqual(before);
 		expect(before).toHaveLength(1);
 	});

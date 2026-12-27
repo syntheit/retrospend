@@ -5,8 +5,11 @@
  * A person's own connection only reaches the shares row-level security lets it
  * write, and leaves the others out without a word: nobody would be asked about
  * a debt that changed. So every write here says how many rows it means, and
- * one that reaches fewer fails the whole edit (`everyShare`).
+ * one that reaches fewer fails the whole edit (`everyShare`). So does one
+ * beside somebody who takes themselves off in the same moment: nothing was
+ * stored, and the edit sent again finds the people who are left.
  */
+import { TransactionTimeoutError } from "~/server/db-tx";
 import type { Prisma } from "~prisma";
 import { resolveVerification } from "./auto-accept";
 import { type KeptShare, keptShare } from "./kept-share";
@@ -15,19 +18,26 @@ import { type ParticipantRef, sameParticipant } from "./types";
 
 type Tx = Prisma.TransactionClient;
 
-/** A write reached fewer shares than it means to. */
+/** Why an edit is `busy`: a write reached fewer shares than it means to. */
 export class ShortShareWriteError extends Error {
 	override readonly name = "ShortShareWriteError";
 }
 
-/** Runs a write of shares that means exactly `expected` rows. */
+/**
+ * Runs a write of shares that means exactly `expected` rows. Fewer is answered
+ * as every write is that lost to somebody else's: `busy`, send it again. It
+ * leaves a line, because one that never gets through is a missing right.
+ */
 export async function everyShare(
 	write: Promise<{ count: number }>,
 	expected: number,
 ): Promise<void> {
 	const { count } = await write;
-	if (count !== expected)
-		throw new ShortShareWriteError(`wrote ${count} of ${expected} shares`);
+	if (count === expected) return;
+	console.error(`[shares] a write reached ${count} of ${expected} shares`);
+	throw new TransactionTimeoutError({
+		cause: new ShortShareWriteError(`wrote ${count} of ${expected} shares`),
+	});
 }
 
 interface Edit {
