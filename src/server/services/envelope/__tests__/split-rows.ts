@@ -62,9 +62,7 @@ function txOf(t: TxSpec) {
 		projectId: t.projectId ?? null,
 		paidByType: payer.participantType,
 		paidById: payer.participantId,
-		category: t.category
-			? { userId: t.category.owner }
-			: null,
+		category: t.category ? { userId: t.category.owner } : null,
 	};
 }
 
@@ -264,6 +262,7 @@ export function runSplits(s: SplitScenario) {
 		month: s.current,
 		today: s.today,
 		missingRates: valuer.missingRates,
+		planFunding: new Map(),
 		owed: owedSummary(owedInput),
 	}).dto;
 	return {

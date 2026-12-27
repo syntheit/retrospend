@@ -1,5 +1,6 @@
 "use client";
 
+import { limitKind } from "@retrospend/domain/envelope/limit";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { Money } from "~/components/money/money";
@@ -12,6 +13,7 @@ import type { EnvelopeRowDto } from "~/lib/schemas/envelope";
  */
 export function useTargetParts() {
 	const t = useTranslations("budgetPage.target");
+	const tl = useTranslations("budgetSheets.limit");
 	const { short } = useRowDates();
 	// One inline span per part: a rich message is several nodes, and the subline spaces its parts.
 	const one = (node: ReactNode): ReactNode => <span>{node}</span>;
@@ -21,7 +23,10 @@ export function useTargetParts() {
 		o: { needed?: boolean; limits?: boolean } = {},
 	): ReactNode[] => {
 		const target = e.target;
-		if (!target) return [t(o.limits ? "noLimit" : "none")];
+		if (!target) {
+			if (!o.limits) return [t("none")];
+			return [limitKind(e) === "none" ? t("noLimit") : tl("thisMonth")];
+		}
 		if (target.incomplete)
 			return [t("noRate", { currency: target.foreign?.currency ?? "" })];
 		const amount = target.amount;

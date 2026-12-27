@@ -240,11 +240,17 @@ export function effectToday(p: {
 }
 
 /**
+ * The rows that say a month is funded: its plan funding, and what the move
+ * from the old app gave pegged budgets in their first month (MIGRATION).
+ */
+export const MONTH_FUNDING_KINDS = ["PLAN_FUND", "MIGRATION"] as const;
+
+/**
  * Whether a Limits month still needs its PLAN_FUND batch: only a Limits book
  * (funding source TARGETS) funds, a switch to Limits funds from the next
- * month on (SPEC §4.4), and a month that has any PLAN_FUND row is funded
- * (mid-month included). `funded` is how many PLAN_FUND rows the current
- * month already has, read by the caller.
+ * month on (SPEC §4.4), and a month that has any funding row is funded
+ * (mid-month included). `funded` is how many rows of MONTH_FUNDING_KINDS the
+ * current month already has, read by the caller.
  */
 export function needsFunding(
 	book: {

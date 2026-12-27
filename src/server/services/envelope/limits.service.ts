@@ -5,10 +5,11 @@
  * - recentSpending: what each category spent over the last 3 full months,
  *   valued in the book currency, for the Limits setup proposal;
  * - setLimit: editing a limit during the month ("Only this month" or "From
- *   now on") writes a PLAN_FUND delta against what the month's plan funding
- *   gave the envelope; "From now on" also stores the new limit as the
- *   envelope's "Set aside" target, so next month funds it. A lower limit can
- *   leave the envelope negative (B5: PLAN_FUND never blocks).
+ *   now on") writes the PLAN_FUND delta that makes what the envelope is
+ *   assigned the limit typed, whatever was moved in or out. "From now on"
+ *   also stores the new limit as the envelope's "Set aside" target, so next
+ *   month funds it. A lower limit can leave the envelope negative (B5:
+ *   PLAN_FUND never blocks).
  */
 
 import {
@@ -17,8 +18,12 @@ import {
 } from "@retrospend/domain/envelope/calendar";
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import { isoDateIn } from "@retrospend/domain/envelope/months";
-import { checkEnvelope } from "@retrospend/domain/envelope/movement";
-import type { MissingRate } from "@retrospend/domain/envelope/types";
+import {
+	checkEnvelope,
+	checkMonth,
+} from "@retrospend/domain/envelope/movement";
+import { leftoverDefault } from "@retrospend/domain/envelope/target-columns";
+import type { Minor, MissingRate } from "@retrospend/domain/envelope/types";
 import { fromMinor } from "@retrospend/domain/envelope/units";
 import {
 	convertToBookOrThrow,
@@ -31,7 +36,10 @@ import type {
 	SetLimitInput,
 	SetLimitResult,
 } from "~/lib/schemas/envelope-book";
-import { targetSnapshotSchema } from "~/lib/schemas/envelope-book";
+import {
+	setLimitInputSchema,
+	targetSnapshotSchema,
+} from "~/lib/schemas/envelope-book";
 import { Prisma } from "~prisma";
 import { budgetSpendingWhere } from "../spending";
 import { userTimeZone } from "../user-time-zone";
@@ -39,7 +47,7 @@ import { begin } from "./crud-shared";
 import {
 	assertOwnTarget,
 	fundDelta,
-	fundedThisMonth,
+	planFundingIn,
 	restoreData,
 	snapshotOf,
 } from "./limit-target";
@@ -49,10 +57,15 @@ import { currentRateType, loadRateBook } from "./rate-book";
 
 type Tx = Prisma.TransactionClient;
 
-/** envelope.limitUndo: the target and funding before the last limit edit. */
+/**
+ * envelope.limitUndo: the target and funding before the last limit edit, and
+ * the month and scope of that edit (absent on one stored before they were kept).
+ */
 export const limitUndoSchema = z.object({
 	previousTarget: targetSnapshotSchema,
 	fundedMinor: z.number().int(),
+	month: z.number().int().optional(),
+	scope: setLimitInputSchema.shape.scope.optional(),
 });
 
 const firstOf = (month: number) =>
@@ -167,13 +180,12 @@ async function limitEnvelope(
 			"INVALID",
 			"bills and goals keep their own targets",
 		);
-	const funded = await fundedThisMonth(tx, {
+	const funding = await planFundingIn(tx, {
 		bookId: s.loaded.row.id,
-		envelopeId,
 		month: s.current,
 		currency: s.loaded.book.currency,
 	});
-	return { s, env, funded };
+	return { s, env, funded: funding.get(envelopeId) ?? 0 };
 }
 
 /** A limit typed in another currency, in the book currency at today's rate (D25); no rate refuses. */
@@ -199,6 +211,31 @@ async function inBook(
 	);
 }
 
+/**
+ * What a limit of `to` adds to or takes from this month's plan funding: the
+ * envelope is then assigned exactly `to`. Without a target only the funding
+ * says that there is a limit (plan-funding.ts), so 0 takes the funding back
+ * and leaves what was moved in, and an amount the envelope already holds from
+ * elsewhere cannot be a limit for this month only.
+ */
+function limitDelta(p: {
+	to: Minor;
+	assigned: Minor;
+	funded: Minor;
+	/** It keeps a target after the edit. */
+	standing: boolean;
+}): Minor {
+	if (p.standing) return p.to - p.assigned;
+	if (p.to === 0) return -p.funded;
+	const delta = p.to - p.assigned;
+	if (p.funded + delta === 0)
+		throw new EnvelopeError(
+			"INVALID",
+			"it holds that much without a limit: set it from now on",
+		);
+	return delta;
+}
+
 export async function setLimit(
 	tx: Tx,
 	userId: string,
@@ -215,6 +252,7 @@ export async function setLimit(
 	const currency = input.currency ?? H;
 	const toBook = await inBook(tx, s, input.amountMinor, currency);
 	const previousTarget = snapshotOf(env);
+	const assigned = s.assigned(env.id, s.current);
 	const base = {
 		envelopeId: env.id,
 		limit: { minor: input.amountMinor, currency },
@@ -238,15 +276,19 @@ export async function setLimit(
 		return {
 			...retry,
 			...base,
-			previous: { minor: funded - signed, currency: H },
+			previous: { minor: assigned - signed, currency: H },
 		};
 	}
 	const rows = fundDelta({
 		id: input.id,
 		envelopeId: env.id,
 		month: s.current,
-		funded,
-		to: toBook,
+		delta: limitDelta({
+			to: toBook,
+			assigned,
+			funded,
+			standing: input.scope === "FROM_NOW_ON" || env.targetAmount !== null,
+		}),
 	});
 	if (rows.length === 0 && input.scope === "THIS_MONTH")
 		throw new EnvelopeError("INVALID", "that is the limit already");
@@ -267,9 +309,22 @@ export async function setLimit(
 	await tx.envelope.update({
 		where: { id: env.id },
 		data: {
+			// A limit makes it Monthly, so its leftovers follow the style's rule, as in setTarget.
+			...(env.kind === "NONE"
+				? {
+						kind: "MONTHLY" as const,
+						leftoverRule: leftoverDefault(s.loaded.row.style),
+						leftoverSweepToId: null,
+					}
+				: {}),
 			...target,
 			// What the undo (revertLimit) puts back, kept server side.
-			limitUndo: { previousTarget, fundedMinor: funded },
+			limitUndo: {
+				previousTarget,
+				fundedMinor: funded,
+				month: s.current,
+				scope: input.scope,
+			},
 		},
 	});
 	await insert(tx, s, userId, rows);
@@ -281,7 +336,7 @@ export async function setLimit(
 		s,
 		rows.map((r) => r.id),
 	);
-	return { ...moved, ...base, previous: { minor: funded, currency: H } };
+	return { ...moved, ...base, previous: { minor: assigned, currency: H } };
 }
 
 /** The undo of a limit edit: the target exactly as it was, this month funded back to what it was. */
@@ -301,6 +356,8 @@ export async function revertLimit(
 	const undo = limitUndoSchema.safeParse(env.limitUndo);
 	if (!undo.success)
 		throw new EnvelopeError("INVALID", "there is no limit change to undo");
+	if (undo.data.scope === "THIS_MONTH" && undo.data.month)
+		checkMonth(undo.data.month, s);
 	await assertOwnTarget(tx, undo.data.previousTarget);
 	await tx.envelope.update({
 		where: { id: env.id },
@@ -313,8 +370,7 @@ export async function revertLimit(
 		id: input.id,
 		envelopeId: env.id,
 		month: s.current,
-		funded,
-		to: undo.data.fundedMinor,
+		delta: undo.data.fundedMinor - funded,
 	});
 	await insert(tx, s, userId, rows);
 	forgetMonthViews(tx);

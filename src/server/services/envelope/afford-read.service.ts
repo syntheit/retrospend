@@ -100,7 +100,7 @@ export function affordIn(view: MonthRead, input: AffordInput): AffordResult {
 			? {
 					id: picked.id,
 					left: picked.left.minor,
-					hasLimit: picked.target !== null,
+					hasLimit: picked.hasLimit === true,
 					spent: Math.max(0, -picked.activity.minor),
 				}
 			: null,

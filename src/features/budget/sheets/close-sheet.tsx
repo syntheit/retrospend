@@ -36,6 +36,7 @@ export function CloseSheet({
 	const name = useMonthName();
 	const { refresh } = useBudgetWrite();
 	const m = useMonth(viewed);
+	const closed = useMonth(closedMonth);
 	const pool = usePoolName(m.data);
 	const summary = api.envelope.monthSummary.useQuery({ month: closedMonth });
 	const ack = api.envelope.acknowledgeMonth.useMutation();
@@ -44,7 +45,14 @@ export function CloseSheet({
 	const sum = s?.summary ?? null;
 	const next = name(nextKey(closedMonth));
 	const nameOf = (id: string) => m.byId.get(id)?.name ?? t("envelopeFallback");
-	const over = (sum?.envelopes ?? []).filter((e) => e.overspent > 0);
+	// An envelope without a limit went over nothing: its row there says so.
+	const isOver = (id: string) => {
+		const row = closed.byId.get(id);
+		return !row || row.status === "OVERSPENT";
+	};
+	const over = (sum?.envelopes ?? []).filter(
+		(e) => e.overspent > 0 && isOver(e.id),
+	);
 	const left = (sum?.envelopes ?? []).filter(
 		(e) => e.returned > 0 || e.swept > 0,
 	);
@@ -70,7 +78,7 @@ export function CloseSheet({
 			submitLabel={t("done")}
 			title={t("title", { month: name(closedMonth) })}
 		>
-			{summary.isLoading || m.loading ? (
+			{summary.isLoading || m.loading || closed.loading ? (
 				<SkeletonRows count={4} />
 			) : !s || !sum ? (
 				<p className="text-fg-2 text-small">{t("notClosed")}</p>

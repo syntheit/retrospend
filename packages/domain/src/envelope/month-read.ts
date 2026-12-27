@@ -13,6 +13,7 @@ import { hasPercentGroup } from "./income-history";
 import type { LoadContext } from "./load-book";
 import { buildMonthView, type MonthView } from "./month-view";
 import { owedSummary } from "./owed";
+import type { PlanFunding } from "./plan-funding";
 import { startingMoneyIn } from "./starting-money-in";
 import type { MonthKey } from "./types";
 
@@ -34,6 +35,8 @@ export interface MonthViewSource<
 		loaded: LoadedBook<R, C>,
 		month: MonthKey,
 	): Promise<GroupBase | null>;
+	/** What a month's plan funding gave each envelope: asked for a Limits book only. */
+	planFunding(loaded: LoadedBook<R, C>, month: MonthKey): Promise<PlanFunding>;
 	/** The starting balance row as a money-in entry, for when it is behind a checkpoint. */
 	startingBalanceEntry(
 		loaded: LoadedBook<R, C>,
@@ -88,6 +91,10 @@ export async function monthViewFrom<
 		missingRates: loaded.missingRates,
 		owed: owedSummary(owedInputOf(loaded)),
 		groupBase,
+		planFunding:
+			loaded.book.fundingSource === "TARGETS"
+				? await src.planFunding(loaded, key)
+				: new Map(),
 		approximateRows: loaded.approximate.length,
 		startingMoney: await startingMoneyIn(loaded, key, (id) =>
 			src.startingBalanceEntry(loaded, id),

@@ -65,7 +65,9 @@ export async function monthSummaryIn(
 	// that just closed can be carried from.
 	const s = await snapshot(tx, userId, now);
 	const caps =
-		addMonths(month, 1) === s.current ? await carryCaps(tx, s) : new Map();
+		addMonths(month, 1) === s.current
+			? await carryCaps(tx, userId, now, s)
+			: new Map();
 	return summaryDto(row, book.currency, caps);
 }
 

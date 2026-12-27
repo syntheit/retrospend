@@ -1,5 +1,6 @@
 "use client";
 
+import { limitKind } from "@retrospend/domain/envelope/limit";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { MoneyInput } from "~/components/money/money-input";
@@ -31,21 +32,22 @@ type Scope = SetLimitInput["scope"];
 function LimitSheet({
 	open,
 	onClose,
-	month,
 	fixedEnvelopeId,
 	startEnvelopeId,
 }: SheetProps & { fixedEnvelopeId?: string; startEnvelopeId?: string }) {
 	const t = useTranslations("budgetSheets.limit");
-	const m = useMonth(month);
+	// A limit is set for this month, whatever month the page shows.
+	const m = useMonth(undefined);
 	const pool = usePoolName(m.data);
 	const { money } = useBudgetWrite();
 	const currency = m.data?.book.currency ?? "";
 	const [picked, setPicked] = useState<string | null>(startEnvelopeId ?? null);
 	const envelopeId = fixedEnvelopeId ?? picked;
 	const env = envelopeId ? (m.byId.get(envelopeId) ?? null) : null;
-	// The current limit (the monthly target) is the starting point.
-	const current = env?.target?.kind === "MONTHLY" ? env.target.amount : null;
-	const amount = useAmount(currency, current?.minor ?? null);
+	// The limit that holds this month, which the line names and the field starts from.
+	const limit = env && limitKind(env) !== "none" ? env.assigned : null;
+	// 0 empties the field when the picked envelope has no limit.
+	const amount = useAmount(currency, env ? (limit?.minor ?? 0) : null);
 	const [scope, setScope] = useState<Scope>("THIS_MONTH");
 	const [id] = useState(newId);
 
@@ -63,8 +65,10 @@ function LimitSheet({
 	);
 	const preview = api.envelope.setLimitPreview.useMutation();
 	const revert = api.envelope.revertLimit.useMutation();
+	// This month's limit saved as it stands is no change.
+	const unchanged = scope === "THIS_MONTH" && amount.minor === limit?.minor;
 	const input: SetLimitInput | null =
-		envelopeId && amount.minor !== null
+		envelopeId && amount.minor !== null && !unchanged
 			? { id, envelopeId, amountMinor: amount.minor, scope }
 			: null;
 	const sent = useSheetKey(input, onClose);
@@ -110,7 +114,7 @@ function LimitSheet({
 						</Field>
 					)}
 					{env ? (
-						<SpentLine limit={current} name={env.name} spent={env.activity} />
+						<SpentLine limit={limit} name={env.name} spent={env.activity} />
 					) : null}
 					<Field label={t("newLimit")}>
 						<MoneyInput

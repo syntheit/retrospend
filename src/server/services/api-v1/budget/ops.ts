@@ -141,14 +141,11 @@ export const budgetOps = {
 	}),
 	revertStyle: moneyOp(revertStyleMutation),
 	setLimit: moneyOp(v1Mutation(setLimitMutation), {
-		plan: (i, v) =>
-			i.scope === "FROM_NOW_ON"
-				? {
-						op: "limit.revert",
-						args: { id: randomUUID(), envelopeId: v.envelopeId },
-						guard: { table: "envelope", id: v.envelopeId },
-					}
-				: movementPlan(v),
+		plan: (_i, v) => ({
+			op: "limit.revert",
+			args: { id: randomUUID(), envelopeId: v.envelopeId },
+			guard: { table: "envelope", id: v.envelopeId },
+		}),
 	}),
 	revertLimit: moneyOp(revertLimitMutation),
 	setPeriod: moneyOp(setBookPeriodMutation, {

@@ -31,8 +31,10 @@
  * Limits cases (the book switches to Limits on Oct 11, so plan funding starts
  * with November): Rent's 500,000 is funded when November opens, which moves
  * Rent's Left to 500,000 and To assign down by 500,000. A limit of 10,000.00
- * (1,000,000) on Dining is funded from To assign into Dining's Left by the
- * limit write itself.
+ * (1,000,000) on Dining makes what it is assigned 1,000,000: in October that
+ * takes 29,000,000 of the 30,000,000 back, so with 11,545,000 spent its Left
+ * is 1,000,000 - 11,545,000 = -10,545,000 and To assign 99,000,000. Nothing
+ * is left to return, and November's To assign pays the 10,545,000.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -212,6 +214,9 @@ const RETURNED = {
 
 const RENT_PLAN = 500_000;
 const DINING_LIMIT = 1_000_000;
+/** October's Left and To assign once Dining's limit is 1,000,000 with 11,545,000 spent. */
+const LIMITED_OCT = -10_545_000;
+const NOT_PLANNED_LIMITED = 99_000_000;
 
 /** A Limits book (funding from November) whose Rent has a 5,000.00 target, so November has a plan to fund. */
 async function limitsBook(w: World) {
@@ -399,19 +404,14 @@ const CASES: Array<{
 			novRent: RENT_PLAN,
 			toAssign: NOT_PLANNED_CARRY - RENT_PLAN - DINING_LIMIT,
 		},
-		// Set on Oct 20: October's limit funding (1,000,000) lifts its Left to 19,455,000, which Return gives back; November funds both plans.
+		// Set on Oct 20: October's 30,000,000 becomes 1,000,000; November pays the overspend and funds both plans.
 		closedAfter: {
 			rule: "RETURN",
-			left: LEFT_OCT + DINING_LIMIT,
+			left: LIMITED_OCT,
 			carried: 0,
 			novLeft: DINING_LIMIT,
 			novRent: RENT_PLAN,
-			toAssign:
-				NOT_PLANNED_CARRY -
-				DINING_LIMIT +
-				(LEFT_OCT + DINING_LIMIT) -
-				RENT_PLAN -
-				DINING_LIMIT,
+			toAssign: NOT_PLANNED_LIMITED + LIMITED_OCT - RENT_PLAN - DINING_LIMIT,
 		},
 		stable: [],
 	},
@@ -436,18 +436,14 @@ const CASES: Array<{
 				apply: () => db.apply(revertLimitMutation, input),
 			};
 		},
-		// Closed by Monthly Return with October's limit funding in its Left (19,455,000). November funds Rent and, while the limit stands, Dining; the undo then takes Dining's back to the 0 it had funded before.
+		// Closed by Monthly Return with October's limit gone over (-10,545,000). November funds Rent and, while the limit stands, Dining; the undo then takes Dining's back to the 0 it had funded before.
 		closedBefore: {
 			rule: "RETURN",
-			left: LEFT_OCT + DINING_LIMIT,
+			left: LIMITED_OCT,
 			carried: 0,
 			novLeft: 0,
 			novRent: RENT_PLAN,
-			toAssign:
-				NOT_PLANNED_CARRY -
-				DINING_LIMIT +
-				(LEFT_OCT + DINING_LIMIT) -
-				RENT_PLAN,
+			toAssign: NOT_PLANNED_LIMITED + LIMITED_OCT - RENT_PLAN,
 		},
 		// Undone on Oct 20: October's funding goes back, No target closes by Carry.
 		closedAfter: {

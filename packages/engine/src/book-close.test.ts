@@ -526,6 +526,19 @@ describe("a Limits month", () => {
 			budgetMovements: [...rows.budgetMovements, ...fundRows(NOV).slice(0, 1)],
 		}));
 		expect((await bookMonthClose(request(storeOf(some)))).funding).toBeNull();
+		// What the move from the old app gave a pegged budget counts too.
+		const migrated = world((rows) => ({
+			...targets(rows),
+			budgetMovements: [
+				...rows.budgetMovements,
+				...fundRows(NOV)
+					.slice(0, 1)
+					.map((m) => ({ ...m, kind: "MIGRATION" })),
+			],
+		}));
+		expect(
+			(await bookMonthClose(request(storeOf(migrated)))).funding,
+		).toBeNull();
 		const october = world((rows) => ({
 			...targets(rows),
 			budgetMovements: [...rows.budgetMovements, ...fundRows(OCT)],

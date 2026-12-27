@@ -252,6 +252,7 @@ async function figuresOf(src: BookSource) {
 					loadBook: async (ctx) =>
 						(await loadBookFrom(src, ctx))?.loaded ?? null,
 					groupBase: async () => null,
+					planFunding: async () => new Map(),
 					startingBalanceEntry: async () => undefined,
 				},
 				NOW,

@@ -1,3 +1,4 @@
+import { limitKind } from "@retrospend/domain/envelope/limit";
 import { useFormatter, useTranslations } from "use-intl";
 import { useMoneyText } from "@/features/read/useMoneyText";
 import { useFormatMoney } from "@/lib/money";
@@ -11,6 +12,7 @@ import type { BudgetEnvelope } from "./source";
  */
 export function useTargetText() {
 	const t = useTranslations("mobile.budget.targetLine");
+	const tl = useTranslations("mobile.budget.limit");
 	const tr = useTranslations("mobile.budget.row");
 	const tm = useTranslations("mobile.money");
 	const format = useFormatter();
@@ -30,13 +32,18 @@ export function useTargetText() {
 	return (
 		e: BudgetEnvelope,
 		limits: boolean,
+		/** A closed month's rows carry no target, so no note on whose month it is. */
+		closed = false,
 	): { text: string; attention: boolean } | null => {
 		const line = targetLine(e);
 		const parts: string[] = [];
 		let attention = false;
 		switch (line.kind) {
 			case "none":
-				parts.push(limits ? t("noLimit") : t("none"));
+				if (!limits) parts.push(t("none"));
+				else if (limitKind(e) === "none") parts.push(t("noLimit"));
+				else if (limitKind(e) === "month" && !closed)
+					parts.push(tl("thisMonth"));
 				break;
 			case "noRate":
 				parts.push(tr("noRate", { currency: line.currency }));

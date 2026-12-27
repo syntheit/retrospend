@@ -16,6 +16,7 @@ import { randomUUID } from "node:crypto";
 import { addMonths } from "@retrospend/domain/envelope/calendar";
 import { computeBook } from "@retrospend/domain/envelope/engine";
 import { invariantSides } from "@retrospend/domain/envelope/invariant";
+import { MONTH_FUNDING_KINDS } from "@retrospend/domain/envelope/month-close";
 import type { Minor, MonthKey } from "@retrospend/domain/envelope/types";
 import { fromMinor, toMinor } from "@retrospend/domain/envelope/units";
 import {
@@ -227,7 +228,8 @@ async function plan(tx: Tx, userId: string, l: Loaded) {
  * What the pegged envelopes and old rollovers still need after the book
  * exists. A pegged budget is funded with the activity the engine itself
  * counts (so Left is exactly 0 and the figure matches the Activity column);
- * an old rollover adds to the first plan funding.
+ * an old rollover adds to the first plan funding. A pegged row is a MIGRATION
+ * row, never plan funding: a pegged envelope has no limit.
  */
 async function topUp(
 	tx: Tx,
@@ -264,7 +266,7 @@ async function topUp(
 						fromEnvelopeId: null,
 						toEnvelopeId: id,
 						amount: fromMinor(minor, H).toString(),
-						kind: "PLAN_FUND" as const,
+						kind: p.pegged ? ("MIGRATION" as const) : ("PLAN_FUND" as const),
 						batchId,
 						actorUserId: userId,
 					},
@@ -289,7 +291,7 @@ async function verify(tx: Tx, userId: string, bookId: string, now: Date) {
 	if (!loaded) return { fundedMinor: 0, funded: false, invariantOk: false };
 	const month = loaded.input.currentMonth;
 	const funding = await tx.budgetMovement.findMany({
-		where: { bookId, month, kind: "PLAN_FUND" },
+		where: { bookId, month, kind: { in: [...MONTH_FUNDING_KINDS] } },
 		select: { amount: true },
 	});
 	const H = loaded.row.currency;

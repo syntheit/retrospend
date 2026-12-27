@@ -25,6 +25,7 @@ import type {
 	MovementResult,
 } from "~/lib/schemas/envelope";
 import type { Prisma } from "~prisma";
+import { monthViewIn } from "./month-read";
 import { insert, replay, result } from "./movement.service";
 import {
 	lockedSnapshot,
@@ -121,6 +122,17 @@ async function carriedAlready(tx: Tx, s: Snapshot, envelopeId: string) {
 }
 
 /**
+ * What each open envelope went over in `month`, as that month's page says it:
+ * an envelope of a Limits book without a limit went over nothing.
+ */
+async function overIn(tx: Tx, userId: string, now: Date, month: number) {
+	const view = await monthViewIn(tx, userId, now, month);
+	return new Map(
+		view?.dto.verdict.overEnvelopes.map((e) => [e.id, e.over.minor]),
+	);
+}
+
+/**
  * What each open envelope can still take from this month for the overspend of
  * the month that just closed: what it is over there now (late expenses
  * included), less what it already carried. The same cap carryOverspend
@@ -128,6 +140,8 @@ async function carriedAlready(tx: Tx, s: Snapshot, envelopeId: string) {
  */
 export async function carryCaps(
 	tx: Tx,
+	userId: string,
+	now: Date,
 	s: Snapshot,
 ): Promise<Map<string, Minor>> {
 	const out = new Map<string, Minor>();
@@ -139,9 +153,9 @@ export async function carryCaps(
 		s.current,
 		s.loaded.book.currency,
 	);
-	for (const e of openEnvelopes(s)) {
-		const cap = Math.max(0, -s.left(e.id, closed)) - (carried.get(e.id) ?? 0);
-		if (cap > 0) out.set(e.id, cap);
+	for (const [id, over] of await overIn(tx, userId, now, closed)) {
+		const cap = over - (carried.get(id) ?? 0);
+		if (cap > 0) out.set(id, cap);
 	}
 	return out;
 }
@@ -174,8 +188,10 @@ export async function carryOverspend(
 		throw new EnvelopeError("INVALID", "no month has closed yet");
 	if (!openEnvelopes(s).some((e) => e.id === input.envelopeId))
 		throw new EnvelopeError("NOT_FOUND", "no such envelope");
-	const over = Math.max(0, -s.left(input.envelopeId, closed));
-	const cap = over - (await carriedAlready(tx, s, input.envelopeId));
+	const over = await overIn(tx, userId, now, closed);
+	const cap =
+		(over.get(input.envelopeId) ?? 0) -
+		(await carriedAlready(tx, s, input.envelopeId));
 	if (input.amountMinor > cap)
 		throw new EnvelopeError(
 			"OVER_CAP",

@@ -69,6 +69,8 @@ function nextMonthLines(
 		month,
 		today: loaded.today,
 		missingRates: loaded.missingRates,
+		// Only Left and the needs are read below, never a limit.
+		planFunding: new Map(),
 	}).dto;
 	const fill = fillFromTargets(next, amount);
 	const out = fill.lines.filter((l) => l.amount.minor > 0);

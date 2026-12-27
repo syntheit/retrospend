@@ -9,11 +9,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { SetupInput } from "~/lib/schemas/envelope";
 import { seedUser } from "~/server/services/envelope/__tests__/pg-fixture";
 import { adminDb } from "~/test/pg-harness";
-import {
-	call,
-	expectBody,
-	expectProblem,
-} from "../../core/__tests__/harness";
+import { call, expectBody, expectProblem } from "../../core/__tests__/harness";
 import { mobileFrom, toV1, uuid, withoutStamps } from "./fixtures";
 
 const asMobile = mobileFrom("198.51.100.83");
@@ -152,8 +148,9 @@ describe("/api/v1/budget set-up and Limits", () => {
 			await undo(written.undo),
 			c.undo,
 		);
-		expect(undone.result.kind).toBe("movement.undo");
+		expect(undone.result.kind).toBe("limit.revert");
 		expect(await left("Dining")).toBe(20_000);
+		await expectProblem(await undo(written.undo), 409, "conflict");
 	});
 
 	it("changes a limit from now on, reverts it once, and refuses a stale revert", async () => {

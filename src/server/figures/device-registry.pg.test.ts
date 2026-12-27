@@ -16,6 +16,8 @@
  * it to a device.
  */
 import { randomUUID } from "node:crypto";
+import type { MonthViewDto } from "@retrospend/domain/envelope/dto";
+import { monthViewFrom } from "@retrospend/domain/envelope/month-read";
 import {
 	FigureError,
 	FigurePass,
@@ -43,6 +45,8 @@ import { type SeededBook, seedBudgetBook } from "~/test/device-book";
 import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
 import { Prisma } from "~prisma";
 // The root app does not depend on the engine package; it is imported by path.
+import { monthSourceOf } from "../../../packages/engine/src/budget-figures";
+import { storeBookSource } from "../../../packages/engine/src/budget-source";
 import {
 	createDevicePreviewRunner,
 	DEVICE_FIGURE_IDS,
@@ -788,6 +792,87 @@ describe("the budget figures against the server, on a book with closes", () => {
 			if (style === "WEEKLY")
 				expect(plain.server.readings.get("budget.leftThisWeek")).not.toBeNull();
 		});
+
+	it("a limit for one month counts, an undone one and a pegged budget's money do not", async () => {
+		const name = "ARS home, alias zone, official default";
+		const { userId } = ledgers.get(name) as Ledger;
+		const { bookId } = books.get(name) as SeededBook;
+		const hero = async () =>
+			(
+				await expectBudgetSame(userId, {}, [
+					"budget.leftInLimits",
+					"budget.leftToSpend",
+				])
+			).server.readings.get("budget.leftInLimits")?.[0]?.minor as number;
+		const before = await hero();
+		const group = await adminDb.envelopeGroup.findFirstOrThrow({
+			where: { bookId, role: "SPENDING" },
+		});
+		const month = 202610;
+		const made = async (
+			title: string,
+			rows: ReadonlyArray<["PLAN_FUND" | "MIGRATION" | "ASSIGN", number]>,
+		) => {
+			const { id } = await fixtureDb.envelope.create({
+				data: {
+					bookId,
+					groupId: group.id,
+					name: title,
+					kind: "NONE",
+					sortOrder: 90,
+				},
+			});
+			const ids = rows.map(() => randomUUID());
+			await adminDb.budgetMovement.createMany({
+				data: rows.map(([kind, amount], i) => ({
+					id: ids[i] as string,
+					bookId,
+					month,
+					toEnvelopeId: id,
+					amount,
+					kind,
+					actorUserId: userId,
+				})),
+			});
+			return { id, ids };
+		};
+		const coffee = await made("Coffee", [["PLAN_FUND", 500]]);
+		const pegged = await made("Pegged", [["MIGRATION", 300]]);
+		const undone = await made("Undone", [
+			["PLAN_FUND", 200],
+			["ASSIGN", 70],
+		]);
+		await adminDb.budgetMovement.create({
+			data: {
+				id: randomUUID(),
+				bookId,
+				month,
+				fromEnvelopeId: undone.id,
+				amount: 200,
+				kind: "UNDO",
+				revertsId: undone.ids[0],
+				actorUserId: userId,
+			},
+		});
+		// Of 500 + 300 + 70 only the 500 is in a limit.
+		expect((await hero()) - before).toBe(50_000);
+		const store = await engineStoreOf(userId, { budget: true });
+		const device = await monthViewFrom(
+			monthSourceOf(store, undefined, storeBookSource(store, { userId })),
+			NOW,
+		);
+		const limitsOf = (dto: MonthViewDto | null | undefined) =>
+			new Map(
+				dto?.groups.flatMap((g) => g.envelopes.map((e) => [e.id, e.hasLimit])),
+			);
+		const onDevice = limitsOf(device?.dto);
+		expect(onDevice).toEqual(limitsOf(await getMonth(userId, undefined, NOW)));
+		expect([coffee, pegged, undone].map((e) => onDevice.get(e.id))).toEqual([
+			true,
+			false,
+			false,
+		]);
+	});
 
 	it("previews expense.create as the server does with the budget figures registered", async () => {
 		const { userId } = ledgers.get(

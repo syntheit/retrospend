@@ -32,6 +32,7 @@ import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
 import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { Prisma } from "~prisma";
 import { addRow, at, invariantAt } from "./__tests__/pg-fixture";
+import { setTargetMutation } from "./crud.mutation";
 import { envelopeExportFiles } from "./envelope-export";
 import { ensureLegacyBook, forgetLegacyAttempts } from "./legacy-lazy";
 import {
@@ -234,9 +235,10 @@ describe("Ana: five category budgets, a global one and a foreign one", () => {
 			kind: "LEFT_IN_LIMITS",
 			amount: { minor: 285_000, currency: "USD" },
 		});
+		// Dining is pegged: its 87.50 is in no limit. Spent: Groceries 120.00 and Gifts 30.00.
 		expect(m?.verdict.limits).toEqual({
-			limit: { minor: 308_750, currency: "USD" },
-			spent: { minor: 23_750, currency: "USD" },
+			limit: { minor: 300_000, currency: "USD" },
+			spent: { minor: 15_000, currency: "USD" },
 		});
 		expect(m?.incomplete).toBe(false);
 	});
@@ -289,16 +291,16 @@ describe("Ana: five category budgets, a global one and a foreign one", () => {
 		expect(await adminDb.budgetBook.count()).toBe(before.books + 1);
 	});
 
-	it("the dashboard pace reads envelope totals: 3,087.50 available, 237.50 spent", async () => {
+	it("the dashboard pace reads the envelopes with a limit: 3,000.00 available, 150.00 spent", async () => {
 		const p = await getPacing(ana.user.id, new Date(), "UTC");
 		expect(p?.total).toEqual({
-			budget: { minor: 308_750, currency: "USD" },
-			spent: { minor: 23_750, currency: "USD" },
+			budget: { minor: 300_000, currency: "USD" },
+			spent: { minor: 15_000, currency: "USD" },
 		});
 		// Rent sits in Bills: the variable part is everything else.
 		expect(p?.variable).toEqual({
-			budget: { minor: 188_750, currency: "USD" },
-			spent: { minor: 23_750, currency: "USD" },
+			budget: { minor: 180_000, currency: "USD" },
+			spent: { minor: 15_000, currency: "USD" },
 		});
 	});
 
@@ -780,6 +782,57 @@ async function moved(n: number, runId = `test-${randomUUID()}`) {
 	});
 	return { people, runId };
 }
+
+/** Only Dining, pegged to actual, with 300.00 spent: 300.00 is assigned at the move. */
+async function peggedOnly(runId?: string) {
+	const p = await person();
+	const dine = await p.cat("Dining");
+	await budget(p.user.id, { categoryId: dine, type: "PEG_TO_ACTUAL" });
+	await addRow(p.user.id, { amount: 300, categoryId: dine });
+	const run = await apply(p.user.id, runId);
+	const book = await bookOf(p.user.id);
+	const dining = book.envelopes.find((e) => e.name === "Dining")?.id as string;
+	return { userId: p.user.id, bookId: book.id, dining, run };
+}
+
+describe("the money of a pegged budget is a migration row, not plan funding", () => {
+	it("is reported as funded, and the first month is funded once", async () => {
+		const w = await peggedOnly();
+		expect(w.run.reports[0]).toMatchObject({
+			fundedMinor: 30_000,
+			funded: true,
+			warnings: [],
+		});
+		const rows = await adminDb.budgetMovement.findMany({
+			where: { bookId: w.bookId },
+		});
+		expect(rows.map((r) => [r.kind, r.toEnvelopeId, Number(r.amount)])).toEqual(
+			[["MIGRATION", w.dining, 300]],
+		);
+		// A target set mid-month waits for the next month, as in every funded month.
+		await forUser(w.userId).apply(setTargetMutation, {
+			id: randomUUID(),
+			envelopeId: w.dining,
+			kind: "MONTHLY",
+			target: {
+				kind: "MONTHLY",
+				amountMinor: 50_000,
+				mode: "SET_ASIDE",
+				cadence: "MONTH",
+			},
+		});
+		const m = await getMonth(w.userId, undefined, new Date(), "UTC");
+		expect(row(m, "Dining")?.assigned.minor).toBe(30_000);
+	});
+
+	it("is no change of the person: the run rolls back", async () => {
+		const runId = `test-${randomUUID()}`;
+		const w = await peggedOnly(runId);
+		const out = await rollbackRun(adminDb, runId, { force: false });
+		expect(out.refused).toEqual([]);
+		expect(out.removed).toEqual([w.userId]);
+	});
+});
 
 describe("a move that fails never fails the read", () => {
 	afterEach(() => {

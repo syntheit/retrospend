@@ -1,3 +1,4 @@
+import { limitKind } from "@retrospend/domain/envelope/limit";
 import { useState } from "react";
 import { useTranslations } from "use-intl";
 import { useMoneyText } from "@/features/read/useMoneyText";
@@ -20,9 +21,8 @@ export function LimitForm({ data, envelope, onDone, onClose }: FormProps) {
 	const money = useMoneyText();
 	const locale = useAmountLocale();
 	const currency = data.book.currency;
-	// The limit now is the envelope's monthly target (the web's own start).
-	const current =
-		envelope.target?.kind === "MONTHLY" ? envelope.target.amount : null;
+	// The limit that holds this month, the one its row shows.
+	const current = limitKind(envelope) === "none" ? null : envelope.assigned;
 	const [scope, setScope] = useState<LimitScope>("THIS_MONTH");
 	const [draft, setDraft] = useState("");
 	const entered = readAmount(draft, locale, currency);

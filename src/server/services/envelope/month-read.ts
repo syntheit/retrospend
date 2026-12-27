@@ -26,6 +26,7 @@ import type { CloseRow } from "./close-rows";
 import { savedPlanLines } from "./draft-store";
 import { groupBaseFor } from "./income-history";
 import { type BookRow, loadBook } from "./inputs";
+import { planFundingIn } from "./limit-target";
 import { coverOverview, fillFromTargets } from "./planning";
 
 type Tx = Prisma.TransactionClient;
@@ -71,6 +72,12 @@ export function prismaMonthViewSource(
 	return {
 		loadBook: (ctx) => loadBook(tx, userId, ctx),
 		groupBase: (loaded, month) => groupBaseFor(tx, loaded, month),
+		planFunding: (loaded, month) =>
+			planFundingIn(tx, {
+				bookId: loaded.row.id,
+				month,
+				currency: loaded.book.currency,
+			}),
 		startingBalanceEntry: async (loaded, id) => {
 			const row = await tx.expense.findUnique({ where: { id } });
 			return row ? moneyInEntries([row], loaded.valuer)[0] : undefined;

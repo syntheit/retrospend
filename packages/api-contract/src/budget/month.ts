@@ -78,6 +78,12 @@ export const envelopeRowSchema = z.object({
 	/** Shares still waiting for your OK, inside Activity (D20). */
 	pending: moneySchema,
 	status: envelopeStatusSchema,
+	/**
+	 * Limits books: whether the envelope has a limit this month, standing or
+	 * for this month only; the limit is `assigned`. False in every other style,
+	 * absent from a server older than 1.27.0.
+	 */
+	hasLimit: z.boolean().optional(),
 	target: envelopeTargetSchema.nullable(),
 	leftThisWeek: leftThisWeekSchema.nullable(),
 });
