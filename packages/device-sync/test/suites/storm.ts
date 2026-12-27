@@ -577,7 +577,13 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 		}
 		if (undo) r.keeps.push({ by: phone, rows: issue.rows, undo });
 		const isGone = !(await phone.issues()).some((i) => i.id === issue.id);
-		for (const { rowId, change } of isGone ? issue.rows : []) {
+		for (const { rowId, change, mine } of isGone ? issue.rows : []) {
+			// A leg that is kept brings back what it is part of, though that was deleted.
+			const whole = r.saved.get(String(mine?.expenseId ?? mine?.transferId));
+			if (whole && isKept && change === "added") {
+				whole.kept = true;
+				delete whole.goneBy;
+			}
 			const one = r.saved.get(rowId);
 			if (one) one.judged = true;
 			if (one) delete one.goneBy;
