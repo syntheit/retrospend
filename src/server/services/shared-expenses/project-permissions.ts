@@ -228,36 +228,55 @@ export async function assertCanModifyTransaction(
 }
 
 /**
- * Moving an expense to another project, or out of every project (null), takes
- * the right to modify it where it lands, by the rules above: its creator needs
- * to be able to add there, anybody else to be an EDITOR there, and outside
- * projects only its creator has a say. Without this an editor could put
- * someone's expense where they cannot reach it again themselves.
+ * Who may move an expense to another project, or out of every project (null).
+ * It takes what the database asks of the row where it lands: to have added it,
+ * to have paid for it (as the edit leaves it), or to be an EDITOR there.
+ * Without this the refusal is the database's, a server error. An edit that
+ * keeps the project passes.
+ *
+ * Answers whether the mover may write its shares there: a payer who is neither
+ * its creator nor an editor there may move it as it is, not split it anew
+ * (`sharesNotYours`).
  */
 export async function assertCanMoveTransaction(
 	db: DbClient,
-	transaction: { createdByType: string; createdById: string },
-	toProjectId: string | null,
-	participantType: "user" | "guest" | "shadow",
-	participantId: string,
-): Promise<void> {
-	const isCreator =
-		transaction.createdByType === participantType &&
-		transaction.createdById === participantId;
-	if (toProjectId) {
-		await requireProjectRole(
-			db,
-			toProjectId,
-			participantType,
-			participantId,
-			isCreator ? "CONTRIBUTOR" : "EDITOR",
-		);
-		return;
-	}
-	if (!isCreator)
+	existing: Pick<
+		TransactionWithParticipants,
+		"projectId" | "createdByType" | "createdById" | "paidByType" | "paidById"
+	>,
+	edit: { projectId?: string | null; paidBy?: ParticipantRef },
+	actor: ParticipantRef,
+): Promise<boolean> {
+	const to = edit.projectId;
+	if (to === undefined || to === existing.projectId) return true;
+	const isActor = (type: string, id: string) =>
+		type === actor.participantType && id === actor.participantId;
+	const isCreator = isActor(existing.createdByType, existing.createdById);
+	const isPayer = edit.paidBy
+		? isActor(edit.paidBy.participantType, edit.paidBy.participantId)
+		: isActor(existing.paidByType, existing.paidById);
+	if (to === null) {
+		if (isCreator || isPayer) return isCreator;
 		throw new TRPCError({
 			code: "FORBIDDEN",
 			message:
-				"Only the person who added this expense can take it out of its project",
+				"Only the person who added or paid this expense can take it out of its project",
 		});
+	}
+	// Moving into a project takes the same role as creating there.
+	const { role } = await requireProjectRole(
+		db,
+		to,
+		actor.participantType,
+		actor.participantId,
+		isCreator || isPayer ? "CONTRIBUTOR" : "EDITOR",
+	);
+	return isCreator || role === "EDITOR" || role === "ORGANIZER";
 }
+
+/** The answer to a move that would split the expense anew without the right to. */
+export const sharesNotYours = () =>
+	new TRPCError({
+		code: "FORBIDDEN",
+		message: "Only the person who added this expense can change its split there",
+	});

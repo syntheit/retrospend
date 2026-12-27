@@ -465,12 +465,7 @@ export const billingPeriodRouter = createTRPCRouter({
 			);
 
 			// Notify all user participants of the project (excluding the actor)
-			notifyPeriodClosed(
-				ctx.db,
-				input.projectId,
-				userId,
-				result.closedPeriod.id,
-			).catch((err) =>
+			notifyPeriodClosed(ctx.db, input.projectId, userId, result.closedPeriod.id).catch((err) =>
 				console.error("[Notification Error] PERIOD_CLOSED:", describeError(err)),
 			);
 

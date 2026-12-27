@@ -301,9 +301,8 @@ export const claimRouter = createTRPCRouter({
 					guestSession.projectId,
 				);
 
-				// Soft guardrail: tell the project's organizers that a link-holder
-				// claimed (and absorbed) an existing ghost. Best-effort: a
-				// notification failure must never fail the claim itself.
+				// Soft guardrail: tell the organizers that a link-holder absorbed an
+				// existing ghost. A notification failure must never fail the claim.
 				try {
 					await notifyGhostClaimedByGuest(
 						globalDb,

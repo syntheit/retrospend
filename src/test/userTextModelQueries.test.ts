@@ -133,6 +133,16 @@ const ALLOWED: { file: string; column: string; reason: string }[] = [
 			"Token tables: identifier is an email address, not declared user text",
 	},
 	{
+		file: "src/server/services/auth/invite-claim.ts",
+		column: "identifier",
+		reason: "better-auth's verification table: the hold of an invite, by its id",
+	},
+	{
+		file: "src/server/services/auth/invite-claim.ts",
+		column: "email",
+		reason: "user.email: did the address that held the invite become an account",
+	},
+	{
 		file: "src/server/services/account-security.service.ts",
 		column: "identifier",
 		reason:

@@ -19,6 +19,7 @@ import { serializeDecimal, serializeTransaction } from "./serialize";
 import {
 	assertCanModifyTransaction,
 	assertCanMoveTransaction,
+	sharesNotYours,
 	requireProjectRole,
 } from "./project-permissions";
 import { assertShadowsAddable, requireProjectMembers } from "./project-people";
@@ -334,20 +335,13 @@ export class SharedTransactionService {
 			const projectChanged =
 				input.projectId !== undefined &&
 				input.projectId !== existing.projectId;
+			const canWriteShares = await assertCanMoveTransaction(tx, existing, input, actor);
 			if (projectChanged) {
 				diff.projectId = {
 					old: existing.projectId,
 					new: input.projectId,
 				};
 				fieldUpdates.projectId = input.projectId;
-
-				await assertCanMoveTransaction(
-					tx,
-					existing,
-					input.projectId ?? null,
-					this.actor.participantType,
-					this.actor.participantId,
-				);
 
 				// The old project's billing period means nothing in the new one.
 				// Mirror create: join the target's current OPEN period, if any.
@@ -544,6 +538,8 @@ export class SharedTransactionService {
 					};
 				}
 			}
+
+			if (diff.splitParticipants && !canWriteShares) throw sharesNotYours();
 
 			// If nothing changed, return early
 			if (Object.keys(diff).length === 0) {
