@@ -55,6 +55,7 @@ import { adminDb, openTransactionsEnded } from "../pg-harness";
 import { endsWithProtectionOff } from "../protected-accounts";
 import {
 	accountKeys,
+	freeRequests,
 	hostFor,
 	type Net,
 	openPhone,
@@ -218,6 +219,11 @@ export async function on(options?: Parameters<typeof world>[0]) {
 		),
 	};
 	expect(await w.on()).toEqual({ ok: true });
+	// Two turn-ons ask more than the server takes in a minute, and where its
+	// minute ends is chance: what a test asks from here on is its own. A turn-off
+	// that was refused leaves a doubt when the next sync gets no answer.
+	await freeRequests();
+	w.net.retriesBusy = true;
 	// The feed gives a write once every older transaction has ended.
 	await openTransactionsEnded();
 	const phone = await openPhone(w.input);

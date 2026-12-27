@@ -118,6 +118,21 @@ it("says Syncing, and no time, while the phone is not known to be up to date", a
 	expect(json(tree)).not.toContain("Dec 24");
 });
 
+it("says that it checks, beside On and with the way to turn it off, while a turn-off that was sent is in doubt", async () => {
+	await protectionState.learn(scope, { protection: "ON" });
+	const checking = {
+		...lifecycle,
+		status: () => ({ sync: "confirming", issues: 0, lastSyncedAt: null }),
+	} as unknown as ProtectionLifecycle;
+	const tree = await mount(
+		<ProtectionLifecycleContext.Provider value={checking}>
+			<ProtectionScreen />
+		</ProtectionLifecycleContext.Provider>,
+	);
+	for (const words of ['"On"', "Checking if protection is off", "Turn off"])
+		expect(json(tree)).toContain(words);
+});
+
 describe("after a run that ended with nobody knowing", () => {
 	const me = "doubt";
 	const doubted = accountScope("https://example.test", me);

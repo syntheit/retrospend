@@ -1252,6 +1252,49 @@ describe("a turn-off that was sent and never answered", () => {
 		expect((await titles(app)).sort()).toEqual(["Secret lunch", "Secret tea"]);
 	});
 
+	it("one refused for its password while the server took no newer head: protection is on, the rows show, a new expense waits, and the phone goes on once a head gets through", async () => {
+		const app = await startApp(server);
+		await app.protectionState.learn(SCOPE, { protection: "ON" });
+		await attached(app);
+		await app.keySlot.adopt(app.account, accountKeys());
+		await until(() => sync(app) === "ok");
+		let isRefused = false;
+		server.after = async (path) => {
+			if (path === "/me/protection/off") {
+				isRefused = true;
+				throw { status: 400, code: "wrong_password" };
+			}
+			if (isRefused && path === "/sync/shared-rows")
+				throw { status: 429, code: "rate_limited" };
+		};
+		jest.spyOn(app.keySlot, "takeProof").mockReturnValueOnce("typed");
+		const real = global.fetch;
+		global.fetch = server.fetch as typeof fetch;
+		const { lifecycle } = app.protectedAccount;
+		try {
+			expect(
+				await lifecycle.turnOff(() => undefined, new AbortController().signal),
+			).toEqual({ ok: false, reason: "password" });
+		} finally {
+			global.fetch = real;
+		}
+		await until(() => isOpen(app));
+		expect(sync(app)).toBe("confirming");
+		expect(app.protectionState.peek(SCOPE)).toBe("protected");
+		expect(await lifecycle.resumable()).toBeNull();
+		expect(await titles(app)).toEqual(["Secret lunch"]);
+		expect(await compose(app)).toMatchObject({ status: "queued" });
+
+		server.after = async () => {};
+		app.again();
+		await until(() => sync(app) === "ok");
+		await until(async () => (await app.outbox.all()).length === 0);
+		expect((await titles(app)).sort()).toEqual(["Secret lunch", "Secret tea"]);
+		expect(app.protectionState.peek(SCOPE)).toBe("protected");
+		expect(server.requests).not.toContain("POST /expenses");
+		expect(server.bytes).not.toContain("Secret tea");
+	});
+
 	it("gives the rows up once the server proves that it has them, and what waited goes to it once", async () => {
 		const { app } = await unanswered();
 		await compose(app);

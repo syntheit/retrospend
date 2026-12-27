@@ -6,14 +6,16 @@
 import { randomUUID } from "node:crypto";
 import { callOn } from "@retrospend/api-client";
 import { describe, expect, it, vi } from "vitest";
+import { holdLock } from "~/test/locks";
 import {
 	personalReads,
 	type Read,
 } from "../../../packages/device-account/src/reads";
 import type { OnParts } from "../../../packages/device-account/src/switch";
+import type { Receipt } from "../../../packages/device-sync/src";
 import { adminDb, openTransactionsEnded } from "../pg-harness";
 import { onOneDay } from "./one-day";
-import { openPhone } from "./phone-kit";
+import { freeRequests, openPhone } from "./phone-kit";
 import {
 	on,
 	PROFILE,
@@ -271,4 +273,64 @@ describe("turning off, and the export", () => {
 		await refused({ authKey: null }, { reason: "password" });
 		await refused({ unsent: async () => 1 }, { reason: "unsent_changes" });
 	}, 240_000);
+
+	/**
+	 * Holds the shared rows a little longer than the five seconds a request has
+	 * for its transaction. It gets its answer once they are free, and the feeds
+	 * of the other test files wait as long.
+	 */
+	const holdSharedRows = () =>
+		new Promise<void>((isHeld, reject) => {
+			holdLock(
+				(tx) =>
+					tx.$executeRaw`LOCK TABLE "shared_transaction" IN ACCESS EXCLUSIVE MODE`,
+				() => new Promise((done) => setTimeout(done, 5_500)),
+				async () => isHeld(),
+			).catch(reject);
+		});
+	const usedUpRequests = () =>
+		adminDb.$executeRaw`UPDATE "api_rate_limit" SET "count" = 300 WHERE "key" LIKE 'tok:%'`;
+
+	it.each([
+		["the request limit is used up", 429, usedUpRequests],
+		["the server is busy", 503, holdSharedRows],
+	])(
+		"a refused one stays in doubt while the server holds a receipt this phone would believe: %s when the head is raised",
+		async (_why, status, getInTheWay) => {
+			const w = await on();
+			w.net.retriesBusy = false;
+			let commit: { key: string | null; receipt: Receipt } | undefined;
+			const answers: number[] = [];
+			const isLook = (r: Request) =>
+				commit !== undefined && r.url.endsWith("/sync/shared-rows");
+			w.net.before = async (request) => {
+				if (isLook(request)) return getInTheWay();
+				if (!request.url.endsWith("/me/protection/off")) return;
+				const { receipt } = await request.clone().json();
+				commit = { key: request.headers.get("idempotency-key"), receipt };
+			};
+			w.net.after = (request, response) => {
+				if (isLook(request)) answers.push(response.status);
+			};
+			expect(await w.off({ authKey: "A".repeat(43) })).toEqual({
+				ok: false,
+				reason: "password",
+			});
+			expect(answers).toEqual([status]);
+			expect(await stateOf(w.userId)).toBe("ON");
+			expect(await staged(w.userId)).toBe(0);
+			if (!commit) throw new Error("No commit was sent");
+			const { key, receipt } = commit as { key: string; receipt: Receipt };
+			expect(w.marker()).toEqual({ flow: "off", sent: key });
+			const { period } = w.phone.store;
+			expect(await period.fits([receipt])).toBe(true);
+
+			w.net.before = w.net.after = undefined;
+			await freeRequests();
+			expect(await w.settle()).toBe("on");
+			expect(await period.fits([receipt])).toBe(false);
+			expect(await w.off()).toEqual({ ok: true });
+		},
+		240_000,
+	);
 });
