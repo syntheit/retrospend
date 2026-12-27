@@ -2,6 +2,7 @@
 // where a restored server left it. Its rows are the confirmed ones from then
 // on. What this phone has and they lack is put aside first (aside.ts), in the
 // durable store, so a crash in between finds the same again.
+import { keepKeyOf } from "./action-log";
 import {
 	type Aside,
 	choicesOf,
@@ -76,6 +77,20 @@ export function createRestore(core: Core) {
 		(id: string) =>
 			changed.has(id) ? changed.get(id) : held.records.get(id);
 
+	/**
+	 * The name of a choice. The same loss found again after a crash has the same
+	 * one, in whatever order the records are held by then. Not once it was kept
+	 * and that was sent: a server restored to and fro loses the same rows from the
+	 * same head again, and the journal takes a name it knows for one that is on
+	 * its way back (action-log.ts), so nobody would be told.
+	 */
+	function nameOf(before: Payload, rows: readonly SetAsideRow[]): string {
+		const sorted = [...rows].sort((a, b) => (a.record < b.record ? -1 : 1));
+		let id = core.print({ before, rows: sorted as unknown as Payload[] });
+		while (log.entries.get(keepKeyOf(id))?.sentAt) id = core.print({ id });
+		return id;
+	}
+
 	async function putAside(
 		found: readonly SetAsideRow[],
 		now: (record: string) => Held | null | undefined,
@@ -84,7 +99,6 @@ export function createRestore(core: Core) {
 		if (found.length === 0 || !held.feed().complete) return;
 		const lost = withParts(found, now);
 		const legs = legsByAccount();
-		// The same loss found again after a crash has the same name.
 		const before = held.records.get(idOfHead())?.p ?? {};
 		// Not before what the server has of these rows by now, whatever this phone's
 		// clock says: only what is written after that was done by somebody who saw it.
@@ -95,9 +109,8 @@ export function createRestore(core: Core) {
 			if (then > at) at = then;
 		}
 		for (const rows of choicesOf(lost)) {
-			const name: Payload = { before, rows: rows as unknown as Payload[] };
 			const aside: Aside = {
-				id: core.print(name),
+				id: nameOf(before, rows),
 				at,
 				rows,
 				parents: parentsOf(rows, mineOf, (id) => legs.get(id) ?? []),

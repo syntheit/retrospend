@@ -884,6 +884,74 @@ export function restoreSuite(newWorld: NewWorld) {
 		}
 	}, 120_000);
 
+	it("the same loss, met again after it was kept once, is listed again", async () => {
+		const writes: Record<string, (w: World) => [string, object]> = {
+			transfer: (w) => [
+				"transfers.create",
+				{ from: w.id.cash, to: w.id.bank, amount: "6" },
+			],
+			expense: (w) => ["expenses.create", spend(w, "Taxi", "100")],
+			edit: (w) => ["expenses.update", lunch(w, { title: "Dinner" })],
+			delete: (w) => ["expenses.delete", { params: { id: w.id.lunch } }],
+		};
+		for (const [name, write] of Object.entries(writes)) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const older = await w.pulled();
+			await make(a, ...write(w));
+			await a.sync();
+			const newer = await w.pulled();
+			const had = await a.rows();
+			// The order of what a phone holds is another one once it was started again.
+			await a.restart();
+
+			await w.restore(older);
+			await a.sync();
+			const [first] = await choices(a);
+			const kept = ok<{ undo: string }>(await a.retry(first?.id as string));
+			await a.sync();
+			const back = { ...w.action("x", kept), route: ["sync", "undo"] };
+			ok(await a.store.write({ ...back, input: { token: kept.undo } }));
+			await a.sync();
+			// The person has not decided, and the newer backup has it all.
+			await w.restore(newer);
+			await a.sync();
+			expect(await a.rows(), name).toEqual(had);
+			// Then the older one again.
+			await w.restore(older);
+			await a.sync();
+
+			const again = await choices(a);
+			expect(again.map(tablesOf), name).toEqual([tablesOf(first as Choice)]);
+			// And it can be kept: not answered by what keeping the first one came to.
+			ok(await a.retry(again[0]?.id as string));
+			const fresh = await agree(w, {}, a);
+			expect(Object.keys(await fresh.rows()), name).toEqual(Object.keys(had));
+		}
+	});
+
+	it("a loss found again after a crash and a new start is listed once", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		// So many rows that no two orders of them are the same by chance.
+		await make(a, "imports.confirm", { count: 9, first: "Tea" });
+		await a.sync();
+		await w.restore(backup);
+		const asides = () => a.actions.entries("aside:");
+		// Set aside, and not a step further.
+		a.faults.nap = async () => {
+			if ((await asides()).length === 0) return;
+			a.faults.nap = undefined;
+			a.faults.crashIn = 0;
+		};
+		await expect(a.sync()).rejects.toThrow(Crash);
+		await a.restart();
+		expect(await asides()).toHaveLength(1);
+		await a.sync();
+		expect((await choices(a)).map(({ rows }) => rows.length)).toEqual([9]);
+	});
+
 	it("an expense that was edited since is one choice with its leg, and a lost account goes again with what was in it", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
