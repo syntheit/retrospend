@@ -34,15 +34,15 @@ const closesOf = (tx: Tx, bookId: string) =>
 		select: { id: true, month: true, summary: true },
 	});
 
+/** A close that is gone by now is passed over: its person may be turning protection on. */
 const store = (
 	tx: Tx,
 	close: { id: string; summary: unknown },
 	projects: ProjectRoutes,
 ) =>
-	tx.monthClose.update({
+	tx.monthClose.updateMany({
 		where: { id: close.id },
 		data: { summary: { ...(close.summary as MonthCloseSummary), projects } },
-		select: { id: true },
 	});
 
 /**

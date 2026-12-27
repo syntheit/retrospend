@@ -4,20 +4,26 @@
  * December, and September to November are closed.
  */
 import { randomUUID } from "node:crypto";
+import { monthViewFrom } from "@retrospend/domain/envelope/month-read";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createUserScopedDb } from "~/server/db";
 import { userTransaction } from "~/server/db-tx";
 import { forUser } from "~/server/services/preview";
 import { removeParticipant } from "~/server/services/project/members.service";
+import { engineStoreOf } from "~/test/engine-store";
 import { holdLock } from "~/test/locks";
 import { adminDb } from "~/test/pg-harness";
+import { monthSourceOf } from "../../../../packages/engine/src/budget-figures";
+import { storeBookSource } from "../../../../packages/engine/src/budget-source";
 import {
 	bariloche,
 	book,
+	CLOSED,
 	closes,
 	cost,
 	KEPT,
 	months,
+	NOW,
 	type Row,
 	type World,
 } from "./__tests__/bariloche";
@@ -221,6 +227,31 @@ describe("closed months stay as they are", () => {
 	});
 });
 
+it("somebody can be taken off a project while their budget leaves the server", async () => {
+	const w = await bariloche();
+	await strip(w);
+	await holdLock(
+		(tx) =>
+			tx.$queryRaw`SELECT id FROM month_close WHERE "bookId" = ${w.bookId} FOR UPDATE`,
+		async (tx) => {
+			await tx.monthClose.deleteMany({ where: { bookId: w.bookId } });
+		},
+		() =>
+			removeParticipant(
+				createUserScopedDb(w.sam),
+				{ userId: w.sam },
+				"ORGANIZER",
+				{
+					projectId: w.project,
+					participantType: "user",
+					participantId: w.userId,
+				},
+			),
+	);
+	expect(await routeOf(w)).toBeNull();
+	expect(await closes(w)).toEqual([]);
+});
+
 describe("a change of the setting", () => {
 	it("first fills in closes that do not say where the project counted", async () => {
 		const w = await bariloche();
@@ -335,6 +366,48 @@ describe("a change of the setting", () => {
 		);
 		expect((await closes(w))[0]?.revision).toBe(2);
 	});
+});
+
+describe("a phone without protection", () => {
+	type Month = Awaited<ReturnType<typeof getMonth>>;
+	/** Every envelope of a month and its figures, and what Comida and To assign hold in pesos. */
+	const shown = (w: World, dto: Month | undefined) => {
+		const envelopes = dto?.groups.flatMap((g) => g.envelopes) ?? [];
+		return {
+			all: envelopes.map((e) => [e.id, e.assigned, e.activity, e.left]),
+			comida: (envelopes.find((e) => e.id === w.comida)?.left.minor ?? 0) / 100,
+			toAssign: (dto?.toAssign.amount.minor ?? 0) / 100,
+		};
+	};
+	async function onPhone(w: World, month: number) {
+		const store = await engineStoreOf(w.userId, { budget: true });
+		const source = storeBookSource(store, { userId: w.userId });
+		const view = await monthViewFrom(
+			monthSourceOf(store, undefined, source),
+			NOW,
+			month,
+		);
+		return shown(w, view?.dto);
+	}
+
+	it.each([
+		["an archive", archive, [100_000, 730_000]],
+		["a combine", combine, [230_000, 600_000]],
+		["by category", (w: World) => route(w, BY_CATEGORY), [50_000, 600_000]],
+	] as const)(
+		"shows the server's months after %s",
+		async (_what, change, december) => {
+			const w = await bariloche();
+			await change(w);
+			for (const month of [...CLOSED, 202612]) {
+				const server = shown(w, await getMonth(w.userId, month));
+				expect(await onPhone(w, month)).toEqual(server);
+				expect([server.comida, server.toAssign]).toEqual(
+					month === 202612 ? december : [100_000, 600_000],
+				);
+			}
+		},
+	);
 });
 
 /**
