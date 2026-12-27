@@ -4,7 +4,9 @@
  */
 import { randomUUID } from "node:crypto";
 import { inspect } from "node:util";
+import { ORPCError } from "@orpc/server";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { getTRPCErrorFromUnknown, TRPCError } from "@trpc/server";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { superUrl } from "~/test/pg-harness";
@@ -12,6 +14,19 @@ import type { PrismaClient } from "~prisma";
 import { describeError } from "./error-code";
 import { createPrisma } from "./prisma-client";
 
+/** A database error inside another, as the app, tRPC, oRPC and Promise.any make them. */
+const WRAPS = (error: Error) => [
+	new Error(`wrapped: ${error.message}`, { cause: error }),
+	new TRPCError({
+		code: "INTERNAL_SERVER_ERROR",
+		message: error.message,
+		cause: error,
+	}),
+	new Error("page", { cause: getTRPCErrorFromUnknown(error) }),
+	new ORPCError("internal", { message: error.message, cause: error }),
+	new AggregateError([new Error("other"), error], error.message),
+	Object.assign(new Error(error.message), { reason: error }),
+];
 const SECRETS = ["Zoraida", "zoraida@secret.example", "4242.42", "98765"];
 const row = () => ({
 	id: randomUUID(),
@@ -124,10 +139,21 @@ describe("a refused query", () => {
 			expect(line).toMatch(/\n {4}at /);
 			// Printed whole, by code that is not ours, alone or as a cause.
 			holdsNoSecret(inspect(error, { depth: 10 }));
-			const wrapped = new Error("wrapped", { cause: error });
-			holdsNoSecret(inspect(wrapped, { depth: 10 }));
+			for (const wrapped of WRAPS(error as Error)) {
+				const text = inspect(wrapped, { depth: 10 });
+				holdsNoSecret(text);
+				for (const part of says) expect(text).toContain(part);
+			}
 			expect(inspect(error)).toContain(says[0] as string);
 		});
+
+	it("prints any other error as always, message, cause and fields", () => {
+		const cause = Object.assign(new RangeError("too far"), { limit: 7 });
+		const text = inspect(new Error("Sign in to convert", { cause }));
+		expect(text).toMatch(/^Error: Sign in to convert\n {4}at /);
+		expect(text).toContain("RangeError: too far");
+		expect(text).toContain("limit: 7");
+	});
 
 	it("leaves one line of Prisma's own, with the call's name", async () => {
 		const { printed } = await refused(() =>

@@ -62,6 +62,14 @@ describe("describeError", () => {
 		expect(said("P0001")).toBe("Error P0001");
 	});
 
+	it("names the ones an error gathers or holds in a field", () => {
+		const [a, b] = [new RangeError("Smith"), new TypeError("Smith")];
+		const held = Object.assign(new Error("Smith"), { reason: b });
+		expect(firstLine(new AggregateError([a, held], "Smith"))).toBe(
+			"AggregateError, caused by RangeError, caused by Error, caused by TypeError",
+		);
+	});
+
 	it("says something of what is no error, and ends on a circle", () => {
 		expect(describeError("Dr Smith")).toBe("string");
 		expect(describeError(null)).toBe("object");

@@ -114,14 +114,31 @@ function framesOf(error: Error): string[] {
 		.slice(0, 8);
 }
 
+/**
+ * The error and every one under it, nearest first: its cause, those an
+ * AggregateError gathers, and any it holds in a field.
+ */
+export function errorsIn(error: unknown): unknown[] {
+	const found: unknown[] = [error];
+	for (let i = 0; i < found.length; i++) {
+		const at = found[i];
+		if (typeof at !== "object" || at === null) continue;
+		const { cause, errors } = at as { cause?: unknown; errors?: unknown };
+		const under = [
+			cause,
+			...(Array.isArray(errors) ? errors : []),
+			...Object.values(at).filter((held) => held instanceof Error),
+		];
+		for (const next of under)
+			if (next !== undefined && next !== null && !found.includes(next))
+				found.push(next);
+	}
+	return found;
+}
+
 /** What to log about an error: see the head of this file. The first line says what, the rest where. */
 export function describeError(error: unknown): string {
-	const chain: unknown[] = [error];
-	for (let next = error; chain.length < 4; ) {
-		next = (next as { cause?: unknown } | null | undefined)?.cause;
-		if (next === undefined || next === null || chain.includes(next)) break;
-		chain.push(next);
-	}
+	const chain = errorsIn(error).slice(0, 6);
 	// The first cause knows the place best.
 	const frames = chain
 		.map((e) => (e instanceof Error ? framesOf(e) : []))
