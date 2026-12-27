@@ -6,6 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -75,6 +78,29 @@ func TestAFailedImportIsLoggedByNameOnly(t *testing.T) {
 	}
 	if got := logged.String(); strings.Contains(got, "918273") || !strings.Contains(got, "*json.UnmarshalTypeError") {
 		t.Errorf("logged: %s", got)
+	}
+}
+
+func TestAnUploadOverTheLimitIsRefused(t *testing.T) {
+	send := func(size int) error {
+		var body bytes.Buffer
+		form := multipart.NewWriter(&body)
+		file, err := form.CreateFormFile("file", "March.pdf")
+		if err != nil {
+			t.Fatal(err)
+		}
+		file.Write(make([]byte, size))
+		form.Close()
+		r := httptest.NewRequest(http.MethodPost, "/process", &body)
+		r.Header.Set("Content-Type", form.FormDataContentType())
+		return parseUpload(httptest.NewRecorder(), r)
+	}
+	if err := send(10 << 20); err != nil {
+		t.Errorf("10 MB, what the app lets through: %v", err)
+	}
+	var tooLarge *http.MaxBytesError
+	if err := send(maxUploadBytes); !errors.As(err, &tooLarge) {
+		t.Errorf("error = %v, want it refused for its size", err)
 	}
 }
 

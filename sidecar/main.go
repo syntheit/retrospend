@@ -265,7 +265,7 @@ func main() {
 		}
 
 		// Parse multipart form
-		err := r.ParseMultipartForm(10 << 20) // 10MB max
+		err := parseUpload(w, r)
 		if err != nil {
 			http.Error(w, "Failed to parse form", http.StatusBadRequest)
 			return
@@ -448,6 +448,16 @@ type StreamMessage struct {
 // leftovers of earlier imports came to.
 func canImport(cleared error, cfg *config.Config) bool {
 	return cleared == nil && (os.Getenv("OLLAMA_ENDPOINT") != "" || cfg.OpenRouterAPIKey != "")
+}
+
+// The app takes files of 10 MB; the rest is the other fields of the form.
+const maxUploadBytes = 11 << 20
+
+// parseUpload reads the form of an import and refuses a body over the limit.
+// ParseMultipartForm alone only says how much of it stays in memory.
+func parseUpload(w http.ResponseWriter, r *http.Request) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+	return r.ParseMultipartForm(maxUploadBytes)
 }
 
 // importedExt is the ending of a file that is read here. Another one is
