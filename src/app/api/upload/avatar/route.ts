@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { type NextRequest, NextResponse } from "next/server";
 import { db } from "~/server/db";
+import { describeError } from "~/server/error-code";
 import { removeAvatar, replaceAvatar } from "~/server/services/avatar.service";
 import { getWebSession } from "~/server/better-auth/web-session";
 
@@ -50,7 +51,7 @@ export async function POST(request: NextRequest) {
 		if (err instanceof TRPCError && err.code === "BAD_REQUEST") {
 			return NextResponse.json({ error: err.message }, { status: 400 });
 		}
-		console.error("Avatar upload failed:", err);
+		console.error("Avatar upload failed:", describeError(err));
 		return NextResponse.json(
 			{ error: "Failed to upload image. Please try again." },
 			{ status: 500 },

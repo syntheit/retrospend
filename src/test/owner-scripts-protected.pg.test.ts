@@ -63,6 +63,8 @@ const EXEMPT: Record<string, string> = {
 		"opens no database; asks a server's prelogin over HTTP and prints the sign-in secret derived from the address and password it was given, for api-smoke.sh, and an error's message",
 	"scripts/end-browser-sessions.ts":
 		"ends sessions and changes nothing else; prints a count",
+	"scripts/not-as-app.ts":
+		"the check the other scripts import first; opens no database and prints one fixed sentence",
 	"scripts/backup-db.sh":
 		"copies the whole database to a file; prints its name and size",
 	"scripts/sync-dev-db.sh":

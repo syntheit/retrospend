@@ -44,6 +44,7 @@
 		"queued": "Wartet aufs Einlesen",
 		"review": "{count, plural, one {# Zeile} other {# Zeilen}} zu prüfen",
 		"failed": "Diese Datei konnte nicht gelesen werden",
+		"tooLarge": "Diese Datei ist zu groß zum Lesen",
 		"imported": "{count} importiert · {date}",
 		"importedNoDate": "{count} importiert",
 		"cancel": "Abbrechen",

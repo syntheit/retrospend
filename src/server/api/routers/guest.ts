@@ -12,7 +12,7 @@ import {
 import { db as globalDb } from "~/server/db";
 import { renderNoticeEmail } from "~/server/services/notice-email";
 import { buildNoticeText } from "~/server/services/notification-text";
-import { validateLinkOrThrow } from "~/server/lib/magic-link";
+import { holdLink, spendLinkUse, validateLinkOrThrow } from "~/server/lib/magic-link";
 import { clientBucket, InMemoryRateLimiter } from "~/server/lib/rate-limiter";
 import { hashToken } from "~/server/lib/tokens";
 import { sendEmail } from "~/server/mailer";
@@ -193,6 +193,9 @@ export const guestRouter = createTRPCRouter({
 					};
 				}
 
+				// The use is taken before the guest exists: the last one lets one in.
+				await spendLinkUse(tx, await holdLink(tx, link.id));
+
 				// Create a new guest session
 				const { raw: rawToken, hashed: hashedToken } = newGuestToken();
 
@@ -219,12 +222,6 @@ export const guestRouter = createTRPCRouter({
 					participantId: guestSession.id,
 					role: link.roleGranted,
 				}, null);
-
-				// Increment useCount
-				await tx.magicLink.update({
-					where: { id: link.id },
-					data: { useCount: { increment: 1 } },
-				});
 
 				return {
 					kind: "created" as const,
@@ -374,15 +371,8 @@ export const guestRouter = createTRPCRouter({
 			}
 
 			return await globalDb.$transaction(async (tx) => {
-				const link = await tx.magicLink.findUnique({
-					where: { id: input.linkId },
-				});
-				if (!link) {
-					throw new TRPCError({
-						code: "NOT_FOUND",
-						message: "This invite link is no longer valid",
-					});
-				}
+				// Held first: a second click of the same person waits, and is a member.
+				const link = await holdLink(tx, input.linkId);
 
 				const existing = await tx.projectParticipant.findUnique({
 					where: {
@@ -397,18 +387,13 @@ export const guestRouter = createTRPCRouter({
 					return { projectId: link.projectId, alreadyMember: true };
 				}
 
-				validateLinkOrThrow(link);
-
+				await spendLinkUse(tx, link);
 				await joinProject(tx, {
 					projectId: link.projectId,
 					participantType: "user",
 					participantId: userId,
 					role: link.roleGranted,
 				}, userId);
-				await tx.magicLink.update({
-					where: { id: link.id },
-					data: { useCount: { increment: 1 } },
-				});
 
 				return { projectId: link.projectId, alreadyMember: false };
 			});

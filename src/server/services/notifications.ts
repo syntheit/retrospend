@@ -1,6 +1,7 @@
 import { env } from "~/env";
 import { signUnsubscribeToken } from "~/lib/unsubscribe-token";
 import { db } from "~/server/db";
+import { describeError } from "~/server/error-code";
 import {
 	DELETED_USER_NAME,
 	guestNameOf,
@@ -136,7 +137,7 @@ export async function createNotification(
 			}
 		}
 	} catch (err) {
-		console.error("[Notification Error] Failed to create notification:", err);
+		console.error("[Notification Error] Failed to create notification:", describeError(err));
 	}
 }
 

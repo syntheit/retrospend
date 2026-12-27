@@ -21,6 +21,7 @@ import {
 import { dayKey } from "@retrospend/domain/time-zone";
 import { logAudit } from "~/server/services/shared-expenses/audit-log";
 import { resolveVerification } from "~/server/services/shared-expenses/auto-accept";
+import { everyShare } from "~/server/services/shared-expenses/edit-shares";
 import { resolveClaimAliases } from "~/server/services/shared-expenses/identity";
 import { keptShare } from "~/server/services/shared-expenses/kept-share";
 import { sameParticipant } from "~/server/services/shared-expenses/types";
@@ -154,7 +155,10 @@ async function resplit(
 		) as SplitParticipantRef[],
 		paidBy: { participantType: e.paidByType, participantId: e.paidById },
 	});
-	await tx.splitParticipant.deleteMany({ where: { transactionId: e.id } });
+	await everyShare(
+		tx.splitParticipant.deleteMany({ where: { transactionId: e.id } }),
+		e.splitParticipants.length,
+	);
 	await tx.splitParticipant.createMany({
 		data: shares.map((p) => {
 			const ref = {

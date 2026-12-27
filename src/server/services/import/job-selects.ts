@@ -6,6 +6,7 @@ import {
 	SealedTextError,
 	stripUserTextControls,
 } from "@retrospend/api-contract/common";
+import { errorCode } from "~/server/error-code";
 import { isProtectedNow } from "~/server/services/protection/now";
 import {
 	FieldCryptoError,
@@ -186,7 +187,7 @@ export async function nextQueuedJob(
 			},
 		});
 	} catch (error) {
-		const code = (error as { code?: string }).code;
+		const code = errorCode(error);
 		if (!isPermanentlyUnreadable(error)) {
 			// A key that may come back: every job stays queued. Anything else
 			// (a write or filter code, a database error) is not ours to hide.

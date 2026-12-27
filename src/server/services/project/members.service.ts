@@ -6,6 +6,7 @@
 import { TRPCError } from "@trpc/server";
 import { env } from "~/env";
 import { userTransaction } from "~/server/db-tx";
+import { describeError } from "~/server/error-code";
 import { renderNoticeEmail } from "~/server/services/notice-email";
 import { sendEmail } from "~/server/mailer";
 import { buildNoticeText } from "~/server/services/notification-text";
@@ -158,7 +159,7 @@ async function notifyAddedUser(
 		},
 		data: { projectId },
 	}).catch((err) =>
-		console.error("[Notification Error] PARTICIPANT_ADDED:", err),
+		console.error("[Notification Error] PARTICIPANT_ADDED:", describeError(err)),
 	);
 }
 
@@ -199,7 +200,7 @@ async function inviteAddedGhost(
 	} catch (err) {
 		console.error(
 			"[Invitation] Failed to create magic link for shadow email:",
-			err,
+			describeError(err),
 		);
 	}
 
@@ -209,7 +210,7 @@ async function inviteAddedGhost(
 		{},
 		actorName,
 	).catch((err) => {
-		console.error("[Invitation] Could not word the invite email:", err);
+		console.error("[Invitation] Could not word the invite email:", describeError(err));
 		return null;
 	});
 	// No email rather than a wrong one; the person was still added.
@@ -220,7 +221,7 @@ async function inviteAddedGhost(
 		{ ctaUrl: joinUrl ?? undefined },
 	);
 	sendEmail(shadow.email, email.subject, email.html).catch((err) =>
-		console.error("[Notification Error] shadow PARTICIPANT_ADDED email:", err),
+		console.error("[Notification Error] shadow PARTICIPANT_ADDED email:", describeError(err)),
 	);
 }
 

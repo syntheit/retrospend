@@ -7,10 +7,11 @@
  * Needs the app's environment: DATABASE_URL (the owner role, as the app uses)
  * and BETTER_AUTH_SECRET.
  *
- * Usage (in the app container):
- *   node_modules/.bin/tsx scripts/end-browser-sessions.ts          # dry run, counts
- *   node_modules/.bin/tsx scripts/end-browser-sessions.ts --apply  # sign out
+ * Usage (in the app container, as root: not-as-app.ts):
+ *   docker exec -u root retrospend node_modules/.bin/tsx scripts/end-browser-sessions.ts          # dry run, counts
+ *   docker exec -u root retrospend node_modules/.bin/tsx scripts/end-browser-sessions.ts --apply  # sign out
  */
+import "./not-as-app";
 import { db } from "../src/server/db";
 import { endBrowserSessions } from "../src/server/services/protection-keys/password-writes";
 

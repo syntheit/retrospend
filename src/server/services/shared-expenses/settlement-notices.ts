@@ -6,6 +6,7 @@
  * Split from settlement.service.ts.
  */
 import type { Money } from "@retrospend/domain/money-minor";
+import { describeError } from "~/server/error-code";
 import type {
 	NoticeData,
 	NoticeKind,
@@ -61,7 +62,7 @@ export async function tellSettlementRecorded(
 				},
 			};
 	createNotification(notification).catch((err) =>
-		console.error(`[Notification Error] ${notification.type}:`, err),
+		console.error(`[Notification Error] ${notification.type}:`, describeError(err)),
 	);
 }
 
@@ -86,5 +87,5 @@ export async function tellGroupCounterparty(
 			amount: groupNoticeAmount(rows, other.participantId),
 		},
 		data: notice.data,
-	}).catch((err) => console.error(`[Notification Error] ${notice.type}:`, err));
+	}).catch((err) => console.error(`[Notification Error] ${notice.type}:`, describeError(err)));
 }

@@ -16,10 +16,12 @@
  *   TEST_DATABASE_URL=postgresql://postgres:<password>@localhost:5436/retrospend_test_<name> \
  *     pnpm test:regen-fixtures
  */
+import "./not-as-app";
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "pg";
+import { describeError } from "../src/server/error-code";
 import {
 	onlyTables,
 	type Queryable,
@@ -110,6 +112,6 @@ async function main() {
 }
 
 main().catch((error) => {
-	console.error(error);
+	console.error(describeError(error));
 	process.exit(1);
 });

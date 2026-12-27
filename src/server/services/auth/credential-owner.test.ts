@@ -37,9 +37,7 @@ describe("one owner of the password hash", () => {
 			exclude: EXCLUDE,
 		});
 		// The walk found the files that import the module for other reasons.
-		expect(files.some((f) => f.endsWith("protection-keys/two-factor.ts"))).toBe(
-			true,
-		);
+		expect(files.some((f) => f.endsWith("auth/two-factor-code.ts"))).toBe(true);
 		const found = files.filter(
 			(file) =>
 				reaches(

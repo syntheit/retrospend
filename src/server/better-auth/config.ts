@@ -41,6 +41,8 @@ import {
 	TypedPasswordError,
 	verify,
 } from "~/server/services/auth/credential";
+import { holdInvite, settleInvite } from "~/server/services/auth/invite-claim";
+import { refuseSpentCode } from "~/server/services/auth/two-factor-code";
 import { seedDefaultCategories } from "~/server/services/category.service";
 import { migrateGuestDataForVerifiedUser } from "~/server/services/guest-migration.service";
 import { cleanName } from "~/server/services/profile-name";
@@ -325,6 +327,7 @@ export const auth = betterAuth({
 				headers: context.request.headers,
 				cookieName: context.context.authCookies.sessionToken.name,
 			});
+			await refuseSpentCode(context);
 			guardApiKeyRequest(path, context.body);
 			return result;
 		}),
@@ -436,21 +439,16 @@ export const auth = betterAuth({
 							?.split("=")[1];
 
 						if (!inviteCode) {
-							throw new Error("Invite code required for new users");
+							throw new APIError("BAD_REQUEST", {
+								message: "You need an invite code to sign up",
+							});
 						}
 
-						// Verify invite code exists, is active, and unused
-						const validInvite = await db.inviteCode.findFirst({
-							where: {
-								code: inviteCode,
-								isActive: true,
-								usedById: null,
-								OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-							},
-						});
-
-						if (!validInvite) {
-							throw new Error("Invalid or expired invite code");
+						// Last here: whoever is refused above has not held the code.
+						if (!(await holdInvite(inviteCode, user.email))) {
+							throw new APIError("BAD_REQUEST", {
+								message: "This invite code is not valid any more",
+							});
 						}
 					}
 				},
@@ -469,13 +467,7 @@ export const auth = betterAuth({
 							?.split("=")[1];
 
 						if (inviteCode) {
-							// Atomic conditional update to prevent TOCTOU race conditions
-							const result = await db.$executeRaw`
-								UPDATE "invite_code"
-								SET "usedById" = ${user.id}, "usedAt" = NOW(), "isActive" = false
-								WHERE "code" = ${inviteCode} AND "usedById" IS NULL AND "isActive" = true
-							`;
-							if (result === 0) {
+							if (!(await settleInvite(inviteCode, user))) {
 								console.warn(
 									`An invite code was already consumed (race condition) for user ${user.id}`,
 								);

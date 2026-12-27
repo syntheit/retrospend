@@ -846,7 +846,7 @@ describe("push worker", () => {
 				expect(out.attempted).toBe(1);
 				expect(logged).toHaveBeenCalledWith(
 					"Push fan-out failed:",
-					expect.any(Error),
+					expect.stringMatching(/^Error\n {4}at /),
 				);
 			} finally {
 				logged.mockRestore();

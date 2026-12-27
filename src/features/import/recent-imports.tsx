@@ -44,7 +44,13 @@ function Status({ job }: { job: RecentImport }) {
 				/>
 			);
 		case "failed":
-			return <StatusDot kind="error" label={t("failed")} size="sm" />;
+			return (
+				<StatusDot
+					kind="error"
+					label={t(job.tooLarge ? "tooLarge" : "failed")}
+					size="sm"
+				/>
+			);
 		default:
 			return (
 				<span className="text-fg-2 text-small">

@@ -44,6 +44,7 @@
 		"queued": "Ожидает чтения",
 		"review": "{count, plural, one {# строка} few {# строки} many {# строк} other {# строки}} на проверку",
 		"failed": "Не удалось прочитать этот файл",
+		"tooLarge": "Этот файл слишком большой для чтения",
 		"imported": "Импортировано: {count} · {date}",
 		"importedNoDate": "Импортировано: {count}",
 		"cancel": "Отмена",

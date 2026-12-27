@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { describeError } from "~/server/error-code";
 import { logEvent } from "~/server/services/audit.service";
 import type { ParticipantType, PrismaClient } from "~prisma";
 
@@ -133,7 +134,7 @@ export async function recordAdminListView(
 			metadata: { adminId: params.adminId, view: params.view },
 		});
 	} catch (error) {
-		console.error("Failed to record an admin list view:", error);
+		console.error("Failed to record an admin list view:", describeError(error));
 	}
 }
 

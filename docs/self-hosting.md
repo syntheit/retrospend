@@ -250,7 +250,7 @@ docker exec retrospend-postgres psql -U retrospend_owner -d retrospend -c 'UPDAT
 An admin can reset anyone's password in Settings, and the reset page works when the server sends email. If the only admin is locked out and there is no email, run this in the app container:
 
 ```bash
-docker exec retrospend node_modules/.bin/tsx scripts/one-time-password.ts person@example.com
+docker exec -u root retrospend node_modules/.bin/tsx scripts/one-time-password.ts person@example.com
 ```
 
 It prints a new password once, signs the account out everywhere and drops its pending reset links. An account with Advanced protection keys is refused: only its password or its recovery key opens it.

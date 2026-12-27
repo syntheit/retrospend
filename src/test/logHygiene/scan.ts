@@ -14,7 +14,8 @@
 // Limits: a lexical scan, not a type check. LOG-010 is a denylist of words in
 // the identifiers of the arguments (camelCase and snake_case are split), so
 // it cannot see what a variable named `x` holds, and an error object passed
-// whole is allowed (its message is the caller's to keep clean). Text inside
+// whole is not its business: bareError.ts refuses that in the web app and its
+// scripts. Text inside
 // string literals is ignored; only `${...}` interpolations and arguments count.
 // LOG-020 is an allowlist, so it is exact for object literals and flags
 // spreads and non-literal metadata because their keys cannot be checked.
