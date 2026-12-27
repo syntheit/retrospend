@@ -3,7 +3,7 @@
  * After the person confirmed it on B, B's changes go to the server as ordinary
  * calls (packages/device-account, send-on.ts), here over the real routes. That
  * nothing is sent before the person confirmed is the app's part
- * (apps/mobile/src/protection/lifecycle.test.ts).
+ * (apps/mobile/src/protection/lifecycle-elsewhere.test.ts).
  *
  * The person and the clock are those of due-work.pg.test.ts: on December 2
  * Rent and Salary are due, and both B and, once it may, the server post them.

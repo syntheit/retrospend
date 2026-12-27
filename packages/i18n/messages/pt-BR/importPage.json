@@ -44,6 +44,7 @@
 		"queued": "Aguardando leitura",
 		"review": "{count, plural, one {# linha} other {# linhas}} para revisar",
 		"failed": "Não foi possível ler este arquivo",
+		"tooLarge": "Este arquivo é grande demais para ser lido",
 		"imported": "{count} importadas · {date}",
 		"importedNoDate": "{count} importadas",
 		"cancel": "Cancelar",

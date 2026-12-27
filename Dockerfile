@@ -78,16 +78,26 @@ COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 
-# Copy Prisma generated client (custom output location)
-COPY --from=builder --chown=nextjs:nodejs /app/generated ./generated
+# Everything that runs in this container with a stronger database URL than the
+# app's is root-owned and not writable by nextjs: what the entrypoint runs while
+# it still holds the superuser's credentials (itself, the db-owner scripts and
+# the bootstrap SQL, the Prisma CLI and the node_modules they load), and what an
+# operator's `docker exec ... tsx scripts/...` loads with the container's own
+# environment (scripts, src, packages and the generated Prisma client). The app
+# runs as nextjs, and a container restart keeps its writable layer, so code
+# running in the app must not be able to change what comes after it. Copied
+# without --chown, then fixed up below. What stays writable is the app's own
+# build (.next), which nothing else loads.
 
-# Everything the entrypoint runs while it still holds the database superuser's
-# credentials is root-owned and not writable by nextjs: the entrypoint, the
-# db-owner scripts and the bootstrap SQL, the Prisma CLI and the node_modules
-# they load. The app runs as nextjs, and a container restart keeps its
-# writable layer, so code running in the app must not be able to change what
-# the next start runs with the superuser's URL in its environment. Copied
-# without --chown, then fixed up below.
+# The caches of compiled code that node, tsx and Prisma's config loader keep in
+# /tmp are nextjs's to write, and are run instead of the file they were made of.
+# The app itself never sees these: the entrypoint gives it an allowlist.
+ENV NODE_DISABLE_COMPILE_CACHE=1
+ENV TSX_DISABLE_CACHE=1
+ENV JITI_FS_CACHE=false
+
+# Copy Prisma generated client (custom output location)
+COPY --from=builder /app/generated ./generated
 
 # Copy node_modules so Prisma CLI is available at runtime
 COPY --from=deps /app/node_modules ./node_modules
@@ -103,8 +113,8 @@ COPY scripts/ ./scripts/
 
 # Copy src for runtime scripts (e.g. tsx scripts/*.ts), and the workspace
 # packages its re-exports and node_modules links point to
-COPY --from=builder --chown=nextjs:nodejs /app/src ./src
-COPY --from=builder --chown=nextjs:nodejs /app/packages ./packages
+COPY --from=builder /app/src ./src
+COPY --from=builder /app/packages ./packages
 
 # Copy entrypoint script
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
@@ -114,12 +124,16 @@ RUN chmod 755 ./docker-entrypoint.sh
 # and a file or directory may have arrived group or world writable. Fix only
 # what is wrong, so the layer stays small. scripts/check-entrypoint-perms.sh
 # checks the result inside the built image (src/test/dockerfile-perms.test.ts
-# checks this file).
-RUN find /app/node_modules /app/prisma /app/scripts /app/package.json \
+# checks this file). /app itself too: who can write a folder can put another one
+# in the place of any folder in it.
+RUN chown root:root /app && chmod 755 /app && \
+    find /app/node_modules /app/prisma /app/scripts /app/src /app/packages \
+      /app/generated /app/package.json \
       /app/pnpm-lock.yaml /app/pnpm-workspace.yaml /app/prisma.config.ts \
       /app/tsconfig.json /app/docker-entrypoint.sh \
       ! -user root -exec chown -h root:root {} + && \
-    find /app/node_modules /app/prisma /app/scripts /app/package.json \
+    find /app/node_modules /app/prisma /app/scripts /app/src /app/packages \
+      /app/generated /app/package.json \
       /app/pnpm-lock.yaml /app/pnpm-workspace.yaml /app/prisma.config.ts \
       /app/tsconfig.json /app/docker-entrypoint.sh \
       ! -type l \( -perm -020 -o -perm -002 \) -exec chmod go-w {} +

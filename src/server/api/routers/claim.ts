@@ -9,6 +9,7 @@ import {
 import type { PrismaClient } from "~prisma";
 import { db as globalDb } from "~/server/db";
 import { verifyClaimToken } from "~/lib/claim-token";
+import { describeError } from "~/server/error-code";
 import { validateLinkOrThrow } from "~/server/lib/magic-link";
 import { createNotification } from "~/server/services/notifications";
 import { mintClaimLink } from "~/server/services/shadow-profile.service";
@@ -300,9 +301,8 @@ export const claimRouter = createTRPCRouter({
 					guestSession.projectId,
 				);
 
-				// Soft guardrail: tell the project's organizers that a link-holder
-				// claimed (and absorbed) an existing ghost. Best-effort: a
-				// notification failure must never fail the claim itself.
+				// Soft guardrail: tell the organizers that a link-holder absorbed an
+				// existing ghost. A notification failure must never fail the claim.
 				try {
 					await notifyGhostClaimedByGuest(
 						globalDb,
@@ -313,7 +313,7 @@ export const claimRouter = createTRPCRouter({
 				} catch (notifyErr) {
 					console.error(
 						"[Notification Error] ghost claimed via invite chooser:",
-						notifyErr,
+						describeError(notifyErr),
 					);
 				}
 

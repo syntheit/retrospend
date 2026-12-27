@@ -145,7 +145,7 @@ describe("ImportQueueService", () => {
 			await expect(service.createJob("user-1", BASE_INPUT)).resolves.not.toThrow();
 		});
 
-		it("exactly 10MB is rejected (> 10MB check)", async () => {
+		it("accepts a file of exactly 10MB", async () => {
 			const tenMB = 10 * 1024 * 1024;
 			// 10MB exactly is NOT over the limit - fileSize > MAX_FILE_SIZE
 			db.importJob.count.mockResolvedValue(0);

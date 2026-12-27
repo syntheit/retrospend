@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { db as globalDb } from "~/server/db";
 import { userTransaction } from "~/server/db-tx";
+import { describeError } from "~/server/error-code";
 import type { Actor, ApplyResult } from "~/server/services/preview/types";
 import { amountsOfChanges, extractEventData } from "./data";
 import { eventTypeOfMutation } from "./mutation-events";
@@ -93,6 +94,6 @@ export async function appendRouteEvent(
 		);
 		notifyEventsCommitted(actor);
 	} catch (error) {
-		console.error(`Could not append the ${type} event:`, error);
+		console.error(`Could not append the ${type} event:`, describeError(error));
 	}
 }

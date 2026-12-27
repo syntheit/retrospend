@@ -2,7 +2,6 @@
  * The RECURRING_AUTO_POST switch and where the `auto` input may be set. The sweep
  * itself is tested on Postgres (recurring-auto-post.pg.test.ts).
  */
-import { readFileSync } from "node:fs";
 import {
 	confirmRecurringSchema,
 	createRecurringSchema,
@@ -18,6 +17,7 @@ import {
 	it,
 	vi,
 } from "vitest";
+import { z } from "zod";
 
 const env = vi.hoisted(() => ({
 	NODE_ENV: "production",
@@ -50,6 +50,7 @@ const {
 	startRecurringAutoPost,
 	sweepRecurringAutoPost,
 } = await import("./recurring-auto-post");
+const { appRouter } = await import("~/server/api/root");
 
 describe("autoPostEnabled", () => {
 	it("is on by default only in production", () => {
@@ -117,12 +118,26 @@ describe("startRecurringAutoPost", () => {
 describe("the auto input", () => {
 	// A transport may set it (v1's confirm, for the phone's poster) because it
 	// only adds a refusal; the web's tRPC and every other v1 write keep it out.
-	it("is in the web's tRPC routers nowhere", () => {
-		for (const file of [
-			"src/server/api/routers/recurring.ts",
-			"src/server/api/routers/recurring-steps.ts",
-		])
-			expect(readFileSync(file, "utf8"), file).not.toMatch(/\bauto\b(?!-)/);
+	it("is in no input of the web's recurring procedures", () => {
+		const procedures = Object.entries(
+			appRouter._def.procedures as unknown as Record<
+				string,
+				{ _def: { inputs: z.ZodType[] } }
+			>,
+		).filter(([name]) => name.startsWith("recurring."));
+		const inputs = procedures.flatMap(([name, { _def }]) =>
+			_def.inputs.map((input) => ({ name, input })),
+		);
+		expect(inputs.map((i) => i.name)).toEqual(
+			expect.arrayContaining(["recurring.confirmAndCreate", "recurring.skip"]),
+		);
+		for (const { name, input } of inputs) {
+			const shape = JSON.stringify(
+				z.toJSONSchema(input, { io: "input", unrepresentable: "any" }),
+			);
+			expect(shape, name).toContain('"properties"');
+			expect(shape, name).not.toContain('"auto"');
+		}
 	});
 
 	it("is in v1's confirm schema and no other recurring schema", () => {

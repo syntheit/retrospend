@@ -72,8 +72,7 @@ New default categories are not pushed to existing users automatically.
 2. Run the sync script in the running container:
 
    ```bash
-   docker exec -it retrospend sh
-   pnpm tsx scripts/sync-default-categories.ts
+   docker exec -u root retrospend node_modules/.bin/tsx scripts/sync-default-categories.ts
    ```
 
 ## Mobile app

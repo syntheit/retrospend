@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -265,7 +266,7 @@ func main() {
 		}
 
 		// Parse multipart form
-		err := r.ParseMultipartForm(10 << 20) // 10MB max
+		err := parseUpload(w, r)
 		if err != nil {
 			http.Error(w, "Failed to parse form", http.StatusBadRequest)
 			return
@@ -289,14 +290,13 @@ func main() {
 		var metadata *models.ImportMetadata
 
 		// Create a temp file
-		tempFile, err := os.CreateTemp("", "import-*"+ext)
+		tempFile, removeTemp, err := newStatementFile(ext)
 		if err != nil {
 			log.Printf("[HTTP] Failed to create a temp file (%s)", failure.Code(err))
 			http.Error(w, "Internal server error", http.StatusInternalServerError)
 			return
 		}
-		defer os.Remove(tempFile.Name())
-		defer tempFile.Close()
+		defer removeTemp()
 
 		if _, err := io.Copy(tempFile, file); err != nil {
 			http.Error(w, "Failed to save file", http.StatusInternalServerError)
@@ -437,9 +437,11 @@ func main() {
 
 // StreamMessage is one line of the answer to /process (NDJSON).
 type StreamMessage struct {
-	Type     string                 `json:"type"`
-	Percent  float64                `json:"percent,omitempty"`
-	Message  string                 `json:"message,omitempty"`
+	Type    string  `json:"type"`
+	Percent float64 `json:"percent,omitempty"`
+	Message string  `json:"message,omitempty"`
+	// Code names a failure the app tells the person about in its own words.
+	Code     string                 `json:"code,omitempty"`
 	Data     interface{}            `json:"data,omitempty"`
 	Metadata *models.ImportMetadata `json:"metadata,omitempty"`
 }
@@ -450,6 +452,21 @@ func canImport(cleared error, cfg *config.Config) bool {
 	return cleared == nil && (os.Getenv("OLLAMA_ENDPOINT") != "" || cfg.OpenRouterAPIKey != "")
 }
 
+// The app takes files of 10 MB and sends a spreadsheet on as CSV, which it
+// refuses over 50 MB (services/import/excel.ts); the rest is the other fields
+// of the form. src/server/services/import/excel.test.ts holds the two together.
+const maxUploadBytes = 51 << 20
+
+// How much of it stays in memory; more goes through a temporary file.
+const uploadInMemoryBytes = 11 << 20
+
+// parseUpload reads the form of an import and refuses a body over the limit.
+// ParseMultipartForm alone only says how much of it stays in memory.
+func parseUpload(w http.ResponseWriter, r *http.Request) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+	return r.ParseMultipartForm(uploadInMemoryBytes)
+}
+
 // importedExt is the ending of a file that is read here. Another one is
 // refused before it is logged: it can be a part of the name the person gave.
 func importedExt(fileName string) (ext string, ok bool) {
@@ -457,12 +474,32 @@ func importedExt(fileName string) (ext string, ok bool) {
 	return ext, ext == ".csv" || ext == ".pdf"
 }
 
+// newStatementFile makes the file a statement is in while it is read. `remove`
+// deletes it: a caller cannot leave that out, since Go refuses a variable that
+// nothing uses.
+func newStatementFile(ext string) (file *os.File, remove func(), err error) {
+	file, err = os.CreateTemp("", "import-*"+ext)
+	if err != nil {
+		return nil, nil, err
+	}
+	return file, func() {
+		file.Close()
+		os.Remove(file.Name())
+	}, nil
+}
+
 // processingFailed answers with the whole error, which may quote the person's
 // own file, and logs only its name.
 func processingFailed(w io.Writer, err error, metadata *models.ImportMetadata) {
 	log.Printf("[HTTP] Processing failed (%s)", failure.Code(err))
+	code := ""
+	var limit *pdf.LimitError
+	if errors.As(err, &limit) {
+		code = "too_large"
+	}
 	json.NewEncoder(w).Encode(StreamMessage{
 		Type:     "error",
+		Code:     code,
 		Message:  fmt.Sprintf("Processing failed: %v", err),
 		Metadata: metadata,
 	})

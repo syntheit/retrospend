@@ -16,7 +16,7 @@ import { CsvService } from "./csv.service";
 import { excelToCsv } from "./import/excel";
 import { progressCode } from "./import/progress-code";
 import { readCsvRows } from "./import/csv-rows";
-import { ImportError } from "./import/import-error";
+import { failureCode, ImportError, passOver, refusedBy } from "./import/import-error";
 import { importerSettings } from "./import/importer-settings";
 import {
 	errorText,
@@ -212,6 +212,7 @@ export class ImportQueueService {
 				{
 					status: "FAILED",
 					errorMessage: errorText(error),
+					statusMessage: failureCode(error),
 					failedAt: new Date(),
 					fileData: null, // Clear file data
 				},
@@ -469,13 +470,10 @@ export class ImportQueueService {
 								totalTokensUsed = data.metadata.totalTokensUsed;
 							}
 						} else if (data.type === "error") {
-							throw new ImportError("importer_refused", data.message);
+							throw refusedBy(data);
 						}
 					} catch (error) {
-						console.error(
-							`Failed to read an importer response line of ${job.id} (${line.length} chars):`,
-							errorCode(error),
-						);
+						passOver(error, job.id, line.length);
 					}
 				}
 			}
@@ -490,13 +488,10 @@ export class ImportQueueService {
 							totalTokensUsed = data.metadata.totalTokensUsed;
 						}
 					} else if (data.type === "error") {
-						throw new ImportError("importer_refused", data.message);
+						throw refusedBy(data);
 					}
 				} catch (error) {
-					console.error(
-						`Failed to read the last importer response line of ${job.id} (${buffer.length} chars):`,
-						errorCode(error),
-					);
+					passOver(error, job.id, buffer.length);
 				}
 			}
 

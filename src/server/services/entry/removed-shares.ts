@@ -7,7 +7,7 @@
  */
 import type { Prisma } from "~prisma";
 import { categoryStillThere, withLiveCategories } from "../category/existing";
-import type { KeptShare } from "../shared-expenses/rewrite-shares";
+import type { KeptShare } from "../shared-expenses/edit-shares";
 import { sameParticipant } from "../shared-expenses/types";
 import {
 	invalidUndo,

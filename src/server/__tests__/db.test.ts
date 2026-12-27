@@ -5,7 +5,7 @@
  * True RLS enforcement (user A cannot read user B's data) requires a real
  * PostgreSQL with policies - that is Phase 5 / E2E territory.
  *
- * Mocking strategy: replace PrismaClient, pg.Pool, and @prisma/adapter-pg so the
+ * Mocking strategy: replace createPrisma, pg.Pool, and @prisma/adapter-pg so the
  * module loads without a real DB connection. vi.hoisted() ensures mock variables
  * are initialized before vi.mock factories run (which are hoisted before imports).
  */
@@ -41,14 +41,14 @@ vi.mock("~/env", () => ({
 	env: { DATABASE_URL: "postgresql://mock:5432/mock", NODE_ENV: "test" },
 }));
 
-vi.mock("~prisma", () => ({
-	// Regular function so `new PrismaClient(adapter)` works
-	PrismaClient: vi.fn(function () {
-		return mockPrismaInstance;
-	}),
+vi.mock("~prisma", () => ({}));
+
+vi.mock("~/server/prisma-client", () => ({
+	createPrisma: vi.fn(() => mockPrismaInstance),
 }));
 
 vi.mock("pg", () => ({
+	// A regular function, so `new Pool()` works.
 	Pool: vi.fn(function () {
 		return { on: vi.fn() };
 	}),

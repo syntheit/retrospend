@@ -40,7 +40,7 @@ Keep the previous image tagged before each deploy. A migration is not undone by 
 
 Once a server has run with `DATA_KEYS_WRITE` on, never roll back to an image from before the sealing floor (`SEALING_FLOOR` in `src/server/crypto/release.ts`), and never retag an older image over `:latest` or a previous-version tag you may restart from. The server refuses to start below the floor, but an image from before the check cannot. See [encryption-at-rest.md](encryption-at-rest.md).
 
-An account moves to the new stored password form (`rs2:` in `src/server/services/auth/credential.ts`) when its person signs in on the web. An image from before that form refuses everyone who has moved. Moving a person back takes a new password: from the new image, just before starting the older one, run `node_modules/.bin/tsx scripts/one-time-password.ts <email> --old` for the admin, who then resets the others. It refuses an account with Advanced protection keys.
+An account moves to the new stored password form (`rs2:` in `src/server/services/auth/credential.ts`) when its person signs in on the web. An image from before that form refuses everyone who has moved. Moving a person back takes a new password: from the new image, just before starting the older one, run `docker exec -u root retrospend node_modules/.bin/tsx scripts/one-time-password.ts <email> --old` for the admin, who then resets the others. It refuses an account with Advanced protection keys.
 
 ## Draft notes: encryption at rest
 

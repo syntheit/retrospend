@@ -30,8 +30,10 @@
  *   pnpm exec tsx scripts/backfill-category-name-index.ts --apply            # fill the missing
  *   pnpm exec tsx scripts/backfill-category-name-index.ts --apply --recompute  # and repair stale ones
  */
+import "./not-as-app";
 import { getMasterKeyring } from "../src/server/crypto/master-key";
 import { db } from "../src/server/db";
+import { describeError } from "../src/server/error-code";
 import { backfillCategoryNameIndexes } from "../src/server/services/category-name-index.service";
 import { unprotectedAmong } from "../src/server/services/protection/unprotected";
 
@@ -83,7 +85,7 @@ async function main() {
 main()
 	.catch((error: unknown) => {
 		console.error(
-			`Backfill failed: ${error instanceof Error ? error.message : "unknown error"}`,
+			`Backfill failed: ${describeError(error)}`,
 		);
 		process.exitCode = 1;
 	})

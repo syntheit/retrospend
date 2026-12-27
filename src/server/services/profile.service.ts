@@ -11,6 +11,7 @@ import {
 	getEmailChangeAlertTemplate,
 	getEmailChangeVerificationTemplate,
 } from "~/server/email-templates";
+import { describeError } from "~/server/error-code";
 import { isEmailDeliveryEnabled } from "~/server/lib/email-delivery";
 import { refuseTypedText, verify } from "~/server/services/auth/credential";
 import {
@@ -174,7 +175,7 @@ async function startEmailChange(
 			newEmail,
 		),
 	).catch((err) =>
-		console.error("Failed to send email change verification:", err),
+		console.error("Failed to send email change verification:", describeError(err)),
 	);
 	sendEmail(
 		user.email,
@@ -183,7 +184,7 @@ async function startEmailChange(
 			`${appUrl}/auth/revert-email?token=${stop}`,
 			newEmail,
 		),
-	).catch((err) => console.error("Failed to send email change alert:", err));
+	).catch((err) => console.error("Failed to send email change alert:", describeError(err)));
 	return updated;
 }
 

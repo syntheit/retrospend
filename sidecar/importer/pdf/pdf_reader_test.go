@@ -1,11 +1,85 @@
 package pdf
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
+
+// standIn puts a shell script in pdftotext's place. PATH holds nothing else, so
+// it may use the shell's own words only.
+func standIn(t *testing.T, script string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "pdftotext"), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+}
+
+func TestExtractTextFromPDFHandsOverNoEnvironment(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgresql://owner:hunter2@postgres/db")
+	t.Setenv("OPENROUTER_API_KEY", "sk-hunter2")
+	// The shell's own list of what it was given (and PWD, which it sets).
+	standIn(t, "export\n")
+	text, err := ExtractTextFromPDF("ignored.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, given := range []string{"hunter2", "DATABASE_URL", "OPENROUTER_API_KEY", "PATH="} {
+		if strings.Contains(text, given) {
+			t.Errorf("pdftotext was given %s:\n%s", given, text)
+		}
+	}
+}
+
+func TestExtractTextFromPDFStopsAtItsTime(t *testing.T) {
+	before := maxReadTime
+	maxReadTime = 200 * time.Millisecond
+	t.Cleanup(func() { maxReadTime = before })
+	standIn(t, "while :; do :; done\n")
+	start := time.Now()
+	_, err := ExtractTextFromPDF("ignored.pdf")
+	var limit *LimitError
+	if !errors.As(err, &limit) {
+		t.Errorf("error = %v, want a LimitError", err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("took %s", took)
+	}
+}
+
+func TestExtractTextFromPDFStopsAtTooMuchText(t *testing.T) {
+	standIn(t, `x=0123456789abcdef
+while [ ${#x} -lt 65536 ]; do x=$x$x; done
+while :; do echo "$x"; done
+`)
+	// Far from the time limit, which would end it too.
+	start := time.Now()
+	text, err := ExtractTextFromPDF("ignored.pdf")
+	if took := time.Since(start); took > maxReadTime/3 {
+		t.Errorf("took %s", took)
+	}
+	var limit *LimitError
+	if !errors.As(err, &limit) || !strings.Contains(limit.Limit, "text") || text != "" {
+		t.Errorf("error = %v with %d bytes, want the text limit and none", err, len(text))
+	}
+}
+
+func TestExtractTextFromPDFKeepsAShortErrorOnly(t *testing.T) {
+	standIn(t, `x=0123456789abcdef
+while [ ${#x} -lt 131072 ]; do x=$x$x; done
+echo "$x" >&2
+exit 1
+`)
+	_, err := ExtractTextFromPDF("ignored.pdf")
+	if err == nil || len(err.Error()) > maxStderrBytes+200 {
+		t.Errorf("the error is %d bytes long", len(err.Error()))
+	}
+}
 
 func TestExtractTextFromPDF(t *testing.T) {
 	text, err := ExtractTextFromPDF("testdata/hello.pdf")

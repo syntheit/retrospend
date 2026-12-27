@@ -14,6 +14,8 @@ import (
 const (
 	wrapperSuperPassword = "S3cr3t:pa$$/w'rd"
 	wrapperOwnerURL      = "postgresql://retrospend_owner:0123456789abcdef@postgres:5432/retrospend"
+	// What opens the sealed text in the dumps the sidecar makes.
+	wrapperMasterKey = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
 )
 
 var wrapperSuperURL = "postgresql://postgres:" + url.QueryEscape(wrapperSuperPassword) + "@postgres:5432/retrospend"
@@ -75,6 +77,8 @@ func runWrapper(t *testing.T, extra ...string) (finalEnv map[string]string, stde
 		"BACKUP_AGE_RECIPIENT=age1abc",
 		"OPENROUTER_API_KEY=",
 		"STUB_OWNER_URL=" + wrapperOwnerURL,
+		"DATA_MASTER_KEY=" + wrapperMasterKey,
+		"DATA_MASTER_KEY_FILE=/run/secrets/data-master-key",
 	}
 	env = append(env, extra...)
 
@@ -111,8 +115,11 @@ func TestEntrypointExecsWithOnlyTheOwnerURL(t *testing.T) {
 				t.Errorf("%s holds the superuser's password (%q)", name, secret)
 			}
 		}
+		if strings.Contains(value, wrapperMasterKey) {
+			t.Errorf("%s holds the master key", name)
+		}
 	}
-	for _, name := range []string{"POSTGRES_PASSWORD", "POSTGRES_USER", "POSTGRES_DB_NAME", "DATABASE_OWNER_PASSWORD", "SUPERUSER_URL_COPY", "STUB_OWNER_URL"} {
+	for _, name := range []string{"POSTGRES_PASSWORD", "POSTGRES_USER", "POSTGRES_DB_NAME", "DATABASE_OWNER_PASSWORD", "SUPERUSER_URL_COPY", "STUB_OWNER_URL", "DATA_MASTER_KEY", "DATA_MASTER_KEY_FILE"} {
 		if _, ok := got[name]; ok {
 			t.Errorf("%s reached the sidecar", name)
 		}

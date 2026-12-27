@@ -295,3 +295,33 @@ it("offers as sendable only what sending then puts on the server", async () => {
 	await (await w.open()).sendAll();
 	expect(offered).toBe(w.sent.length);
 });
+
+it("a change the server refused stays for the person to decide about when the rest of the protected account goes", async () => {
+	const refused = (n: number, title: string) =>
+		entry(n, "expenses.create", { input: { title } });
+	const w = await world(
+		[
+			refused(1, "Lunch"),
+			// What the protected account itself listed, of the vault it had.
+			["issue:old", { id: "old", kind: "conflict", at: ASIDE.at }],
+			["vault", { head: "h" }],
+		],
+		{
+			"expenses.create": () => {
+				throw Object.assign(new Error("gone"), {
+					status: 400,
+					code: "invalid_category",
+				});
+			},
+		},
+	);
+	const list = await w.open();
+	await list.sendAll();
+	const listed = [{ kind: "refused", action: { input: { title: "Lunch" } } }];
+	expect(list.issues()).toMatchObject(listed);
+
+	await dropAllButRefused(w.actions);
+	expect(await w.actions.keys("")).toEqual(["issue:k1"]);
+	expect(await countToSend(w.actions)).toBe(1);
+	expect((await w.open()).issues()).toMatchObject(listed);
+});

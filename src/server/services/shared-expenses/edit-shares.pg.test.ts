@@ -6,19 +6,9 @@ import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { userTransaction } from "~/server/db-tx";
+import { TransactionTimeoutError, userTransaction } from "~/server/db-tx";
 import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
-import { rewriteShares, type ShareTerms } from "./rewrite-shares";
-
-const terms = (shareAmount: string, more: Partial<ShareTerms> = {}) => ({
-	shareAmount,
-	sharePercentage: null,
-	shareUnits: null,
-	verificationStatus: "PENDING" as const,
-	verifiedAt: null,
-	hasUnseenChanges: true,
-	...more,
-});
+import { markUnseen, replaceShares } from "./edit-shares";
 
 /** USD 90 Beto paid and split with Ana, by percent; her share is filed and rejected. */
 async function split() {
@@ -65,8 +55,18 @@ async function split() {
 		participantType: "user" as const,
 		participantId,
 	});
-	const rewrite = (shares: Parameters<typeof rewriteShares>[2]) =>
-		userTransaction(db, beto.id, (tx) => rewriteShares(tx, id, shares, before));
+	/** Beto's edit, with the shares as they were read above; the project asks people. */
+	const rewrite = (next: Parameters<typeof replaceShares>[2]) =>
+		userTransaction(db, beto.id, async (tx) => {
+			const edit = {
+				transactionId: id,
+				actor: ref(beto.id),
+				shares: before,
+				autoAccept: false,
+			};
+			await replaceShares(tx, edit, next);
+			await markUnseen(tx, edit, next);
+		});
 	const rowOf = (participantId: string) =>
 		adminDb.splitParticipant.findFirst({
 			where: { transactionId: id, participantId },
@@ -89,8 +89,8 @@ describe("new shares for a split", () => {
 		const was = await s.rowOf(s.ana);
 		// USD 90 by units, 1 to 2.
 		await s.rewrite([
-			{ ...s.ref(s.beto), ...terms("30", { shareUnits: 1 }) },
-			{ ...s.ref(s.ana), ...terms("60", { shareUnits: 2 }) },
+			{ ...s.ref(s.beto), shareAmount: 30, shareUnits: 1 },
+			{ ...s.ref(s.ana), shareAmount: 60, shareUnits: 2 },
 		]);
 		const now = await s.rowOf(s.ana);
 		expect({ ...now, shareAmount: now?.shareAmount.toString() }).toMatchObject({
@@ -119,37 +119,47 @@ describe("new shares for a split", () => {
 			data: { categoryId: other.id },
 		});
 		await s.rewrite([
-			{ ...s.ref(s.beto), ...terms("45") },
-			{ ...s.ref(s.ana), ...terms("45") },
+			{ ...s.ref(s.beto), shareAmount: 45 },
+			{ ...s.ref(s.ana), shareAmount: 45 },
 		]);
 		expect((await s.rowOf(s.ana))?.categoryId).toBe(other.id);
 	});
 
-	it("bring back who took themselves off since the split was read: the shares add up", async () => {
+	it("are written whole or not at all when somebody took themselves off since the split was read", async () => {
 		const s = await split();
 		const was = await s.rowOf(s.ana);
 		await adminDb.splitParticipant.delete({ where: { id: was?.id } });
-		await s.rewrite([
-			{ ...s.ref(s.beto), ...terms("30") },
-			{ ...s.ref(s.ana), ...terms("60") },
-		]);
-		const rows = await adminDb.splitParticipant.findMany({
-			where: { transactionId: s.id },
+		await expect(
+			s.rewrite([
+				{ ...s.ref(s.beto), shareAmount: 30 },
+				{ ...s.ref(s.ana), shareAmount: 60 },
+			]),
+		).rejects.toBeInstanceOf(TransactionTimeoutError);
+		expect(await s.rowOf(s.ana)).toBeNull();
+		expect(+((await s.rowOf(s.beto))?.shareAmount ?? 0)).toBe(45);
+	});
+
+	it("nor beside somebody who was put on it since", async () => {
+		const s = await split();
+		const { user: caro } = await createTestUser();
+		await adminDb.splitParticipant.create({
+			data: { transactionId: s.id, ...s.ref(caro.id), shareAmount: "0" },
 		});
-		expect(rows.reduce((sum, r) => sum + +r.shareAmount, 0)).toBe(90);
-		expect(await s.rowOf(s.ana)).toMatchObject({
-			id: was?.id,
-			categoryId: s.category.id,
-			categorySource: "USER",
-		});
+		await expect(
+			s.rewrite([
+				{ ...s.ref(s.beto), shareAmount: 30 },
+				{ ...s.ref(s.ana), shareAmount: 60 },
+			]),
+		).rejects.toBeInstanceOf(TransactionTimeoutError);
+		expect(+((await s.rowOf(s.ana))?.shareAmount ?? 0)).toBe(45);
 	});
 
 	it("take off who is not in them, and add who is new with nothing of anybody's", async () => {
 		const s = await split();
 		const { user: caro } = await createTestUser();
 		await s.rewrite([
-			{ ...s.ref(s.beto), ...terms("45") },
-			{ ...s.ref(caro.id), ...terms("45") },
+			{ ...s.ref(s.beto), shareAmount: 45 },
+			{ ...s.ref(caro.id), shareAmount: 45 },
 		]);
 		expect(await s.rowOf(s.ana)).toBeNull();
 		expect(await s.rowOf(caro.id)).toMatchObject({
@@ -162,11 +172,10 @@ describe("new shares for a split", () => {
 
 /**
  * Code that makes or deletes shares by itself, and why that loses nobody's
- * category. Everything that changes a split's shares goes through rewriteShares.
+ * category. Everything that changes a split's shares goes through edit-shares.ts.
  */
 const BY_ITSELF: Readonly<Record<string, string>> = {
-	"src/server/services/shared-expenses/rewrite-shares.ts":
-		"the owner of the rule",
+	"src/server/services/shared-expenses/edit-shares.ts": "the owner of the rule",
 	"src/server/services/shared-expenses/snapshot.ts":
 		"the undo of a delete: the expense and its shares are gone before it",
 	"src/server/services/shared-expenses/remove-self.ts":

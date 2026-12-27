@@ -4,6 +4,7 @@ import { money } from "@retrospend/domain/money-minor";
 import { toFloat } from "@retrospend/domain/precise-decimal";
 import { TRPCError } from "@trpc/server";
 import { db as globalDb } from "~/server/db";
+import { describeError } from "~/server/error-code";
 import { noticeMoney } from "~/server/services/notification-text";
 import {
 	createNotification,
@@ -556,7 +557,7 @@ export class SettlementService {
 				fromParticipantId: this.userId,
 			},
 		}).catch((err) =>
-			console.error("[Notification Error] PAYMENT_REMINDER:", err),
+			console.error("[Notification Error] PAYMENT_REMINDER:", describeError(err)),
 		);
 
 		return { success: true };

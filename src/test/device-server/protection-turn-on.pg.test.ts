@@ -177,7 +177,7 @@ describe("turning on", () => {
 		]);
 	}, 300_000);
 
-	it("refuses, and names the answers, unless every one from the sealed copy equals the server's", async () => {
+	it("P37: refuses, and names the answers, unless every one from the sealed copy equals the server's", async () => {
 		const w = await world();
 		const { handlers } = device;
 		const asked = new Set<string>();

@@ -276,9 +276,9 @@ const WRITE_ALLOWED: readonly {
 		reason: "spreads the entry recurringEntryData builds from the person's own template (read by userId); the template's categoryId passed ownCategoryWhere when it was written",
 	},
 	{
-		file: "src/server/services/shared-expenses/rewrite-shares.ts",
-		calls: ["splitParticipant.updateMany", "splitParticipant.createMany"],
-		reason: "the update spreads ShareTerms, which has no category; the create gives a person who is put on a split again the row they had, read by the server or out of its stash, keeping a category only if it still exists",
+		file: "src/server/services/shared-expenses/edit-shares.ts",
+		calls: ["splitParticipant.createMany"],
+		reason: "the create gives a person who is put on a split again the row they had, out of the server-held stash of an earlier edit, keeping a category only if it still exists",
 	},
 	{
 		file: "src/server/services/shared-expenses/remove-self.mutation.ts",

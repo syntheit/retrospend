@@ -1,5 +1,6 @@
 import { env } from "~/env";
 import { db } from "~/server/db";
+import { describeError } from "~/server/error-code";
 import { tellsProtected } from "~/server/services/events/feed";
 import { isProtectedNow } from "~/server/services/protection/now";
 import { getAppSettings } from "~/server/services/settings";
@@ -277,7 +278,7 @@ export async function processDuePushes(
 				} catch (error) {
 					// Count it as a failed attempt, so a delivery that always
 					// throws runs out of retries instead of looping forever.
-					console.error(`Push delivery ${delivery.id} failed:`, error);
+					console.error(`Push delivery ${delivery.id} failed:`, describeError(error));
 					await settle(
 						delivery,
 						devices.get(delivery.deviceId)?.transport,
@@ -343,7 +344,7 @@ async function fanOutAll(
 			counted.fannedOut += n;
 		}
 	} catch (error) {
-		console.error("Push fan-out failed:", error);
+		console.error("Push fan-out failed:", describeError(error));
 	}
 }
 
@@ -361,7 +362,7 @@ export async function runPushWorker(
 		try {
 			await raiseRecurringDue(config, options.now);
 		} catch (error) {
-			console.error("Push recurring reminders failed:", error);
+			console.error("Push recurring reminders failed:", describeError(error));
 		}
 	const attempted = await processDuePushes({
 		...options,
@@ -456,10 +457,10 @@ export function kickPushDeliveries(): void {
 				await runPushWorker({ recurring });
 			} while (s.again);
 		} catch (error) {
-			console.error("Push worker failed:", error);
+			console.error("Push worker failed:", describeError(error));
 		}
 		await scheduleNext().catch((error) =>
-			console.error("Push worker could not schedule:", error),
+			console.error("Push worker could not schedule:", describeError(error)),
 		);
 		s.running = false;
 	});

@@ -21,8 +21,8 @@ import {
 import { dayKey } from "@retrospend/domain/time-zone";
 import { logAudit } from "~/server/services/shared-expenses/audit-log";
 import { resolveVerification } from "~/server/services/shared-expenses/auto-accept";
+import { markUnseen, replaceShares } from "~/server/services/shared-expenses/edit-shares";
 import { resolveClaimAliases } from "~/server/services/shared-expenses/identity";
-import { rewriteShares } from "~/server/services/shared-expenses/rewrite-shares";
 import { sameParticipant } from "~/server/services/shared-expenses/types";
 import { userTimeZone } from "~/server/services/user-time-zone";
 import type { ParticipantType, Prisma } from "~prisma";
@@ -129,7 +129,7 @@ async function pickExpenses(
 
 /**
  * Gives every person on `e`, and the newcomer, the recomputed equal share
- * (rewrite-shares.ts). Everyone's share changed, so verification is resolved
+ * (edit-shares.ts). Everyone's share changed, so verification is resolved
  * again per row: the actor stays accepted; when the project auto-accepts,
  * others are auto-accepted, otherwise they wait for review.
  */
@@ -153,31 +153,14 @@ async function resplit(
 		) as SplitParticipantRef[],
 		paidBy: { participantType: e.paidByType, participantId: e.paidById },
 	});
-	await rewriteShares(
-		tx,
-		e.id,
-		shares.map((p) => {
-			const ref = {
-				participantType: p.participantType as ParticipantType,
-				participantId: p.participantId,
-			};
-			const { status, verifiedAt } = resolveVerification(
-				ref,
-				actor,
-				autoAccept,
-			);
-			return {
-				...ref,
-				shareAmount: columnText(p.shareAmount, 8),
-				sharePercentage: null,
-				shareUnits: null,
-				verificationStatus: status,
-				verifiedAt: verifiedAt ?? null,
-				hasUnseenChanges: !sameParticipant(ref, actor),
-			};
-		}),
-		e.splitParticipants,
-	);
+	const edit = {
+		transactionId: e.id,
+		actor,
+		shares: e.splitParticipants,
+		autoAccept,
+	};
+	await replaceShares(tx, edit, shares);
+	await markUnseen(tx, edit, shares);
 }
 
 /**

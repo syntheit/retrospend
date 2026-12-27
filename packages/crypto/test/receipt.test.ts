@@ -99,6 +99,18 @@ it("says what was known only under its period and to its user, and is always as 
 	expect(openKnownUploads(p, period, "user_1", "")).toBeNull();
 });
 
+it("reads nothing out of a text that opens and is no list of counts", () => {
+	const knows = sealKnownUploads(p, period, "user_1", known);
+	for (const text of ['{"w":0}', '{"w":"1"}', '{"w":1.5}', "[1]", "null"]) {
+		const says: Primitives = {
+			...p,
+			aeadDecrypt: () =>
+				Uint8Array.from([0, text.length, ...new TextEncoder().encode(text)]),
+		};
+		expect(openKnownUploads(says, period, "user_1", knows), text).toBeNull();
+	}
+});
+
 it("seals no count that is none, and no more writers than fit", () => {
 	for (const n of [0, -1, 1.5, Number.NaN])
 		expect(() => sealKnownUploads(p, period, "user_1", { w: n })).toThrow();

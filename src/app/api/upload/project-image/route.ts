@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { type NextRequest, NextResponse } from "next/server";
+import { describeError } from "~/server/error-code";
 import {
 	INVALID_IMAGE_MESSAGE,
 	processProjectImage,
@@ -92,7 +93,7 @@ export async function POST(request: NextRequest) {
 	try {
 		await uploadFile(filePath, processed, "image/webp");
 	} catch (err) {
-		console.error("Project image upload failed:", err);
+		console.error("Project image upload failed:", describeError(err));
 		return NextResponse.json(
 			{ error: "Failed to upload image. Please try again." },
 			{ status: 500 },
@@ -118,7 +119,7 @@ export async function POST(request: NextRequest) {
 		} catch (err) {
 			console.warn(
 				"Failed to delete old project image (may already be gone):",
-				err,
+				describeError(err),
 			);
 		}
 	}
@@ -174,7 +175,7 @@ export async function DELETE(request: NextRequest) {
 	try {
 		await deleteFile(oldPath);
 	} catch (err) {
-		console.warn("Failed to delete project image from storage:", err);
+		console.warn("Failed to delete project image from storage:", describeError(err));
 	}
 
 	await db.project.update({

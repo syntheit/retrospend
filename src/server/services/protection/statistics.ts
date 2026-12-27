@@ -40,7 +40,7 @@ export const REFRESHED_TABLES: readonly string[] = [
 
 /** How long one table waits for a VACUUM or another ANALYZE of it before the sweep has to try again. */
 const LOCK_TIMEOUT_MS = 5_000;
-const TABLE_TIMEOUT_MS = 60_000;
+export const TABLE_TIMEOUT_MS = 60_000;
 
 /** Notes that the statistics are to be made again, in the commit that deletes the rows. */
 export async function askForStatistics(

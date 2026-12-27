@@ -2,8 +2,9 @@
  * @jest-environment node
  */
 
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import config, {
 	apnsEnvironment,
 	associatedDomains,
@@ -37,6 +38,50 @@ describe("app config", () => {
 			"expo-sqlite",
 			{ useSQLCipher: true },
 		]);
+	});
+
+	it("keeps the keystore's items and every database out of Android's backups and transfers", () => {
+		// The manifest a build gets, from Expo itself: a later plugin may undo it.
+		const root = join(__dirname, "..");
+		const made = execFileSync(
+			process.execPath,
+			["node_modules/expo/bin/cli", "config", "--type", "introspect", "--json"],
+			{
+				cwd: root,
+				env: { ...process.env, EXPO_OFFLINE: "1", EXPO_NO_TELEMETRY: "1" },
+				encoding: "utf8",
+				maxBuffer: 1 << 25,
+				stdio: ["ignore", "pipe", "ignore"],
+			},
+		);
+		const { _internal } = JSON.parse(made.slice(made.indexOf("{")));
+		const app = _internal.modResults.android.manifest.manifest.application[0].$;
+		expect(app["android:fullBackupContent"]).toBe(
+			"@xml/secure_store_backup_rules",
+		);
+		expect(app["android:dataExtractionRules"]).toBe(
+			"@xml/secure_store_data_extraction_rules",
+		);
+		const rules = join(
+			dirname(require.resolve("expo-secure-store/package.json")),
+			"android/src/main/res/xml",
+		);
+		for (const [file, times] of [
+			["secure_store_backup_rules.xml", 1],
+			// To the cloud, and to another phone.
+			["secure_store_data_extraction_rules.xml", 2],
+		] as const) {
+			const text = readFileSync(join(rules, file), "utf8");
+			// Only what is included is copied, and no database is.
+			const included = [...text.matchAll(/<include domain="(\w+)"/g)];
+			expect(included.map(([, domain]) => domain)).toEqual(
+				Array(times).fill("sharedpref"),
+			);
+			const left = text.split(
+				'<exclude domain="sharedpref" path="SecureStore"/>',
+			);
+			expect(left).toHaveLength(times + 1);
+		}
 	});
 
 	it("leaves the connect address empty unless the build names a server", () => {
