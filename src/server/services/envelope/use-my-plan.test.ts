@@ -120,6 +120,7 @@ function readFor(
 		month,
 		today: "2026-10-05",
 		missingRates: [],
+		planFunding: new Map(),
 	});
 	const loaded = {
 		book,

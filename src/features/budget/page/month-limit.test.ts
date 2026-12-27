@@ -6,8 +6,9 @@ import { GroupsList } from "./groups-list";
 import { GroupsTable } from "./groups-table";
 import type { BudgetActions } from "./use-budget-actions";
 
-// A Limits envelope whose limit is for this month only has money and no
-// target: its row reads like any limit, and says whose month it is.
+// A Limits envelope whose limit is for this month only has no target: the
+// server says it has a limit, so its row reads like any limit, and says whose
+// month it is.
 
 vi.mock("~/components/actions/action-menu", () => ({
 	ActionArea: (p: { children: ReactNode }) => p.children,
@@ -25,7 +26,7 @@ const words = (html: string) =>
 function envelope(
 	assigned: number,
 	spent: number,
-	status: EnvelopeRowDto["status"] = "NO_TARGET",
+	extra: Partial<EnvelopeRowDto> = {},
 ): EnvelopeRowDto {
 	return {
 		id: "e-groceries",
@@ -44,9 +45,11 @@ function envelope(
 		spentBasis: null,
 		left: ars(assigned - spent),
 		pending: ars(0),
-		status,
+		status: "NO_TARGET",
+		hasLimit: true,
 		target: null,
 		leftThisWeek: null,
+		...extra,
 	};
 }
 
@@ -106,20 +109,22 @@ for (const [name, List] of [
 		});
 
 		it("offers none with a standing limit", () => {
-			const e = {
-				...envelope(8_000_000, 3_000_000, "FUNDED"),
+			const e = envelope(8_000_000, 3_000_000, {
+				status: "FUNDED",
 				target: {
 					kind: "MONTHLY",
 					amount: ars(5_000_000),
 					need: ars(0),
 					incomplete: false,
 				} as EnvelopeRowDto["target"],
-			};
+			});
 			expect(row(render(h(List, props(e))))).not.toContain("menu:set-limit");
 		});
 
 		it("says Overspent when the server does", () => {
-			const e = envelope(8_000_000, 9_000_000, "OVERSPENT");
+			const e = envelope(8_000_000, 9_000_000, {
+				status: "OVERSPENT",
+			});
 			const text = row(render(h(List, props(e))));
 			expect(text).toContain("Only this month");
 			expect(text).toContain("10,000");
@@ -127,8 +132,12 @@ for (const [name, List] of [
 			expect(text).not.toMatch(/No limit|Set a limit/);
 		});
 
-		it("keeps No limit when nothing was set", () => {
-			const text = row(render(h(List, props(envelope(0, 3_000_000)))));
+		it.each([
+			["the server says so, whatever money it holds", false],
+			["an older server says nothing", undefined],
+		])("keeps No limit when %s", (_, hasLimit) => {
+			const e = envelope(1_000_000, 3_000_000, { hasLimit });
+			const text = row(render(h(List, props(e))));
 			expect(text).toContain("No limit");
 			expect(text).not.toContain("Only this month");
 			expect(text).toContain("menu:set-limit");

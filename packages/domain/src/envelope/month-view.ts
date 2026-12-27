@@ -23,7 +23,7 @@ import {
 import type { GroupTarget } from "./groups";
 import { leftToSpendDto, verdictDto } from "./month-dto";
 import {
-	isLimited,
+	hasLimit,
 	leftToSpendFor,
 	limitTotals,
 	tracksOnly,
@@ -41,6 +41,7 @@ import {
 	weeklyPace,
 	weeksOfMonth,
 } from "./pace";
+import type { PlanFunding } from "./plan-funding";
 import type { IsoDate, Minor, MissingRate, MonthKey } from "./types";
 import {
 	type BudgetStyle,
@@ -104,6 +105,8 @@ export interface MonthViewInput {
 	month: MonthKey;
 	today: IsoDate;
 	missingRates: readonly MissingRate[];
+	/** What the month's plan funding gave each envelope (plan-funding.ts); empty outside a Limits book. */
+	planFunding: PlanFunding;
 	/** Rows valued at the nearest rate ("≈"). */
 	approximateRows?: number;
 	/** The Owed line (owed.ts); nothing owed when omitted. */
@@ -233,12 +236,12 @@ function memberOf(r: Row): GroupMemberView {
 }
 
 /** Left below zero that counts as overspending. */
-function overBy(r: Row, book: ViewBook): Minor {
-	return r.m.left < 0 && !tracksOnly(r, book) ? -r.m.left : 0;
+function overBy(r: Row, p: MonthViewInput): Minor {
+	return r.m.left < 0 && !tracksOnly(r, p) ? -r.m.left : 0;
 }
 
-function statusOf(r: Row, book: ViewBook): EnvelopeRowDto["status"] {
-	if (overBy(r, book) > 0) return "OVERSPENT";
+function statusOf(r: Row, p: MonthViewInput): EnvelopeRowDto["status"] {
+	if (overBy(r, p) > 0) return "OVERSPENT";
 	if (!r.target && !(r.env.targetIncomplete && r.open)) return "NO_TARGET";
 	return (r.target?.need ?? 0) > 0 ? "UNDERFUNDED" : "FUNDED";
 }
@@ -327,7 +330,8 @@ function rowDto(
 		spentBasis: spentBasis(r),
 		left: money(r.m.left),
 		pending: money(r.m.pending),
-		status: statusOf(r, p.book),
+		status: statusOf(r, p),
+		hasLimit: hasLimit(r, p),
 		target: targetDto(r, money),
 		leftThisWeek: r.week
 			? {
@@ -384,10 +388,10 @@ function groupsDto(
 						mine.reduce((t, r) => t + r.m.wealth - r.m.activity, 0),
 					),
 					left: sum((r) => r.m.left),
-					over: sum((r) => overBy(r, p.book)),
+					over: sum((r) => overBy(r, p)),
 					limitLeft:
 						p.book.style === "LIMITS"
-							? sum((r) => (isLimited(r) ? r.m.left : 0))
+							? sum((r) => (hasLimit(r, p) ? r.m.left : 0))
 							: null,
 					need: sum((r) => r.target?.need ?? 0),
 					count: mine.length,
@@ -424,8 +428,8 @@ export function buildMonthView(p: MonthViewInput): MonthView {
 		toAssign: terms.total,
 		leftToSpend: lts,
 		overspent: rows
-			.filter((r) => overBy(r, p.book) > 0)
-			.map((r) => ({ id: r.env.id, over: overBy(r, p.book) })),
+			.filter((r) => overBy(r, p) > 0)
+			.map((r) => ({ id: r.env.id, over: overBy(r, p) })),
 		week: weekTotals(rows),
 		limits: limitTotals(rows, p),
 	});

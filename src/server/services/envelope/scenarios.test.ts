@@ -161,6 +161,7 @@ function run(s: Scenario) {
 			month,
 			today: s.today,
 			missingRates: [],
+			planFunding: new Map(),
 		}).dto;
 	const sides = invariantSides(input, state);
 	return { input, state, view, sides };

@@ -66,12 +66,17 @@ vi.mock("~/components/money/money-input", () => ({
 vi.mock("./envelope-select", () => ({ EnvelopeSelect: () => null }));
 vi.mock("./movement-changes", () => ({ MovementChanges: () => null }));
 
-function line(assigned: number, standing: number | null, typed?: string) {
+function line(
+	assigned: number,
+	standing: number | null,
+	{ typed, hasLimit = true }: { typed?: string; hasLimit?: boolean } = {},
+) {
 	s.env = {
 		id: "e1",
 		name: "Groceries",
 		activity: ars(-1_200),
 		assigned: ars(assigned),
+		hasLimit,
 		target:
 			standing === null ? null : { kind: "MONTHLY", amount: ars(standing) },
 	};
@@ -110,14 +115,15 @@ describe("the limit sheet's line", () => {
 	});
 
 	it("says only what was spent without one, over an empty field", () => {
-		expect(line(0, null)).toMatch(/spent\.$/);
+		// The 10 it holds was moved in: that is no limit.
+		expect(line(1_000, null, { hasLimit: false })).toMatch(/spent\.$/);
 		expect(s.field).toBe("");
 	});
 
 	it("sends nothing while this month's limit stands as it is", () => {
 		line(8_000, null);
 		expect(s.sent).toBeNull();
-		line(8_000, null, "90");
+		line(8_000, null, { typed: "90" });
 		expect(s.sent).toMatchObject({ amountMinor: 9_000, scope: "THIS_MONTH" });
 	});
 });

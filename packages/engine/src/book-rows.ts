@@ -116,8 +116,8 @@ export interface MonthCloseRow extends WithId {
  * What a movement row keeps of the wire beyond the domain's MovementRow: the
  * columns the device's own movement writes read (the kind, the batch a row
  * belongs to, the movement it takes back and the expense it came from). The
- * domain port stays as it is, since no figure reads them: groupMovements sums
- * by month, source and target only.
+ * domain port stays as it is: groupMovements sums by month, source and target
+ * only, and a month view reads which rows are plan funding (plan-funding.ts).
  */
 export interface MovementDetail {
 	/** The contract's movement kind (ASSIGN, MOVE, UNDO and the rest). */

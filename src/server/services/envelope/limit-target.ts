@@ -6,8 +6,11 @@
  */
 
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
+import {
+	type PlanFunding,
+	planFunding,
+} from "@retrospend/domain/envelope/plan-funding";
 import type { Minor, MonthKey } from "@retrospend/domain/envelope/types";
-import { toMinor } from "@retrospend/domain/envelope/units";
 import type { TargetSnapshot } from "~/lib/schemas/envelope-book";
 import { Prisma } from "~prisma";
 import type { NewMovement } from "./movement-state";
@@ -91,34 +94,25 @@ export async function assertOwnTarget(
 		throw new EnvelopeError("INVALID", "what that target followed is gone");
 }
 
-/** What this month's plan funding gave the envelope, net of later deltas and undos. */
-export async function fundedThisMonth(
+/** What a month's plan funding gave each envelope: its PLAN_FUND rows and the rows that undid one. */
+export async function planFundingIn(
 	tx: Tx,
-	p: { bookId: string; envelopeId: string; month: MonthKey; currency: string },
-): Promise<Minor> {
+	p: { bookId: string; month: MonthKey; currency: string },
+): Promise<PlanFunding> {
+	const funding = { month: p.month, kind: "PLAN_FUND" as const };
 	const rows = await tx.budgetMovement.findMany({
-		where: {
-			bookId: p.bookId,
-			month: p.month,
-			kind: "PLAN_FUND",
-			OR: [{ toEnvelopeId: p.envelopeId }, { fromEnvelopeId: p.envelopeId }],
+		where: { bookId: p.bookId, OR: [funding, { reverts: funding }] },
+		select: {
+			id: true,
+			month: true,
+			fromEnvelopeId: true,
+			toEnvelopeId: true,
+			amount: true,
+			kind: true,
+			revertsId: true,
 		},
-		select: { id: true, amount: true, toEnvelopeId: true },
 	});
-	const undone = new Set(
-		(
-			await tx.budgetMovement.findMany({
-				where: { revertsId: { in: rows.map((r) => r.id) } },
-				select: { revertsId: true },
-			})
-		).map((r) => r.revertsId),
-	);
-	return rows
-		.filter((r) => !undone.has(r.id))
-		.reduce((t, r) => {
-			const v = toMinor(r.amount.toString(), p.currency);
-			return t + (r.toEnvelopeId === p.envelopeId ? v : -v);
-		}, 0);
+	return planFunding(rows, p.month, p.currency);
 }
 
 /** The PLAN_FUND row that takes this month's funding from `funded` to `to` (none when equal). */

@@ -142,6 +142,7 @@ function setup(b: Book) {
 			month,
 			today: TODAY,
 			missingRates: [],
+			planFunding: new Map(),
 			groupBase: base ? { ...base, incomplete: false } : null,
 		}).dto;
 	return { input, book, loaded, view };

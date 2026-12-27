@@ -235,9 +235,10 @@ describe("Ana: five category budgets, a global one and a foreign one", () => {
 			kind: "LEFT_IN_LIMITS",
 			amount: { minor: 285_000, currency: "USD" },
 		});
+		// Dining is pegged: its 87.50 is in no limit. Spent: Groceries 120.00 and Gifts 30.00.
 		expect(m?.verdict.limits).toEqual({
-			limit: { minor: 308_750, currency: "USD" },
-			spent: { minor: 23_750, currency: "USD" },
+			limit: { minor: 300_000, currency: "USD" },
+			spent: { minor: 15_000, currency: "USD" },
 		});
 		expect(m?.incomplete).toBe(false);
 	});
@@ -290,16 +291,16 @@ describe("Ana: five category budgets, a global one and a foreign one", () => {
 		expect(await adminDb.budgetBook.count()).toBe(before.books + 1);
 	});
 
-	it("the dashboard pace reads envelope totals: 3,087.50 available, 237.50 spent", async () => {
+	it("the dashboard pace reads the envelopes with a limit: 3,000.00 available, 150.00 spent", async () => {
 		const p = await getPacing(ana.user.id, new Date(), "UTC");
 		expect(p?.total).toEqual({
-			budget: { minor: 308_750, currency: "USD" },
-			spent: { minor: 23_750, currency: "USD" },
+			budget: { minor: 300_000, currency: "USD" },
+			spent: { minor: 15_000, currency: "USD" },
 		});
 		// Rent sits in Bills: the variable part is everything else.
 		expect(p?.variable).toEqual({
-			budget: { minor: 188_750, currency: "USD" },
-			spent: { minor: 23_750, currency: "USD" },
+			budget: { minor: 180_000, currency: "USD" },
+			spent: { minor: 15_000, currency: "USD" },
 		});
 	});
 

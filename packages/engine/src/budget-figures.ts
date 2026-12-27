@@ -42,6 +42,7 @@ import {
 	type MonthViewSource,
 	monthViewFrom,
 } from "@retrospend/domain/envelope/month-read";
+import { planFunding } from "@retrospend/domain/envelope/plan-funding";
 import { planCostFrom } from "@retrospend/domain/envelope/plan-read";
 import type { MonthKey } from "@retrospend/domain/envelope/types";
 import { toMinor } from "@retrospend/domain/envelope/units";
@@ -95,6 +96,14 @@ export function monthSourceOf(
 		loadBook: async (ctx) => (await loadBookFrom(src, ctx))?.loaded ?? null,
 		groupBase: (loaded, month: MonthKey) =>
 			groupBaseFrom(() => closedIncomes(loaded), loaded, month),
+		planFunding: async (loaded, month) =>
+			planFunding(
+				rowsIn(db, pass, "budgetMovements").filter(
+					(m) => m.bookId === loaded.row.id,
+				),
+				month,
+				loaded.book.currency,
+			),
 		startingBalanceEntry: async (loaded, id) => {
 			const row = expenseById(db, id);
 			return row ? moneyInEntries([row], loaded.valuer)[0] : undefined;

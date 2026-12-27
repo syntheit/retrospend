@@ -65,6 +65,8 @@ export interface EnvelopeRowDto {
 	left: MoneyDto;
 	pending: MoneyDto;
 	status: "OVERSPENT" | "UNDERFUNDED" | "FUNDED" | "NO_TARGET";
+	/** Limits books: it has a limit this month. Absent from a server older than 1.27.0. */
+	hasLimit?: boolean;
 	target: EnvelopeTargetDto | null;
 	leftThisWeek: LeftThisWeekDto | null;
 }

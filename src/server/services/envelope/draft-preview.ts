@@ -221,6 +221,8 @@ export function previewDraft(p: {
 		month: m,
 		today: p.loaded.today,
 		missingRates: p.loaded.missingRates,
+		// Only Left and the needs are read below, never a limit.
+		planFunding: new Map(),
 	}).dto;
 	const before = new Map(rowsOf(p.base).map((r) => [r.id, r]));
 	const envelopes = rowsOf(after).flatMap((a) => {

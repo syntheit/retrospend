@@ -39,7 +39,7 @@ import { begin } from "./crud-shared";
 import {
 	assertOwnTarget,
 	fundDelta,
-	fundedThisMonth,
+	planFundingIn,
 	restoreData,
 	snapshotOf,
 } from "./limit-target";
@@ -167,13 +167,12 @@ async function limitEnvelope(
 			"INVALID",
 			"bills and goals keep their own targets",
 		);
-	const funded = await fundedThisMonth(tx, {
+	const funding = await planFundingIn(tx, {
 		bookId: s.loaded.row.id,
-		envelopeId,
 		month: s.current,
 		currency: s.loaded.book.currency,
 	});
-	return { s, env, funded };
+	return { s, env, funded: funding.get(envelopeId) ?? 0 };
 }
 
 /** A limit typed in another currency, in the book currency at today's rate (D25); no rate refuses. */

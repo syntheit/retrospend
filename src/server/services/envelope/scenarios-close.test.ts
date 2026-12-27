@@ -106,6 +106,7 @@ function run(p: {
 			month,
 			today: p.today,
 			missingRates: [],
+			planFunding: new Map(),
 		}).dto;
 	const left = (id: string, month = p.current) =>
 		view(month)

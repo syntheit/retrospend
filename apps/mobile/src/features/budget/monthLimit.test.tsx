@@ -4,8 +4,8 @@ import type { Tree } from "./harness";
 import { LimitForm } from "./LimitForm";
 import type { BudgetEnvelope, BudgetMonth } from "./source";
 
-// A Limits envelope whose limit is for this month only has money and no
-// target: its row and the limit form read it as a limit.
+// A Limits envelope whose limit is for this month only has no target: the
+// server says it has a limit, and its row and the limit form read it as one.
 const renderer = require("react-test-renderer");
 const { act, create } = renderer;
 
@@ -37,6 +37,7 @@ function envelope(
 		icon: null,
 		color: null,
 		status: "NO_TARGET",
+		hasLimit: true,
 		assigned: ars(assigned),
 		spent: ars(spent),
 		spentBasis: 2500,
@@ -88,8 +89,11 @@ describe("a month-only limit on the phone", () => {
 		expect(text).toMatch(/Over by \D*10,000/);
 	});
 
-	it("says No limit when nothing was set", () => {
-		const text = row(envelope(0, 3_000_000));
+	it.each([
+		["the server says so, whatever money it holds", false],
+		["an older server says nothing", undefined],
+	])("says No limit when %s", (_, hasLimit) => {
+		const text = row(envelope(1_000_000, 3_000_000, { hasLimit }));
 		expect(text).toContain("No limit");
 		expect(text).not.toContain("Only this month");
 	});
@@ -97,7 +101,9 @@ describe("a month-only limit on the phone", () => {
 	it("does not say whose month it was once the month is closed", () => {
 		const text = row(envelope(8_000_000, 3_000_000), "closed");
 		expect(text).not.toMatch(/No limit|Only this month/);
-		expect(row(envelope(0, 0), "closed")).toContain("No limit");
+		expect(row(envelope(0, 0, { hasLimit: false }), "closed")).toContain(
+			"No limit",
+		);
 	});
 
 	it.each([
