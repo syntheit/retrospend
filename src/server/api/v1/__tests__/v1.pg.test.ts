@@ -504,6 +504,7 @@ describe("/api/v1 on Postgres", () => {
 				budgetMoves: true,
 				envelopeEdits: true,
 				accountEdits: true,
+				sendsEmail: false,
 			});
 		});
 	});
