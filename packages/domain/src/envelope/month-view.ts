@@ -105,8 +105,8 @@ export interface MonthViewInput {
 	month: MonthKey;
 	today: IsoDate;
 	missingRates: readonly MissingRate[];
-	/** What the month's plan funding gave each envelope (plan-funding.ts); empty outside a Limits book. */
-	planFunding: PlanFunding;
+	/** What the month's plan funding gave each envelope; null for a month that did not run as Limits (plan-funding.ts). */
+	planFunding: PlanFunding | null;
 	/** Rows valued at the nearest rate ("≈"). */
 	approximateRows?: number;
 	/** The Owed line (owed.ts); nothing owed when omitted. */

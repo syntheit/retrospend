@@ -70,6 +70,8 @@ export interface BookRowCore {
 	startMonth: MonthKey;
 	defaultEnvelopeId: string | null;
 	startingBalanceExpenseId: string | null;
+	/** The first month plan funding ran after a switch to Limits; null when the book began as one, or runs on income. */
+	planFundFrom: MonthKey | null;
 	periods: ReadonlyArray<{
 		fromMonth: MonthKey;
 		startDay: number;

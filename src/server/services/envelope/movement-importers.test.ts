@@ -153,6 +153,8 @@ describe("who uses the movement rules", () => {
 			[`${E}/fix.service.ts`]: ["NewMovement", "Snapshot", "lockedSnapshot"],
 			[`${E}/kept-movement.ts`]: ["lockedSnapshot"],
 			[`${E}/limit-target.ts`]: ["NewMovement"],
+			// The funding a target plans once the undo of a limit put it back.
+			[`${E}/limits.service.ts`]: ["Snapshot", "snapshot"],
 			[`${E}/movement.service.ts`]: [
 				"NewMovement",
 				"Snapshot",

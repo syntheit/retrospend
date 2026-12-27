@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type FundingRow, planFunding } from "./plan-funding";
+import { type FundingRow, planFunding, ranAsLimits } from "./plan-funding";
 
 const row = (
 	id: string,
@@ -55,5 +55,39 @@ describe("planFunding", () => {
 				["rent", 7_000],
 			]),
 		);
+	});
+});
+
+describe("ranAsLimits", () => {
+	const none = planFunding([], 202611, "ARS");
+	const ran = (
+		month: number,
+		planFundFrom: number | null,
+		funding: ReadonlyMap<string, number> = none,
+	) => ranAsLimits({ month, currentMonth: 202612, planFundFrom, funding });
+
+	it("a book that began as Limits always did", () => {
+		expect(ran(202610, null)).toBe(true);
+	});
+
+	it("a book switched in December did in December, open or closed, and not before", () => {
+		expect(ran(202612, 202701)).toBe(true);
+		expect(ran(202611, 202701)).toBe(false);
+		expect(
+			ranAsLimits({
+				month: 202612,
+				currentMonth: 202702,
+				planFundFrom: 202701,
+				funding: none,
+			}),
+		).toBe(true);
+	});
+
+	it("a month funded before a detour through income did, by a limit or by a pegged budget's money", () => {
+		const by = (kind: string) =>
+			planFunding([row("a", "300", { month: 202611, kind })], 202611, "ARS");
+		expect(ran(202611, 202701, by("PLAN_FUND"))).toBe(true);
+		expect(ran(202611, 202701, by("MIGRATION"))).toBe(true);
+		expect(ran(202611, 202701, by("ASSIGN"))).toBe(false);
 	});
 });

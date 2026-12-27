@@ -440,7 +440,7 @@ async function fundingOf(
 	const current = loaded.input.currentMonth;
 	const head = {
 		fundingSource: loaded.row.fundingSource,
-		planFundFrom: db.get("budgetBooks", loaded.row.id)?.planFundFrom ?? null,
+		planFundFrom: loaded.row.planFundFrom,
 		current,
 	};
 	if (!needsFunding(head, 0)) return null;

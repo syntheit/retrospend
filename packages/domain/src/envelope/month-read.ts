@@ -13,7 +13,7 @@ import { hasPercentGroup } from "./income-history";
 import type { LoadContext } from "./load-book";
 import { buildMonthView, type MonthView } from "./month-view";
 import { owedSummary } from "./owed";
-import type { PlanFunding } from "./plan-funding";
+import { type PlanFunding, ranAsLimits } from "./plan-funding";
 import { startingMoneyIn } from "./starting-money-in";
 import type { MonthKey } from "./types";
 
@@ -59,6 +59,21 @@ export function owedInputOf(
 	};
 }
 
+/** The month's plan funding, or null when the month did not run as Limits. */
+async function limitsMonth<R extends BookRowCore, C extends CloseRowCore>(
+	src: MonthViewSource<R, C>,
+	loaded: LoadedBook<R, C>,
+	month: MonthKey,
+): Promise<PlanFunding | null> {
+	if (loaded.book.fundingSource !== "TARGETS") return null;
+	const funding = await src.planFunding(loaded, month);
+	const { currentMonth } = loaded.input;
+	const { planFundFrom } = loaded.row;
+	return ranAsLimits({ month, currentMonth, planFundFrom, funding })
+		? funding
+		: null;
+}
+
 /** The month view of a source: the same figures on the server and on a device. */
 export async function monthViewFrom<
 	R extends BookRowCore,
@@ -91,10 +106,7 @@ export async function monthViewFrom<
 		missingRates: loaded.missingRates,
 		owed: owedSummary(owedInputOf(loaded)),
 		groupBase,
-		planFunding:
-			loaded.book.fundingSource === "TARGETS"
-				? await src.planFunding(loaded, key)
-				: new Map(),
+		planFunding: await limitsMonth(src, loaded, key),
 		approximateRows: loaded.approximate.length,
 		startingMoney: await startingMoneyIn(loaded, key, (id) =>
 			src.startingBalanceEntry(loaded, id),

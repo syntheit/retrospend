@@ -51,6 +51,7 @@ const book = (startMonth: number, startDate: string): BookRowCore => ({
 	startMonth,
 	defaultEnvelopeId: "spending",
 	startingBalanceExpenseId: null,
+	planFundFrom: null,
 	periods: [{ fromMonth: startMonth, startDay: 1, rateType: "blue" }],
 	groups: [],
 	envelopes: [spending],

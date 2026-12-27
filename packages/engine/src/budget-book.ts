@@ -167,6 +167,7 @@ export function bookRowOf(
 		startMonth: book.startMonth,
 		defaultEnvelopeId: book.defaultEnvelopeId,
 		startingBalanceExpenseId: book.startingBalanceExpenseId,
+		planFundFrom: book.planFundFrom,
 		periods: [...mine(rowsIn(db, pass, "bookPeriods"))]
 			.sort((a, b) => a.fromMonth - b.fromMonth)
 			.map((p) => ({

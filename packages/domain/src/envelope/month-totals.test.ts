@@ -26,7 +26,10 @@ interface X {
 	groceries?: number;
 }
 
-function view(x: X, o: { style?: "LIMITS" | "FLEX"; month?: number } = {}) {
+function view(
+	x: X,
+	o: { style?: "LIMITS" | "FLEX"; month?: number; onIncome?: boolean } = {},
+) {
 	const month = o.month ?? DEC;
 	const style = o.style ?? "LIMITS";
 	const day = `${String(month).slice(0, 4)}-${String(month).slice(4)}-10`;
@@ -116,7 +119,7 @@ function view(x: X, o: { style?: "LIMITS" | "FLEX"; month?: number } = {}) {
 		month,
 		today: "2026-12-10",
 		missingRates: [],
-		planFunding: funding,
+		planFunding: o.onIncome ? null : funding,
 	});
 	const row = dto.groups[0]?.envelopes.find((e) => e.id === "x");
 	return {
@@ -225,6 +228,30 @@ describe("an envelope with a limit counts, any other only tracks", () => {
 		expect(
 			view({ assigned: 500, funded: 500, spent: 650 }, november),
 		).toMatchObject({ has: true, over: true, hero: 450 });
+	});
+
+	it.each(["MONTHLY", "NONE"] as const)(
+		"a month that ran on income keeps its overspending: %s, 300 assigned, 400 spent",
+		(kind) => {
+			expect(
+				view(
+					{ kind, assigned: 300, spent: 400 },
+					{ month: 202611, onIncome: true },
+				),
+			).toMatchObject({
+				has: true,
+				over: true,
+				left: -100,
+				notice: 100,
+				hero: 500,
+			});
+		},
+	);
+
+	it("in such a month spending with no money behind it was over too", () => {
+		expect(
+			view({ kind: "MONTHLY", spent: 80 }, { month: 202611, onIncome: true }),
+		).toMatchObject({ has: false, over: true, notice: 80, hero: 600 });
 	});
 
 	it("is a rule of Limits books: in Flex nobody has a limit, and 30 over is over", () => {

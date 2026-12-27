@@ -6,6 +6,7 @@
  */
 
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
+import { MONTH_FUNDING_KINDS } from "@retrospend/domain/envelope/month-close";
 import {
 	type PlanFunding,
 	planFunding,
@@ -94,12 +95,15 @@ export async function assertOwnTarget(
 		throw new EnvelopeError("INVALID", "what that target followed is gone");
 }
 
-/** What a month's plan funding gave each envelope: its PLAN_FUND rows and the rows that undid one. */
+/** What a month's plan funding gave each envelope: the rows that fund a month and the rows that undid one. */
 export async function planFundingIn(
 	tx: Tx,
 	p: { bookId: string; month: MonthKey; currency: string },
 ): Promise<PlanFunding> {
-	const funding = { month: p.month, kind: "PLAN_FUND" as const };
+	const funding = {
+		month: p.month,
+		kind: { in: [...MONTH_FUNDING_KINDS] },
+	};
 	const rows = await tx.budgetMovement.findMany({
 		where: { bookId: p.bookId, OR: [funding, { reverts: funding }] },
 		select: {

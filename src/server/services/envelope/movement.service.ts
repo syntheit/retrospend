@@ -312,6 +312,35 @@ export function cover(
 	);
 }
 
+/**
+ * The rows that take movements back, each linked to its own (D28). The one
+ * way for every undo of a movement, so one taken back by any of them is
+ * refused by the others, and none reaches into a closed month.
+ */
+export async function takeBackRows(
+	tx: Tx,
+	s: Snapshot,
+	originals: readonly StoredMovement[],
+	batchId: string,
+): Promise<NewMovement[]> {
+	const undone = await tx.budgetMovement.count({
+		where: { revertsId: { in: originals.map((o) => o.id) } },
+	});
+	if (undone > 0)
+		throw new EnvelopeError("ALREADY_UNDONE", "that change was already undone");
+	for (const o of originals) checkMonth(o.month, s);
+	return originals.map((o) => ({
+		id: randomUUID(),
+		month: o.month,
+		from: o.toEnvelopeId,
+		to: o.fromEnvelopeId,
+		minor: toMinor(o.amount.toString(), s.loaded.book.currency),
+		kind: "UNDO",
+		batchId,
+		revertsId: o.id,
+	}));
+}
+
 /** Appends mirror rows for one movement or a whole batch; a batch undoes as one (D28). */
 export async function undo(
 	tx: Tx,
@@ -358,22 +387,7 @@ export async function undo(
 			"INVALID",
 			"this belongs to an envelope edit: undo the edit instead (envelope.undoChange)",
 		);
-	const undone = await tx.budgetMovement.count({
-		where: { revertsId: { in: originals.map((o) => o.id) } },
-	});
-	if (undone > 0)
-		throw new EnvelopeError("ALREADY_UNDONE", "that change was already undone");
-	for (const o of originals) checkMonth(o.month, s);
-	const rows: NewMovement[] = originals.map((o) => ({
-		id: randomUUID(),
-		month: o.month,
-		from: o.toEnvelopeId,
-		to: o.fromEnvelopeId,
-		minor: toMinor(o.amount.toString(), s.loaded.book.currency),
-		kind: "UNDO",
-		batchId: input.id,
-		revertsId: o.id,
-	}));
+	const rows = await takeBackRows(tx, s, originals, input.id);
 	// Undoing a rule batch takes back the money in's other rule batches too,
 	// so no rule money is left once the row is skipped (SPEC §5.10). A batch
 	// from a closed month is taken back in the current month (D22).

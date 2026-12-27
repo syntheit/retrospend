@@ -1,5 +1,6 @@
 import { limitKind } from "@retrospend/domain/envelope/limit";
 import type { Money } from "@retrospend/domain/money-minor";
+import type { MonthKind } from "./months";
 import type { BudgetEnvelope, BudgetGroup, BudgetStyle } from "./source";
 
 // Which rows the Budget list shows and the words under them. The server
@@ -52,7 +53,13 @@ export function isLimits(style: BudgetStyle): boolean {
 }
 
 /** A Limits envelope without a limit: it only tracks, so its row has no Left to show. */
-export function onlyTracks(e: BudgetEnvelope, style: BudgetStyle): boolean {
+export function onlyTracks(
+	e: BudgetEnvelope,
+	style: BudgetStyle,
+	month: MonthKind,
+): boolean {
+	// A closed row has no target, so a server that sends no `hasLimit` leaves it unknown.
+	if (month === "closed" && e.hasLimit === undefined) return false;
 	return isLimits(style) && limitKind(e) === "none" && e.status !== "OVERSPENT";
 }
 

@@ -87,12 +87,12 @@ const month = {
 	groups: [],
 } as unknown as BudgetMonth;
 
-const sheet = (e: BudgetEnvelope) =>
+const sheet = (e: BudgetEnvelope, kind: "open" | "closed" = "open") =>
 	words(
 		<EnvelopeOverview
 			data={month}
 			envelope={e}
-			kind="open"
+			kind={kind}
 			onMode={() => {}}
 		/>,
 	);
@@ -142,6 +142,16 @@ describe("a month-only limit on the phone", () => {
 		});
 		expect(row(e)).toMatch(/Over by \D*30,000/);
 		expect(sheet(e)).toContain("Left");
+	});
+
+	it("still shows a closed month's Limit and Left when an older server says nothing", () => {
+		const e = envelope(8_000_000, 3_000_000, { hasLimit: undefined });
+		expect(row(e, "closed", true)).toMatch(/80,000.*30,000.*50,000/);
+		expect(row(e, "closed")).toContain("50,000");
+		expect(sheet(e, "closed")).toMatch(/80,000.*Left.*50,000/);
+		// One that says there was none is believed.
+		const none = envelope(8_000_000, 3_000_000, { hasLimit: false });
+		expect(row(none, "closed")).not.toContain("50,000");
 	});
 
 	it("does not say whose month it was once the month is closed", () => {
