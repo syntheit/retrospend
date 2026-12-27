@@ -1,6 +1,7 @@
 import * as BackgroundTask from "expo-background-task";
 import * as TaskManager from "expo-task-manager";
 import { signedInAccount } from "@/data/sqlite-store";
+import { POLL_TASK } from "@/tasks/names";
 import { createEnabledStore } from "./enabled";
 import { local } from "./local";
 import { pollAccount } from "./pollAccount";
@@ -12,30 +13,22 @@ import { channelDefs, makeTranslator, postFor } from "./texts";
 // task polls the feeds and posts local notifications. Android may run it
 // later when the phone is dozing; the cursor makes a late run catch up.
 
-export const POLL_TASK = "retrospend.push.poll";
-
-TaskManager.defineTask(POLL_TASK, async () => {
-	try {
-		// Nobody signed in, or an account that left: nothing to do, and nothing is made.
-		const account = await signedInAccount();
-		if (!account) return BackgroundTask.BackgroundTaskResult.Success;
-		const { durable } = account.store;
-		const posted = await runPoll({
-			enabled: () => createEnabledStore(durable).get(),
-			poll: (enabled) => pollAccount(enabled, account.store),
-			local,
-			translate: makeTranslator,
-			channels: channelDefs,
-			post: postFor,
-		});
-		if (__DEV__) console.log(`push poll posted ${posted}`);
-		return BackgroundTask.BackgroundTaskResult.Success;
-	} catch (error) {
-		// Offline or the server is down: the next run tries again.
-		console.warn("push poll failed", error);
-		return BackgroundTask.BackgroundTaskResult.Failed;
-	}
-});
+/** One run of the poll; tasks/define.android.ts calls it. */
+export async function poll(): Promise<void> {
+	// Nobody signed in, or an account that left: nothing to do, and nothing is made.
+	const account = await signedInAccount();
+	if (!account) return;
+	const { durable } = account.store;
+	const posted = await runPoll({
+		enabled: () => createEnabledStore(durable).get(),
+		poll: (enabled) => pollAccount(enabled, account.store),
+		local,
+		translate: makeTranslator,
+		channels: channelDefs,
+		post: postFor,
+	});
+	if (__DEV__) console.log(`push poll posted ${posted}`);
+}
 
 export async function startPolling(): Promise<void> {
 	await BackgroundTask.registerTaskAsync(POLL_TASK, { minimumInterval: 15 });

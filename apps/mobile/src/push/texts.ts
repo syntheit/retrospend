@@ -1,3 +1,5 @@
+// Its own: the background task formats with no screen, so without lib/intl.
+import "@/lib/plural-rules";
 import { getLocales } from "expo-localization";
 import { createTranslator } from "use-intl";
 import { loadMessages, resolveLocale } from "@/lib/i18n";

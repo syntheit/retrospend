@@ -36,9 +36,6 @@ import { AfterUrlCache } from "@/lib/url-cache";
 import { useLock } from "@/protection/useLock";
 // A router no navigator holds does nothing instead of throwing.
 import "@/layout/quietRouter";
-// Defines the Android background poll (a no-op elsewhere); it has to exist
-// before the app starts for the system to run it headless.
-import "@/push/background";
 import { PushProvider } from "@/push/PushProvider";
 import { navigationTheme, themeFor, useTheme } from "@/theme";
 import { AlertHost } from "@/ui/alert";
