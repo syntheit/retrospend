@@ -333,7 +333,14 @@ describe("the undo of an envelope edit, whatever its stored JSON names", () => {
 		});
 		await adminDb.envelope.update({
 			where: { id: me.diningEnv },
-			data: { limitUndo: { previousTarget: target, fundedMinor: 0 } },
+			data: {
+				limitUndo: {
+					previousTarget: target,
+					month: 202001,
+					scope: "FROM_NOW_ON",
+					movementId: null,
+				},
+			},
 		});
 		await expect(
 			userTransaction(adminDb, me.user.id, (tx) =>

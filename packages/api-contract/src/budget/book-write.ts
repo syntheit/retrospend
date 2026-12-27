@@ -203,7 +203,7 @@ export const setLimitResultSchema = movementResultSchema.extend({
 });
 
 export const revertLimitInputSchema = z.object({
-	/** Client id of the PLAN_FUND delta back. */
+	/** Client id of the undo. */
 	id: clientIdSchema,
 	/** The envelope whose last limit edit to undo; what it changed is stored server side (envelope.limitUndo). */
 	envelopeId: idSchema,

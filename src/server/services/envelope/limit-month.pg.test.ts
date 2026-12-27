@@ -6,10 +6,15 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { monthViewFrom } from "@retrospend/domain/envelope/month-read";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { SetLimitInput } from "~/lib/schemas/envelope-book";
+import { userTransaction } from "~/server/db-tx";
 import { forUser } from "~/server/services/preview";
+import { engineStoreOf } from "~/test/engine-store";
 import { adminDb } from "~/test/pg-harness";
+import { monthSourceOf } from "../../../../packages/engine/src/budget-figures";
+import { storeBookSource } from "../../../../packages/engine/src/budget-source";
 import {
 	ARS_RATES,
 	arsWorld,
@@ -19,6 +24,7 @@ import {
 	removeRates,
 	spend,
 } from "./__tests__/close-world";
+import { invariantAt } from "./__tests__/pg-fixture";
 import { getAfford } from "./afford-read.service";
 import {
 	revertLimitMutation,
@@ -27,8 +33,9 @@ import {
 } from "./book.mutation";
 import { carryOverspendMutation } from "./close.mutation";
 import { mergeEnvelopesMutation } from "./crud.mutation";
-import { moveMoney } from "./movement.mutation";
-import { getMonth, getMonthSummary } from "./read.service";
+import { planFundingIn } from "./limit-target";
+import { moveMoney, undoMovements } from "./movement.mutation";
+import { getHistory, getMonth, getMonthSummary } from "./read.service";
 
 const NOV_1 = new Date("2026-11-01T15:00:00Z");
 const NOV_10 = "2026-11-10T15:00:00Z";
@@ -87,15 +94,24 @@ async function limitsBook(targets: Record<string, number> = {}) {
 				id: randomUUID(),
 				envelopeId: id("Dining"),
 			}),
+		undoMovement: (movementId: string) =>
+			db.apply(undoMovements, { id: randomUUID(), target: { movementId } }),
+		funded: async (month: number) =>
+			((
+				await userTransaction(adminDb, w.userId, (tx) =>
+					planFundingIn(tx, { bookId: w.bookId, month, currency: "ARS" }),
+				)
+			).get(id("Dining")) ?? 0) / 100,
 		move: (
 			from: string,
 			to: string,
 			pesos: number,
 			kind: "MOVE" | "COVER" = "MOVE",
+			month = NOV,
 		) =>
 			db.apply(moveMoney, {
 				id: randomUUID(),
-				month: NOV,
+				month,
 				from: id(from),
 				to: id(to),
 				amountMinor: m(pesos),
@@ -139,6 +155,7 @@ async function limitsBook(targets: Record<string, number> = {}) {
 				assigned: (e?.assigned.minor ?? 0) / 100,
 				left: (e?.left.minor ?? 0) / 100,
 				over: e?.status === "OVERSPENT",
+				toAssign: (view?.toAssign.amount.minor ?? 0) / 100,
 			};
 		},
 	};
@@ -420,5 +437,250 @@ describe("what a closed month went over", () => {
 		await d.take(150);
 		const again = await getMonthSummary(d.w.userId, NOV, new Date());
 		expect(again?.carryable).toEqual([]);
+	});
+});
+
+/**
+ * Two limits on Dining (500, then 800), 100 moved in from Groceries, the undo
+ * of the last limit, the undo of the first limit's own movement, and the turn
+ * to December, in the orders that matter. To assign starts at 1,000,000 less
+ * Groceries' 1,000; a limit takes what it funds from it, a move takes nothing,
+ * and December starts there again (November's leftovers return).
+ */
+describe("two limits and their undos in any order", () => {
+	type Step = "500" | "800" | "move" | "undo" | "undo first" | "turn";
+	type Refused = "ALREADY_UNDONE" | "MONTH_CLOSED" | "INVALID";
+	type Case = {
+		steps: ReadonlyArray<Step | [Step, Refused]>;
+		want: { assigned: number; funded: number; toAssign: number };
+	};
+	const none = { assigned: 0, funded: 0, toAssign: 999_000 };
+	const at500 = { assigned: 500, funded: 500, toAssign: 998_500 };
+	const moved100 = { assigned: 100, funded: 0, toAssign: 999_000 };
+	const month: Case[] = [
+		{ steps: ["500", "undo", ["undo first", "ALREADY_UNDONE"]], want: none },
+		{ steps: ["500", "undo first", ["undo", "ALREADY_UNDONE"]], want: none },
+		{ steps: ["500", "800", "undo first", "undo"], want: none },
+		{ steps: ["500", "800", "undo", "undo first"], want: none },
+		{ steps: ["500", "800", "undo", ["undo", "INVALID"]], want: at500 },
+		{
+			steps: ["500", "move", "800", "undo"],
+			want: { assigned: 600, funded: 500, toAssign: 998_500 },
+		},
+		{ steps: ["500", "800", "move", "undo first", "undo"], want: moved100 },
+		{
+			steps: ["move", "500", "undo", ["undo first", "ALREADY_UNDONE"]],
+			want: moved100,
+		},
+		{
+			steps: [
+				"500",
+				"turn",
+				["undo", "MONTH_CLOSED"],
+				["undo first", "MONTH_CLOSED"],
+			],
+			want: none,
+		},
+	];
+	const always: Case[] = [
+		{ steps: ["500", "turn", "undo"], want: none },
+		{ steps: ["500", "800", "turn", "undo"], want: at500 },
+		{ steps: ["500", "800", "undo", "turn"], want: at500 },
+		{ steps: ["500", "800", "undo first", "turn", "undo"], want: at500 },
+		{ steps: ["500", "turn", "move", "undo"], want: moved100 },
+		{
+			steps: ["500", "800", "turn", ["undo first", "MONTH_CLOSED"], "undo"],
+			want: at500,
+		},
+	];
+	const cases = [
+		...month.map((c) => ({ ...c, scope: "THIS_MONTH" as const })),
+		...always.map((c) => ({ ...c, scope: "FROM_NOW_ON" as const })),
+	].map((c) => ({
+		...c,
+		name: `${c.scope}: ${c.steps
+			.map((s) => (typeof s === "string" ? s : `${s[0]} refused`))
+			.join(", ")}`,
+	}));
+
+	it.each(cases)("$name", async ({ steps, want, scope }) => {
+		const w = await limitsBook();
+		let first = "";
+		let now = NOV;
+		const run = async (step: Step) => {
+			if (step === "500" || step === "800") {
+				const id = randomUUID();
+				await w.limit(Number(step), { id, scope });
+				first ||= id;
+			} else if (step === "move")
+				await w.move("Groceries", "Dining", 100, "MOVE", now);
+			else if (step === "undo") await w.undo();
+			else if (step === "undo first") await w.undoMovement(first);
+			else {
+				await w.closeAt("2026-12-02T15:00:00Z");
+				now = 202612;
+			}
+		};
+		for (const s of steps) {
+			if (typeof s === "string") await run(s);
+			else await expect(run(s[0])).rejects.toMatchObject({ code: s[1] });
+		}
+		const { assigned, toAssign, has } = await w.read();
+		expect({ assigned, funded: await w.funded(now), toAssign }).toEqual(want);
+		expect(has).toBe(want.funded > 0);
+		const sides = await invariantAt(w.userId, new Date());
+		expect(sides.budget).toBe(sides.ledger);
+	});
+
+	it("a limit taken back is no longer offered for undo in the history", async () => {
+		const w = await limitsBook();
+		const id = randomUUID();
+		await w.limit(500, { id });
+		const offered = async () =>
+			(await getHistory(w.userId, { limit: 50 }, new Date())).items.find(
+				(i) => i.id === id,
+			)?.canUndo;
+		expect(await offered()).toBe(true);
+		await w.undo();
+		expect(await offered()).toBe(false);
+	});
+});
+
+describe("a limit from now on, undone in December", () => {
+	const DEC_2 = "2026-12-02T15:00:00Z";
+
+	it("a standing 500, 800 for November, then 900: December is 500", async () => {
+		const w = await limitsBook({ Dining: m(500) });
+		await w.limit(800);
+		await w.limit(900, { scope: "FROM_NOW_ON" });
+		await w.closeAt(DEC_2);
+		expect(await w.read()).toMatchObject({ assigned: 900 });
+		await w.undo();
+		expect(await w.read()).toMatchObject({ assigned: 500, has: true });
+	});
+
+	it("a standing 500, 100 moved out, 500 again, then 700: December is 500", async () => {
+		const w = await limitsBook({ Dining: m(500) });
+		await w.move("Dining", "Groceries", 100);
+		await w.limit(500);
+		await w.limit(700, { scope: "FROM_NOW_ON" });
+		await w.closeAt(DEC_2);
+		await w.undo();
+		expect(await w.read()).toMatchObject({ assigned: 500 });
+		expect(await w.funded(202612)).toBe(500);
+	});
+
+	it("money moved in December stays on top of the 500", async () => {
+		const w = await limitsBook({ Dining: m(500) });
+		await w.limit(700, { scope: "FROM_NOW_ON" });
+		await w.closeAt(DEC_2);
+		await w.move("Groceries", "Dining", 50, "MOVE", 202612);
+		await w.undo();
+		expect(await w.read()).toMatchObject({ assigned: 550 });
+		expect(await w.funded(202612)).toBe(500);
+	});
+});
+
+describe("a month that did not run as Limits keeps its reading", () => {
+	const DEC_2 = new Date("2026-12-02T15:00:00Z");
+	const toStyle = (
+		userId: string,
+		style: "LIMITS" | "FLEX",
+		haveNowMinor?: number,
+	) =>
+		forUser(userId).apply(setStyleMutation, {
+			id: randomUUID(),
+			style,
+			leftovers: "STYLE_DEFAULT",
+			...(haveNowMinor === undefined ? {} : { haveNowMinor }),
+		});
+	/** November's Dining, and what December may still take for it. */
+	const november = async (userId: string, dining: string) => {
+		const view = await getMonth(userId, NOV, new Date());
+		const e = view?.groups
+			.flatMap((g) => g.envelopes)
+			.find((x) => x.id === dining);
+		const summary = await getMonthSummary(userId, NOV, new Date());
+		return {
+			status: e?.status,
+			over: (view?.verdict.over.minor ?? 0) / 100,
+			carryable: summary?.carryable.map((c) => c.amount.minor / 100),
+		};
+	};
+
+	it("Flex in November, 300 assigned and 400 spent; the switch to Limits in December leaves it over by 100", async () => {
+		const w = await arsWorld({}, NOV_1);
+		const dining = w.env.Dining as string;
+		await assign(w, NOV, "Dining", "300");
+		await spend(w, {
+			amount: "400",
+			currency: "ARS",
+			date: NOV_10,
+			categoryName: "Dining",
+		});
+		await closeAt(w, DEC_2);
+		const want = { status: "OVERSPENT", over: 100, carryable: [100] };
+		expect(await november(w.userId, dining)).toEqual(want);
+		await toStyle(w.userId, "LIMITS");
+		expect(await november(w.userId, dining)).toEqual(want);
+		// The phone's own engine says the same.
+		const store = await engineStoreOf(w.userId, { budget: true });
+		const device = await monthViewFrom(
+			monthSourceOf(
+				store,
+				undefined,
+				storeBookSource(store, { userId: w.userId }),
+			),
+			DEC_2,
+			NOV,
+		);
+		expect(device?.dto.verdict.overEnvelopes).toEqual([
+			{ id: dining, over: { minor: m(100), currency: "ARS" } },
+		]);
+	});
+
+	it("a Limits month before a detour through Flex still only tracks an envelope without a limit", async () => {
+		const w = await limitsBook();
+		await w.spend(80);
+		await w.closeAt("2026-12-02T15:00:00Z");
+		const want = { status: "NO_TARGET", over: 0, carryable: [] };
+		expect(await november(w.userId, w.id("Dining"))).toEqual(want);
+		await toStyle(w.userId, "FLEX", 0);
+		await toStyle(w.userId, "LIMITS");
+		expect(await november(w.userId, w.id("Dining"))).toEqual(want);
+	});
+
+	it("so does one in which only a pegged budget had money, from the move", async () => {
+		const w = await arsWorld({ style: "LIMITS" }, NOV_1);
+		const dining = w.env.Dining as string;
+		await adminDb.envelope.update({
+			where: { id: dining },
+			data: { kind: "NONE" },
+		});
+		await adminDb.budgetMovement.create({
+			data: {
+				id: randomUUID(),
+				bookId: w.bookId,
+				month: NOV,
+				toEnvelopeId: dining,
+				amount: 300,
+				kind: "MIGRATION",
+				actorUserId: w.userId,
+			},
+		});
+		await spend(w, {
+			amount: "350",
+			currency: "ARS",
+			date: NOV_10,
+			categoryName: "Dining",
+		});
+		await closeAt(w, DEC_2);
+		await toStyle(w.userId, "FLEX", 0);
+		await toStyle(w.userId, "LIMITS");
+		expect(await november(w.userId, dining)).toEqual({
+			status: "NO_TARGET",
+			over: 0,
+			carryable: [],
+		});
 	});
 });

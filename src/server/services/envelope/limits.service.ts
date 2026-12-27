@@ -16,7 +16,9 @@ import {
 	addMonths,
 	calendarMonthOf,
 } from "@retrospend/domain/envelope/calendar";
+import { computeBook } from "@retrospend/domain/envelope/engine";
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
+import { buildMonthView } from "@retrospend/domain/envelope/month-view";
 import { isoDateIn } from "@retrospend/domain/envelope/months";
 import {
 	checkEnvelope,
@@ -52,20 +54,18 @@ import {
 	snapshotOf,
 } from "./limit-target";
 import { forgetMonthViews } from "./month-read";
-import { insert, replay, result } from "./movement.service";
+import { insert, replay, result, takeBackRows } from "./movement.service";
+import { type Snapshot, snapshot } from "./movement-state";
 import { currentRateType, loadRateBook } from "./rate-book";
 
 type Tx = Prisma.TransactionClient;
 
-/**
- * envelope.limitUndo: the target and funding before the last limit edit, and
- * the month and scope of that edit (absent on one stored before they were kept).
- */
+/** envelope.limitUndo: the target before the last limit edit, that edit's month and scope, and its row (null when it moved nothing). */
 export const limitUndoSchema = z.object({
 	previousTarget: targetSnapshotSchema,
-	fundedMinor: z.number().int(),
-	month: z.number().int().optional(),
-	scope: setLimitInputSchema.shape.scope.optional(),
+	month: z.number().int(),
+	scope: setLimitInputSchema.shape.scope,
+	movementId: z.string().nullable(),
 });
 
 const firstOf = (month: number) =>
@@ -321,9 +321,9 @@ export async function setLimit(
 			// What the undo (revertLimit) puts back, kept server side.
 			limitUndo: {
 				previousTarget,
-				fundedMinor: funded,
 				month: s.current,
 				scope: input.scope,
+				movementId: rows[0]?.id ?? null,
 			},
 		},
 	});
@@ -339,7 +339,41 @@ export async function setLimit(
 	return { ...moved, ...base, previous: { minor: assigned, currency: H } };
 }
 
-/** The undo of a limit edit: the target exactly as it was, this month funded back to what it was. */
+/**
+ * What a target gives the envelope when this month opens: its need before
+ * anything was assigned or moved, as planFund asks it. 0 without a target.
+ */
+function plannedFunding(s: Snapshot, envelopeId: string): Minor {
+	const { book, input, today, missingRates } = s.loaded;
+	const month = s.current;
+	const opening = {
+		...input,
+		movements: input.movements.filter(
+			(m) =>
+				m.month !== month || (m.from !== envelopeId && m.to !== envelopeId),
+		),
+	};
+	const { dto } = buildMonthView({
+		book,
+		input: opening,
+		state: computeBook(opening, month),
+		month,
+		today,
+		missingRates,
+		// Only the need is read below, never a limit.
+		planFunding: new Map(),
+	});
+	const row = dto.groups
+		.flatMap((g) => g.envelopes)
+		.find((e) => e.id === envelopeId);
+	return row?.target?.need.minor ?? 0;
+}
+
+/**
+ * The undo of a limit edit: the target exactly as it was, and the edit's own
+ * row taken back. "From now on" can also be undone in a later month, whose
+ * funding then goes to what the target that is back plans for it.
+ */
 export async function revertLimit(
 	tx: Tx,
 	userId: string,
@@ -356,22 +390,31 @@ export async function revertLimit(
 	const undo = limitUndoSchema.safeParse(env.limitUndo);
 	if (!undo.success)
 		throw new EnvelopeError("INVALID", "there is no limit change to undo");
-	if (undo.data.scope === "THIS_MONTH" && undo.data.month)
-		checkMonth(undo.data.month, s);
-	await assertOwnTarget(tx, undo.data.previousTarget);
+	const { previousTarget, month, scope, movementId } = undo.data;
+	if (scope === "THIS_MONTH") checkMonth(month, s);
+	await assertOwnTarget(tx, previousTarget);
 	await tx.envelope.update({
 		where: { id: env.id },
-		data: {
-			...restoreData(undo.data.previousTarget),
-			limitUndo: Prisma.DbNull,
-		},
+		data: { ...restoreData(previousTarget), limitUndo: Prisma.DbNull },
 	});
-	const rows = fundDelta({
-		id: input.id,
-		envelopeId: env.id,
-		month: s.current,
-		delta: undo.data.fundedMinor - funded,
-	});
+	forgetMonthViews(tx);
+	const rows =
+		month === s.current
+			? await takeBackRows(
+					tx,
+					s,
+					await tx.budgetMovement.findMany({
+						where: { id: movementId ?? "", bookId: s.loaded.row.id },
+					}),
+					input.id,
+				)
+			: fundDelta({
+					id: input.id,
+					envelopeId: env.id,
+					month: s.current,
+					delta:
+						plannedFunding(await snapshot(tx, userId, now), env.id) - funded,
+				});
 	await insert(tx, s, userId, rows);
 	forgetMonthViews(tx);
 	const moved = await result(

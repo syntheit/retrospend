@@ -101,8 +101,10 @@ export const ROW_IDS: Readonly<Record<string, RowIds>> = {
 		paths: {
 			"previousTarget.targetTemplateId": "RecurringTemplate",
 			"previousTarget.targetLiabilityId": "AssetAccount",
+			movementId: "BudgetMovement",
 		},
-		reader: "envelope/limits.service.ts revertLimit: assertOwnTarget",
+		reader:
+			"envelope/limits.service.ts revertLimit: assertOwnTarget, and the row is looked up in the person's own book",
 	},
 	"EnvelopeChange.envelopeId": {
 		paths: { "": "Envelope" },
