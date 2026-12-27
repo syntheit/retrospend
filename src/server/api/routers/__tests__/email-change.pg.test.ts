@@ -9,6 +9,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { appRouter } from "~/server/api/root";
 import { createCallerFactory, createTRPCContext } from "~/server/api/trpc";
 import {
+	apiKeyFor,
 	asMobile,
 	call,
 	webCookieFor,
@@ -395,6 +396,49 @@ describe("an email change whose password check meets a password write", () => {
 			});
 			expect(mail.sent).toEqual([]);
 		});
+});
+
+describe("an API token made before", () => {
+	const tokens = (userId: string) =>
+		adminDb.apikey.count({ where: { referenceId: userId } });
+	const reads = async (key: string) =>
+		(await call("/me", { headers: { "x-api-key": key, ...freshIp() } })).status;
+
+	it("ends with an undo of the email change", async () => {
+		const c = await changing();
+		await confirm(c.confirm);
+		const key = await apiKeyFor(c.id, ["read"]);
+		expect(await reads(key)).toBe(200);
+		await revert(c.revert);
+		expect(await reads(key)).toBe(401);
+		expect(await tokens(c.id)).toBe(0);
+	});
+
+	it("ends with a password reset, by link and by an admin, and only that person's", async () => {
+		const other = await account();
+		await apiKeyFor(other.id, ["read"]);
+		const resets: Record<string, (id: string) => Promise<unknown>> = {
+			link: async (id) =>
+				(await api()).auth.resetPassword({
+					token: await issueLinkFor(id),
+					newPassword: madeCredential().text,
+				}),
+			admin: async (id) => {
+				const { user } = await createTestUser({ role: "ADMIN" });
+				await (await api(await webCookieFor(user.id))).admin.resetPassword({
+					userId: id,
+				});
+			},
+		};
+		for (const reset of Object.values(resets)) {
+			const a = await account();
+			const key = await apiKeyFor(a.id, ["read"]);
+			await reset(a.id);
+			expect(await reads(key)).toBe(401);
+			expect(await tokens(a.id)).toBe(0);
+		}
+		expect(await tokens(other.id)).toBe(1);
+	});
 });
 
 describe("deleting an account", () => {

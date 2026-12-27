@@ -4,6 +4,7 @@
  * While the change is pending it stops it. For `UNDO_DAYS` after the confirm it
  * brings the old address back, which counts as proven, since the link went
  * there. Either way every session ends and the page leads to a password reset.
+ * An undo also deletes the access tokens, as the reset does.
  *
  * - One row per confirmed change, so a second change does not take away the way
  *   back from the first. An undo removes its own row and every later one: the
@@ -27,6 +28,7 @@ import { getEmailChangeUndoneAlertTemplate } from "~/server/email-templates";
 import { hashToken } from "~/server/lib/tokens";
 import { sendNotice } from "~/server/services/protection-keys/shared";
 import type { Prisma } from "~prisma";
+import { deleteAllAccessTokens } from "./api-v1/token.service";
 import { deleteUserResetTokens, lockUserRow } from "./auth/reset-tokens";
 import {
 	clearPendingEmailChange,
@@ -183,6 +185,7 @@ async function undoConfirmedChange(token: string): Promise<OldMailboxResult> {
 		await tx.verificationToken.deleteMany({ where: { identifier: current } });
 		await dropFrom(tx, userId, row.createdAt);
 		await endSessions(tx, userId, { endAll: true });
+		await deleteAllAccessTokens(tx, userId);
 		await tx.eventLog.create({
 			data: {
 				eventType: "EMAIL_CHANGE_REVERTED",

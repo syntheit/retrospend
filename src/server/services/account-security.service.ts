@@ -9,6 +9,7 @@ import { parseCredentialText } from "@retrospend/crypto";
 import { TRPCError } from "@trpc/server";
 import { MOBILE_CLIENT_ID } from "~/server/api/v1/scopes";
 import { db } from "~/server/db";
+import { deleteAllAccessTokens } from "~/server/services/api-v1/token.service";
 import { clearPendingEmailChange } from "~/server/services/email-change-tokens";
 import {
 	consumeRateLimit,
@@ -307,7 +308,7 @@ export async function moveOwnSignIn(input: {
 
 /**
  * Writes a reset password hash (the email reset and the admin reset) and ends
- * every session of the user, in one owner transaction that takes the
+ * every session and access token of the user, in one owner transaction that takes the
  * credential row lock first. An account with protection keys has them removed
  * with the new hash while nothing is sealed, and is refused otherwise
  * (settleKeysForReset). `token` is a reset token, spent first in the same
@@ -351,6 +352,7 @@ export async function resetPasswordHash(input: {
 			});
 		}
 		await endSessions(tx, input.userId, { endAll: true });
+		await deleteAllAccessTokens(tx, input.userId);
 		await deleteUserResetTokens(tx, input.userId);
 		if (input.auditReason)
 			await tx.eventLog.create({
