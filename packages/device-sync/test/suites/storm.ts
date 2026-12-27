@@ -11,6 +11,7 @@
  */
 import { createHash } from "node:crypto";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
+import { canonicalJson } from "@retrospend/crypto";
 import { keepKeyOf } from "../../src/action-log";
 import type { Aside } from "../../src/aside";
 import { LEASE_MS } from "../../src/lease";
@@ -493,13 +494,14 @@ async function viewed(phone: Phone, rows: readonly SetAsideRow[]) {
 	return seen;
 }
 
-/** The person kept a choice and thinks again: it is listed as before, so nothing is decided. */
+/** The person kept a choice and thinks again: it is listed as before, so nothing is decided. False: that was refused, and it stays kept. */
 async function takeBack(
 	r: Round,
 	phone: Phone,
 	rows: readonly SetAsideRow[],
 	token: string,
-) {
+): Promise<boolean> {
+	let isRefused = false;
 	if (r.dice.chance(0.5)) await sync(r, phone);
 	const action = { ...r.w.action("x", { token }), route: ["sync", "undo"] };
 	const lives = await survives(async () => {
@@ -520,17 +522,19 @@ async function takeBack(
 		note(r, phone, `undoes the keep: ${out.ok ? "ok" : out.error.code}`);
 		const isListed = (await phone.issues()).some((i) => i.id === action.key);
 		if (out.ok && !isListed) throw new Error("A choice undone is not listed");
-		if (!out.ok) return;
+		isRefused = !out.ok;
+		if (isRefused) return;
 		r.watch.owesAgain(phone, rows);
 		for (const { rowId } of rows) delete r.saved.get(rowId)?.goneBy;
 	});
-	if (lives) return;
+	if (lives) return !isRefused;
 	await start(phone);
 	// Nobody was told whether it was.
 	for (const { rowId } of rows) {
 		const one = r.saved.get(rowId);
 		if (one) one.unsure = true;
 	}
+	return true;
 }
 
 /** The person decides over what is listed. */
@@ -571,10 +575,8 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 			}
 		// A discard the app died in may have gone through.
 		if (issue.kind !== "set_aside") continue;
-		if (undo && r.dice.chance(0.3)) {
-			await takeBack(r, phone, issue.rows, undo);
-			continue;
-		}
+		if (undo && r.dice.chance(0.3))
+			if (await takeBack(r, phone, issue.rows, undo)) continue;
 		if (undo) r.keeps.push({ by: phone, rows: issue.rows, undo });
 		const isGone = !(await phone.issues()).some((i) => i.id === issue.id);
 		for (const { rowId, change, mine } of isGone ? issue.rows : []) {
@@ -824,7 +826,7 @@ async function happen(r: Round, keepsUpTo: { backup: Backup }) {
 	if (r.rots && d.chance(0.05)) return loseDeletion(r, phone);
 	if (r.keeps.length > 0 && d.chance(0.12)) {
 		const { by, rows, undo } = d.pick(r.keeps);
-		return takeBack(r, by, rows, undo);
+		return void (await takeBack(r, by, rows, undo));
 	}
 	const event = d.below(16);
 	if (event < 6) {
@@ -1015,10 +1017,11 @@ async function verdict(r: Round): Promise<string | null> {
 	const rows = await fresh.rows();
 	const lost = new Set(await fresh.store.period.owed());
 	r.tally.lost = lost.size;
+	const all = canonicalJson(rows as never);
 	for (const [n, phone] of phones.entries()) {
 		const { status } = await phone.sync();
 		if (status !== "ok") return `phone ${n} ends ${status}`;
-		if (JSON.stringify(await phone.rows()) !== JSON.stringify(rows))
+		if (canonicalJson((await phone.rows()) as never) !== all)
 			return `phone ${n} has other rows`;
 		// The account itself may be what was lost.
 		const cash = (one: Phone) =>
