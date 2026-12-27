@@ -239,6 +239,8 @@ export const auth = betterAuth({
 	// before hook (password-tries.ts). The revoke routes would end sessions
 	// around endSessions (password-writes.ts), which also ends device codes; no
 	// client calls them (sessions end through /me/sessions).
+	// /update-user writes the username, name and picture around the profile
+	// routes (format, reserved names, the change cooldown); no client calls it.
 	disabledPaths: [
 		"/change-password",
 		"/request-password-reset",
@@ -247,6 +249,7 @@ export const auth = betterAuth({
 		"/revoke-session",
 		"/revoke-sessions",
 		"/revoke-other-sessions",
+		"/update-user",
 	],
 	hooks: {
 		before: createAuthMiddleware(async (context) => {
@@ -313,7 +316,11 @@ export const auth = betterAuth({
 		},
 	},
 	user: {
+		// The one owner of what a person may set here: every field is
+		// `input: false` unless they choose it themselves
+		// (closed-fields.pg.test.ts names those).
 		additionalFields: {
+			// Chosen at sign-up, where the create hook below checks it.
 			username: {
 				type: "string",
 				required: true,
@@ -322,11 +329,13 @@ export const auth = betterAuth({
 				type: "string",
 				required: true,
 				defaultValue: "USER",
+				input: false,
 			},
 			isActive: {
 				type: "boolean",
 				required: true,
 				defaultValue: true,
+				input: false,
 			},
 			// Read on every session so tRPC resolves the zone without a query.
 			// Set by the first browser request and Settings, never by sign-up.

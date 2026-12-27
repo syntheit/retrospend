@@ -161,16 +161,16 @@ describe("scoped tokens cannot escalate", () => {
 
 	it("cannot use other auth endpoints", async () => {
 		for (const headers of [asBearer, asCookie]) {
-			const res = await authRequest("/update-user", {
-				body: { name: "Hijacked" },
+			const res = await authRequest("/update-session", {
+				body: { scopes: "read admin" },
 				headers,
 			});
 			expect(res.status).toBe(403);
 		}
-		const user = await adminDb.user.findUniqueOrThrow({
-			where: { id: admin.id },
+		const session = await adminDb.session.findUniqueOrThrow({
+			where: { token: deviceToken },
 		});
-		expect(user.name).toBe("Escalation");
+		expect(session.scopes).toBe("read");
 	});
 
 	it("stamps the mobile app's session with the mobile scopes, on any transport", async () => {
@@ -310,16 +310,13 @@ describe("a bad bearer never falls back to a scoped cookie", () => {
 				headers,
 			});
 			expect(sessions.status).not.toBe(200);
-			const update = await authRequest("/update-user", {
-				body: { name: "Hijacked" },
+			// A session that got through would be answered 400 (closed fields).
+			const update = await authRequest("/update-session", {
+				body: { scopes: "read admin" },
 				headers,
 			});
-			expect(update.status).not.toBe(200);
+			expect([401, 403]).toContain(update.status);
 		}
-		const row = await adminDb.user.findUniqueOrThrow({
-			where: { id: user.id },
-		});
-		expect(row.name).toBe("Escalation");
 	});
 
 	it("never hands a scoped session a cookie on refresh", async () => {
