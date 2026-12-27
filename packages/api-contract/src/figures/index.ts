@@ -76,7 +76,7 @@ export const figuresResultSchema = z.object({
 	figures: z.array(figureSchema),
 	basis: figuresBasisSchema.optional().meta({
 		description:
-			"Present only for a session holding the sync scope (the web app, the phone app).",
+			"Present only for a session holding the sync scope (the phone app).",
 	}),
 });
 

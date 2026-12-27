@@ -24,9 +24,9 @@ import {
 	adminDb,
 	cleanUpVaultTests,
 	expectBody,
+	mobileHeaders,
 	post,
 	toWire,
-	webHeaders,
 } from "./vault-route-support";
 
 vi.mock("next/headers", () => ({
@@ -54,7 +54,7 @@ const fill = (userId: string, name: string, n: number, bytes: number) =>
 
 async function account(ip: number) {
 	const id = await accountWithKeys();
-	const headers = await webHeaders(id, ip);
+	const headers = await mobileHeaders(id, ip);
 	const write = (
 		record: string,
 		base = 0,

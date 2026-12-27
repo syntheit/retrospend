@@ -145,20 +145,25 @@ describe("shares sync route: who may call it", () => {
 		});
 	});
 
-	it("answers the web app's cookie session", async () => {
-		const res = await call("/sync/shares", {
-			headers: { ...OWN_IP, ...(await webCookieFor(userId)) },
-		});
-		expect(res.status, await res.text()).toBe(200);
+	it("answers the phone app's session, and no web cookie", async () => {
+		const read = async (who: Record<string, string>) =>
+			call("/sync/shares", { headers: { ...OWN_IP, ...who } });
+		const phone = await read(await asMobile(userId));
+		expect(phone.status, await phone.text()).toBe(200);
+		await expectProblem(
+			await read(await webCookieFor(userId)),
+			403,
+			"missing_scope",
+		);
 	});
 
-	it("still refuses a protected account's web session", async () => {
+	it("refuses a protected account's phone session", async () => {
 		const protectedId = (await createTestUser()).user.id;
 		await adminDb.user.update({
 			where: { id: protectedId },
 			data: { protectionState: "ON" },
 		});
-		const headers = { ...OWN_IP, ...(await webCookieFor(protectedId)) };
+		const headers = { ...OWN_IP, ...(await asMobile(protectedId)) };
 		for (const path of ["/sync/shares", "/sync/shares?budget=1"]) {
 			await expectProblem(
 				await call(path, { headers }),

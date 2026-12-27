@@ -80,16 +80,18 @@ describe("vault routes: who may call them", () => {
 		);
 	});
 
-	it("answers a web session and a mobile session on both routes", async () => {
+	it("answers a mobile session on both routes, and no web session", async () => {
 		const id = await accountWithKeys();
-		for (const [n, headers] of [
-			[2, await webHeaders(id, 2)],
-			[3, await mobileHeaders(id, 3)],
-		] as const) {
-			const res = await post(headers, [writeOfWire(id, `who-${n}`)]);
-			expect(res.status, await res.text()).toBe(200);
-			expect((await pullRaw(headers)).status).toBe(200);
-		}
+		const web = await webHeaders(id, 2);
+		const refused = await post(web, [writeOfWire(id, "web")]);
+		await expectProblem(refused, 403, "missing_scope");
+		await expectProblem(await pullRaw(web), 403, "missing_scope");
+		expect(await vaultRowsOf(id)).toEqual([]);
+
+		const phone = await mobileHeaders(id, 3);
+		const res = await post(phone, [writeOfWire(id, "phone")]);
+		expect(res.status, await res.text()).toBe(200);
+		expect((await pullRaw(phone)).status).toBe(200);
 	});
 
 	it("refuses a mobile session narrowed below read, write:expenses and write:money", async () => {
@@ -149,7 +151,7 @@ describe("vault routes: who may call them", () => {
 describe("writing and pulling", () => {
 	it("stores sealed bytes and returns them byte for byte, base64url both ways", async () => {
 		const id = await accountWithKeys();
-		const headers = await webHeaders(id, 10);
+		const headers = await mobileHeaders(id, 10);
 		const a = writeOf(seal, id, "rec-a", 0);
 		const b = writeOf(seal, id, "rec-b", 0, {
 			collectionId: "col2",
@@ -190,7 +192,7 @@ describe("writing and pulling", () => {
 
 	it("returns a deleted record as a tombstone and a revived one at its new version", async () => {
 		const id = await accountWithKeys();
-		const headers = await webHeaders(id, 11);
+		const headers = await mobileHeaders(id, 11);
 		await post(headers, [toWire(writeOf(seal, id, "t", 0))]);
 		await post(headers, [
 			toWire(writeOf(seal, id, "t", 1, { tombstone: true })),
@@ -209,7 +211,7 @@ describe("writing and pulling", () => {
 
 	it("answers 409 conflict with exactly the stale ids and stores nothing of the batch", async () => {
 		const id = await accountWithKeys();
-		const headers = await webHeaders(id, 12);
+		const headers = await mobileHeaders(id, 12);
 		await post(headers, [
 			toWire(writeOf(seal, id, "c1", 0)),
 			toWire(writeOf(seal, id, "c2", 0)),
@@ -234,7 +236,7 @@ describe("writing and pulling", () => {
 
 	it("answers 400 for a body the contract or the sealed format refuses, and stores nothing", async () => {
 		const id = await accountWithKeys();
-		const headers = await webHeaders(id, 13);
+		const headers = await mobileHeaders(id, 13);
 		const good = toWire(writeOf(seal, id, "m1", 0));
 		const refused: [string, unknown, string][] = [
 			[
@@ -288,7 +290,7 @@ describe("writing and pulling", () => {
 	it("needs an Idempotency-Key", async () => {
 		const id = await accountWithKeys();
 		const res = await post(
-			await webHeaders(id, 14),
+			await mobileHeaders(id, 14),
 			[toWire(writeOf(seal, id, "k", 0))],
 			false,
 		);
@@ -297,7 +299,7 @@ describe("writing and pulling", () => {
 
 	it("replays the same body under the same key without writing twice, and stores a fingerprint, not the body", async () => {
 		const id = await accountWithKeys();
-		const headers = await webHeaders(id, 15);
+		const headers = await mobileHeaders(id, 15);
 		const w = toWire(writeOf(seal, id, "rp", 0));
 		const first = await post(headers, [w], "replay-key-1");
 		expect(first.status).toBe(200);
@@ -323,7 +325,7 @@ describe("writing and pulling", () => {
 
 	it("frees the key after a conflict, so the corrected batch can use it", async () => {
 		const id = await accountWithKeys();
-		const headers = await webHeaders(id, 16);
+		const headers = await mobileHeaders(id, 16);
 		await post(headers, [toWire(writeOf(seal, id, "fk", 0))]);
 		const stale = await post(
 			headers,
@@ -341,7 +343,7 @@ describe("writing and pulling", () => {
 
 	it("appends vault.changed with record ids only, never bytes", async () => {
 		const id = await accountWithKeys();
-		const headers = await webHeaders(id, 17);
+		const headers = await mobileHeaders(id, 17);
 		const writes = [writeOf(seal, id, "ev-1", 0), writeOf(seal, id, "ev-2", 0)];
 		const res = await post(headers, writes.map(toWire));
 		expect(res.status).toBe(200);
@@ -379,7 +381,7 @@ describe("writing and pulling", () => {
 				secretStart: "whsec_test",
 			},
 		});
-		const headers = await webHeaders(id, 19);
+		const headers = await mobileHeaders(id, 19);
 		expect(
 			(await post(headers, [toWire(writeOf(seal, id, "wh", 0))])).status,
 		).toBe(200);
@@ -408,7 +410,7 @@ describe("writing and pulling", () => {
 
 	it("appends no event for a refused batch", async () => {
 		const id = await accountWithKeys();
-		const headers = await webHeaders(id, 18);
+		const headers = await mobileHeaders(id, 18);
 		await post(headers, [toWire(writeOf(seal, id, "ne", 0))]);
 		await post(headers, [toWire(writeOf(seal, id, "ne", 0))]);
 		const events = await adminDb.apiEvent.findMany({
@@ -421,7 +423,7 @@ describe("writing and pulling", () => {
 describe("an account without protection keys", () => {
 	it("refuses a write with protection_keys_missing, stores nothing, and reads an empty page", async () => {
 		const id = await accountWithoutKeys();
-		const headers = await webHeaders(id, 20);
+		const headers = await mobileHeaders(id, 20);
 		const res = await post(headers, [toWire(writeOf(seal, id, "nk", 0))]);
 		await expectProblem(res, 409, "protection_keys_missing");
 		expect(await vaultRowsOf(id)).toEqual([]);
@@ -441,7 +443,7 @@ describe("an account without protection keys", () => {
 describe("cursors", () => {
 	it("pages every record once, in order, and the last cursor is the cut", async () => {
 		const id = await accountWithKeys();
-		const headers = await webHeaders(id, 30);
+		const headers = await mobileHeaders(id, 30);
 		const ids = ["p1", "p2", "p3", "p4", "p5"];
 		for (const rid of ids)
 			expect(
@@ -479,7 +481,7 @@ describe("cursors", () => {
 
 	it("answers 410 sync_reset_required for another epoch and for a position the server has not reached", async () => {
 		const id = await accountWithKeys();
-		const headers = await webHeaders(id, 31);
+		const headers = await mobileHeaders(id, 31);
 		const real = JSON.parse(
 			Buffer.from((await pull(headers)).cursor, "base64url").toString("utf8"),
 		) as { e: string; c: string };
@@ -514,7 +516,7 @@ describe("cursors", () => {
 	// making `c` optional answers 200 for the old cursor.
 	it("answers 410 for a cursor of another key set and 400 for a cursor with no key set field", async () => {
 		const id = await accountWithKeys();
-		const headers = await webHeaders(id, 34);
+		const headers = await mobileHeaders(id, 34);
 		const real = JSON.parse(
 			Buffer.from((await pull(headers)).cursor, "base64url").toString("utf8"),
 		) as { e: string; t: string; s: string; c: string };
@@ -538,7 +540,7 @@ describe("cursors", () => {
 
 	it("refuses a sync feed cursor on /vault/changes with 400, and a vault cursor on /sync", async () => {
 		const id = await accountWithKeys();
-		const headers = await webHeaders(id, 33);
+		const headers = await mobileHeaders(id, 33);
 		const syncPage = await call("/sync/expenses", { headers });
 		expect(syncPage.status).toBe(200);
 		const syncCursor = ((await syncPage.json()) as { cursor: string }).cursor;
@@ -569,7 +571,7 @@ describe("cursors", () => {
 
 	it("answers 400 for a cursor that is not ours and for a limit out of range", async () => {
 		const id = await accountWithKeys();
-		const headers = await webHeaders(id, 32);
+		const headers = await mobileHeaders(id, 32);
 		await expectProblem(
 			await pullRaw(headers, "?cursor=not-a-cursor"),
 			400,
@@ -600,8 +602,8 @@ describe("isolation and protected accounts", () => {
 	it("never shows one account's records to another, and lets both use one id", async () => {
 		const a = await accountWithKeys();
 		const b = await accountWithKeys();
-		const ha = await webHeaders(a, 40);
-		const hb = await webHeaders(b, 41);
+		const ha = await mobileHeaders(a, 40);
+		const hb = await mobileHeaders(b, 41);
 		await post(ha, [toWire(writeOf(seal, a, "shared-id", 0))]);
 		const bWrite = writeOf(seal, b, "shared-id", 0);
 		expect((await post(hb, [toWire(bWrite)])).status).toBe(200);
@@ -623,7 +625,7 @@ describe("isolation and protected accounts", () => {
 			where: { id },
 			data: { protectionState: "ON" },
 		});
-		const headers = await webHeaders(id, 42);
+		const headers = await mobileHeaders(id, 42);
 		const res = await post(headers, [toWire(writeOf(seal, id, "on-1", 0))]);
 		expect(res.status, await res.clone().text()).toBe(200);
 		const page = await pullUntil(headers, "", (p) => p.records.length === 1);
