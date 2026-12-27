@@ -16,6 +16,7 @@
  * GITHUB_TOKEN is optional: the commit list is a handful of requests, well
  * inside the anonymous rate limit.
  */
+import "./not-as-app";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { CRYPTO_CURRENCIES } from "@retrospend/domain/currencies";
 import { Pool } from "pg";

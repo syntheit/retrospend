@@ -19,6 +19,7 @@
  *  5. User who changed "Taxes" color, script does NOT overwrite custom color
  */
 
+import "./not-as-app";
 import "dotenv/config";
 import { pathToFileURL } from "node:url";
 import { db } from "../src/server/db";

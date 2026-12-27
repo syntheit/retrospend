@@ -16,6 +16,7 @@
  *   TEST_DATABASE_URL=postgresql://postgres:<password>@localhost:5436/retrospend_test_<name> \
  *     pnpm test:regen-fixtures
  */
+import "./not-as-app";
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";

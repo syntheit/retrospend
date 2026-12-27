@@ -16,10 +16,11 @@
  * Needs the app's environment: DATABASE_URL (the owner role, as the app uses)
  * and BETTER_AUTH_SECRET.
  *
- * Usage (in the app container):
- *   node_modules/.bin/tsx scripts/one-time-password.ts <email>
- *   node_modules/.bin/tsx scripts/one-time-password.ts <email> --old
+ * Usage (in the app container, as root: not-as-app.ts):
+ *   docker exec -u root retrospend node_modules/.bin/tsx scripts/one-time-password.ts <email>
+ *   docker exec -u root retrospend node_modules/.bin/tsx scripts/one-time-password.ts <email> --old
  */
+import "./not-as-app";
 import { db } from "../src/server/db";
 import { setOneTimePassword } from "../src/server/services/auth/one-time-password";
 import { ProtectedPasswordError } from "../src/server/services/protection-keys/password-writes";

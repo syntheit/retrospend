@@ -1,3 +1,4 @@
+import "../../scripts/not-as-app";
 import "dotenv/config";
 import { isCrypto } from "@retrospend/domain/currency-format";
 import { getBestExchangeRate } from "~/server/api/routers/shared-currency";

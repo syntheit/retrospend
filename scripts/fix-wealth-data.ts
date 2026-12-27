@@ -1,3 +1,4 @@
+import "./not-as-app";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 import { describeError } from "../src/server/error-code";

@@ -1,3 +1,4 @@
+import "./not-as-app";
 import { pathToFileURL } from "node:url";
 import { db } from "../src/server/db";
 import { describeError } from "../src/server/error-code";

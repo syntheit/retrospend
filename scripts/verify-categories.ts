@@ -1,3 +1,4 @@
+import "./not-as-app";
 import { db } from "../src/server/db";
 import { describeError } from "../src/server/error-code";
 import { unprotectedAmong } from "../src/server/services/protection/unprotected";

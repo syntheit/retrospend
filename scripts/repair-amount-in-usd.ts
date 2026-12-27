@@ -13,6 +13,7 @@
  * refuses to run while expense."exchangeRate" still has fewer than 6 decimals
  * (deploy the 20261021000000 migration first).
  */
+import "./not-as-app";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 import { USD } from "@retrospend/domain/money";

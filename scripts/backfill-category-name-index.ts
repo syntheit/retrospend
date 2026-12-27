@@ -30,6 +30,7 @@
  *   pnpm exec tsx scripts/backfill-category-name-index.ts --apply            # fill the missing
  *   pnpm exec tsx scripts/backfill-category-name-index.ts --apply --recompute  # and repair stale ones
  */
+import "./not-as-app";
 import { getMasterKeyring } from "../src/server/crypto/master-key";
 import { db } from "../src/server/db";
 import { describeError } from "../src/server/error-code";

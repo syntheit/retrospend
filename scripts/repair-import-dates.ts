@@ -8,6 +8,7 @@
  *
  * Dry run is the default. --apply runs every update in one transaction.
  */
+import "./not-as-app";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { normalizeTimeZone } from "@retrospend/domain/time-zone";
 import { Pool } from "pg";

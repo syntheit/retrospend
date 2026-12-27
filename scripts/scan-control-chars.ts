@@ -21,6 +21,7 @@
  * Usage:
  *   DATABASE_URL=... pnpm exec tsx scripts/scan-control-chars.ts [--fail]
  */
+import "./not-as-app";
 import { pathToFileURL } from "node:url";
 import { Pool, type PoolClient } from "pg";
 import { errorCode } from "../src/server/error-code";
