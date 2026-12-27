@@ -10,6 +10,7 @@ import {
 	fromBase64Url,
 	fromHex,
 	HEADER_BYTES,
+	type Json,
 	KEY_ID_BYTES,
 	NONCE_BYTES,
 	openRecord,
@@ -280,6 +281,20 @@ describe("canonical JSON", () => {
 
 	it("is the same text however the keys were inserted", () => {
 		expect(canonicalJson({ a: 1, b: 2 })).toBe(canonicalJson({ b: 2, a: 1 }));
+	});
+
+	it("refuses what it would write down as something else: a Date as {}, or a nesting nobody reads back", () => {
+		const date = { at: new Date(0) } as unknown as Json;
+		expect(code(() => canonicalJson(date))).toBe("invalid_input");
+		expect(canonicalJson(Object.assign(Object.create(null), { a: 1 }))).toBe(
+			'{"a":1}',
+		);
+		const nested = (depth: number): Json =>
+			depth === 0 ? 1 : [nested(depth - 1)];
+		expect(canonicalJson(nested(32))).toBe(
+			`${"[".repeat(32)}1${"]".repeat(32)}`,
+		);
+		expect(code(() => canonicalJson(nested(33)))).toBe("invalid_input");
 	});
 
 	it("sealing is deterministic for a fixed nonce", () => {
