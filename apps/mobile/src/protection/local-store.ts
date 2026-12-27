@@ -4,7 +4,7 @@
 // hands it over here; the API client asks here and nowhere else. With none
 // open a personal route is refused, never sent.
 import type { PersonalStore } from "@retrospend/device-server";
-import { announceEntryChange } from "@/features/entry/events";
+import { announceStoreChange } from "@/features/entry/events";
 
 let held: { scope: string; store: PersonalStore; stop: () => void } | null =
 	null;
@@ -25,7 +25,7 @@ export const localStore = {
 	 */
 	open(scope: string, store: PersonalStore): void {
 		localStore.close();
-		held = { scope, store, stop: store.onChange(announceEntryChange) };
+		held = { scope, store, stop: store.onChange(announceStoreChange) };
 	},
 
 	close(): void {

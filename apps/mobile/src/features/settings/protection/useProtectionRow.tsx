@@ -42,7 +42,7 @@ export function useProtectionRow() {
 		me?.id,
 	);
 	const [open, setOpen] = useState(false);
-	const noEmail = useSendsNoEmail(me ? api?.platform : null);
+	const noEmail = useSendsNoEmail(me ? api : null);
 	const newKey = useNewKey();
 	const lifecycle = useLifecycle();
 	const protectedNow = useProtected();

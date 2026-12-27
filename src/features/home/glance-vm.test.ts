@@ -197,6 +197,8 @@ describe("spending faster than planned", () => {
 		["a Limits book on track", book("LIMITS", "ON_TRACK"), false],
 		["a Limits book faster", book("LIMITS", "FASTER_THAN_PLANNED"), true],
 		["over plan", book("FLEX", "ON_TRACK", { over: ars(500) }), false],
+		["given out too much", book("FLEX", "OVER_ASSIGNED"), false],
+		["over budget", book("FLEX", "OVER_BUDGET"), false],
 	])("%s", (_, budget, faster) => {
 		expect(toGlanceVM({ ...BASE, budget }).fasterThanPlanned).toBe(faster);
 	});

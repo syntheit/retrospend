@@ -80,7 +80,7 @@ function useServerActivity(filter: ActivityFilter) {
 	}, [source, local]);
 
 	// An entry added, undone or sent from the outbox changes the list.
-	useReloadOnEntryChange(reload);
+	useReloadOnEntryChange(reload, { paged: true });
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `text` is the trigger
 	useEffect(() => {

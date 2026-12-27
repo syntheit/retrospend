@@ -140,6 +140,8 @@ export function useSentWrite({
 			write: (client: RetrospendClient | null) => Promise<W>,
 		): Promise<Sent<W> | null> => {
 			isEarlier.current = false;
+			// What the form held at the press, which is what `write` sends.
+			const { typed } = latest.current;
 			const isAgain = stateNow.current === "waiting";
 			if (isAgain) {
 				hold("checking");
@@ -147,15 +149,18 @@ export function useSentWrite({
 				const isAnswered = await asks.current.reread((found) => {
 					isFound = asks.current.settle(found);
 				});
-				if (!isFound && !isAnswered) void look();
-				// The sheet was left meanwhile: nothing is sent for it.
-				else if (isFound || lost.current.length === 0) hold(null);
-				if (isFound || !isAnswered || lost.current.length === 0) return null;
+				// Nothing is sent for a sheet that was left meanwhile, nor for a
+				// form that was changed: it stays open on what is typed now.
+				const isStale =
+					lost.current.length === 0 || latest.current.typed !== typed;
+				if (!isFound && !isAnswered && !isStale) void look();
+				else if (isFound || isStale) hold(null);
+				if (isFound || !isAnswered || isStale) return null;
 			}
 			const answered = () => {
 				if (isAgain) hold(null);
 			};
-			const { api = null, typed } = latest.current;
+			const { api = null } = latest.current;
 			const noted: { sent: KeyedWrite | null } = { sent: null };
 			const client =
 				api &&

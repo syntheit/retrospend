@@ -37,6 +37,9 @@ export function glanceBudgetLine({
 	const limits = verdict.style === "LIMITS";
 	const over = limits ? verdict.over : leftToSpend.over;
 	if (over.minor > 0) return { kind: "overPlan", over };
+	// Over, by the month's money or by what was given out, says that instead.
+	const isOver =
+		verdict.state === "OVER_ASSIGNED" || verdict.state === "OVER_BUDGET";
 	const faster = verdict.state === "FASTER_THAN_PLANNED";
 	if (limits)
 		return {
@@ -55,6 +58,6 @@ export function glanceBudgetLine({
 		daysLeft: leftToSpend.daysLeft,
 		total: leftToSpend.assigned,
 		spent: leftToSpend.spent,
-		faster: faster || leftToSpend.fasterThanPlanned,
+		faster: !isOver && (faster || leftToSpend.fasterThanPlanned),
 	};
 }

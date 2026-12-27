@@ -122,7 +122,7 @@ export function RunSheet({
 		onTried: () => setTriedIn(run),
 	});
 	const stopping = useStoppingRows(run);
-	const noEmail = useSendsNoEmail(useSession().api?.platform);
+	const noEmail = useSendsNoEmail(useSession().api);
 	/** The expense that is open in this sheet, of the run that named it. */
 	const [open, setOpen] = useState<{ of: Run; id: string } | null>(null);
 	const composerSize = useSheetBodySize();

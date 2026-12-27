@@ -38,7 +38,7 @@ jest.mock("@/auth/server-connection", () => ({
 }));
 const mockServerInfo = jest.fn();
 // One object, as the screen's memo keeps one.
-const mockPlatform = { serverInfo: () => mockServerInfo() };
+const mockPlatform = { platform: { serverInfo: () => mockServerInfo() } };
 jest.mock("@/auth/public-api", () => ({
 	publicAuthApi: () => ({}),
 	publicPlatformApi: () => mockPlatform,

@@ -513,6 +513,92 @@ describe("while nobody can tell", () => {
 		},
 	);
 
+	it("sends nothing when the form is changed while Save asks", async () => {
+		const { server, tree, onClose } = await openSheet(assign);
+		await enter(assign, tree, "", "500");
+		server.next = "late";
+		await pressAsync(tree, assign.submit);
+		server.isOffline = true;
+		await pass(8_000);
+		server.isOffline = false;
+		server.askTakes = 3_000;
+		await pressAsync(tree, assign.submit);
+		await enter(assign, tree, "500", "5000");
+		await pass(8_000);
+		expect(server.sent).toBe(1);
+		expect(amountsOf(assign, server)).toEqual([]);
+		expect(onClose).not.toHaveBeenCalled();
+		// What is typed now goes by its own press, and is the one that is stored.
+		// The dry run of what is typed now.
+		await pass(1_000);
+		await pressAsync(tree, assign.submit);
+		await pass(8_000);
+		expect(amountsOf(assign, server)).toEqual([5000]);
+	});
+
+	it("a sheet closed while Save asks opens with Save live", async () => {
+		const server = keyedServer({ dry, answers: {} });
+		world.api = server.api;
+		const onFailed = jest.fn();
+		const { result, rerender } = await renderHook(
+			(visible: boolean) =>
+				useSentWrite({ api: world.api, visible, typed: "500", onFailed }),
+			true as boolean,
+		);
+		const send = () =>
+			act(async () => {
+				void result.current.send("k-closed", async (client) =>
+					client?.budget.assign({ amount: "500" } as never, {
+						context: { idempotencyKey: "k-closed" },
+					}),
+				);
+			});
+		server.next = "late";
+		server.isOffline = false;
+		await send();
+		server.isOffline = true;
+		await pass(8_000);
+		expect(result.current.unsure).toBe("waiting");
+		server.isOffline = false;
+		server.askTakes = 20_000;
+		await send();
+		await rerender(false);
+		await pass(30_000);
+		await rerender(true);
+		expect(result.current.unsure).toBeNull();
+		expect(result.current.isAsking()).toBe(false);
+	});
+
+	it("a write that fails after its sheet closed is not asked about on it", async () => {
+		const onFailed = jest.fn();
+		const server = keyedServer({ dry });
+		world.api = server.api;
+		const { result, rerender } = await renderHook(
+			(visible: boolean) =>
+				useSentWrite({ api: world.api, visible, typed: "500", onFailed }),
+			true as boolean,
+		);
+		server.next = "late";
+		let release = () => {};
+		const gate = new Promise<void>((done) => {
+			release = done;
+		});
+		await act(async () => {
+			void result.current.send("k-gone", async (client) => {
+				await gate;
+				return client?.budget.assign({ amount: "500" } as never, {
+					context: { idempotencyKey: "k-gone" },
+				});
+			});
+		});
+		await rerender(false);
+		await act(async () => release());
+		await rerender(true);
+		await pass(30_000);
+		expect(result.current.unsure).toBeNull();
+		expect(onFailed).not.toHaveBeenCalled();
+	});
+
 	it("waits for a write the server is still busy with", async () => {
 		const { server, tree, onClose } = await openSheet(assign);
 		await enter(assign, tree, "", "500");

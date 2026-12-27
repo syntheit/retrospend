@@ -63,6 +63,8 @@ export function useUnsure<R>({
 		return () => mine !== 0 && opening.current.now === mine;
 	};
 	const run = useCallback(async () => {
+		// Asked for after the sheet closed: it would open next time on "checking".
+		if (opening.current.now === 0) return;
 		setState("checking");
 		const end = await readUntilKnown({
 			...rowRead((options) => latest.current.read(options)),
