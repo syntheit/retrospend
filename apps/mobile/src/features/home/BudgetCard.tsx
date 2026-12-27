@@ -1,3 +1,4 @@
+import type { Money } from "@retrospend/domain/money-minor";
 import { router } from "expo-router";
 import { Pressable, View } from "react-native";
 import { useTranslations } from "use-intl";
@@ -20,14 +21,14 @@ const NO_NAMES: ReadonlyMap<string, string> = new Map();
  * The share of the plan spent and of the month gone, as bar geometry only
  * (no figure is shown from these). A plan of nothing has no bar.
  */
-function barShares(glance: Glance): { spent: number; time: number } | null {
-	const budget = glance.budget;
-	if (budget?.state !== "ready") return null;
-	const { assigned, spent } = budget.leftToSpend;
-	if (assigned.minor <= 0) return null;
+function barShares(
+	{ total, spent }: { total: Money; spent: Money },
+	{ day, days }: Glance["period"],
+): { spent: number; time: number } | null {
+	if (total.minor <= 0) return null;
 	return {
-		spent: Math.min(1, Math.max(0, spent.minor / assigned.minor)),
-		time: Math.min(1, Math.max(0, glance.period.day / glance.period.days)),
+		spent: Math.min(1, Math.max(0, spent.minor / total.minor)),
+		time: Math.min(1, Math.max(0, day / days)),
 	};
 }
 
@@ -46,8 +47,8 @@ function SpendBar({ spent, time }: { spent: number; time: number }) {
  * with a day's allowance, a word when spending runs faster than planned and
  * the spend bar with a mark for today. What was spent is the hero above it and
  * what is not planned yet is a tile, so neither is said again here. Overspending
- * reads "Over plan this month", as the web's Home says it; an over verdict with
- * no overspending of its own reads as on the Budget page. Nothing without a ready budget. Every
+ * reads "Over plan this month", as the web's Home says it; a Limits book and an
+ * over verdict with no overspending of its own read as on the Budget page. Nothing without a ready budget. Every
  * number is the server's figure; the whole card opens Budget.
  */
 export function BudgetCard({ glance }: { glance: Glance }) {
@@ -57,29 +58,27 @@ export function BudgetCard({ glance }: { glance: Glance }) {
 	const verdictText = useVerdictText(NO_NAMES);
 	const { color, radius, size, space } = useTheme();
 	const status = budgetStatusOf(glance);
-	const budget = glance.budget?.state === "ready" ? glance.budget : null;
 	if (!status) return null;
 	const month = dates.month(glance.period.from);
 
-	const label =
-		status.kind === "left"
+	const label = status.label
+		? verdictText(status.label)
+		: status.kind === "left"
 			? t("leftIn", { month })
-			: status.label
-				? verdictText(status.label)
-				: t("overPlan");
+			: t("overPlan");
 	const sign = status.kind === "over" ? status.sign : "auto";
-	const unit = status.kind === "left" ? t("left") : null;
+	// "-X left" says nothing: below zero the minus stands alone.
+	const unit =
+		status.kind === "left" && status.amount.minor >= 0 ? t("left") : null;
 	// Over, the label and the figure say it all; the verdict's sentence would
 	// say that figure again, so it stays on Budget.
 	const sentence =
 		status.kind === "over"
 			? null
 			: t("perDay", { amount: format(status.perDay), days: status.daysLeft });
-	const faster =
-		status.kind === "left" &&
-		(budget?.leftToSpend.fasterThanPlanned ||
-			budget?.verdict.state === "FASTER_THAN_PLANNED");
-	const shares = status.kind === "left" ? barShares(glance) : null;
+	const faster = status.kind === "left" && status.faster;
+	const shares =
+		status.kind === "left" ? barShares(status, glance.period) : null;
 	const spoken = [
 		label,
 		format(status.amount, { sign }),

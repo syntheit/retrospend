@@ -5,9 +5,10 @@ import {
 } from "@retrospend/domain/envelope/month-dto";
 import { leftToSpend } from "@retrospend/domain/envelope/pace";
 import { verdict } from "@retrospend/domain/envelope/verdict";
+import { ProgressBar } from "@/ui/ProgressBar";
 import { mount } from "../../../test/harness";
 import { BudgetCard } from "./BudgetCard";
-import type { Glance } from "./source";
+import { type Glance, notPlannedOf } from "./source";
 
 jest.mock("expo-router", () => ({ router: { navigate: () => undefined } }));
 
@@ -63,7 +64,12 @@ function glanceOf(m: Month): Glance {
 		limits:
 			m.limits === undefined
 				? null
-				: { left: m.limits, limit: 5000000, spent: 0, aheadOfPace: false },
+				: {
+						left: m.limits,
+						limit: 5000000,
+						spent: 5000000 - m.limits,
+						aheadOfPace: false,
+					},
 	});
 	return {
 		period: { from: "2026-10-01", to: "2026-10-31", days: 31, day: 22 },
@@ -71,6 +77,10 @@ function glanceOf(m: Month): Glance {
 			state: "ready",
 			verdict: verdictDto(v, money, false),
 			leftToSpend: leftToSpendDto(lts, money),
+			notPlannedYet: {
+				id: "budget.notPlannedYet",
+				value: money(m.toAssign ?? 0),
+			},
 		},
 	} as unknown as Glance;
 }
@@ -100,6 +110,12 @@ it.each<[string, Month, string]>([
 		"every dollar, given out too much",
 		{ style: "EVERY_DOLLAR", toAssign: -50000, left: 900000 },
 		"To assign, -ARS 500",
+	],
+	// What is over comes first, as on the web; the tile keeps To assign.
+	[
+		"every dollar, given out too much and over",
+		{ style: "EVERY_DOLLAR", toAssign: -50000, left: 2000000, over: 1209900 },
+		"Over plan this month, ARS 12,099",
 	],
 	[
 		"flex, envelope over",
@@ -141,12 +157,46 @@ it.each<[string, Month, string]>([
 		{ style: "FLEX", left: 900000, over: 1209900 },
 		"Over plan this month, ARS 12,099",
 	],
+	// Planned too much with nothing overspent is not "over plan".
+	[
+		"flex, planned too much",
+		{ style: "FLEX", toAssign: -1000000, left: 900000 },
+		"Left to spend in October, -ARS 1,000, ARS 0 a day for 10 days",
+	],
+	[
+		"save first, planned too much",
+		{ style: "SAVE_FIRST", toAssign: -1000000, left: 900000 },
+		"Left to spend in October, -ARS 1,000, ARS 0 a day for 10 days",
+	],
 	// To assign is hidden in a Limits book: it never makes the month over.
 	[
 		"limits, nothing over",
 		{ style: "LIMITS", limits: 310000, toAssign: -5000000 },
-		"Left to spend in October, ARS 3,100, left, ARS 310 a day for 10 days",
+		"Left in your limits, ARS 3,100, left, ARS 310 a day for 10 days",
 	],
 ])("%s", async (_, month, expected) => {
 	expect(await said(month)).toBe(expected);
+});
+
+// The bar and "faster" are the limits', the pool the figure is out of; the
+// Spending group of this month is all spent and says nothing of them.
+it("draws a Limits book's bar from the limits", async () => {
+	const glance = glanceOf({ style: "LIMITS", limits: 3750000, left: -100 });
+	const tree = await mount(<BudgetCard glance={glance} />);
+	const bar = tree.root.findAll((n) => n.type === ProgressBar)[0];
+	// 12,500 of 50,000 spent.
+	expect(bar?.props.percent).toBe(25);
+});
+
+it.each([
+	["given out too much and over", 2000000, 1209900, -50000],
+	["only given out too much", 2000000, 0, null],
+])("To assign below zero, %s: the tile", (_, left, over, shown) => {
+	const glance = glanceOf({
+		style: "EVERY_DOLLAR",
+		toAssign: -50000,
+		left,
+		over,
+	});
+	expect(notPlannedOf(glance)?.amount.minor ?? null).toBe(shown);
 });

@@ -1,4 +1,5 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import { glanceBudgetLine } from "@retrospend/domain/envelope/glance-line";
 import type { Money } from "@retrospend/domain/money-minor";
 import type { DeviceReads } from "@/data/device-engine";
 import type { ActivityPage } from "@/features/activity/source";
@@ -87,7 +88,12 @@ export type BudgetStatus =
 			amount: Money;
 			perDay: Money;
 			daysLeft: number;
+			/** The budget's words for the figure; null: "Left to spend in {month}". */
+			label: VerdictLine | null;
+			/** The bar: `spent` out of `total`, the same pool as `amount`. */
+			total: Money;
 			spent: Money;
+			faster: boolean;
 	  }
 	| {
 			kind: "over";
@@ -105,58 +111,39 @@ export type BudgetStatus =
 export function budgetStatusOf(glance: Glance): BudgetStatus | null {
 	const budget = glance.budget;
 	if (budget?.state !== "ready") return null;
-	const { leftToSpend, verdict } = budget;
-	const limits = verdict.style === "LIMITS";
-	const worded = (sign: "never" | "auto"): BudgetStatus => ({
-		kind: "over",
-		amount: verdict.lead.amount,
-		label: verdictLabel(verdict, verdict.style === "SAVE_FIRST"),
-		sign,
-	});
-	const overPlan = (amount: Money): BudgetStatus => ({
-		kind: "over",
-		amount,
-		label: null,
-		sign: "never",
-	});
-	// Given out too much: the web's Home shows this as its To assign row, signed.
-	if (verdict.state === "OVER_ASSIGNED") return worded("auto");
-	// The web glance's line: the month's overspending, the limits' in a Limits book.
-	const over = limits ? verdict.over : leftToSpend.over;
-	if (over.minor > 0) return overPlan(over);
-	if (verdictIsOver(verdict)) return worded("never");
-	// A Limits book reads its limits, not Left to spend, which takes the hidden
-	// To assign off.
-	if (limits) {
+	const { verdict } = budget;
+	const line = glanceBudgetLine(budget);
+	if (line.kind === "overPlan") {
+		return { kind: "over", amount: line.over, label: null, sign: "never" };
+	}
+	const words = verdictLabel(verdict, verdict.style === "SAVE_FIRST");
+	// Given out too much reads as the web's To assign row, signed.
+	if (line.kind === "overAssigned" || verdictIsOver(verdict)) {
 		return {
-			kind: "left",
+			kind: "over",
 			amount: verdict.lead.amount,
-			perDay: verdict.perDay,
-			daysLeft: verdict.daysLeft,
-			spent: leftToSpend.spent,
+			label: words,
+			sign: line.kind === "overAssigned" ? "auto" : "never",
 		};
 	}
-	// Left to spend is never shown below zero.
-	if (leftToSpend.left.minor < 0) {
-		return overPlan({
-			minor: -leftToSpend.left.minor,
-			currency: leftToSpend.left.currency,
-		});
-	}
+	const { left, perDay, daysLeft, total, spent, faster } = line;
 	return {
 		kind: "left",
-		amount: leftToSpend.left,
-		perDay: leftToSpend.perDay,
-		daysLeft: leftToSpend.daysLeft,
-		spent: leftToSpend.spent,
+		amount: left,
+		label: line.kind === "limitsLeft" ? words : null,
+		perDay,
+		daysLeft,
+		total,
+		spent,
+		faster,
 	};
 }
 
 /**
  * Money that has no job yet, when there is some: the amount and what the
  * plan calls it ("Not planned yet", or "To assign" in a plan that says so).
- * Zero, a negative (planned more than there is, which the verdict words) and
- * a missing rate are all nothing to show.
+ * Zero and a missing rate are nothing to show. Nor is a negative one, which the
+ * budget card words, unless the card is saying what is over instead.
  */
 export function notPlannedOf(glance: Glance): {
 	amount: Money;
@@ -165,6 +152,10 @@ export function notPlannedOf(glance: Glance): {
 	const budget = glance.budget;
 	if (budget?.state !== "ready") return null;
 	const amount = budget.notPlannedYet.value;
-	if (!amount || amount.minor <= 0) return null;
+	if (!amount || amount.minor === 0) return null;
+	const unworded =
+		budget.verdict.state === "OVER_ASSIGNED" &&
+		glanceBudgetLine(budget).kind === "overPlan";
+	if (amount.minor < 0 && !unworded) return null;
 	return { amount, pool: budget.verdict.poolName };
 }
