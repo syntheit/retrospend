@@ -7,7 +7,7 @@
  * A code opens one sign-in. The plugin takes the same one for as long as it is
  * right, up to a minute and a half, so whoever saw it typed (and has the
  * password) could sign in with it too. `refuseSpentCode` runs before the
- * plugin's own check and takes the code's 30 seconds for this account, for good.
+ * plugin's own check and takes the code's 30 seconds for this account and secret, for good.
  *
  * Only a sign-in spends. Turning two-factor on proves the app that makes the
  * codes to a session that is open already, turning it off asks the password,
@@ -15,7 +15,7 @@
  * needs: a code that did one of these, or signed in just before, stays good for
  * the other.
  */
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { APIError, type createAuthMiddleware } from "better-auth/api";
 import { symmetricDecrypt } from "better-auth/crypto";
 import { TWO_FACTOR_ERROR_CODES } from "better-auth/plugins";
@@ -40,13 +40,13 @@ function hotp(secret: string, counter: number): string {
 	return String(value % 10 ** DIGITS).padStart(DIGITS, "0");
 }
 
-/** The 30 seconds (counted since 1970) whose code of this account `code` is, now or a step off; null when it is none. */
+/** The 30 seconds (counted since 1970) whose code of this account `code` is, now or a step off, and of which secret; null when it is none. */
 export async function stepOfCode(
 	key: AuthSecret,
 	userId: string,
 	code: string,
 	now = Date.now(),
-): Promise<number | null> {
+): Promise<{ step: number; secretId: string } | null> {
 	const row = await db.twoFactor.findFirst({
 		where: { userId },
 		select: { secret: true, verified: true },
@@ -62,8 +62,14 @@ export async function stepOfCode(
 		if (given.length === expected.length && timingSafeEqual(given, expected))
 			matched = step;
 	}
-	return matched;
+	return matched === null
+		? null
+		: { step: matched, secretId: secretIdOf(row.secret) };
 }
+
+/** Tells a secret from the one an account had before, by its stored (encrypted) form. */
+const secretIdOf = (stored: string) =>
+	createHash("sha256").update(stored).digest("hex").slice(0, 16);
 
 /**
  * Takes the code for one sign-in to this account. False when it opened one
@@ -78,13 +84,13 @@ async function spendCode(
 	userId: string,
 	code: string,
 ): Promise<boolean> {
-	const step = await stepOfCode(key, userId, code);
-	if (step === null) return true;
+	const found = await stepOfCode(key, userId, code);
+	if (found === null) return true;
 	const { allowed } = await consumeRateLimit(
-		`totp:${userId}:${step}`,
+		`totp:${userId}:${found.secretId}:${found.step}`,
 		1,
 		PERIOD_MS,
-		new Date(step * PERIOD_MS),
+		new Date(found.step * PERIOD_MS),
 	);
 	return allowed;
 }
