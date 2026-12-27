@@ -106,7 +106,7 @@ export function EnvelopeRow({
 	const atom = leftAtom(envelope);
 	const left = money(envelope.left);
 	const over = envelope.status === "OVERSPENT";
-	const tracks = onlyTracks(envelope, style);
+	const tracks = onlyTracks(envelope, style, kind);
 	const percent = envelopeSpentPercent(envelope);
 	const { menu, leading, trailing } = useEnvelopeMenu(
 		envelope,

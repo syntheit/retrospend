@@ -92,7 +92,7 @@ export function EnvelopeOverview({
 	const { space } = useTheme();
 	const style = data.book.style;
 	const limits = isLimits(style);
-	const tracks = onlyTracks(e, style);
+	const tracks = onlyTracks(e, style, kind);
 	const a = envelopeActions(e, style, kind);
 	const status = statusLine(e);
 
