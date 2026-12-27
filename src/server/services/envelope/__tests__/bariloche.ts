@@ -190,10 +190,13 @@ export async function bariloche(
 }
 
 /** Every month's row, from the book's start and from its checkpoint, which must agree. */
-export async function months(w: World): Promise<Record<number, Row>> {
+export async function months(
+	w: World,
+	now = NOW,
+): Promise<Record<number, Row>> {
 	const read = (needFrom?: number) =>
 		userTransaction(adminDb, w.userId, async (tx) => {
-			const loaded = await loadBook(tx, w.userId, { now: NOW, needFrom });
+			const loaded = await loadBook(tx, w.userId, { now, needFrom });
 			if (!loaded) throw new Error("no book");
 			const state = computeBook(loaded.input);
 			if (needFrom === 0) {
@@ -201,7 +204,7 @@ export async function months(w: World): Promise<Record<number, Row>> {
 				expect(budget).toBe(ledger);
 			}
 			const rows = state.months
-				.filter((m) => m.month <= 202612)
+				.filter((m) => m.month <= loaded.input.currentMonth)
 				.map((m) => {
 					const left = (id: string) => (m.envelopes.get(id)?.left ?? 0) / 100;
 					return [

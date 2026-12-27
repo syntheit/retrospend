@@ -164,6 +164,8 @@ describe("who uses the movement rules", () => {
 			],
 			[`${E}/month-close.service.ts`]: ["lockBook"],
 			[`${E}/period.service.ts`]: ["lockBook"],
+			[`${E}/project-routes.pg.test.ts`]: ["lockBook"],
+			[`${E}/project-routes.ts`]: ["lockBook"],
 			[`${E}/rule-crud.service.ts`]: ["lockedSnapshot"],
 			[`${E}/rule.service.ts`]: ["lockBook"],
 			[`${E}/setup-undo-contention.pg.test.ts`]: ["lockBook"],

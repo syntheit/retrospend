@@ -152,6 +152,8 @@ export async function ensureMonthsClosed(
 	tx: Tx,
 	userId: string,
 	now: Date,
+	/** False leaves a Limits month unfunded, for the first read of it. */
+	{ funding = true }: { funding?: boolean } = {},
 ): Promise<CloseRun> {
 	const none: CloseRun = { closed: [], late: [], revised: [], funded: 0 };
 	const b = await headOf(tx, userId, now);
@@ -160,11 +162,11 @@ export async function ensureMonthsClosed(
 		(await loadDirtyMarks(tx, b.id)).length > 0 ||
 		(await openMonths(tx, b)).length > 0 ||
 		(await hasBareClose(tx, b.id)) ||
-		(await bookNeedsFunding(tx, b));
+		(funding && (await bookNeedsFunding(tx, b)));
 	if (!quick) return none;
 	await lockBook(tx, b.id);
 	// Before anything is computed again: a close keeps where its projects counted.
-	const projectsAt = await fillClosedProjects(tx, userId);
+	const projects = await fillClosedProjects(tx, userId);
 	// Again under the lock: a concurrent first read may have done it.
 	const dirty = await loadDirtyMarks(tx, b.id);
 	const open = await openMonths(tx, b);
@@ -179,7 +181,12 @@ export async function ensureMonthsClosed(
 					tx,
 					userId,
 					now,
-					{ reviseFrom: from, open, changes, projectsAt },
+					{
+						reviseFrom: from,
+						open,
+						changes,
+						projectsAt: projects?.at ?? null,
+					},
 					closes,
 				)
 			: { closed: [], late: [], revised: [] };
@@ -189,8 +196,9 @@ export async function ensureMonthsClosed(
 			where: { id: { in: dirty.map((d) => d.id) } },
 		});
 	forgetMonthViews(tx);
-	const funded = (await bookNeedsFunding(tx, b))
-		? await planFund(tx, userId, now)
-		: 0;
+	const funded =
+		funding && (await bookNeedsFunding(tx, b))
+			? await planFund(tx, userId, now)
+			: 0;
 	return { ...run, funded };
 }

@@ -29,6 +29,7 @@ import {
 import { assertEnvelopeVersion, versionOf } from "./envelope-version";
 import { forgetMonthViews } from "./month-read";
 import type { NewMovement, Snapshot } from "./movement-state";
+import { changeRoutes } from "./project-routes";
 import { restoreTarget } from "./target.service";
 
 type Tx = Prisma.TransactionClient;
@@ -112,12 +113,9 @@ async function requireOwnBefore(tx: Tx, s: Snapshot, before: unknown) {
 		refuseForeign();
 }
 
-/** The person's own memberships among these: an organizer may write everyone's, and the ids are stored JSON. */
-const ownMemberships = (userId: string, ids: readonly string[]) => ({
-	id: { in: [...ids] },
-	participantType: "user" as const,
-	participantId: userId,
-});
+/** What the undo of an edit that moved project routing does to closed months: see `routesKept`. */
+const pastOf = (b: { routesKept?: true }) =>
+	b.routesKept ? "kept" : "rewritten";
 
 async function undoCreate(
 	tx: Tx,
@@ -203,10 +201,12 @@ async function undoArchive(
 		data: { archivedAt: null },
 	});
 	await restoreLinks(tx, userId, s.loaded.row.id, b.links);
-	await tx.projectParticipant.updateMany({
-		where: ownMemberships(userId, b.routes),
-		data: { budgetRouting: "ENVELOPE", budgetEnvelopeId: envelopeId },
-	});
+	await changeRoutes(
+		tx,
+		userId,
+		[{ members: b.routes, routing: "ENVELOPE", envelopeId }],
+		pastOf(b),
+	);
 	await tx.envelopeGroup.updateMany({
 		where: { id: { in: b.groupMains }, bookId: s.loaded.row.id },
 		data: { mainEnvelopeId: envelopeId },
@@ -234,11 +234,16 @@ async function undoMerge(
 			where: { id: r.id },
 			data: { envelopeId: r.from },
 		});
-	for (const r of b.routes)
-		await tx.projectParticipant.updateMany({
-			where: ownMemberships(userId, [r.id]),
-			data: { budgetEnvelopeId: r.from },
-		});
+	await changeRoutes(
+		tx,
+		userId,
+		b.routes.map((r) => ({
+			members: [r.id],
+			routing: "ENVELOPE",
+			envelopeId: r.from,
+		})),
+		pastOf(b),
+	);
 	for (const w of b.sweeps)
 		await tx.envelope.update({
 			where: { id: w.envelopeId },

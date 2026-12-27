@@ -6,8 +6,9 @@
 import { TRPCError } from "@trpc/server";
 import { env } from "~/env";
 import { userTransaction } from "~/server/db-tx";
-import { renderNoticeEmail } from "~/server/services/notice-email";
 import { sendEmail } from "~/server/mailer";
+import { keepClosesOf } from "~/server/services/envelope/project-routes";
+import { renderNoticeEmail } from "~/server/services/notice-email";
 import { buildNoticeText } from "~/server/services/notification-text";
 import {
 	createNotification,
@@ -425,6 +426,8 @@ export async function removeParticipant(
 		});
 	}
 	await userTransaction(db, userId, async (tx) => {
+		if (participantType === "user")
+			await keepClosesOf(tx, userId, participantId, new Date());
 		await tx.projectParticipant.delete({ where: { id: target.id } });
 		await logAudit(tx, {
 			actor: { participantType: "user", participantId: userId },

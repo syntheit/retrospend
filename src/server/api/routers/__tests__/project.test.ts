@@ -18,6 +18,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockDb = vi.hoisted(() => ({
 	user: { findUnique: vi.fn(), findMany: vi.fn() },
+	// The person taken off has no budget here.
+	budgetBook: { findFirst: vi.fn().mockResolvedValue(null) },
 	project: {
 		findUniqueOrThrow: vi.fn(),
 		findUnique: vi.fn(),

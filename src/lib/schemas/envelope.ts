@@ -11,6 +11,7 @@
 import {
 	billRepeatSchema,
 	budgetStyleSchema,
+	closedMonthsSchema,
 	historyOutputSchema as contractHistoryOutputSchema,
 	movementResultSchema as contractMovementResultSchema,
 	movementSchema as contractMovementSchema,
@@ -77,6 +78,7 @@ import { z } from "zod";
 export {
 	billRepeatSchema,
 	budgetStyleSchema,
+	closedMonthsSchema,
 	coverOverviewSchema,
 	coverSourceSchema,
 	envelopeGroupSchema,

@@ -103,6 +103,14 @@ export const setProjectRoutingInputSchema = z
 		"pick an envelope exactly when counting the project in one envelope",
 	);
 
+/**
+ * What a change of where projects count did to months that are closed. "kept":
+ * they stay as they are, only open months change. "changed": they are computed
+ * again (a project taken out of the budget or back in, or the undo of a change
+ * from before 1.29.0). Absent from a server older than 1.29.0.
+ */
+export const closedMonthsSchema = z.enum(["kept", "changed"]);
+
 export const projectRoutingResultSchema = z.object({
 	projectId: idSchema,
 	/** Your project_participant row: what the undo sets back. */
@@ -113,6 +121,7 @@ export const projectRoutingResultSchema = z.object({
 		routing: projectBudgetRoutingSchema,
 		envelopeId: idSchema.nullable(),
 	}),
+	closedMonths: closedMonthsSchema.optional(),
 });
 
 export const forgiveInputSchema = z.object({

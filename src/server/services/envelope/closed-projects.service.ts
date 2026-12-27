@@ -28,6 +28,23 @@ type Tx = Prisma.TransactionClient;
 /** Where each project with a share in `month` counts: what a close of it stores. */
 export type ProjectsAt = (month: MonthKey) => ProjectRoutes;
 
+const closesOf = (tx: Tx, bookId: string) =>
+	tx.monthClose.findMany({
+		where: { bookId },
+		select: { id: true, month: true, summary: true },
+	});
+
+const store = (
+	tx: Tx,
+	close: { id: string; summary: unknown },
+	projects: ProjectRoutes,
+) =>
+	tx.monthClose.update({
+		where: { id: close.id },
+		data: { summary: { ...(close.summary as MonthCloseSummary), projects } },
+		select: { id: true },
+	});
+
 /**
  * Fills in the closes of the person's book under its lock, and answers what a
  * month that closes now stores. Null without a book.
@@ -35,7 +52,7 @@ export type ProjectsAt = (month: MonthKey) => ProjectRoutes;
 export async function fillClosedProjects(
 	tx: Tx,
 	userId: string,
-): Promise<ProjectsAt | null> {
+): Promise<{ at: ProjectsAt; hasCloses: boolean } | null> {
 	const book = await tx.budgetBook.findFirst({
 		where: { createdById: userId, isPersonal: true },
 		select: {
@@ -63,10 +80,7 @@ export async function fillClosedProjects(
 			projectId: t.projectId as string,
 		})),
 	);
-	const closes = await tx.monthClose.findMany({
-		where: { bookId: book.id },
-		select: { id: true, month: true, summary: true },
-	});
+	const closes = await closesOf(tx, book.id);
 	const at = new Map(today);
 	for (const close of closes) {
 		const summary = close.summary as MonthCloseSummary;
@@ -77,12 +91,38 @@ export async function fillClosedProjects(
 			Object.keys(projects).every((id) =>
 				Object.hasOwn(summary.projects as object, id),
 			);
-		if (isWhole) continue;
-		await tx.monthClose.update({
-			where: { id: close.id },
-			data: { summary: { ...summary, projects } },
-			select: { id: true },
-		});
+		if (!isWhole) await store(tx, close, projects);
 	}
-	return (month) => at.get(month) ?? {};
+	return { at: (month) => at.get(month) ?? {}, hasCloses: closes.length > 0 };
+}
+
+/**
+ * Makes every close that names one of `projects` say what is given for it.
+ * Only for the undo of a change from before closes kept this, which had moved
+ * them; the caller holds the lock (fillClosedProjects). True when one changed.
+ */
+export async function rewriteClosedProjects(
+	tx: Tx,
+	userId: string,
+	projects: ReadonlyMap<string, string | null>,
+): Promise<boolean> {
+	const book = await tx.budgetBook.findFirst({
+		where: { createdById: userId, isPersonal: true },
+		select: { id: true },
+	});
+	if (!book) return false;
+	let changed = false;
+	for (const close of await closesOf(tx, book.id)) {
+		const kept = (close.summary as MonthCloseSummary).projects ?? {};
+		const now = Object.fromEntries(
+			Object.entries(kept).map(([id, envelope]) => [
+				id,
+				projects.has(id) ? (projects.get(id) ?? null) : envelope,
+			]),
+		);
+		if (Object.keys(kept).every((id) => kept[id] === now[id])) continue;
+		await store(tx, close, now);
+		changed = true;
+	}
+	return changed;
 }
