@@ -148,6 +148,12 @@ interface Lost {
 export function createWatch(w: World, lineage: Lineage) {
 	const seen = new Map<Phone, Map<string, Payload>>();
 	const owing = new Map<Phone, Map<string, Lost>>();
+	/**
+	 * Discarded on a phone that still has them confirmed: a sync that was cut off
+	 * had set them aside and taken nothing in. They go with its next whole one,
+	 * and the person said so already.
+	 */
+	const going = new Map<Phone, Set<string>>();
 	/** Contents the person let go of, or wants back, whoever asked them. */
 	const decided = new Set<string>();
 	/**
@@ -198,8 +204,9 @@ export function createWatch(w: World, lineage: Lineage) {
 				// Somebody deleted it again since.
 				if (rowOf(had) && has?.deleted) wanted.delete(rowOf(had)?.id);
 				const isBackAsAsked = !rowOf(had) && isWanted(rowOf(has));
-				if (!isBackAsAsked && !lineage.covers(id, had, has))
-					owed.set(nameOf({ id, had }), { id, had });
+				if (isBackAsAsked || lineage.covers(id, had, has)) continue;
+				const name = nameOf({ id, had });
+				if (!going.get(phone)?.delete(name)) owed.set(name, { id, had });
 			}
 			seen.set(phone, now);
 			const listed = await asidesOf(phone);
@@ -214,6 +221,8 @@ export function createWatch(w: World, lineage: Lineage) {
 			}
 			return null;
 		},
+		/** After a whole sync: what it still has, the server has too, whatever was discarded before. */
+		tookIn: (phone: Phone) => void going.delete(phone),
 		/** The person took the deletion of this row back. */
 		wantsBack: (rowId: string) => void wanted.add(rowId),
 		/** The person kept or dropped these rows. */
@@ -223,10 +232,15 @@ export function createWatch(w: World, lineage: Lineage) {
 			const owed = owedBy(phone);
 			for (const [name, { id }] of owed)
 				if (rows.some((r) => r.record === id)) owed.delete(name);
-			for (const { record, table, mine } of rows)
-				decided.add(
-					`${record}:${contentOf(mine && ({ table, row: mine } as Payload))}`,
-				);
+			const goes = going.get(phone) ?? new Set();
+			going.set(phone, goes);
+			for (const { record, table, mine } of rows) {
+				const name = `${record}:${contentOf(mine && ({ table, row: mine } as Payload))}`;
+				decided.add(name);
+				const had = seen.get(phone)?.get(record);
+				if (isKept) goes.delete(name);
+				else if (had && nameOf({ id: record, had }) === name) goes.add(name);
+			}
 		},
 		/** They were kept, and that was taken back: they are listed as before. */
 		owesAgain(phone: Phone, rows: Rows): void {
@@ -237,10 +251,14 @@ export function createWatch(w: World, lineage: Lineage) {
 				wanted.delete(rowId);
 				owedBy(phone).set(nameOf({ id, had }), { id, had });
 				decided.delete(nameOf({ id, had }));
+				going.get(phone)?.delete(nameOf({ id, had }));
 			}
 		},
 		/** Its cache is gone, and what was only in there cannot come back. */
-		forget: (phone: Phone) => void seen.delete(phone),
+		forget(phone: Phone): void {
+			seen.delete(phone);
+			going.delete(phone);
+		},
 		/** Whether a receipt of `from` may let `phone` drop everything. `isTakenBack`: a row the person was told is undone. */
 		async mayDrop(
 			from: Phone,

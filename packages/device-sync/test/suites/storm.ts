@@ -630,6 +630,7 @@ async function sync(r: Round, phone: Phone) {
 	const { dice: d } = r;
 	const isArmed = !r.calm && d.chance(0.25);
 	if (isArmed) phone.faults.crashIn = d.below(30);
+	let isWhole = false;
 	const lives = await survives(async () => {
 		const { status, sent, issues } = await phone.sync();
 		const listed = await phone.issues();
@@ -638,7 +639,8 @@ async function sync(r: Round, phone: Phone) {
 				`${i.kind} ${short(i.id)}${"discarding" in i ? ` ${i.discarding}` : ""}`,
 		);
 		note(r, phone, `sync ${status}, ${sent} sent, ${issues} listed ${what}`);
-		if (status === "ok") r.since.set(phone, r.restores);
+		isWhole = status === "ok";
+		if (isWhole) r.since.set(phone, r.restores);
 	});
 	if (!lives) note(r, phone, "died in a sync");
 	// Dead at its very last step, a sync still answers.
@@ -646,6 +648,7 @@ async function sync(r: Round, phone: Phone) {
 	phone.faults.crashIn = undefined;
 	if (died || (!r.calm && d.chance(0.2))) await start(phone);
 	await look(r, phone);
+	if (isWhole) r.watch.tookIn(phone);
 }
 
 interface Backup {
