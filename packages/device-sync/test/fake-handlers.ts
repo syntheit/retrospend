@@ -141,7 +141,9 @@ async function undo(call: Call) {
 	}
 	const where = { id: text(value.stash) };
 	const kept = await db.idempotencyKey.findUnique({ where });
-	if (!kept) throw new Refused("undo_not_valid", 400);
+	// As undo-stash.ts has it: the copy is good for a day.
+	if (!kept || kept.expiresAt <= call.at)
+		throw new Refused("undo_not_valid", 400);
 	const { expense, legs } = kept.responseBody as unknown as {
 		expense: { id: string };
 		legs: object[];

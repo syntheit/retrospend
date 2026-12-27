@@ -15,6 +15,7 @@ import { canonicalJson } from "@retrospend/crypto";
 import { keepKeyOf } from "../../src/action-log";
 import type { Aside } from "../../src/aside";
 import { LEASE_MS } from "../../src/lease";
+import { DiscardRefused } from "../../src/mend";
 import {
 	headId,
 	openWire,
@@ -549,11 +550,21 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 			await r.balances.confirmed(phone, issue.account.id);
 		const lives = await survives(async () => {
 			if (!isKept)
-				return void (await phone.store.discard(issue.id, issue.kind));
+				return void (await phone.store
+					.discard(issue.id, issue.kind)
+					.catch(async (error) => {
+						// Asleep between the list and the tap: then the list says so by now.
+						const now = (await phone.issues()).find((i) => i.id === issue.id);
+						isRefused =
+							error instanceof DiscardRefused &&
+							(!now || !("discarding" in now) || now.discarding === "refused");
+						if (!isRefused) throw error;
+					}));
 			const out = await phone.store.retry(issue.id, issue.kind);
 			undo = out.ok ? (out.value as { undo: string }).undo : undefined;
 			isRefused = !out.ok;
 		});
+		if (isRefused && !isKept) continue;
 		if (issue.kind === "set_aside" && !isRefused)
 			r.watch.decide(phone, issue.rows, isKept);
 		note(
