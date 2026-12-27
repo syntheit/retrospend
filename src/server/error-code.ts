@@ -114,6 +114,20 @@ function framesOf(error: Error): string[] {
 		.slice(0, 8);
 }
 
+/** What an object holds that may be an error. A getter that throws hides the rest: a log never fails on it. */
+function heldBy(at: object): unknown[] {
+	try {
+		const { cause, errors } = at as { cause?: unknown; errors?: unknown };
+		return [
+			cause,
+			...(Array.isArray(errors) ? errors : []),
+			...Object.values(at).filter((held) => held instanceof Error),
+		];
+	} catch {
+		return [];
+	}
+}
+
 /**
  * The error and every one under it, nearest first: its cause, those an
  * AggregateError gathers, and any it holds in a field.
@@ -123,13 +137,7 @@ export function errorsIn(error: unknown): unknown[] {
 	for (let i = 0; i < found.length; i++) {
 		const at = found[i];
 		if (typeof at !== "object" || at === null) continue;
-		const { cause, errors } = at as { cause?: unknown; errors?: unknown };
-		const under = [
-			cause,
-			...(Array.isArray(errors) ? errors : []),
-			...Object.values(at).filter((held) => held instanceof Error),
-		];
-		for (const next of under)
+		for (const next of heldBy(at))
 			if (next !== undefined && next !== null && !found.includes(next))
 				found.push(next);
 	}

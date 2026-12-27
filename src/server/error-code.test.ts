@@ -70,6 +70,16 @@ describe("describeError", () => {
 		);
 	});
 
+	it("does not fail on an error with a getter that throws", () => {
+		const odd = Object.defineProperty(new RangeError("Smith"), "state", {
+			enumerable: true,
+			get() {
+				throw new Error("Smith");
+			},
+		});
+		expect(firstLine(odd)).toBe("RangeError");
+	});
+
 	it("says something of what is no error, and ends on a circle", () => {
 		expect(describeError("Dr Smith")).toBe("string");
 		expect(describeError(null)).toBe("object");
