@@ -4,20 +4,25 @@ import { useTranslations } from "next-intl";
 import { Money } from "~/components/money/money";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
+import type { Money as MoneyValue } from "~/lib/schemas/envelope";
 import { api } from "~/trpc/react";
 import { useMonthLabel } from "./month-switch";
 
 /**
  * A closed month (SPEC §6.6): read only, so the top is what the month did,
  * from its stored summary, not a Left to spend. Money in is the one hero;
- * what was assigned and what went over follow in one line. The summary
+ * what was assigned and what went over (by the month's verdict, so nothing
+ * for an envelope without a limit) follow in one line. The summary
  * sheet has the rest.
  */
 export function ClosedHero({
 	month,
+	over,
 	onOpenSummary,
 }: {
 	month: number;
+	/** What went over in it, by the month's own verdict. */
+	over: MoneyValue;
 	/** Absent until the summary sheet exists. */
 	onOpenSummary: (() => void) | undefined;
 }) {
@@ -47,8 +52,8 @@ export function ClosedHero({
 					<p className="text-fg-2 text-body">
 						{t.rich("line", {
 							assigned: () => <Money value={money(s.assigned)} />,
-							over: () => <Money value={money(s.overspent)} />,
-							hasOver: s.overspent > 0 ? "yes" : "no",
+							over: () => <Money value={over} />,
+							hasOver: over.minor > 0 ? "yes" : "no",
 						})}
 					</p>
 				</>

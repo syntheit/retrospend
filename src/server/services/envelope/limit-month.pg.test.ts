@@ -25,9 +25,10 @@ import {
 	setLimitMutation,
 	setStyleMutation,
 } from "./book.mutation";
+import { carryOverspendMutation } from "./close.mutation";
 import { mergeEnvelopesMutation } from "./crud.mutation";
 import { moveMoney } from "./movement.mutation";
-import { getMonth } from "./read.service";
+import { getMonth, getMonthSummary } from "./read.service";
 
 const NOV_1 = new Date("2026-11-01T15:00:00Z");
 const NOV_10 = "2026-11-10T15:00:00Z";
@@ -384,5 +385,40 @@ describe("over three months", () => {
 			assigned: 800,
 		});
 		expect(await w.read()).toMatchObject({ has: false, assigned: 0 });
+	});
+});
+
+describe("what a closed month went over", () => {
+	/** November spent `spent` in Dining and closed; what December may still take for it. */
+	async function december(spent: number, limit?: number) {
+		const w = await limitsBook();
+		if (limit) await w.limit(limit);
+		await w.spend(spent);
+		await w.closeAt("2026-12-02T15:00:00Z");
+		const summary = await getMonthSummary(w.userId, NOV, new Date());
+		const take = (pesos: number) =>
+			w.db.apply(carryOverspendMutation, {
+				id: randomUUID(),
+				envelopeId: w.id("Dining"),
+				amountMinor: m(pesos),
+			});
+		return { w, carryable: summary?.carryable, take };
+	}
+
+	it("is nothing for an envelope without a limit: 80 spent, none to take from December", async () => {
+		const d = await december(80);
+		expect(d.carryable).toEqual([]);
+		await expect(d.take(80)).rejects.toMatchObject({ code: "OVER_CAP" });
+	});
+
+	it("is what a limit for that month was gone over by: 650 of 500 is 150", async () => {
+		const d = await december(650, 500);
+		expect(d.carryable).toEqual([
+			{ id: d.w.id("Dining"), amount: { minor: m(150), currency: "ARS" } },
+		]);
+		await expect(d.take(151)).rejects.toMatchObject({ code: "OVER_CAP" });
+		await d.take(150);
+		const again = await getMonthSummary(d.w.userId, NOV, new Date());
+		expect(again?.carryable).toEqual([]);
 	});
 });

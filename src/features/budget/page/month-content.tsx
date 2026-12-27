@@ -90,6 +90,7 @@ export function MonthContent({
 							? () => actions.sheet.open("monthSummary", { month: key })
 							: undefined
 					}
+					over={data.verdict.over}
 				/>
 			) : data.book.style === "DEBT_PAYOFF" ? (
 				<DebtHero actions={actions} data={data} />
