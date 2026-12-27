@@ -26,6 +26,8 @@ services:
       EXPORT_DIR: /data/exports
       # Optional: restrict accepted origins (e.g. if behind a tunnel with a different hostname)
       # TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-}
+      # Which connections are proxies; most setups need no value (docs/self-hosting.md)
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       # SMTP settings (required for email notifications and password reset)
       # SMTP_HOST: ${SMTP_HOST:-}
       # SMTP_PORT: ${SMTP_PORT:-587}

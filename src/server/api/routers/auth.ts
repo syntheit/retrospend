@@ -13,10 +13,10 @@ import {
 	getPasswordChangedAlertTemplate,
 	getVerificationEmailTemplate,
 } from "~/server/email-templates";
+import { getClientIp } from "~/server/lib/client-address";
 import { isEmailDeliveryEnabled } from "~/server/lib/email-delivery";
 import {
 	clientBucket,
-	getClientIp,
 	InMemoryRateLimiter,
 	requestOrigin,
 } from "~/server/lib/rate-limiter";

@@ -62,6 +62,7 @@ Set these in `.env`. Runtime settings are read at start; nothing is baked into t
 | `BACKUP_RETENTION_DAYS` | No | `30` | Days to keep backup files |
 | `BACKUP_AGE_RECIPIENT` | No | | One or more [age](https://age-encryption.org) public keys (`age1...`, comma-separated). When set, backups are encrypted to them and written as `.dump.age` (see [Encrypted backups](#encrypted-backups)) |
 | `TRUSTED_ORIGINS` | No | | Extra allowed CORS/auth origins (comma-separated) |
+| `TRUSTED_PROXIES` | No | private addresses and Cloudflare | Which connections are proxies that may say whom a request comes from (see [Client addresses](#client-addresses)) |
 | `VAPID_PRIVATE_KEY` | No | | Turns on push to Android phones through UnifiedPush (see [Push notifications](#push-notifications)) |
 | `VAPID_PUBLIC_KEY` | No | derived | The matching public key, checked against the private one |
 | `VAPID_SUBJECT` | No | `PUBLIC_URL` if https | `mailto:` or `https:` contact sent to push services |
@@ -76,6 +77,22 @@ Set these in `.env`. Runtime settings are read at start; nothing is baked into t
 | `SECURITY_CONTACT` | No | project's GitHub report form | Where to report a vulnerability, as comma-separated `mailto:` or `https:` links. Served with `PUBLIC_URL` as the canonical address in `/.well-known/security.txt`; set it to your own address |
 | `FCM_SERVICE_ACCOUNT` or `FCM_SERVICE_ACCOUNT_FILE` | No | | Firebase service account key (JSON or file path) for Android phones with Google Play services |
 | `FCM_PROJECT_ID` | No | from the key | Firebase project, if it differs from the key's |
+
+## Client addresses
+
+The limits on sign-in guesses, sign-ups, resets and invite links count by the sender's address. A sender can write any address into a header, so Retrospend believes a header only from a proxy. Most servers need no setting:
+
+| Your setup | Whose address counts, with no setting |
+|---|---|
+| nginx, Caddy or Traefik on the same machine, in Docker or on your LAN | The client's, from the last entry the proxy added to `X-Forwarded-For` |
+| Cloudflare Tunnel (retrospend.app runs this way) | The client's |
+| Cloudflare in front of your proxy or of the open port | The client's, from `CF-Connecting-IP`, which counts only on a request that Cloudflare's own network passed on |
+| The app's port open to the internet | The address of the connection. Headers are ignored |
+| **A proxy or load balancer with a public address, such as another VPS** | **The proxy's, so everyone behind it counts as one. Set `TRUSTED_PROXIES`.** The log says so once |
+| Two proxies in a row | The first proxy's, as before. Set `TRUSTED_PROXIES` to both |
+| Docker Desktop, rootless Docker, or IPv6 to an open port | Docker's own gateway address, for everyone, as before. Put a proxy in front |
+
+`TRUSTED_PROXIES` replaces the default. It is a comma-separated list of addresses and ranges (`203.0.113.10, 10.0.0.0/8`), and the words `private` (loopback, LAN, Docker and Tailscale ranges) and `cloudflare`. `X-Forwarded-For` is then read from the right, past every address in the list. Set `none` when the port is open and nothing stands in front. The server does not start with an entry it cannot read.
 
 ## Mobile apps
 

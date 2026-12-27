@@ -31,6 +31,7 @@ import { guardScopedSessions } from "~/server/better-auth/scoped-sessions";
 import { db } from "~/server/db";
 import { emailSubject } from "~/server/email-copy";
 import { getVerificationEmailTemplate } from "~/server/email-templates";
+import { CLIENT_HEADER, getClientIp } from "~/server/lib/client-address";
 import { isEmailDeliveryEnabled } from "~/server/lib/email-delivery";
 import { clientBucket, InMemoryRateLimiter } from "~/server/lib/rate-limiter";
 import { sendEmail } from "~/server/mailer";
@@ -246,6 +247,9 @@ export const auth = betterAuth({
 					.filter(Boolean)
 			: []),
 	],
+	// The route handler writes the address of client-address.ts into this
+	// header, so the library's limiter and the session row have the same one.
+	advanced: { ipAddress: { ipAddressHeaders: [CLIENT_HEADER] } },
 	session: {
 		expiresIn: 60 * 60 * 24 * 60, // 60 days
 		updateAge: 60 * 60 * 24, // Refresh daily
@@ -545,7 +549,7 @@ export const auth = betterAuth({
 
 					// Log account creation and invite usage
 					const headersList = await headers();
-					const ipAddress = headersList.get("x-forwarded-for") ?? undefined;
+					const ipAddress = getClientIp(headersList);
 					const userAgent = headersList.get("user-agent") ?? undefined;
 
 					logEventAsync({
@@ -624,10 +628,7 @@ export const auth = betterAuth({
 					logEventAsync({
 						eventType: "SUCCESSFUL_LOGIN",
 						userId: session.userId,
-						ipAddress:
-							session.ipAddress ??
-							headersList.get("x-forwarded-for") ??
-							undefined,
+						ipAddress: session.ipAddress || getClientIp(headersList),
 						userAgent:
 							session.userAgent ?? headersList.get("user-agent") ?? undefined,
 						metadata: {
