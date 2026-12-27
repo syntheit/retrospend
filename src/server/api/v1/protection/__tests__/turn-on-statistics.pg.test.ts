@@ -13,7 +13,15 @@ import {
 import {
 	addKeys,
 	cleanUpKeys,
+	fullAccount,
 } from "~/server/services/protection/switch-test-support";
+import { Base } from "~/test/attack/changes";
+import {
+	allColumns,
+	NAMED,
+	PERSONAL_TABLES,
+} from "~/test/migrations/sampled-columns";
+import { dropParityRates, seedParityRates } from "~/test/parity/rates";
 import { withSuperuser } from "~/test/pg-harness";
 import { endsWithProtectionOff } from "~/test/protected-accounts";
 import {
@@ -134,6 +142,77 @@ describe("the statistics after turning on", () => {
 		expect((await sweepSupportData()).statistics).toBe(1);
 		expect(await pending()).toBe(0);
 		expect(await sampledIn(category)).toEqual([]);
+	});
+
+	it("hold nothing of the only person on the server, whatever column it was in", async () => {
+		const base = await Base.open();
+		await base.startEmpty();
+		await base.close();
+		const rates = await seedParityRates(30);
+		// A row in every table that is sealed.
+		const { userId } = (await fullAccount()).ledger;
+		await addKeys(userId);
+		// As income/run.ts writes it; the seed's own is a letter.
+		await adminDb.incomeRuleRun.updateMany({
+			data: { fingerprint: "880000.5|ARS|2026-12-01|in" },
+		});
+		const own = (await allColumns()).filter(
+			(c) =>
+				PERSONAL_TABLES.includes(c.table) &&
+				!c.plain &&
+				!NAMED.includes(c.name),
+		);
+		const values = new Map<string, string>();
+		for (const { table, column, name } of own) {
+			const rows = await adminDb.$queryRawUnsafe<{ v: string | null }[]>(
+				`SELECT DISTINCT "${column}"::text AS "v" FROM "${table}"`,
+			);
+			// Short ones are in half of all numbers and ids.
+			for (const { v } of rows) if (v && v.length > 6) values.set(v, name);
+		}
+		for (const name of [
+			"expense.title",
+			"expense.amount",
+			"budget_row_value.key",
+			"budget_row_value.minor",
+			"income_rule_run.fingerprint",
+		])
+			expect([...values.values()], name).toContain(name);
+		await analyzeAll();
+		const phone = await newPhone(userId);
+		await protect(phone);
+		await vi.waitFor(async () => expect(await pending()).toBe(0), {
+			timeout: 30_000,
+		});
+		expect(await adminDb.expense.count()).toBe(0);
+
+		const left = await withSuperuser(async (client) => {
+			const { rows: samples } = await client.query<{
+				table: string;
+				column: string;
+				text: string;
+			}>(
+				`SELECT format('%I.%I', schemaname, tablename) AS "table", attname AS "column",
+				        concat_ws(' ', most_common_vals, histogram_bounds, most_common_elems) AS "text"
+				 FROM pg_stats WHERE schemaname IN ('public', 'keystore')
+				 UNION ALL SELECT statistics_name, '', s::text FROM pg_stats_ext s`,
+			);
+			const faults: string[] = [];
+			for (const [value, from] of values)
+				for (const { table, column, text } of samples) {
+					if (!text.includes(value)) continue;
+					// A shared cost or a rate may have the same number, in a row that is still there.
+					const { rowCount } = await client.query(
+						`SELECT 1 FROM ${table} WHERE strpos("${column}"::text, $1) > 0 LIMIT 1`,
+						[value],
+					);
+					if (rowCount === 0)
+						faults.push(`${from} in ${table}.${column}: ${value}`);
+				}
+			return faults;
+		});
+		expect(left).toEqual([]);
+		await dropParityRates(rates);
 	});
 
 	it("are of every table a turn-on deletes from", async () => {

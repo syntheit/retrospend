@@ -1,10 +1,11 @@
 /**
  * The query planner's statistics after a turn-on. ANALYZE keeps samples of
  * real values where plain SQL reads them, and deleting the rows does not take
- * them away. What a person typed, their amounts and their JSON have no
- * statistics at all (20261227300000_no_personal_statistics); the dates,
- * currencies and ids of the tables a turn-on empties are sampled again here,
- * from the rows that are left.
+ * them away. In the tables a turn-on empties, only dates, flags, ids, currency
+ * codes and the like have statistics (20261227300000_no_personal_statistics):
+ * they are sampled again here, from the rows that are left. Of a table that is
+ * empty now Postgres keeps the last ones. The amounts of shared rows are
+ * sampled as ever, and those rows stay on the server too.
  *
  * It runs after the commit and never fails it: the commit leaves a row in
  * `pending_statistics`, which goes only when every table was analyzed, so a

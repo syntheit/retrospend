@@ -7,11 +7,13 @@
 -- empty now, which is what a server with one person has, it changes nothing.
 --
 -- 1. The columns below keep no statistics from here on, and the ones they have
---    go. They are every column with a person's free text (FIELD_MAP), the
---    amounts and the JSON of the tables protection seals, the JSON of the tables
---    it empties, and notices.
---    src/test/migrations/no-personal-statistics.pg.test.ts holds the list to
---    the code, so a new column has to be added in its own migration.
+--    go. In the tables a turn-on empties (SEALED_TABLES, DROPPED_TABLES) that is
+--    every column but ids, dates, flags, enums and the ones a test names as
+--    harmless; elsewhere every free text (FIELD_MAP), a person's income and
+--    default accounts, and notices. Amounts of shared rows are sampled still:
+--    those rows stay on the server, as they are.
+--    src/test/migrations/no-personal-statistics.pg.test.ts asks the catalog, so
+--    a new column fails it until a migration turns its statistics off.
 --    Setting the target to 0 only stops new samples. Giving a column the type it
 --    has already is what makes Postgres drop the old ones; it rewrites no row
 --    and no plain index, and holds the table for a moment.
@@ -43,36 +45,38 @@ BEGIN
       ('account_leg', ARRAY['amount', 'homeAmount', 'countedUnits']),
       ('api_event', ARRAY['payload']),
       ('apikey', ARRAY['name']),
-      ('asset_account', ARRAY['name', 'balance', 'exchangeRate', 'interestRate', 'minimumPayment', 'countedUnits']),
+      ('asset_account', ARRAY['name', 'balance', 'exchangeRate', 'interestRate', 'minimumPayment', 'countedUnits', 'iconValue']),
       ('asset_history', ARRAY['balance']),
       ('asset_snapshot', ARRAY['balance', 'balanceInUSD']),
       ('billing_period', ARRAY['label']),
       ('budget', ARRAY['amount', 'rolloverAmount']),
-      ('budget_book', ARRAY['name', 'styleUndo']),
+      ('budget_book', ARRAY['name', 'styleUndo', 'legacyHiddenIds']),
       ('budget_draft', ARRAY['lines', 'moves', 'expectedIn', 'pretend']),
       ('budget_movement', ARRAY['note', 'amount']),
-      ('category', ARRAY['name']),
-      ('envelope', ARRAY['name', 'targetAmount', 'targetMonthlyAmount', 'limitUndo']),
+      ('budget_row_value', ARRAY['key', 'minor']),
+      ('category', ARRAY['name', 'icon', 'nameIndex']),
+      ('envelope', ARRAY['name', 'targetAmount', 'targetMonthlyAmount', 'limitUndo', 'icon']),
       ('envelope_change', ARRAY['previousName', 'before']),
       ('envelope_group', ARRAY['name', 'targetValue']),
       ('error_report', ARRAY['message', 'stack']),
-      ('expense', ARRAY['title', 'description', 'location', 'amount', 'amountInUSD', 'exchangeRate', 'homeRate', 'homeAmount']),
-      ('export_job', ARRAY['fileName', 'params']),
+      ('expense', ARRAY['title', 'description', 'location', 'amount', 'amountInUSD', 'exchangeRate', 'homeRate', 'homeAmount', 'importFingerprint']),
+      ('export_job', ARRAY['fileName', 'params', 'storagePath', 'error']),
       ('feedback', ARRAY['message', 'adminNote']),
       ('fix_request', ARRAY['message', 'reply']),
       ('guest_session', ARRAY['name', 'email']),
-      ('idempotency_key', ARRAY['responseBody']),
-      ('import_job', ARRAY['fileName', 'fileData', 'errorMessage', 'transactions', 'warnings']),
-      ('income_rule', ARRAY['name', 'matchTitle', 'value']),
-      ('income_rule_run', ARRAY['record']),
+      ('idempotency_key', ARRAY['responseBody', 'key', 'requestHash']),
+      ('import_job', ARRAY['fileName', 'fileData', 'errorMessage', 'transactions', 'warnings', 'statusMessage']),
+      ('income_rule', ARRAY['name', 'matchTitle', 'value', 'matchValue']),
+      ('income_rule_run', ARRAY['record', 'fingerprint']),
       ('month_close', ARRAY['summary', 'checkpoint', 'recalc']),
+      ('needs_you_snooze', ARRAY['itemId']),
       ('notification', ARRAY['title', 'body', 'data']),
       ('payment', ARRAY['note', 'paymentMethod']),
       ('payment_method', ARRAY['label', 'identifier']),
       ('payoff_plan', ARRAY['extraMonthly', 'customOrder', 'undo']),
       ('project', ARRAY['name', 'description']),
-      ('protection_restore_row', ARRAY['rowText']),
-      ('push_delivery', ARRAY['payload']),
+      ('protection_restore_row', ARRAY['rowText', 'recordKey']),
+      ('push_delivery', ARRAY['payload', 'dedupeKey', 'lastError']),
       ('push_device', ARRAY['deviceName']),
       ('recurring_template', ARRAY['name', 'paymentSource', 'websiteUrl', 'amount']),
       ('settlement', ARRAY['note', 'paymentMethod', 'rejectedReason']),
@@ -83,7 +87,8 @@ BEGIN
       ('user', ARRAY['name', 'monthlyIncome', 'defaultAccounts']),
       ('user_page_setting', ARRAY['settings']),
       ('wealth_transfer', ARRAY['note', 'amount']),
-      ('webhook', ARRAY['name', 'url'])
+      ('webhook', ARRAY['name', 'url']),
+      ('webhook_delivery', ARRAY['lastError'])
     ) AS v(tbl, cols)
     JOIN pg_class c ON c.relname = v.tbl AND c.relnamespace = 'public'::regnamespace
     JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = ANY(v.cols)
