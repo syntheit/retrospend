@@ -5,7 +5,8 @@
  * rows and every copy of them, and sets the state, in one transaction. A
  * refusal changes nothing. Files are listed in the commit and deleted after it
  * (pending-files.ts): a rolled-back turn-on never lost one, and a crash or a
- * failed delete leaves none behind.
+ * failed delete leaves none behind. The planner's statistics, which hold values
+ * of the rows, are made again the same way (statistics.ts).
  *
  * Shared rows stay, without the person's own category and envelope: the phone
  * sealed those links with the rows (SEALED_COLUMNS).
@@ -46,6 +47,7 @@ import {
 	ownerOf,
 	readAllRecords,
 } from "./records";
+import { askForStatistics, refreshStatistics } from "./statistics";
 import { refuseWaitingImport } from "./waiting-import";
 
 type Tx = Prisma.TransactionClient;
@@ -239,6 +241,7 @@ async function commitOn(
 		await clearLinks(tx, records);
 		await deleteRows(tx, owner);
 		await deleteCopies(tx, userId, input.idempotencyKey);
+		await askForStatistics(tx);
 		const signedOut = await endSessions(tx, userId, { keep: sessionId });
 		await tx.user.update({
 			where: { id: userId },
@@ -275,5 +278,7 @@ export async function turnProtectionOn(input: {
 		work: (tx, audit) => commitOn(tx, input, audit),
 	});
 	await deletePendingFilesById(done.files);
+	// Seconds on a large server, and nothing the phone has to wait for.
+	void refreshStatistics();
 	return { signedOut: done.signedOut };
 }

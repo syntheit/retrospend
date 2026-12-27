@@ -354,6 +354,11 @@ export const KEPT_TABLES: Readonly<Record<string, PlainTable>> = {
 		why: "Paths of files that must be deleted, gone with the file. Server-made names, no owner",
 		columns: cols("id store path dueAt"),
 	},
+	PendingStatistics: {
+		table: "pending_statistics",
+		why: "A turn-on after which the planner's statistics are still to be made again, whose it was is not said. Gone once they are",
+		columns: cols("id createdAt"),
+	},
 	ProtectionReceipt: {
 		table: "protection_receipt",
 		why: "One a turn-off: a number, a random-looking tag and 1,064 sealed bytes, the proof and the word for the person's own other phones that their rows really came back. It says nothing about the rows, and is kept as long as the account",

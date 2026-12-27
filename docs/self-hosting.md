@@ -208,6 +208,19 @@ The dumps carry no owners and no privileges, so a restored database has tables w
 
 A clone made later is a copy too: check again before another account turns it on.
 
+**After an account turns Advanced protection on.** The readable rows are deleted, but Postgres does not wipe the disk: their bytes stay in the free space of its files, and on a quiet server nothing ever writes over them. Whoever can read the database volume can find them; an ordinary SQL query cannot. To remove them:
+
+1. Rewrite the tables and their indexes. The app has to wait meanwhile, and the disk needs room for a second copy of the largest table:
+
+   ```sh
+   docker exec retrospend-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "VACUUM (FULL, ANALYZE)"'
+   ```
+
+2. The write-ahead log (`pg_wal`) still holds the old writes until new ones fill its files, up to `max_wal_size` (1 GB by default). To be rid of it at once, restore a fresh dump into a new, empty volume and delete the old one.
+3. Remove the snapshots and archived log files of the volume from before.
+
+With `DATA_KEYS_WRITE` on, text is ciphertext in all of these places from the start, and what is left are amounts, dates and ids (see [encryption at rest](encryption-at-rest.md)).
+
 ### Data key backups
 
 Per-user data keys, and the one instance key that seals text shared between accounts, live in their own database schema, `keystore`. User keys are made when a person first needs one (the category name index, category writes, and a first sealed write with `DATA_KEYS_WRITE` on); the instance key is made at the first start with the flag on. The sidecar leaves that schema out of the main dump and writes it on its own as `keystore-<time>.dump` (or `.dump.age` when `BACKUP_AGE_RECIPIENT` is set), right after the main backup. These files are kept for `BACKUP_RETENTION_DAYS`, like the main backups, and a failed dump removes nothing, so the last good key backup lasts as long as the last good main backup. Deleting an account destroys its key in the live database at once, but a copy stays in every key backup made before the deletion until that backup ages out, so lower `BACKUP_RETENTION_DAYS` if that window is too long for you. If dumps keep failing, nothing is pruned, so old key backups (and the keys of deleted accounts in them) stay past the retention time. Check that `keystore-*.dump` files are being replaced. Destroying a key erases only text that was sealed with it, and nothing for rows that are still plaintext (see [encryption-at-rest.md](encryption-at-rest.md)). A keystore dump older than a key does not have that key, so take a backup right after the first start with the flag on. The keys inside are sealed with `DATA_MASTER_KEY`, so a keystore backup is useless without it: keep the master key in two places, apart from the backup files and off the data disk.

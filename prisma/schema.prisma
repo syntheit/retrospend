@@ -2725,3 +2725,13 @@ model PendingFile {
   @@index([dueAt])
   @@map("pending_file")
 }
+
+/// A turn-on after which the planner's statistics were not made again yet
+/// (20261227300000_no_personal_statistics). Written and read on the owner
+/// connection only, by services/protection/statistics.ts.
+model PendingStatistics {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  @@map("pending_statistics")
+}
