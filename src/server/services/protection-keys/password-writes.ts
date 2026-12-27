@@ -59,6 +59,23 @@ export async function lockCredential(
 	return state ?? { hasKeySet: false, protectionState: null };
 }
 
+/**
+ * Whether the stored hash is still the one the caller checked a password
+ * against. Ask it after `lockCredential`, in the same transaction: a check
+ * outside it proves the password of then, not of now.
+ */
+export async function isStillChecked(
+	tx: Prisma.TransactionClient,
+	userId: string,
+	checked: string,
+): Promise<boolean> {
+	const row = await tx.account.findFirst({
+		where: { userId, providerId: "credential" },
+		select: { password: true },
+	});
+	return row?.password === checked;
+}
+
 /** Whether the user has a key set, outside any lock (a cheap early answer). */
 export async function hasKeySet(
 	client: Pick<Prisma.TransactionClient, "protectionKeySet">,

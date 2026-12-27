@@ -29,8 +29,12 @@ import {
 	keepWayBack,
 } from "~/server/services/email-change-undo";
 import { cleanName } from "~/server/services/profile-name";
-import { lockCredential } from "~/server/services/protection-keys/password-writes";
+import {
+	isStillChecked,
+	lockCredential,
+} from "~/server/services/protection-keys/password-writes";
 import { changeUsername } from "~/server/services/username.service";
+import type { Prisma } from "~prisma";
 
 type AppDb = typeof globalDb;
 
@@ -98,12 +102,13 @@ type IdentityWrite = { name?: string };
 // so it is read on the owner connection, for the caller's own id.
 // A wrong password is what a stolen session would guess with, so the check
 // spends one of the session's tries like a password change does. Typed text
-// for an account that signs in with a derived secret spends none.
+// for an account that signs in with a derived secret spends none. Answers the
+// hash it checked, which `whilePasswordStands` asks for.
 async function assertPassword(
 	userId: string,
 	sessionId: string,
 	password?: string,
-) {
+): Promise<string> {
 	if (!password) {
 		throw new TRPCError({
 			code: "BAD_REQUEST",
@@ -128,6 +133,7 @@ async function assertPassword(
 			message: "Current password is incorrect",
 		});
 	}
+	return credential.password;
 }
 
 async function assertEmailFree(db: AppDb, userId: string, email: string) {
@@ -147,29 +153,52 @@ async function assertEmailFree(db: AppDb, userId: string, email: string) {
 }
 
 /**
+ * Writes on the owner connection, under the credential lock and only while the
+ * stored hash is the one that was checked. A reset that commits between the
+ * check and the write ends a pending change, so one written after it with the
+ * old password would outlive that password.
+ */
+const whilePasswordStands = <T>(
+	userId: string,
+	checked: string,
+	write: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> =>
+	globalDb.$transaction(async (tx) => {
+		await lockCredential(tx, userId);
+		if (!(await isStillChecked(tx, userId, checked)))
+			throw new TRPCError({
+				code: "CONFLICT",
+				message: "The password changed meanwhile. Try again.",
+			});
+		return write(tx);
+	});
+
+/**
  * Starts the two-step email change: the new address gets the link that
  * confirms it, the old one a link that only stops it (email-change-tokens.ts).
  * Emails go out in the background.
  */
 async function startEmailChange(
-	db: AppDb,
-	user: { id: string; email: string },
+	userId: string,
+	checked: string,
 	write: IdentityWrite,
 	newEmail: string,
 ): Promise<UpdatedIdentity> {
 	const { confirm, stop, stored } = newEmailChangeTokens();
 	const appUrl =
 		env.PUBLIC_URL || env.NEXT_PUBLIC_APP_URL || "http://localhost:1997";
-	const updated = await db.user.update({
-		select: IDENTITY_SELECT,
-		where: { id: user.id },
-		data: {
-			...write,
-			pendingEmail: newEmail,
-			pendingEmailToken: stored,
-			pendingEmailExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-		},
-	});
+	const updated = await whilePasswordStands(userId, checked, (tx) =>
+		tx.user.update({
+			select: IDENTITY_SELECT,
+			where: { id: userId },
+			data: {
+				...write,
+				pendingEmail: newEmail,
+				pendingEmailToken: stored,
+				pendingEmailExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+			},
+		}),
+	);
 	sendEmail(
 		newEmail,
 		emailSubject.emailChangeConfirm,
@@ -180,8 +209,9 @@ async function startEmailChange(
 	).catch((err) =>
 		console.error("Failed to send email change verification:", err),
 	);
+	// The address of the row as it was written, not of the session that asked.
 	sendEmail(
-		user.email,
+		updated.email,
 		emailSubject.emailChangeAlert,
 		getEmailChangeAlertTemplate(
 			`${appUrl}/auth/revert-email?token=${stop}`,
@@ -218,15 +248,16 @@ export async function updateProfile(
 	const newEmail =
 		email !== undefined && email !== current.email ? email : null;
 	// Everything that can refuse comes before the first write.
+	let checked = "";
 	if (newEmail !== null) {
-		await assertPassword(userId, sessionId, input.currentPassword);
+		checked = await assertPassword(userId, sessionId, input.currentPassword);
 		await assertEmailFree(db, userId, newEmail);
 	}
 	if (username !== undefined && username !== current.username) {
 		await changeUsername(userId, username);
 	}
 	if (newEmail !== null && (await isEmailDeliveryEnabled())) {
-		const user = await startEmailChange(db, current, write, newEmail);
+		const user = await startEmailChange(userId, checked, write, newEmail);
 		return { emailChangePending: true, user, passwordChecked: true };
 	}
 	// The email column is not writable by the app role: an immediate change
@@ -235,7 +266,7 @@ export async function updateProfile(
 	// A reset link sent to the old address goes with it, in the same transaction, under the row lock a link is issued with.
 	const user =
 		newEmail !== null
-			? await globalDb.$transaction(async (tx) => {
+			? await whilePasswordStands(userId, checked, async (tx) => {
 					// Redundant today: the UPDATE below takes the same row lock. Kept first so
 					// a statement added before the UPDATE stays safe against a link being made.
 					await lockUserRow(tx, userId);

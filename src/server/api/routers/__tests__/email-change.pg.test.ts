@@ -363,6 +363,40 @@ describe("an email change that applies at once", () => {
 	});
 });
 
+describe("an email change whose password check meets a password write", () => {
+	for (const on of [true, false])
+		it(`writes nothing after it, with mail ${on ? "on" : "off"}`, async () => {
+			const a = await account();
+			const next = address();
+			mail.on = on;
+			let late: Promise<unknown> = Promise.resolve();
+			// The reset holds the credential row, so the check sees the old hash
+			// and the write waits.
+			await adminDb.$transaction(async (tx) => {
+				await lockCredential(tx, a.id);
+				late = (await api(a.cookie)).profile
+					.update({ name: "Other", email: next, currentPassword: PASSWORD })
+					.then(
+						() => "done",
+						(error) => error,
+					);
+				await new Promise((r) => setTimeout(r, 1_500));
+				await tx.account.updateMany({
+					where: { userId: a.id },
+					data: { password: "another hash" },
+				});
+				await clearPendingEmailChange(tx, a.id);
+			});
+			expect(await late).toMatchObject({ code: "CONFLICT" });
+			expect(await identity(a.id)).toEqual({
+				email: a.email,
+				emailVerified: true,
+				pendingEmail: null,
+			});
+			expect(mail.sent).toEqual([]);
+		});
+});
+
 describe("deleting an account", () => {
 	const ways: Record<
 		string,
