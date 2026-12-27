@@ -42,6 +42,7 @@ import {
 	verify,
 } from "~/server/services/auth/credential";
 import { holdInvite, settleInvite } from "~/server/services/auth/invite-claim";
+import { refuseSpentCode } from "~/server/services/auth/two-factor-code";
 import { seedDefaultCategories } from "~/server/services/category.service";
 import { migrateGuestDataForVerifiedUser } from "~/server/services/guest-migration.service";
 import { cleanName } from "~/server/services/profile-name";
@@ -326,6 +327,7 @@ export const auth = betterAuth({
 				headers: context.request.headers,
 				cookieName: context.context.authCookies.sessionToken.name,
 			});
+			await refuseSpentCode(context);
 			guardApiKeyRequest(path, context.body);
 			return result;
 		}),

@@ -107,6 +107,11 @@ describe("a two-factor challenge", () => {
 	}
 	const answer = (code: string, headers: Record<string, string>) =>
 		authPost("/two-factor/verify-totp", { code }, headers);
+	/** As if the next 30 seconds had come: a code is good for one sign-in. */
+	const nextCode = (a: Account) =>
+		adminDb.apiRateLimit.deleteMany({
+			where: { key: { startsWith: `totp:${a.id}:` } },
+		});
 	const wrongFor = async (a: { code: () => Promise<string> }) =>
 		(await a.code()) === "000000" ? "111111" : "000000";
 
@@ -179,6 +184,7 @@ describe("a two-factor challenge", () => {
 			where: { userId: a.id },
 			data: { lockedUntil: PAST },
 		});
+		await nextCode(a);
 		expect((await answer(await a.code(), next)).status).toBe(200);
 	});
 

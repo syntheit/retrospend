@@ -252,3 +252,84 @@ describe("a project link for one", () => {
 		expect(await adminDb.guestSession.count({ where: { projectId } })).toBe(1);
 	});
 });
+
+describe("a two-factor code", () => {
+	afterEach(() => vi.useRealTimers());
+
+	/** An account with two-factor on, at the first moment of a 30 second step. */
+	async function guarded() {
+		const { user } = await createTestUser();
+		const { secret: password, text } = madeCredential();
+		await adminDb.account.create({
+			data: {
+				userId: user.id,
+				accountId: user.id,
+				providerId: "credential",
+				password: newCredential(text),
+			},
+		});
+		const { cookie } = await webCookieFor(user.id);
+		await authPost("/two-factor/enable", { password }, { cookie });
+		const row = await adminDb.twoFactor.findFirstOrThrow({
+			where: { userId: user.id },
+		});
+		const secret = await symmetricDecrypt({
+			key: (await auth.$context).secretConfig,
+			data: row.secret,
+		});
+		vi.useFakeTimers({
+			toFake: ["Date"],
+			now: Math.ceil(Date.now() / 30_000) * 30_000,
+		});
+		const codeNow = async () =>
+			(await auth.api.generateTOTP({ body: { secret } })).code;
+		const verify = async (code: string, held: string) =>
+			(await authPost("/two-factor/verify-totp", { code }, { cookie: held }))
+				.status;
+		expect(await verify(await codeNow(), cookie)).toBe(200);
+		/** The password was right: what the browser holds until the code comes. */
+		const challenge = async () =>
+			(
+				await authPost("/sign-in/email", { email: user.email, password })
+			).headers
+				.getSetCookie()
+				.map((c) => c.split(";")[0] ?? "")
+				.filter((c) => !c.endsWith("="))
+				.join("; ");
+		const signIn = async (code: string) => verify(code, await challenge());
+		return { id: user.id, codeNow, verify, challenge, signIn };
+	}
+	const pass = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+	it("opens one sign-in, for as long as it is right; the next one opens the next", async () => {
+		const a = await guarded();
+		const code = await a.codeNow();
+		// The one that turned two-factor on still signs in.
+		expect(await a.signIn(code)).toBe(200);
+		expect(await a.signIn(code)).toBe(401);
+		// A step later the plugin still takes it.
+		pass(30_000);
+		expect(await a.signIn(code)).toBe(401);
+		expect(await a.signIn(await a.codeNow())).toBe(200);
+	});
+
+	it("opens one of two sign-ins at once", async () => {
+		const a = await guarded();
+		const [one, two] = [await a.challenge(), await a.challenge()];
+		const code = await a.codeNow();
+		const both = await Promise.all([a.verify(code, one), a.verify(code, two)]);
+		expect(both.sort()).toEqual([200, 401]);
+	});
+
+	it("is spent for its own account only, and not by a wrong guess", async () => {
+		const [a, b] = [await guarded(), await guarded()];
+		const code = await b.codeNow();
+		expect(await a.signIn(code)).toBe(401);
+		expect(
+			await adminDb.apiRateLimit.count({
+				where: { key: { startsWith: `totp:${a.id}:` } },
+			}),
+		).toBe(0);
+		expect(await b.signIn(code)).toBe(200);
+	});
+});
