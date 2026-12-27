@@ -3,7 +3,10 @@ import type { Prisma, ShareCategorySource } from "~prisma";
 /**
  * Which of these categories still exist, whoever owns them, for a restore of a
  * server-held record. Asked of category_ids_existing (ids only, no name
- * leaves): a scoped read would drop another person's.
+ * leaves): a scoped read would drop another person's. The ones it names stay
+ * until the caller's transaction ends: their owner may be deleting them right
+ * now by turning Advanced protection on, which this waits for. Ask before
+ * writing any row, so that nobody waits for the caller meanwhile.
  */
 export async function existingCategoryIds(
 	tx: Pick<Prisma.TransactionClient, "$queryRaw">,
