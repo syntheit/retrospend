@@ -132,17 +132,6 @@ describe("sign-up", () => {
 		expect(a.res.status).toBe(400);
 		expect(await storedUser(a.email)).toBeNull();
 	});
-
-	it("still makes the first account of a server its admin", async () => {
-		const count = vi.spyOn(adminDb.user, "count").mockResolvedValueOnce(1);
-		try {
-			const a = await signedUp();
-			expect(count).toHaveBeenCalled();
-			expect((await storedUser(a.email))?.role).toBe("ADMIN");
-		} finally {
-			count.mockRestore();
-		}
-	});
 });
 
 describe("a signed-in person", () => {

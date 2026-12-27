@@ -42,6 +42,7 @@ import {
 	TypedPasswordError,
 	verify,
 } from "~/server/services/auth/credential";
+import { claimFirstAccount } from "~/server/services/auth/first-account";
 import { seedDefaultCategories } from "~/server/services/category.service";
 import { isHeldForUndo } from "~/server/services/email-change-undo";
 import { migrateGuestDataForVerifiedUser } from "~/server/services/guest-migration.service";
@@ -496,15 +497,7 @@ export const auth = betterAuth({
 						}
 					}
 
-					// First Born Logic: Promote first user to ADMIN
-					const userCount = await db.user.count();
-					const isFirst = userCount === 1;
-					if (isFirst) {
-						await db.user.update({
-							where: { id: user.id },
-							data: { role: "ADMIN" },
-						});
-					}
+					const isFirst = await claimFirstAccount(user.id);
 
 					// Seed default categories for the new user, written as that user
 					await seedDefaultCategories(db, user.id);

@@ -50,7 +50,7 @@ async function waitingFor(email: string) {
 		(await adminDb.shadowProfile.count({ where: { id: ghost.id } })) === 1;
 }
 
-// The first account of a server is another case, below.
+// The first account of a server is another case (first-account.pg.test.ts).
 beforeAll(async () => {
 	await createTestUser();
 	await createTestUser();
@@ -91,21 +91,6 @@ describe("a new account on a server without email", () => {
 		});
 		expect(await verified(a.id)).toBe(true);
 		expect(await waits()).toBe(false);
-	});
-
-	it("is verified when it is the first of the server, whose admin it is", async () => {
-		const count = vi.spyOn(adminDb.user, "count").mockResolvedValueOnce(1);
-		try {
-			const a = await signUp();
-			expect(
-				await adminDb.user.findUniqueOrThrow({
-					where: { id: a.id },
-					select: { role: true, emailVerified: true },
-				}),
-			).toEqual({ role: "ADMIN", emailVerified: true });
-		} finally {
-			count.mockRestore();
-		}
 	});
 
 	it("leaves an account that was verified before as it is", async () => {
