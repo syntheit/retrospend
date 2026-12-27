@@ -63,6 +63,27 @@ func TestNothingIsImportedWhileOldFilesAreLeft(t *testing.T) {
 	}
 }
 
+// The threat model says that a statement is deleted after the answer. The
+// handler defers what newStatementFile gives it for that.
+func TestAStatementIsGoneFromTheDiskOnceItWasRead(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	file, remove, err := newStatementFile(".pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.WriteString("ACME salary 918273.45"); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 1 || !strings.HasSuffix(left[0].Name(), ".pdf") {
+		t.Fatalf("the statement is not where this test looks: %v", left)
+	}
+	remove()
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Errorf("still on the disk: %v", left)
+	}
+}
+
 func TestAFailedImportIsLoggedByNameOnly(t *testing.T) {
 	var logged, answer bytes.Buffer
 	log.SetOutput(&logged)

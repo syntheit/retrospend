@@ -289,14 +289,13 @@ func main() {
 		var metadata *models.ImportMetadata
 
 		// Create a temp file
-		tempFile, err := os.CreateTemp("", "import-*"+ext)
+		tempFile, removeTemp, err := newStatementFile(ext)
 		if err != nil {
 			log.Printf("[HTTP] Failed to create a temp file (%s)", failure.Code(err))
 			http.Error(w, "Internal server error", http.StatusInternalServerError)
 			return
 		}
-		defer os.Remove(tempFile.Name())
-		defer tempFile.Close()
+		defer removeTemp()
 
 		if _, err := io.Copy(tempFile, file); err != nil {
 			http.Error(w, "Failed to save file", http.StatusInternalServerError)
@@ -455,6 +454,20 @@ func canImport(cleared error, cfg *config.Config) bool {
 func importedExt(fileName string) (ext string, ok bool) {
 	ext = strings.ToLower(filepath.Ext(fileName))
 	return ext, ext == ".csv" || ext == ".pdf"
+}
+
+// newStatementFile makes the file a statement is in while it is read. `remove`
+// deletes it: a caller cannot leave that out, since Go refuses a variable that
+// nothing uses.
+func newStatementFile(ext string) (file *os.File, remove func(), err error) {
+	file, err = os.CreateTemp("", "import-*"+ext)
+	if err != nil {
+		return nil, nil, err
+	}
+	return file, func() {
+		file.Close()
+		os.Remove(file.Name())
+	}, nil
 }
 
 // processingFailed answers with the whole error, which may quote the person's
