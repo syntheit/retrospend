@@ -121,7 +121,7 @@
 	},
 	"errors": {
 		"wrongPassword": "Mot de passe incorrect",
-		"samePassword": "Ton nouveau mot de passe doit être différent de l'actuel.",
+		"samePassword": "C'est ton nouveau mot de passe. Saisis l'ancien. S'ils sont identiques, reviens en arrière et choisis-en un autre.",
 		"recoveryKeyVoid": "La clé de récupération que tu as enregistrée n'est plus valable.",
 		"notMoved": "Connecte-toi une fois sur le web, puis réessaie.",
 		"serverTooOld": "Ce serveur est trop ancien pour cette application. Demande à la personne qui le gère de le mettre à jour.",

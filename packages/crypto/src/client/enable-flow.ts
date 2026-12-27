@@ -21,7 +21,10 @@
 // The new password must not be the current one (`samePassword`). The server may
 // know that as typed, from before the account moved or from an old backup, and
 // could then open every key made here. This is the one place that checks it, and
-// it can only know the current one (threat-model.md 4.2).
+// it can only know the current one (threat-model.md 4.2). It asks the server
+// nothing, so it cannot tell a slip (the new password typed in the field for the
+// current one) from an account whose password is the new one: it refuses both at
+// every try, sends nothing, and leaves the draft as it was.
 import { type EnableBody, type PreparedEnable, prepareEnable } from "./enable";
 import { EnableFailure, enableFailureFor } from "./enable-failure";
 import type { KeyDraft } from "./enable-lifecycle";

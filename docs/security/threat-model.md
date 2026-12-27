@@ -78,7 +78,8 @@ An attacker who controls the app, the database and the master key, or a maliciou
 
   A password the server has seen (`samePassword`, `packages/crypto/src/client/enable-flow.ts`):
   - An account from before the move to derived secrets sent its typed password to the server, and old backups hold a scrypt hash of it, cheaper to guess than Argon2id. A key set made with that password would open for whoever has either.
-  - So turning on refuses a new password that equals the current one: the phone derives the current password with the new salt and compares. Nothing is sent then. The password step also says to use one never used here.
+  - So turning on refuses a new password that equals the current one: the phone derives the current password with the new salt and compares. Nothing is sent then. The password step also says to use one never used in Retrospend.
+  - The phone cannot tell a person who typed the new password by mistake from one whose password already is the new one, and does not ask the server, which would learn a second proof of the new password. It says that this is the new password, asks for the old one and keeps the keys. Every further try is compared again, so an account whose password is the new one gets no keys until it sets another, which makes new keys and a new recovery key.
   - What no code can refuse is an older password: the phone does not have it and the server must not be asked. That holds for turning on, for a later password change back to a password from before protection, and for the new password after a recovery. The account key stays the same through all of them, so such a password opens the wrap that was made with it.
 
   A key set the phone did not make (`packages/crypto/src/client/made-set.ts`):

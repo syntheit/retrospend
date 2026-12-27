@@ -121,7 +121,7 @@
 	},
 	"errors": {
 		"wrongPassword": "Wrong password",
-		"samePassword": "Your new password must differ from the current one.",
+		"samePassword": "That's your new password. Enter the old one. If they're the same, go back and choose another.",
 		"recoveryKeyVoid": "The recovery key you saved no longer counts.",
 		"notMoved": "Sign in once on the web, then try again.",
 		"serverTooOld": "This server is too old for this app. Ask the person who runs it to update.",

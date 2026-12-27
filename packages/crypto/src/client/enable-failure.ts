@@ -8,7 +8,11 @@ import type { KeyFlowCode } from "./flow";
 /** What the caller's callbacks reject with, and the line each one gets (errors.* in protection.json). */
 export const FAILURE_CODES = [
 	"wrongPassword",
-	/** The new password is the current one: the keys need another. Nothing was sent. */
+	/**
+	 * The password typed as the current one is the new one: a slip, or the
+	 * account's password really is the new one. Nothing was sent, and nothing
+	 * here can tell which; the draft stays good for the first.
+	 */
 	"samePassword",
 	"wrongCode",
 	/** The account still signs in with typed text: it signs in once on the web first. Nothing was sent. */

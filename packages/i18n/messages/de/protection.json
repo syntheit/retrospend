@@ -121,7 +121,7 @@
 	},
 	"errors": {
 		"wrongPassword": "Falsches Passwort",
-		"samePassword": "Dein neues Passwort muss sich vom aktuellen unterscheiden.",
+		"samePassword": "Das ist dein neues Passwort. Gib das alte ein. Sind beide gleich, geh zurück und wähle ein anderes.",
 		"recoveryKeyVoid": "Der gespeicherte Wiederherstellungsschlüssel gilt nicht mehr.",
 		"notMoved": "Melde dich einmal im Web an und versuche es dann erneut.",
 		"serverTooOld": "Dieser Server ist zu alt für diese App. Bitte die Person, die ihn betreibt, ihn zu aktualisieren.",

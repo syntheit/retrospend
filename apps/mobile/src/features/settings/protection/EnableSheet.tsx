@@ -177,25 +177,23 @@ export function EnableSheet({
 	/** A refusal: its words, and a final one leaves only Close. */
 	function fail(code: FailureCode) {
 		if (code === "notMoved") return setNotReady(true);
-		let words = t(`errors.${code}`);
-		if (code === "samePassword") {
-			// The keys were made for that password, so it is set again from there,
-			// and the recovery key goes with them.
-			if (keySaved) words += ` ${t("errors.recoveryKeyVoid")}`;
-			backToPassword();
-			setPassword("");
-			setCode("");
-		}
-		setError(words);
+		// The new password in the field for the old one: a slip, or they are one
+		// and the same. Nobody here can tell, and `save` refuses it either way, so
+		// the keys and the recovery key stay until the person goes back.
+		if (code === "samePassword") setPassword("");
+		setError(t(`errors.${code}`));
 		setFinal(isFinalFailure(code));
 	}
 
+	/** The keys were made for the password that is set again now, so they go, and the recovery key with them. */
 	function backToPassword() {
+		const hadKey = keySaved;
 		life.back("methods");
 		setKeyText(null);
 		setKeySaved(false);
 		setPair(null);
 		go("password");
+		if (hadKey) setError(t("errors.recoveryKeyVoid"));
 	}
 
 	async function confirmGroups() {

@@ -121,7 +121,7 @@
 	},
 	"errors": {
 		"wrongPassword": "Contraseña incorrecta",
-		"samePassword": "La contraseña nueva debe ser distinta de la actual.",
+		"samePassword": "Esa es tu contraseña nueva. Escribe la de antes. Si son la misma, vuelve atrás y elige otra.",
 		"recoveryKeyVoid": "La clave de recuperación que guardaste ya no vale.",
 		"notMoved": "Inicia sesión una vez en la web e inténtalo de nuevo.",
 		"serverTooOld": "Este servidor es demasiado antiguo para esta app. Pide a la persona que lo administra que lo actualice.",

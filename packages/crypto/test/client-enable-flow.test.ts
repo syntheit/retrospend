@@ -418,10 +418,32 @@ describe("the account's current password as the new one", () => {
 		expect(s.ports.enable).not.toHaveBeenCalled();
 		expect(s.ports.open).not.toHaveBeenCalled();
 		expect(s.ports.records.keys.set).not.toHaveBeenCalled();
+		// Nor with a wrong one in between: the server is the one that says so.
+		s.ports.enable.mockRejectedValueOnce(new KeyFlowError("wrongPassword"));
+		await failsWith(
+			s.callbacks.save(draft, { password: "a guess", code: null }),
+			"wrongPassword",
+		);
+		s.ports.enable.mockClear();
+		await failsWith(s.callbacks.save(draft, INPUT), "samePassword");
+		expect(s.ports.enable).not.toHaveBeenCalled();
 		// The way on: new keys, for a password that is a new one.
 		const other = await s.callbacks.makeKeys("new password 1A");
 		await s.callbacks.save(other, INPUT);
 		expect(s.sent).toHaveLength(1);
+	});
+
+	it("typed by mistake costs nothing: the same draft then goes with the current one", async () => {
+		const s = setup();
+		const draft = await s.callbacks.makeKeys("new password 1A");
+		await failsWith(
+			s.callbacks.save(draft, { password: "new password 1A", code: null }),
+			"samePassword",
+		);
+		expect(s.ports.enable).not.toHaveBeenCalled();
+		expect(s.ports.signIn).not.toHaveBeenCalled();
+		await s.callbacks.save(draft, INPUT);
+		expect(s.sent.map((x) => x.key)).toEqual(["key-1"]);
 	});
 
 	it("is the same password however its letters are composed", async () => {
