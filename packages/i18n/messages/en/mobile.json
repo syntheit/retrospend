@@ -2477,6 +2477,7 @@
 				"wealth": "CSV"
 			},
 			"preparing": "Preparing",
+			"inEverything": "Included in Everything",
 			"failed": "Couldn't make the export. Try again."
 		},
 		"display": "Display",
