@@ -28,6 +28,7 @@ import { invariantAt } from "./__tests__/pg-fixture";
 import { getAfford } from "./afford-read.service";
 import {
 	revertLimitMutation,
+	revertStyleMutation,
 	setLimitMutation,
 	setStyleMutation,
 } from "./book.mutation";
@@ -130,12 +131,17 @@ async function limitsBook(targets: Record<string, number> = {}) {
 					actorUserId: w.userId,
 				},
 			}),
-		kind: async () =>
-			(
-				await adminDb.envelope.findUniqueOrThrow({
-					where: { id: id("Dining") },
-				})
-			).kind,
+		/** What the envelope stores: its kind, its target in pesos and its leftover rule. */
+		stored: async () => {
+			const e = await adminDb.envelope.findUniqueOrThrow({
+				where: { id: id("Dining") },
+			});
+			return {
+				kind: e.kind,
+				target: e.targetAmount === null ? null : Number(e.targetAmount),
+				rule: e.leftoverRule,
+			};
+		},
 		closeAt: (at: string) => closeAt(w, new Date(at)),
 		spend: (pesos: number, date = NOV_10) =>
 			spend(w, {
@@ -336,11 +342,11 @@ describe("the undo of a limit for this month", () => {
 		const w = await limitsBook();
 		await w.move("Groceries", "Dining", 100);
 		await w.limit(500);
-		expect(await w.kind()).toBe("MONTHLY");
+		expect(await w.stored()).toMatchObject({ kind: "MONTHLY" });
 		await w.move("Groceries", "Dining", 50);
 		await w.undo();
 		expect(await w.read()).toMatchObject({ assigned: 150, has: false });
-		expect(await w.kind()).toBe("NONE");
+		expect(await w.stored()).toMatchObject({ kind: "NONE" });
 	});
 
 	it("leaves a pegged budget as it was", async () => {
@@ -349,7 +355,7 @@ describe("the undo of a limit for this month", () => {
 		await w.limit(500);
 		await w.undo();
 		expect(await w.read()).toMatchObject({ assigned: 300, has: false });
-		expect(await w.kind()).toBe("NONE");
+		expect(await w.stored()).toMatchObject({ kind: "NONE" });
 	});
 
 	it("is refused once its month has closed", async () => {
@@ -357,7 +363,7 @@ describe("the undo of a limit for this month", () => {
 		await w.limit(500);
 		await w.closeAt("2026-12-02T15:00:00Z");
 		await expect(w.undo()).rejects.toMatchObject({ code: "MONTH_CLOSED" });
-		expect(await w.kind()).toBe("MONTHLY");
+		expect(await w.stored()).toMatchObject({ kind: "MONTHLY" });
 	});
 });
 
@@ -453,24 +459,48 @@ describe("two limits and their undos in any order", () => {
 	type Case = {
 		steps: ReadonlyArray<Step | [Step, Refused]>;
 		want: { assigned: number; funded: number; toAssign: number };
+		kind: "MONTHLY" | "NONE";
+		target: number | null;
 	};
 	const none = { assigned: 0, funded: 0, toAssign: 999_000 };
 	const at500 = { assigned: 500, funded: 500, toAssign: 998_500 };
 	const moved100 = { assigned: 100, funded: 0, toAssign: 999_000 };
+	/** As it was before the first limit, and with a limit whose target is gone or 500. */
+	const before = { kind: "NONE", target: null } as const;
+	const monthly = { kind: "MONTHLY", target: null } as const;
+	const standing500 = { kind: "MONTHLY", target: 500 } as const;
 	const month: Case[] = [
-		{ steps: ["500", "undo", ["undo first", "ALREADY_UNDONE"]], want: none },
-		{ steps: ["500", "undo first", ["undo", "ALREADY_UNDONE"]], want: none },
-		{ steps: ["500", "800", "undo first", "undo"], want: none },
-		{ steps: ["500", "800", "undo", "undo first"], want: none },
-		{ steps: ["500", "800", "undo", ["undo", "INVALID"]], want: at500 },
+		{
+			steps: ["500", "undo", ["undo first", "ALREADY_UNDONE"]],
+			want: none,
+			...before,
+		},
+		{
+			steps: ["500", "undo first", "undo", ["undo", "INVALID"]],
+			want: none,
+			...before,
+		},
+		{ steps: ["500", "800", "undo first", "undo"], want: none, ...monthly },
+		{ steps: ["500", "800", "undo", "undo first"], want: none, ...monthly },
+		{
+			steps: ["500", "800", "undo", ["undo", "INVALID"]],
+			want: at500,
+			...monthly,
+		},
 		{
 			steps: ["500", "move", "800", "undo"],
 			want: { assigned: 600, funded: 500, toAssign: 998_500 },
+			...monthly,
 		},
-		{ steps: ["500", "800", "move", "undo first", "undo"], want: moved100 },
+		{
+			steps: ["500", "800", "move", "undo first", "undo"],
+			want: moved100,
+			...monthly,
+		},
 		{
 			steps: ["move", "500", "undo", ["undo first", "ALREADY_UNDONE"]],
 			want: moved100,
+			...before,
 		},
 		{
 			steps: [
@@ -480,17 +510,28 @@ describe("two limits and their undos in any order", () => {
 				["undo first", "MONTH_CLOSED"],
 			],
 			want: none,
+			...monthly,
 		},
 	];
 	const always: Case[] = [
-		{ steps: ["500", "turn", "undo"], want: none },
-		{ steps: ["500", "800", "turn", "undo"], want: at500 },
-		{ steps: ["500", "800", "undo", "turn"], want: at500 },
-		{ steps: ["500", "800", "undo first", "turn", "undo"], want: at500 },
-		{ steps: ["500", "turn", "move", "undo"], want: moved100 },
+		{
+			steps: ["500", "undo first", "undo", ["undo", "INVALID"]],
+			want: none,
+			...before,
+		},
+		{ steps: ["500", "turn", "undo"], want: none, ...before },
+		{ steps: ["500", "800", "turn", "undo"], want: at500, ...standing500 },
+		{ steps: ["500", "800", "undo", "turn"], want: at500, ...standing500 },
+		{
+			steps: ["500", "800", "undo first", "turn", "undo"],
+			want: at500,
+			...standing500,
+		},
+		{ steps: ["500", "turn", "move", "undo"], want: moved100, ...before },
 		{
 			steps: ["500", "800", "turn", ["undo first", "MONTH_CLOSED"], "undo"],
 			want: at500,
+			...standing500,
 		},
 	];
 	const cases = [
@@ -503,7 +544,7 @@ describe("two limits and their undos in any order", () => {
 			.join(", ")}`,
 	}));
 
-	it.each(cases)("$name", async ({ steps, want, scope }) => {
+	it.each(cases)("$name", async ({ steps, want, scope, kind, target }) => {
 		const w = await limitsBook();
 		let first = "";
 		let now = NOV;
@@ -528,6 +569,7 @@ describe("two limits and their undos in any order", () => {
 		const { assigned, toAssign, has } = await w.read();
 		expect({ assigned, funded: await w.funded(now), toAssign }).toEqual(want);
 		expect(has).toBe(want.funded > 0);
+		expect(await w.stored()).toMatchObject({ kind, target });
 		const sides = await invariantAt(w.userId, new Date());
 		expect(sides.budget).toBe(sides.ledger);
 	});
@@ -546,8 +588,117 @@ describe("two limits and their undos in any order", () => {
 	});
 });
 
+describe("the undo of a limit whose movement was undone, or that moved nothing", () => {
+	it("a standing 500, 900 from now on, its 400 undone by the movement: the target goes back too, and December opens at 500", async () => {
+		const w = await limitsBook({ Dining: m(500) });
+		const id = randomUUID();
+		await w.limit(900, { id, scope: "FROM_NOW_ON" });
+		await w.undoMovement(id);
+		expect(await w.read()).toMatchObject({ assigned: 500 });
+		await w.undo();
+		expect(await w.read()).toMatchObject({ assigned: 500 });
+		expect(await w.stored()).toMatchObject({ kind: "MONTHLY", target: 500 });
+		await w.closeAt("2026-12-02T15:00:00Z");
+		expect(await w.read()).toMatchObject({ assigned: 500 });
+	});
+
+	it("500 moved in and 500 from now on moves nothing; its undo puts target, kind and leftover rule back", async () => {
+		const w = await limitsBook();
+		await adminDb.envelope.update({
+			where: { id: w.id("Dining") },
+			data: { leftoverRule: "CARRY" },
+		});
+		await w.move("Groceries", "Dining", 500);
+		const set = await w.limit(500, { scope: "FROM_NOW_ON" });
+		expect(set.value.movements).toEqual([]);
+		expect(await w.stored()).toEqual({
+			kind: "MONTHLY",
+			target: 500,
+			rule: "RETURN",
+		});
+		const undone = await w.undo();
+		expect(undone.value.movements).toEqual([]);
+		expect(await w.stored()).toEqual({
+			kind: "NONE",
+			target: null,
+			rule: "CARRY",
+		});
+		expect(await w.read()).toMatchObject({ assigned: 500, has: false });
+	});
+
+	it("a leftover rule that swept into an envelope the book no longer has stays the style's", async () => {
+		const w = await limitsBook();
+		await w.limit(500);
+		const env = await adminDb.envelope.findUniqueOrThrow({
+			where: { id: w.id("Dining") },
+		});
+		await adminDb.envelope.update({
+			where: { id: env.id },
+			data: {
+				limitUndo: {
+					...(env.limitUndo as object),
+					leftover: { rule: "SWEEP", sweepToId: "gone" },
+				},
+			},
+		});
+		await w.undo();
+		expect(await w.stored()).toEqual({
+			kind: "NONE",
+			target: null,
+			rule: "RETURN",
+		});
+	});
+
+	it("is refused after a style switch, and December keeps its money", async () => {
+		const w = await limitsBook({ Dining: m(500) });
+		await w.limit(700, { scope: "FROM_NOW_ON" });
+		const to = (style: "FLEX" | "LIMITS", have?: number) =>
+			w.db.apply(setStyleMutation, {
+				id: randomUUID(),
+				style,
+				leftovers: "STYLE_DEFAULT",
+				...(have === undefined ? {} : { haveNowMinor: have }),
+			});
+		await to("FLEX", 0);
+		await w.closeAt("2026-12-02T15:00:00Z");
+		await to("LIMITS");
+		const before = await w.read();
+		await expect(w.undo()).rejects.toMatchObject({ code: "INVALID" });
+		expect(await w.read()).toEqual(before);
+		// The switch's own undo needs none of it.
+		await w.db.apply(revertStyleMutation, {});
+		expect(await w.read()).toMatchObject({ assigned: before.assigned });
+	});
+});
+
 describe("a limit from now on, undone in December", () => {
 	const DEC_2 = "2026-12-02T15:00:00Z";
+
+	// December 2026 has the Mondays 7, 14, 21 and 28: 4 weeks (November has 5).
+	it.each([
+		[
+			"100 a week: 4 weeks are 400",
+			{ targetAmount: 100, targetCadence: "WEEK" },
+			400,
+		],
+		[
+			"USD 10 a month at blue: 15,450",
+			{ targetAmount: 10, targetCurrency: "USD" },
+			15_450,
+		],
+	] as const)("back to %s", async (_, target, want) => {
+		const w = await limitsBook({ Dining: m(500) });
+		await adminDb.envelope.update({
+			where: { id: w.id("Dining") },
+			data: target,
+		});
+		await w.limit(700, { scope: "FROM_NOW_ON" });
+		await w.closeAt(DEC_2);
+		expect(await w.read()).toMatchObject({ assigned: 700 });
+		await w.undo();
+		expect(await w.read()).toMatchObject({ assigned: want });
+		expect(await w.funded(202612)).toBe(want);
+	});
 
 	it("a standing 500, 800 for November, then 900: December is 500", async () => {
 		const w = await limitsBook({ Dining: m(500) });

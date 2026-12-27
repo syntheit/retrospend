@@ -138,7 +138,12 @@ describe("every writer of an envelope row", () => {
 		// Setup writes the sweeps once every envelope has an id.
 		"src/server/services/envelope/setup-p5.ts": ["update"],
 		// A style switch changes the leftover rule of Monthly envelopes, and its undo puts it back.
-		"src/server/services/envelope/style.service.ts": ["update", "update"],
+		// It also empties limitUndo, which moves no version.
+		"src/server/services/envelope/style.service.ts": [
+			"update",
+			"update",
+			"updateMany",
+		],
 		// setTarget and its undo (restoreTarget).
 		"src/server/services/envelope/target.service.ts": ["update", "update"],
 		// Turning protection on empties both account links in one statement, before the rows go (the sync log stamps a row once a statement).

@@ -336,6 +336,7 @@ describe("the undo of an envelope edit, whatever its stored JSON names", () => {
 			data: {
 				limitUndo: {
 					previousTarget: target,
+					leftover: null,
 					month: 202001,
 					scope: "FROM_NOW_ON",
 					movementId: null,

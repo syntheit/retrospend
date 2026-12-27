@@ -32,6 +32,7 @@ import {
 	valueRow,
 } from "@retrospend/domain/envelope/valuation";
 import { z } from "zod";
+import { leftoverRuleSchema } from "~/lib/schemas/envelope";
 import type {
 	RevertLimitInput,
 	RevertLimitResult,
@@ -60,9 +61,16 @@ import { currentRateType, loadRateBook } from "./rate-book";
 
 type Tx = Prisma.TransactionClient;
 
-/** envelope.limitUndo: the target before the last limit edit, that edit's month and scope, and its row (null when it moved nothing). */
+/**
+ * envelope.limitUndo: the target before the last limit edit, the leftover
+ * rule when the edit changed it (else null), that edit's month and scope, and
+ * its row (null when it moved nothing). A style switch clears it.
+ */
 export const limitUndoSchema = z.object({
 	previousTarget: targetSnapshotSchema,
+	leftover: z
+		.object({ rule: leftoverRuleSchema, sweepToId: z.string().nullable() })
+		.nullable(),
 	month: z.number().int(),
 	scope: setLimitInputSchema.shape.scope,
 	movementId: z.string().nullable(),
@@ -292,6 +300,7 @@ export async function setLimit(
 	});
 	if (rows.length === 0 && input.scope === "THIS_MONTH")
 		throw new EnvelopeError("INVALID", "that is the limit already");
+	const wasNone = env.kind === "NONE";
 	const target =
 		input.scope === "FROM_NOW_ON"
 			? {
@@ -310,7 +319,7 @@ export async function setLimit(
 		where: { id: env.id },
 		data: {
 			// A limit makes it Monthly, so its leftovers follow the style's rule, as in setTarget.
-			...(env.kind === "NONE"
+			...(wasNone
 				? {
 						kind: "MONTHLY" as const,
 						leftoverRule: leftoverDefault(s.loaded.row.style),
@@ -321,6 +330,9 @@ export async function setLimit(
 			// What the undo (revertLimit) puts back, kept server side.
 			limitUndo: {
 				previousTarget,
+				leftover: wasNone
+					? { rule: env.leftoverRule, sweepToId: env.leftoverSweepToId }
+					: null,
 				month: s.current,
 				scope: input.scope,
 				movementId: rows[0]?.id ?? null,
@@ -370,8 +382,8 @@ function plannedFunding(s: Snapshot, envelopeId: string): Minor {
 }
 
 /**
- * The undo of a limit edit: the target exactly as it was, and the edit's own
- * row taken back. "From now on" can also be undone in a later month, whose
+ * The undo of a limit edit: the target, kind and leftover rule as they were,
+ * and the edit's own row taken back. "From now on" can also be undone in a later month, whose
  * funding then goes to what the target that is back plans for it.
  */
 export async function revertLimit(
@@ -390,12 +402,23 @@ export async function revertLimit(
 	const undo = limitUndoSchema.safeParse(env.limitUndo);
 	if (!undo.success)
 		throw new EnvelopeError("INVALID", "there is no limit change to undo");
-	const { previousTarget, month, scope, movementId } = undo.data;
+	const { previousTarget, leftover, month, scope, movementId } = undo.data;
 	if (scope === "THIS_MONTH") checkMonth(month, s);
 	await assertOwnTarget(tx, previousTarget);
 	await tx.envelope.update({
 		where: { id: env.id },
-		data: { ...restoreData(previousTarget), limitUndo: Prisma.DbNull },
+		data: {
+			...restoreData(previousTarget),
+			...(leftover &&
+			(!leftover.sweepToId ||
+				s.envelopes.some((e) => e.id === leftover.sweepToId))
+				? {
+						leftoverRule: leftover.rule,
+						leftoverSweepToId: leftover.sweepToId,
+					}
+				: {}),
+			limitUndo: Prisma.DbNull,
+		},
 	});
 	forgetMonthViews(tx);
 	const rows =
@@ -403,8 +426,13 @@ export async function revertLimit(
 			? await takeBackRows(
 					tx,
 					s,
+					// Nothing to take back when the undo of the movement did it already.
 					await tx.budgetMovement.findMany({
-						where: { id: movementId ?? "", bookId: s.loaded.row.id },
+						where: {
+							id: movementId ?? "",
+							bookId: s.loaded.row.id,
+							undoneBy: { none: {} },
+						},
 					}),
 					input.id,
 				)
