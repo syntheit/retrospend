@@ -82,6 +82,8 @@ export interface ComposerFrameProps {
 	};
 	/** How the last press of the button ended when it did not go through; pinned above the keypad. */
 	note?: string | null;
+	/** Why nothing was saved, when the field that says it may be out of sight (large text). */
+	covered?: string | null;
 	/** Scrolling the details lets the system keyboard (and the keypad) go. */
 	onScrollDrag: () => void;
 	/** On a sheet: the sheet's own surface, with no panel of the page's color. */
@@ -107,6 +109,7 @@ export function ComposerFrame({
 	typing,
 	add,
 	note,
+	covered,
 	onScrollDrag,
 	surface,
 	mode,
@@ -210,7 +213,7 @@ export function ComposerFrame({
 					{amount}
 				</View>
 			) : null}
-			<BarNote gutter text={note} />
+			<BarNote gutter text={note ?? (system ? covered : null)} />
 			<View style={{ paddingHorizontal: space[2], paddingBottom: space[2] }}>
 				<FoldingKeypad
 					addDescription={add.description}

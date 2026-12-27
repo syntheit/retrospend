@@ -362,6 +362,12 @@ export function useExpenseFrame({
 		keypad: keypad,
 		keypadOpen: form.padOpen,
 		mode: "expense" as const,
+		// The panel that marks the missing category is under the system keyboard
+		// at large text: the line above Save says it there.
+		covered:
+			form.tried && form.expenseProblems.category === true
+				? t("errors.category")
+				: null,
 		onPageChange: (next: number) => goTo(next),
 		onScrollDrag: () => {
 			if (system) form.setPadOpen(false);
