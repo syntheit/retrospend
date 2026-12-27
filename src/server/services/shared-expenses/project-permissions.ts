@@ -126,6 +126,9 @@ export async function requireProjectRole(
  *   - CONTRIBUTOR: can only modify transactions they created
  *   - VIEWER: cannot modify anything
  *
+ * `movingTo` is the project an edit puts it in: whoever moved it away may take
+ * that back (takesBackOwnMove), whatever they may do where it is now.
+ *
  * Throws TRPCError (NOT_FOUND or FORBIDDEN) on failure.
  */
 export async function assertCanModifyTransaction(
@@ -133,6 +136,7 @@ export async function assertCanModifyTransaction(
 	transactionId: string,
 	participantType: "user" | "guest" | "shadow",
 	participantId: string,
+	movingTo?: string | null,
 ): Promise<TransactionWithParticipants> {
 	const transaction = await (db as PrismaClient).sharedTransaction.findUnique({
 		where: { id: transactionId },
@@ -172,9 +176,10 @@ export async function assertCanModifyTransaction(
 		});
 	}
 
-	const isCreator =
-		transaction.createdByType === participantType &&
-		transaction.createdById === participantId;
+	const actor = { participantType, participantId };
+	const isCreator = isCreatorOf(transaction, actor);
+	if (!isCreator && (await takesBackOwnMove(db, transaction, actor, movingTo)))
+		return transaction;
 
 	if (transaction.projectId) {
 		const projectParticipant = await (
@@ -230,13 +235,12 @@ export async function assertCanModifyTransaction(
 /**
  * Who may move an expense to another project, or out of every project (null).
  * It takes what the database asks of the row where it lands: to have added it,
- * to have paid for it (as the edit leaves it), or to be an EDITOR there.
- * Without this the refusal is the database's, a server error. An edit that
- * keeps the project passes.
+ * to have paid for it, or to be an EDITOR there. Without this the refusal is
+ * the database's, a server error. An edit that keeps the project passes.
  *
- * Answers whether the mover may write its shares there: a payer who is neither
- * its creator nor an editor there may move it as it is, not split it anew
- * (`sharesNotYours`).
+ * Answers whether the mover may write everybody's shares there. A payer who is
+ * neither its creator nor an editor there may not, so they move it as it is
+ * and change nothing anybody owes in the same edit (`moveAlone`).
  */
 export async function assertCanMoveTransaction(
 	db: DbClient,
@@ -244,19 +248,15 @@ export async function assertCanMoveTransaction(
 		TransactionWithParticipants,
 		"projectId" | "createdByType" | "createdById" | "paidByType" | "paidById"
 	>,
-	edit: { projectId?: string | null; paidBy?: ParticipantRef },
+	edit: { projectId?: string | null },
 	actor: ParticipantRef,
 ): Promise<boolean> {
 	const to = edit.projectId;
 	if (to === undefined || to === existing.projectId) return true;
-	const isActor = (type: string, id: string) =>
-		type === actor.participantType && id === actor.participantId;
-	const isCreator = isActor(existing.createdByType, existing.createdById);
-	const isPayer = edit.paidBy
-		? isActor(edit.paidBy.participantType, edit.paidBy.participantId)
-		: isActor(existing.paidByType, existing.paidById);
+	const isCreator = isCreatorOf(existing, actor);
+	const mayMove = isCreator || isPayerOf(existing, actor);
 	if (to === null) {
-		if (isCreator || isPayer) return isCreator;
+		if (mayMove) return isCreator;
 		throw new TRPCError({
 			code: "FORBIDDEN",
 			message:
@@ -269,14 +269,66 @@ export async function assertCanMoveTransaction(
 		to,
 		actor.participantType,
 		actor.participantId,
-		isCreator || isPayer ? "CONTRIBUTOR" : "EDITOR",
+		mayMove ? "CONTRIBUTOR" : "EDITOR",
 	);
-	return isCreator || role === "EDITOR" || role === "ORGANIZER";
+	return isCreator || isEditor(role);
 }
 
-/** The answer to a move that would split the expense anew without the right to. */
-export const sharesNotYours = () =>
+/** The answer to a move that would also change a debt without a say over it. */
+export const moveAlone = () =>
 	new TRPCError({
 		code: "FORBIDDEN",
-		message: "Only the person who added this expense can change its split there",
+		message:
+			"Save the new amount, currency, date, payer or split first, then move this expense",
 	});
+
+const isEditor = (role: string | undefined) =>
+	role === "EDITOR" || role === "ORGANIZER";
+const isCreatorOf = (
+	t: { createdByType: string; createdById: string },
+	who: ParticipantRef,
+) =>
+	t.createdByType === who.participantType &&
+	t.createdById === who.participantId;
+const isPayerOf = (
+	t: { paidByType: string; paidById: string },
+	who: ParticipantRef,
+) => t.paidByType === who.participantType && t.paidById === who.participantId;
+
+/**
+ * Whether an edit puts the expense back where this person's own last edit took
+ * it from. A payer who moved it to where they may not edit it could not undo
+ * that otherwise. The audit log says so, not the caller: the last edit of the
+ * expense is theirs and is that move, and they still edit the project.
+ */
+async function takesBackOwnMove(
+	db: DbClient,
+	transaction: TransactionWithParticipants,
+	actor: ParticipantRef,
+	to: string | null | undefined,
+): Promise<boolean> {
+	if (!to || !isPayerOf(transaction, actor)) return false;
+	const last = await (db as PrismaClient).auditLogEntry.findFirst({
+		where: {
+			targetType: "SHARED_TRANSACTION",
+			targetId: transaction.id,
+			action: "EDITED",
+		},
+		orderBy: [{ timestamp: "desc" }, { id: "desc" }],
+		select: { actorType: true, actorId: true, changes: true },
+	});
+	const moved = (
+		last?.changes as {
+			projectId?: { old?: string | null; new?: string | null };
+		} | null
+	)?.projectId;
+	if (
+		last?.actorType !== actor.participantType ||
+		last.actorId !== actor.participantId ||
+		moved?.old !== to ||
+		(moved.new ?? null) !== transaction.projectId
+	)
+		return false;
+	const roles = await buildCallerRoleMap(db, [actor], [to]);
+	return isEditor(roles.get(to));
+}

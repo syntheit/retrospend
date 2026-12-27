@@ -42,24 +42,51 @@ function asNumbers<T>(rows: T): T {
 	})) as T;
 }
 
+/** Writes of shares that reach every row they name, as Postgres counts them. */
+function shareWrites(findTransaction: () => unknown) {
+	type Rows = { participantType: string; participantId: string }[];
+	let rows: Rows | undefined;
+	const now = async () =>
+		rows ??
+		((await findTransaction()) as { splitParticipants: Rows })
+			.splitParticipants;
+	return {
+		deleteMany: vi.fn(async (_: unknown) => ({ count: (await now()).length })),
+		createMany: vi.fn(async (args: { data: unknown }) => {
+			rows = args.data as Rows;
+			return { count: rows.length };
+		}),
+		updateMany: vi.fn(
+			async (args: {
+				where: { id?: { in: string[] }; NOT?: Rows[number] };
+				data: unknown;
+			}) => ({
+				count:
+					args.where.id?.in.length ??
+					(await now()).filter(
+						(r) =>
+							r.participantType !== args.where.NOT?.participantType ||
+							r.participantId !== args.where.NOT.participantId,
+					).length,
+			}),
+		),
+	};
+}
+
 // Mock Prisma transaction client
 function createMockDb() {
+	const findUnique = vi.fn();
 	const txClient = {
 		$executeRaw: vi.fn().mockResolvedValue(undefined),
 		sharedTransaction: {
 			create: vi.fn(),
-			findUnique: vi.fn(),
+			findUnique,
 			findUniqueOrThrow: vi.fn(),
 			update: vi.fn(),
 			delete: vi.fn(),
 		},
 		splitParticipant: {
-			createMany: vi.fn(),
-			deleteMany: vi.fn(),
-			updateMany: vi.fn(),
-			// The update path reads the current non-actor participants to decide
-			// which to auto-accept vs reset. Default to none; tests that exercise
-			// the split-unchanged branch set their own rows.
+			...shareWrites(findUnique),
 			findMany: vi.fn().mockResolvedValue([]),
 		},
 		auditLogEntry: {
@@ -387,12 +414,6 @@ describe("SharedTransactionService", () => {
 				...existing,
 				description: "Dinner at Sotto",
 			});
-			// Split-unchanged branch reads the current non-actor participants to
-			// classify them; here only bob (a real user) is non-actor.
-			txClient.splitParticipant.findMany.mockResolvedValue([
-				{ id: "sp-bob", participantType: "user" },
-			]);
-
 			const service = new SharedTransactionService(db as never, {
 				participantType: "user",
 				participantId: "alice",
@@ -447,16 +468,17 @@ describe("SharedTransactionService", () => {
 				isLocked: false,
 				splitParticipants: [
 					{ participantType: "user", participantId: "alice", shareAmount: share },
-					{ participantType: "user", participantId: "bob", shareAmount: share },
+					{
+						id: "sp-bob",
+						participantType: "user",
+						participantId: "bob",
+						shareAmount: share,
+					},
 				],
 			};
 			txClient.sharedTransaction.findUnique.mockResolvedValue(existing);
 			txClient.sharedTransaction.update.mockResolvedValue(existing);
 			txClient.sharedTransaction.findUniqueOrThrow.mockResolvedValue(existing);
-			txClient.splitParticipant.findMany.mockResolvedValue([
-				{ id: "sp-bob", participantType: "user" },
-			]);
-
 			const service = new SharedTransactionService(db as never, {
 				participantType: "user",
 				participantId: "alice",
@@ -1736,9 +1758,7 @@ describe("SharedTransactionService", () => {
 					delete: vi.fn(),
 				},
 				splitParticipant: {
-					createMany: vi.fn(),
-					deleteMany: vi.fn(),
-					updateMany: vi.fn(),
+					...shareWrites(() => opts.existing),
 					findMany: vi.fn().mockResolvedValue([]),
 				},
 				fixRequest: { findMany: vi.fn().mockResolvedValue([]), updateMany: vi.fn() },
