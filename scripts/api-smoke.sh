@@ -67,7 +67,7 @@ grep -qi '^content-type: application/problem+json' "$tmp/headers" || fail "401 i
 ok "no credentials: 401 problem+json ($(jq -r '.code' "$tmp/body"))"
 
 # 2. Sign in like the mobile app: only it gets set-auth-token, and its
-#    session carries the mobile scopes (no admin).
+#    session carries the mobile scopes.
 secret=$(cd "$(dirname "$0")/.." && pnpm exec tsx scripts/sign-in-secret.ts "$url") || fail "no sign-in secret"
 login=$(jq -nc --arg e "$SMOKE_EMAIL" --arg p "$secret" '{email: $e, password: $p}')
 status=$(request POST /api/auth/sign-in/email "$login" "expo-origin: retrospend://")
@@ -76,7 +76,6 @@ token=$(grep -i '^set-auth-token:' "$tmp/headers" | head -1 | cut -d' ' -f2- | t
 [ -n "$token" ] || fail "mobile sign-in returned no set-auth-token header"
 bearer="authorization: Bearer $token"
 expect_me "mobile" mobile "$bearer"
-jq -e '.principal.scopes | index("admin") | not' "$tmp/body" >/dev/null || fail "mobile token has admin"
 
 # 3. Sign in like the browser: a cookie, and no token handed to scripts.
 status=$(request POST /api/auth/sign-in/email "$login")
@@ -85,19 +84,23 @@ grep -qi '^set-auth-token:' "$tmp/headers" && fail "web sign-in exposed set-auth
 web="cookie: $(grep -i '^set-cookie:' "$tmp/headers" | grep -i 'session_token=' | head -1 | cut -d' ' -f2- | cut -d';' -f1)"
 expect_me "web cookie" web "$web"
 
-# 4. A short-lived API key (read scope by default), made from the web
+# 4. A short-lived API key with the read scope, made from the web
 #    session only, then revoked.
-status=$(request POST /api/auth/api-key/create '{"name":"api-smoke","expiresIn":86400}' "$bearer")
-[ "$status" = 403 ] || fail "api-key create with the mobile token answered $status, expected 403"
+status=$(request POST /api/auth/api-key/create '{"name":"api-smoke"}' "$web")
+[ "$status" = 404 ] || fail "better-auth's own api-key route answered $status, expected 404"
+new_key='{"name":"api-smoke","scopes":["read"],"expiresInDays":1}'
+once() { echo "idempotency-key: api-smoke-$(date +%s%N)"; }
+status=$(request POST /api/v1/tokens "$new_key" "$bearer" "$(once)")
+[ "$status" = 403 ] || fail "token create with the mobile token answered $status, expected 403"
 ok "mobile token cannot mint api keys: 403"
-status=$(request POST /api/auth/api-key/create '{"name":"api-smoke","expiresIn":86400}' "$web")
-[ "$status" = 200 ] || fail "api-key create answered $status: $(cat "$tmp/body")"
+status=$(request POST /api/v1/tokens "$new_key" "$web" "$(once)")
+[ "$status" = 201 ] || fail "token create answered $status: $(cat "$tmp/body")"
 key=$(jq -r '.key' "$tmp/body")
-key_id=$(jq -r '.id' "$tmp/body")
+key_id=$(jq -r '.token.id' "$tmp/body")
 expect_me "api key (x-api-key)" apiKey "x-api-key: $key"
 expect_me "api key (bearer)" apiKey "authorization: Bearer $key"
-status=$(request POST /api/auth/api-key/delete "$(jq -nc --arg id "$key_id" '{keyId: $id}')" "$web")
-[ "$status" = 200 ] || fail "api-key delete answered $status"
+status=$(request DELETE "/api/v1/tokens/$key_id" "" "$web" "$(once)")
+[ "$status" = 200 ] || fail "token revoke answered $status"
 status=$(request GET /api/v1/me "" "x-api-key: $key")
 [ "$status" = 401 ] || fail "revoked key answered $status, expected 401"
 ok "revoked api key: 401"

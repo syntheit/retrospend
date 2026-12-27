@@ -105,11 +105,7 @@ const SCOPED_ALLOWED_PREFIXES = ["/sign-in/", "/sign-up/"];
 
 /** Endpoints only a person in the web app may call. */
 function webOnly(path: string): boolean {
-	return (
-		path === "/device/approve" ||
-		path === "/device/deny" ||
-		path.startsWith("/api-key/")
-	);
+	return path === "/device/approve" || path === "/device/deny";
 }
 
 const forbidden = (message: string) => new APIError("FORBIDDEN", { message });
@@ -122,8 +118,7 @@ const forbidden = (message: string) => new APIError("FORBIDDEN", { message });
  *   Both are checked, so whichever one better-auth ends up using is covered;
  * - with a bearer the plugin acts on, the session cookies are dropped, so
  *   a bearer it rejects never falls back to a cookie;
- * - approving devices and managing API keys needs the web app: no bearer
- *   and an unscoped session.
+ * - approving devices needs the web app: no bearer and an unscoped session.
  * Returns the headers the endpoint should see when they changed.
  */
 export async function guardScopedSessions(

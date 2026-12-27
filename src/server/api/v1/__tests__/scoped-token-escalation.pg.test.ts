@@ -48,6 +48,28 @@ function authRequest(
 	);
 }
 
+/**
+ * Two of the library's session routes, in process: they are not open over HTTP
+ * (open-routes.ts), and the guards here stand in front of every endpoint.
+ */
+const inProcess = async (run: () => Promise<Response>) =>
+	run().catch((error: { statusCode?: number }) => {
+		if (!error.statusCode) throw error;
+		return new Response(null, { status: error.statusCode });
+	});
+const listSessions = (headers: Record<string, string>) =>
+	inProcess(() =>
+		auth.api.listSessions({ headers: new Headers(headers), asResponse: true }),
+	);
+const updateSession = (headers: Record<string, string>) =>
+	inProcess(() =>
+		auth.api.updateSession({
+			body: { scopes: "read admin" },
+			headers: new Headers(headers),
+			asResponse: true,
+		}),
+	);
+
 /** The cookie header better-auth expects for a session token. */
 async function cookieFor(token: string) {
 	const signature = await makeSignature(token, env.BETTER_AUTH_SECRET ?? "");
@@ -148,10 +170,17 @@ describe("scoped tokens cannot escalate", () => {
 
 	it("cannot mint an API key that outlives it", async () => {
 		for (const headers of [asBearer, asCookie]) {
-			const res = await authRequest("/api-key/create", {
-				body: { name: "escalate", expiresIn: 365 * 86_400 },
-				headers,
-			});
+			const res = await handleV1Request(
+				new Request(`${BASE}/api/v1/tokens`, {
+					method: "POST",
+					headers: {
+						"content-type": "application/json",
+						"idempotency-key": randomUUID(),
+						...headers,
+					},
+					body: JSON.stringify({ name: "escalate", scopes: ["read"] }),
+				}),
+			);
 			expect(res.status).toBe(403);
 		}
 		await expect(
@@ -161,10 +190,7 @@ describe("scoped tokens cannot escalate", () => {
 
 	it("cannot use other auth endpoints", async () => {
 		for (const headers of [asBearer, asCookie]) {
-			const res = await authRequest("/update-session", {
-				body: { scopes: "read admin" },
-				headers,
-			});
+			const res = await updateSession(headers);
 			expect(res.status).toBe(403);
 		}
 		const session = await adminDb.session.findUniqueOrThrow({
@@ -305,16 +331,10 @@ describe("a bad bearer never falls back to a scoped cookie", () => {
 			"Basic dXNlcjpwYXNz",
 		]) {
 			const headers = { authorization, cookie };
-			const sessions = await authRequest("/list-sessions", {
-				method: "GET",
-				headers,
-			});
+			const sessions = await listSessions(headers);
 			expect(sessions.status).not.toBe(200);
 			// A session that got through would be answered 400 (closed fields).
-			const update = await authRequest("/update-session", {
-				body: { scopes: "read admin" },
-				headers,
-			});
+			const update = await updateSession(headers);
 			expect([401, 403]).toContain(update.status);
 		}
 	});
@@ -378,26 +398,19 @@ describe("the guard reads cookies and bearers exactly as better-auth does", () =
 			});
 			expect((await session.json())?.session?.token).toBe(scopedToken);
 
-			const list = await authRequest("/list-sessions", {
-				method: "GET",
-				headers: { cookie },
-			});
+			const list = await listSessions({ cookie });
 			expect(list.status).toBe(403);
 		}
 	});
 
 	it("treats Bearer with a tab as no bearer, as the bearer plugin does", async () => {
-		const alone = await authRequest("/list-sessions", {
-			method: "GET",
-			headers: { authorization: `Bearer\t${scopedToken}` },
+		const alone = await listSessions({
+			authorization: `Bearer\t${scopedToken}`,
 		});
 		expect(alone.status).not.toBe(200);
-		const withCookie = await authRequest("/list-sessions", {
-			method: "GET",
-			headers: {
-				authorization: "Bearer\tjunk",
-				cookie: `better-auth.session_token=${await signedValue(scopedToken)}`,
-			},
+		const withCookie = await listSessions({
+			authorization: "Bearer\tjunk",
+			cookie: `better-auth.session_token=${await signedValue(scopedToken)}`,
 		});
 		expect(withCookie.status).toBe(403);
 	});
@@ -416,12 +429,9 @@ describe("the guard reads cookies and bearers exactly as better-auth does", () =
 
 	it("never falls back to a web cookie behind a bad-signature bearer", async () => {
 		const webToken = await sessionDueForRefresh(user.id);
-		const list = await authRequest("/list-sessions", {
-			method: "GET",
-			headers: {
-				authorization: "Bearer junk.badsig",
-				cookie: `better-auth.session_token=${await signedValue(webToken)}`,
-			},
+		const list = await listSessions({
+			authorization: "Bearer junk.badsig",
+			cookie: `better-auth.session_token=${await signedValue(webToken)}`,
 		});
 		expect(list.status).toBe(401);
 	});
@@ -432,10 +442,7 @@ describe("the guard reads cookies and bearers exactly as better-auth does", () =
 			cookie: `better-auth.session_token=${await signedValue(webToken)}`,
 			authorization: "Basic dXNlcjpwYXNz",
 		};
-		const list = await authRequest("/list-sessions", {
-			method: "GET",
-			headers,
-		});
+		const list = await listSessions(headers);
 		expect(list.status).toBe(200);
 		const ctx = await createTRPCContext({ headers: new Headers(headers) });
 		expect(ctx.session?.user.id).toBe(user.id);

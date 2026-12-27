@@ -359,39 +359,6 @@ describe("/api/v1 on Postgres", () => {
 			expect(Math.round(days)).toBe(90);
 		});
 
-		it("never lets a client drop a key's expiry or pick its prefix", async () => {
-			// Managing keys needs the web app's cookie session.
-			const cookie = await webCookieFor(alice.user.id);
-			const { id } = await apiKeyFor(alice.user.id, ["read"]);
-			const post = (path: string, body: unknown) =>
-				auth.handler(
-					new Request(`${AUTH_BASE}/api/auth${path}`, {
-						method: "POST",
-						headers: {
-							cookie,
-							"content-type": "application/json",
-							origin: AUTH_BASE,
-						},
-						body: JSON.stringify(body),
-					}),
-				);
-
-			expect(
-				(await post("/api-key/update", { keyId: id, expiresIn: null })).status,
-			).toBe(400);
-			expect(
-				(await post("/api-key/create", { name: "x", prefix: "sk_" })).status,
-			).toBe(400);
-			const row = await adminDb.apikey.findUniqueOrThrow({ where: { id } });
-			expect(row.expiresAt).not.toBeNull();
-
-			const created = await post("/api-key/create", { name: "client" });
-			expect(created.status).toBe(200);
-			const body = await created.json();
-			expect(body.key.startsWith("rsk_")).toBe(true);
-			expect(body.permissions).toEqual({ scopes: ["read"] });
-		});
-
 		it("rejects an expired API key and a deactivated user's key", async () => {
 			const expired = await apiKeyFor(alice.user.id, ["read"]);
 			await adminDb.apikey.update({

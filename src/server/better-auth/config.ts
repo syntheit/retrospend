@@ -26,6 +26,7 @@ import {
 	MAX_SCOPE_LIST_LENGTH,
 	MOBILE_CLIENT_ID,
 } from "~/server/api/v1/scopes";
+import { refuseClosedRoute } from "~/server/better-auth/open-routes";
 import { spendTryForPasswordCheck } from "~/server/better-auth/password-tries";
 import { guardScopedSessions } from "~/server/better-auth/scoped-sessions";
 import { signInDoor } from "~/server/better-auth/sign-in-door";
@@ -59,8 +60,6 @@ const RATE_LIMITED_AUTH_PATHS = [
 	"/sign-in",
 	"/sign-up",
 	"/two-factor",
-	"/forgot-password",
-	"/reset-password",
 	"/device/code",
 ];
 const AUTH_RATE_LIMIT = 10; // requests per window
@@ -84,23 +83,6 @@ function assertKnownScopes(scope: string | undefined) {
 		throw new APIError("BAD_REQUEST", {
 			error: "invalid_scope",
 			error_description: `Unknown scope: ${unknown.join(" ")}`,
-		});
-	}
-}
-
-/**
- * Client calls to the api-key plugin may not drop a key's expiry (update
- * with `expiresIn: null`) or pick their own prefix: every key expires, and
- * /api/v1 tells a key from a session token by the rsk_ prefix.
- */
-function guardApiKeyRequest(path: string, body: unknown) {
-	const fields = (body ?? {}) as { expiresIn?: unknown; prefix?: unknown };
-	if (path === "/api-key/update" && fields.expiresIn === null) {
-		throw new APIError("BAD_REQUEST", { message: "API keys always expire" });
-	}
-	if (path === "/api-key/create" && fields.prefix !== undefined) {
-		throw new APIError("BAD_REQUEST", {
-			message: "API keys use the rsk_ prefix",
 		});
 	}
 }
@@ -271,30 +253,9 @@ export const auth = betterAuth({
 		// and the two-factor routes that ask for the password.
 		password: { hash, verify },
 	},
-	// Our own services are the only writers of the password hash (they check
-	// for Advanced protection keys under a row lock). better-auth's own
-	// password routes would write it around them; no client calls them
-	// (reset runs through auth.requestPasswordReset and auth.resetPassword).
-	// /verify-password is a password check that spends none of the tries
-	// (account-security.service TRIES): a stolen cookie could guess with it.
-	// The two-factor routes that check the password stay, and spend a try in the
-	// before hook (password-tries.ts). The revoke routes would end sessions
-	// around endSessions (password-writes.ts), which also ends device codes; no
-	// client calls them (sessions end through /me/sessions).
-	// /update-user writes the username, name and picture around the profile
-	// routes (format, reserved names, the change cooldown); no client calls it.
-	disabledPaths: [
-		"/change-password",
-		"/request-password-reset",
-		"/reset-password",
-		"/verify-password",
-		"/revoke-session",
-		"/revoke-sessions",
-		"/revoke-other-sessions",
-		"/update-user",
-	],
 	hooks: {
 		before: createAuthMiddleware(async (context) => {
+			refuseClosedRoute(context);
 			guardSignUpPassword(context.path, context.body);
 			guardSignUpImage(context.path, context.body);
 			const requestHeaders = context.request?.headers ?? context.headers;
@@ -332,7 +293,6 @@ export const auth = betterAuth({
 				headers: context.request.headers,
 				cookieName: context.context.authCookies.sessionToken.name,
 			});
-			guardApiKeyRequest(path, context.body);
 			return result;
 		}),
 		after: scopeDeviceSession,
@@ -654,9 +614,10 @@ export const auth = betterAuth({
 		tokenHandout,
 		expo(),
 		// Personal access tokens for scripts and integrations: shown once,
-		// stored hashed, always expiring. Scopes live in `permissions` and can
-		// only be set server side; /api/v1 enforces them and rate limits keys
-		// in Postgres, so the plugin's own limiter is off.
+		// stored hashed, always expiring. Made and revoked through /api/v1/tokens
+		// (the plugin's own routes are closed), which checks the scopes it puts in
+		// `permissions`; /api/v1 enforces them and rate limits keys in Postgres,
+		// so the plugin's own limiter is off.
 		apiKey({
 			defaultPrefix: "rsk_",
 			requireName: true,

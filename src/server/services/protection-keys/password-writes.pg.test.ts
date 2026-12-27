@@ -1199,7 +1199,6 @@ describe("better-auth two-factor routes that check the password", () => {
 	const PATHS = [
 		"/two-factor/enable",
 		"/two-factor/disable",
-		"/two-factor/get-totp-uri",
 		"/two-factor/generate-backup-codes",
 	];
 
@@ -1225,7 +1224,7 @@ describe("better-auth two-factor routes that check the password", () => {
 		const a = await passwordUser();
 		const s = await webSession(a.id);
 		for (let i = 0; i < 5; i++) await spendPasswordTry(a.id, s.id);
-		const res = await post("/two-factor/get-totp-uri", {
+		const res = await post("/two-factor/disable", {
 			authorization: s.bearer,
 		});
 		expect(res.status).toBe(429);
@@ -1241,7 +1240,7 @@ describe("better-auth two-factor routes that check the password", () => {
 		for (let i = 0; i < 5; i++) await spendPasswordTry(victim.id, stolen.id);
 		const decoyValue = decoy.cookie.split("=")[1];
 		// better-auth reads only better-auth.session_token here; the other name is ignored.
-		const res = await post("/two-factor/get-totp-uri", {
+		const res = await post("/two-factor/disable", {
 			cookie: `${stolen.cookie}; __Secure-better-auth.session_token=${decoyValue}`,
 		});
 		expect(res.status).toBe(429);
