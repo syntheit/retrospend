@@ -71,6 +71,8 @@ export function signInStepOf(step: SignInStep): EnableSignInStep {
 		case "invalidCode":
 			return { status: "error", kind: "rejected" };
 		case "rateLimited":
+		case "tries":
+		case "triesNewDevice":
 			return { status: "error", kind: "rateLimited" };
 		case "network":
 			return { status: "error", kind: "unreachable" };

@@ -35,6 +35,7 @@ import {
 	InvalidResetTokenError,
 	lookupPlainResetToken,
 } from "~/server/services/auth/reset-tokens";
+import { rememberProvenSender } from "~/server/services/auth/sign-in-tries";
 import {
 	clearPendingEmailChange,
 	confirmedBy,
@@ -198,6 +199,7 @@ export const authRouter = createTRPCRouter({
 				token: input.token,
 				whenNoCredential: "continue",
 			});
+			await rememberProvenSender(user.id, ctx.headers);
 
 			if (await isEmailDeliveryEnabled()) {
 				const htmlContent = getPasswordChangedAlertTemplate();

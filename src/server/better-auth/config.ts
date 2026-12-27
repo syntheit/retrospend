@@ -28,6 +28,7 @@ import {
 } from "~/server/api/v1/scopes";
 import { spendTryForPasswordCheck } from "~/server/better-auth/password-tries";
 import { guardScopedSessions } from "~/server/better-auth/scoped-sessions";
+import { signInDoor } from "~/server/better-auth/sign-in-door";
 import { db } from "~/server/db";
 import { emailSubject } from "~/server/email-copy";
 import { getVerificationEmailTemplate } from "~/server/email-templates";
@@ -643,6 +644,7 @@ export const auth = betterAuth({
 		},
 	},
 	plugins: [
+		signInDoor,
 		twoFactor({
 			issuer: "Retrospend",
 		}),

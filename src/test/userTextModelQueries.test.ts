@@ -71,6 +71,12 @@ const ALLOWED: { file: string; column: string; reason: string }[] = [
 			"user.email lookup when a reset code is typed: the user table is not mapped",
 	},
 	{
+		file: "src/server/services/auth/sign-in-tries.ts",
+		column: "email",
+		reason:
+			"user.email lookup when a sign-in is counted: the user table is not mapped",
+	},
+	{
 		file: "src/server/api/routers/people.ts",
 		column: "email",
 		reason:
