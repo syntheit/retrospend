@@ -643,6 +643,40 @@ describe("an undo from the old mailbox after the confirm", () => {
 		expect(mail.sent.map((m) => m.to)).toEqual([c.email]);
 	});
 
+	it("and a password reset leave two-factor in the way of whoever reads the old mailbox", async () => {
+		const c = await changed();
+		const signIn = (password: string) =>
+			authPost("/sign-in/email", { email: c.email, password });
+		const enabled = await authPost(
+			"/two-factor/enable",
+			{ password: PASSWORD },
+			c.cookie,
+		);
+		expect(enabled.status).toBe(200);
+		await adminDb.twoFactor.updateMany({
+			where: { userId: c.id },
+			data: { verified: true },
+		});
+		await adminDb.user.update({
+			where: { id: c.id },
+			data: { twoFactorEnabled: true },
+		});
+
+		await revert(c.revert);
+		const password = madeCredential();
+		await (await api()).auth.resetPassword({
+			token: await issueLinkFor(c.id),
+			newPassword: password.text,
+		});
+		const asked = await signIn(password.secret);
+		expect(asked.status).toBe(200);
+		expect(await asked.json()).toMatchObject({ twoFactorRedirect: true });
+		expect(asked.headers.get("set-cookie")).not.toMatch(
+			/session_token=[^;]{10}/,
+		);
+		expect(await adminDb.session.count({ where: { userId: c.id } })).toBe(0);
+	});
+
 	it("works once, also when the link is opened twice at the same moment", async () => {
 		const c = await changed();
 		// Both read the link before either may write.
