@@ -105,6 +105,8 @@ function fresh() {
 		},
 		/** iOS stops taking this phone's pushes. */
 		unregister: jest.fn(async () => undefined),
+		/** Files the app exported, and pictures it picked. */
+		sweepExports: jest.fn((_how?: { evenInUse?: boolean }) => undefined),
 		sweep: jest.fn(async (_keep: string | null) => undefined),
 		wipeEngine: jest.fn(async () => undefined),
 		/** What the app recorded of its errors, and of a stopped turn-on. */
@@ -214,7 +216,8 @@ jest.mock("@/features/feedback/runtime", () => ({
 	}),
 }));
 jest.mock("@/features/settings/security/exportFiles", () => ({
-	sweepExports: () => undefined,
+	sweepExports: (how?: { evenInUse?: boolean }) =>
+		mockWorld().sweepExports(how),
 }));
 jest.mock("@/push/apns", () => ({
 	apns: {

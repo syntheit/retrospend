@@ -57,6 +57,14 @@ it("an account whose protection ends leaves the cover to the secret on screen", 
 	expect(mockSet).toHaveBeenLastCalledWith(null, false);
 });
 
+it("a protected account that comes in behind a secret on screen does not slow its cover", () => {
+	const secret = holdCover("white", true);
+	const account = holdCover("white", false);
+	expect(mockSet).toHaveBeenLastCalledWith("white", true);
+	secret();
+	account();
+});
+
 const field = (more: object) => (
 	<TextField label="A" onChangeText={() => undefined} value="" {...more} />
 );

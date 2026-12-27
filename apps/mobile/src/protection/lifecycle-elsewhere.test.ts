@@ -2,6 +2,7 @@ import type { Receipt } from "@retrospend/device-sync/types";
 import type * as ProvePassword from "@/auth/prove-password";
 import type * as SqliteStore from "@/data/sqlite-store";
 import {
+	ACTIONS,
 	type App,
 	accountKeys,
 	attached,
@@ -93,6 +94,9 @@ describe("protection turned off on another phone", () => {
 
 	it("needs the password also with nothing to send, and then the account is an ordinary one", async () => {
 		const app = await ended();
+		const cleared = () =>
+			app.account.store.durable.get(`protection.cleared:${SCOPE}`);
+		await until(async () => (await cleared()) !== null);
 		expect(await confirm(app, false)).toEqual({
 			ok: false,
 			reason: "password",
@@ -103,6 +107,8 @@ describe("protection turned off on another phone", () => {
 		expect(waiting(app)).toBeNull();
 		expect(await rowsOf(app)).toBe(0);
 		expect(posts()).toEqual([]);
+		// Plain copies come back from here on, so the next ON has to clear again.
+		expect(await cleared()).toBeNull();
 	});
 
 	it("sends what only this phone has, once, before its own copy goes", async () => {
@@ -143,6 +149,31 @@ describe("protection turned off on another phone", () => {
 		expect(await confirm(app)).toEqual({ ok: true });
 		expect(posts()).toEqual([]);
 	});
+
+	it.each([
+		["with one change", 1],
+		["with a second one still to send", 2],
+	])(
+		"P47: turned on again by another phone while the changes go out, %s: it stays protected with its rows and what was not sent",
+		async (_, changes) => {
+			const app = await ended();
+			for (let n = 0; n < changes; n++) await book(app);
+			const rows = await rowsOf(app);
+			const kept = () => app.account.store.durable.keys(ACTIONS);
+			const unsent = await kept();
+			expect(unsent.length).toBeGreaterThanOrEqual(changes);
+			server.after = async (path) => {
+				if (path !== "/expenses") return;
+				server.protection = "ON";
+				throw { status: 403, code: "protected_account" };
+			};
+			expect(await confirm(app)).toEqual({ ok: false, reason: "changed" });
+			expect(posts()).toHaveLength(1);
+			expect(app.protectionState.peek(SCOPE)).toBe("protected");
+			expect(await rowsOf(app)).toBe(rows);
+			expect(await kept()).toEqual(unsent);
+		},
+	);
 
 	it("gives nothing up when the proof is gone by the time everything was sent", async () => {
 		const app = await ended();

@@ -133,17 +133,18 @@ export async function seedCopies(
 	});
 	// Two a protected account's feed still shows: its own security event, and a
 	// bare copy of someone else's shared write.
-	await adminDb.apiEvent.createMany({
-		data: [
-			{ userId, actorUserId: userId, type: "token.created", payload: {} },
-			{
-				userId,
-				actorUserId: "somebody-else",
-				type: "shared_expense.updated",
-				payload: { ids: {}, amounts: [], truncated: false },
-				sourceEventId: randomUUID(),
-			},
-		],
+	const stays = await adminDb.apiEvent.create({
+		data: { userId, actorUserId: userId, type: "token.created", payload: {} },
+		select: { id: true },
+	});
+	await adminDb.apiEvent.create({
+		data: {
+			userId,
+			actorUserId: "somebody-else",
+			type: "shared_expense.updated",
+			payload: { ids: {}, amounts: [], truncated: false },
+			sourceEventId: randomUUID(),
+		},
 	});
 	await fixtureDb.webhook.create({
 		data: {
@@ -153,8 +154,12 @@ export async function seedCopies(
 			eventTypes: [],
 			secretCipher: "x",
 			secretStart: "x",
+			// The first goes with its event; the other has to be deleted itself.
 			deliveries: {
-				create: { userId, eventId: event.id, eventType: "expense.created" },
+				create: [
+					{ userId, eventId: event.id, eventType: "expense.created" },
+					{ userId, eventId: stays.id, eventType: "token.created" },
+				],
 			},
 		},
 	});

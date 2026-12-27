@@ -299,6 +299,17 @@ describe("a server that ended the session and has no keys for the account any mo
 		},
 	);
 
+	it.each(["keySetChanged", "unreadable"] as const)(
+		"nor when nothing else is in its way, and the keys are %s: they may be the last copy",
+		async (status) => {
+			const app = await signedInAgain(async () => []);
+			await holdNothing(app);
+			jest.spyOn(app.keySlot, "load").mockResolvedValue(status);
+			expect(await tap(app)).toEqual({ offered: null, ended: false });
+			await nothingLeaves(app);
+		},
+	);
+
 	it.each(["ready", "keySetChanged", "unreadable"] as const)(
 		"ends nothing while the phone's keys are %s",
 		async (status) => {

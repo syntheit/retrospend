@@ -1,0 +1,106 @@
+{
+	"about": "The format of a protected account's vault. Regenerate with node packages/crypto/scripts/gen-vault.mjs, whose header says when that is allowed.",
+	"entities": {
+		"expense": {
+			"entity": 1,
+			"collectionId": "expenses"
+		},
+		"frozenValue": {
+			"entity": 2,
+			"collectionId": "frozen-values"
+		},
+		"monthClose": {
+			"entity": 3,
+			"collectionId": "month-closes"
+		},
+		"monthCloseAck": {
+			"entity": 4,
+			"collectionId": "month-close-acks"
+		},
+		"budgetMovement": {
+			"entity": 5,
+			"collectionId": "budget-movements"
+		},
+		"row": {
+			"entity": 6,
+			"collectionId": "rows"
+		},
+		"head": {
+			"entity": 7,
+			"collectionId": "head"
+		}
+	},
+	"accountKey": "707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f",
+	"idKey": "4f6202b50a4fd163a1611cfb9c72ff63eeea2358da0bf47e2459431295c85e57",
+	"sumKey": "ad225be4902f99e6155bc3e1b532d14f77fab05b3b5dee4357ad73bb5f9e1d1e",
+	"headId": "rBNJVxG_-nh9N3jHZPUBHekmOAFQwABjD0cArRDssaA",
+	"recordIds": [
+		{
+			"table": "Expense",
+			"rowId": "4b0c1f0a-0000-4000-8000-000000000001",
+			"id": "uJTn2eNor__SYHUAokFhJOGJkZ8aSOMX05vnfWUqJ1k"
+		},
+		{
+			"table": "Category",
+			"rowId": "clcat0000000000000000001",
+			"id": "cLZfzrb0aJnbyWSBk1iRbzsbAVd2BuRTw7wehbEnTqY"
+		},
+		{
+			"table": "BudgetRowValue",
+			"rowId": "[\"clbook0000000000000000001\",\"a|USD|1\"]",
+			"id": "h4NBe0xEg2nqd9KYH1WMl8oJFAB7TpzN2TSjbnzS3Gs"
+		}
+	],
+	"records": {
+		"userId": "0b1f2e3d-4c5b-4a69-8877-665544332211",
+		"keyId": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+		"key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+		"row": {
+			"id": "uJTn2eNor__SYHUAokFhJOGJkZ8aSOMX05vnfWUqJ1k",
+			"version": 3,
+			"entity": 6,
+			"collectionId": "rows",
+			"payload": {
+				"table": "Expense",
+				"row": {
+					"id": "4b0c1f0a-0000-4000-8000-000000000001",
+					"title": "Café",
+					"amount": "12.5"
+				},
+				"times": {
+					"row": "2026-12-24T10:00:00.000Z"
+				}
+			},
+			"ciphertext": "AQGgoaKjpKWmp6ipqqusra6vQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFB6vdNw4XVN7jzFvft38I6FT8-piyWDqLZ36LpH7Hf97YGWNzjCI_xSEfmryedulCZZzB0dfTHQVeLRrmMnGPtgOTbWsLQ5ok1BbDX2Y48bN2ZmSgbDgdsKn8vi3rPtE6oUYzcBL6r7lCsMw8CVnLYuJefk9gt_4j0EDPpwxcdRiYOpaFBVlTaqpWvmCLACZNNny0-c8sYMMWZLPyl0nUuo1sh0iOOv3Xcazo0w4jiUt_L-NYH827Wpp2HZ05M9met2w0n8Tye3UsEi-MDHDZqRA"
+		},
+		"deletion": {
+			"id": "cLZfzrb0aJnbyWSBk1iRbzsbAVd2BuRTw7wehbEnTqY",
+			"version": 2,
+			"entity": 6,
+			"collectionId": "rows",
+			"payload": {
+				"table": "Category",
+				"id": "clcat0000000000000000001",
+				"deleted": true,
+				"times": {
+					"row": "2026-12-24T11:00:00.000Z"
+				}
+			},
+			"ciphertext": "AQGgoaKjpKWmp6ipqqusra6vQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJC_pSaZNlPGhY1nSv6tZhauvUBT4Vq7EsBtR1VxwqX_wsr8sL_ILG0L2WLMh7iqhI4Z-rpiUXfNVbbBKxulbKA_A2L3Krq3rC54jbDBuRc9-LQnVJ3xivkm53EmotZRj6ITPzfGvV1X3rvDtGLlxRdoD4C66ipE-lvs6RaQOlW5VnKvKGlYwuHdBaG_4hR8QFu"
+		},
+		"head": {
+			"id": "rBNJVxG_-nh9N3jHZPUBHekmOAFQwABjD0cArRDssaA",
+			"version": 5,
+			"entity": 7,
+			"collectionId": "head",
+			"payload": {
+				"period": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+				"phones": {
+					"phone-a": "batch-1"
+				},
+				"sum": "PG_AfJjrdNM6jIO1VcRURy31Cpz3wHYWKVITQt53yww"
+			},
+			"ciphertext": "AQGgoaKjpKWmp6ipqqusra6vQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDVzrRj9y8x_e46kZqhhemsvv3YzCnbTSPD28Os3LgC473jy3D0fEJwbCoUvZEC8y0sSMujKawgnhpndkm60jKLOBNvcMBT6aQ3Zzc277sexj60Ri5wNcgDTICIRj2-KematvT34ETfv9b66mlR0t-t5paAgQgsi6v0ASifF_MGy4XPX9rsDUl0ck0haZcJmIyEdZADZ0qhCz9PDkbrS-yZgB7hxfMWDFUrMuTRiPNrDIAts99PzczJ-sRvi97q7ThGMdtLF1x-9rEHRPuINjd6Q"
+		}
+	}
+}

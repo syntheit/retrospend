@@ -106,6 +106,50 @@ describe("the protection state", () => {
 		expect(await state.learn(SCOPE, { protection: "OFF" })).toBe("protected");
 	});
 
+	it("an account held as protected still is in the next run of the app, whatever the server says", async () => {
+		const p = phone();
+		const state = p.start();
+		await state.learn(SCOPE, { protection: "OFF" });
+		await state.holdAsProtected(SCOPE);
+		expect(state.peek(SCOPE)).toBe("protected");
+		expect(state.saidOff(SCOPE)).toBe(true);
+		expect(await p.start().load(SCOPE)).toBe("protected");
+		expect(await p.start().learn(SCOPE, { protection: "OFF" })).toBe(
+			"protected",
+		);
+	});
+
+	it("does not count as held when that cannot be kept", async () => {
+		const p = phone();
+		const state = p.start();
+		await state.learn(SCOPE, { protection: "OFF" });
+		p.breakStore(true);
+		await expect(state.holdAsProtected(SCOPE)).rejects.toThrow("locked");
+		expect(state.peek(SCOPE)).toBe("unprotected");
+	});
+
+	it("an answer without the field is no OFF: nobody is asked whether protection ended elsewhere", async () => {
+		const state = phone().start();
+		await state.learn(SCOPE, { protection: "ON" });
+		await state.learn(SCOPE, {});
+		expect(state.saidOff(SCOPE)).toBe(false);
+		await state.learn(SCOPE, { protection: "OFF" });
+		expect(state.saidOff(SCOPE)).toBe(true);
+	});
+
+	// An update that renames an item forgets ON on every phone it reaches. The
+	// tag is the first 32 characters of `printf '%s' "$SCOPE" | sha256sum`.
+	it("reads the items an earlier version of the app wrote", async () => {
+		const p = phone();
+		const tag = "36be84fc5213a7acf631dec5b586629f";
+		p.items.set(`retrospend_protection_${tag}`, "ON");
+		p.items.set("retrospend_protection_ever", "ON");
+		const state = p.start();
+		expect(await state.load(SCOPE)).toBe("protected");
+		expect(await p.start().loadTagged(tag)).toBe("protected");
+		expect(await state.everOn()).toBe(true);
+	});
+
 	it("names no account in the keystore and tells its listeners", async () => {
 		const p = phone();
 		const state = p.start();

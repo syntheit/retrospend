@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ReadCache } from "@/data/cache";
 import type * as SqliteStore from "@/data/sqlite-store";
 import type * as Catalog from "@/features/entry/catalog";
@@ -12,12 +14,14 @@ import {
 	accountKeys,
 	attached,
 	BASE,
+	dir,
 	everyTestOnASealedPhone,
 	inFullTime,
 	isOpen,
 	LUNCH_ID,
 	ME,
 	mockApp,
+	mockKeystore,
 	mockPhone,
 	SCOPE,
 	sealLunch,
@@ -56,6 +60,37 @@ it("P06: after an app restart the phone opens its records without asking again, 
 	expect(Date.now() - from).toBeLessThan(10_000);
 	expect(await titles(second)).toEqual(["Secret lunch"]);
 	expect(server.requests.filter((r) => r.includes("/keys"))).toEqual([]);
+});
+
+it("P27: titles and amounts are on the phone in files with a cipher only", async () => {
+	const app = await startApp(server);
+	await app.protectionState.learn(SCOPE, { protection: "ON" });
+	await attached(app);
+	await app.keySlot.adopt(app.account, accountKeys());
+	await until(() => app.protectedAccount.lifecycle.status().sync === "ok");
+	await app.api.expenses.create({
+		title: "Secret tea",
+		amount: "777123",
+		currency: "ARS",
+		date: "2026-10-06",
+	});
+	await titles(app);
+	await until(() => app.protectedAccount.lifecycle.status().sync === "ok");
+	// The disk of this test holds what a cipher would hide, and knows which
+	// files were given a key before anything was written.
+	const text = (name: string) =>
+		readFileSync(join(dir, name)).toString("latin1");
+	const names = readdirSync(dir);
+	for (const secret of ["Secret lunch", "Secret tea", "777123"]) {
+		const holding = names.filter((name) => text(name).includes(secret));
+		expect(holding.length).toBeGreaterThan(0);
+		for (const name of holding) {
+			const file = name.replace(/-(journal|wal|shm)$/, "");
+			expect(mockPhone.files.get(file)).toMatch(/^[0-9a-f]{64}$/);
+		}
+		expect(JSON.stringify([...mockKeystore])).not.toContain(secret);
+		expect(JSON.stringify([...disk])).not.toContain(secret);
+	}
 });
 
 describe("a protected phone with no connection", () => {
