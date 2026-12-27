@@ -498,6 +498,67 @@ export function doubtSuite(newWorld: NewWorld) {
 		expect(await cash(w, a)).toBe("900");
 	});
 
+	it("an upload whose answer was lost is this phone's good copy, whatever became of its record before the next pull (seed 9300314)", async () => {
+		const letGo = async (phone: Phone) => {
+			for (const issue of await phone.issues())
+				if ("discarding" in issue && issue.discarding === "gives_up")
+					await phone.discard(issue.id);
+			await phone.sync();
+		};
+		const givenUp = async (w: World) => letGo(await w.fresh());
+		const edit = (w: World, phone: Phone, over: object) =>
+			phone.do("expenses.update", { ...lunch(w, "Lunch"), ...over });
+		const since: Record<
+			string,
+			(w: World, b: Phone, a: Phone) => Promise<unknown>
+		> = {
+			"given up": givenUp,
+			"given up, and its own cache cleared": async (w, _b, a) => {
+				await givenUp(w);
+				await a.wipeCache();
+			},
+			"damaged, under another version": async () => {},
+			"an older copy went back": (_w, b) => b.sync(),
+			"an older copy went back and was changed": async (w, b) => {
+				await b.sync();
+				ok(await edit(w, b, { amount: "13" }));
+				await b.sync();
+			},
+		};
+		for (const [name, happens] of Object.entries(since))
+			for (const isNew of [true, false]) {
+				// Nobody else ever had an older copy of a new one.
+				if (isNew && name.startsWith("an older")) continue;
+				const w = await newWorld();
+				const [a, b] = await w.phones(2);
+				const id = isNew
+					? (await buy(w, a, "Taxi")).expense.id
+					: ok<{ expense: { id: string } }>(
+							await edit(w, a, { title: "Dinner" }),
+						).expense.id;
+				losesAnswer(w, a);
+				expect(await a.sync()).toMatchObject({ status: "offline" });
+				const raised = name.startsWith("damaged") && { raised: true as const };
+				const record = recordId(p, w.keys, "Expense", id);
+				await w.backend.damage(record, { ...raised });
+				await happens(w, b, a);
+				for (const phone of [a, a, b, a]) await phone.sync();
+
+				const what = `${name}, ${isNew ? "new" : "edited"}`;
+				const isChanged = name.endsWith("changed");
+				const all = isNew ? ["Lunch", "Taxi"] : ["Dinner"];
+				const fresh = await w.fresh();
+				for (const phone of [a, b, fresh])
+					expect(await titles(phone), what).toEqual(
+						isChanged ? ["Lunch"] : all,
+					);
+				// What somebody changed since stays, and the person is told what it lacks.
+				expect(await kinds(a), what).toEqual(isChanged ? ["set_aside"] : []);
+				for (const [stored, byLegs] of Object.values(await books(fresh)))
+					expect(stored, what).toBe(byLegs);
+			}
+	});
+
 	it("a crash while actions that come to nothing are settled lists none of them", async () => {
 		for (let crashIn = 0; ; crashIn++) {
 			const w = await newWorld();

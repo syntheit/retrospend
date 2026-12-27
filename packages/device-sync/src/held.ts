@@ -170,6 +170,8 @@ export interface Merged {
 	given: Feed["head"];
 	/** Records a newer version replaced, with what this phone had. */
 	replaced: Map<string, Payload>;
+	/** Copies this phone has of its own upload and never pulled: a newer version was there by then. */
+	own: Map<string, Held>;
 }
 
 /** What taking in a page needs to know about the head record. */
@@ -274,7 +276,7 @@ export async function openHeld(cache: LeasedCache) {
 			const had = feed.complete && held.p;
 			changed.set(id, had ? { ...bare(held), s: 0, bad: "missing" } : null);
 		}
-		return { changed, given, replaced };
+		return { changed, given, replaced, own: new Map() };
 	}
 
 	await load();

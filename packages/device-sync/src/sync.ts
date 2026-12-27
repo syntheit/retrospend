@@ -521,7 +521,8 @@ export function createSync(core: Core) {
 			await naming.takeNewName();
 			const changed: Merged["changed"] = new Map();
 			const given = held.feed().head;
-			const merged: Merged = { changed, given, replaced: new Map() };
+			const [replaced, own] = [new Map(), new Map()];
+			const merged: Merged = { changed, given, replaced, own };
 			await adopt(merged, { anyway: true });
 			const found = [...changed.keys()].map((id): [string, null] => [id, null]);
 			await held.startOver(changed, new Map(found));

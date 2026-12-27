@@ -214,10 +214,11 @@ export function createMend(core: Core) {
 	 * Answers what it had of each. Not after a restore: the numbers were used
 	 * again since, and restore.ts sets aside whatever was lost.
 	 */
-	function closeGaps({ changed, replaced }: Merged): Map<string, Payload> {
+	function closeGaps({ changed, replaced, own }: Merged): Map<string, Payload> {
 		const covered = new Map<string, Payload>();
 		for (const [id, mine] of replaced) {
-			const [before, now] = [held.records.get(id), changed.get(id)];
+			const before = own.get(id) ?? held.records.get(id);
+			const now = changed.get(id);
 			if (!before || !now?.p || now.bad || now.fix) continue;
 			// A copy of no known age gives way, and what it had more is not lost.
 			const isAged = originOf(before) > 0 || isGivenUp(mine);
