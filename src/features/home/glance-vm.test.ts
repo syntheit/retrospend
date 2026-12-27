@@ -171,6 +171,37 @@ describe("lineOf in a Limits book", () => {
 	});
 });
 
+describe("spending faster than planned", () => {
+	// Left to spend speaks of the Spending group (and here says faster); a
+	// Limits book is read from its limits, so the verdict alone answers there.
+	const book = (
+		style: "FLEX" | "LIMITS",
+		state: string,
+		left: Partial<Ready["leftToSpend"]> = {},
+	) => {
+		const budget = ready(left);
+		return {
+			...budget,
+			verdict: {
+				style,
+				state,
+				over: ars(0),
+				perDay: ars(3100),
+				daysLeft: 10,
+				lead: { amount: ars(31000) },
+			} as Ready["verdict"],
+		};
+	};
+	it.each([
+		["a Flex book, Left to spend's word", book("FLEX", "ON_TRACK"), true],
+		["a Limits book on track", book("LIMITS", "ON_TRACK"), false],
+		["a Limits book faster", book("LIMITS", "FASTER_THAN_PLANNED"), true],
+		["over plan", book("FLEX", "ON_TRACK", { over: ars(500) }), false],
+	])("%s", (_, budget, faster) => {
+		expect(toGlanceVM({ ...BASE, budget }).fasterThanPlanned).toBe(faster);
+	});
+});
+
 describe("toGlanceVM", () => {
 	it("no book: the pace in words, money in, and no pace yet says No budget", () => {
 		expect(toGlanceVM(BASE).line).toEqual({
