@@ -423,6 +423,8 @@ export function createSettlementModels({
 			const p = payments.get(id);
 			return p ? [{ paymentMethod: p.paymentMethod ?? null }] : [];
 		}
+		// A lock only: the caller reads the link after it.
+		if (sql.includes('FROM "magic_link"')) return [];
 		if (sql.includes('FROM "settlement"'))
 			return [...settlements.values()].filter((s) => s.paymentGroupId === id);
 		throw new Error(`The in-memory database cannot answer: ${sql}`);
