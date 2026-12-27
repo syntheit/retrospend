@@ -37,6 +37,8 @@ export const KEYED_HASH_PURPOSES = {
 	idempotencyFingerprint: "idempotency-fingerprint",
 	/** The signature on an export download link (api-v1/export-link). */
 	exportDownload: "api-v1-export-download",
+	/** The address an invite code is held for between two steps of a sign-up (services/auth/invite-claim). */
+	inviteHold: "invite-hold-address",
 	/** The signature on a signed undo payload (entry/restore-token). */
 	restoreToken: "entry-restore-token",
 } as const;

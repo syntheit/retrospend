@@ -15,12 +15,15 @@
  * by somebody else, or deleted.
  */
 import { db } from "~/server/db";
+import { keyedHash } from "~/server/lib/keyed-hash";
 import type { Prisma } from "~prisma";
 
 /** Longer than any sign-up takes. */
 const HOLD_MS = 2 * 60_000;
 const NEVER = new Date("9999-12-31T00:00:00Z");
 
+/** The address itself is not kept: a sign-up that failed leaves its hold behind. */
+const holderOf = (email: string) => keyedHash("inviteHold", email);
 const holdOf = (inviteId: string) => `invite-hold:${inviteId}`;
 
 /** Holds the code for `email`. False when it is used, over, withdrawn, unknown or held for somebody else. */
@@ -43,14 +46,21 @@ export async function holdInvite(
 		if (!invite) return false;
 		const identifier = holdOf(invite.id);
 		const hold = await tx.verification.findFirst({ where: { identifier } });
-		if (hold && hold.value !== email) {
+		if (hold && hold.value !== holderOf(email)) {
 			if (now.getTime() - hold.createdAt.getTime() < HOLD_MS) return false;
-			const made = await tx.user.findUnique({
-				where: { email: hold.value },
-				select: { id: true },
+			// Its account would have been made within the hold.
+			const made = await tx.user.findMany({
+				where: {
+					createdAt: {
+						gte: hold.createdAt,
+						lt: new Date(hold.createdAt.getTime() + HOLD_MS),
+					},
+				},
+				select: { id: true, email: true },
 			});
-			if (made) {
-				await settle(tx, code, { id: made.id, email: hold.value });
+			const holder = made.find((u) => holderOf(u.email) === hold.value);
+			if (holder) {
+				await settle(tx, code, holder);
 				return false;
 			}
 		}
@@ -58,7 +68,7 @@ export async function holdInvite(
 		await tx.verification.create({
 			data: {
 				identifier,
-				value: email,
+				value: holderOf(email),
 				createdAt: now,
 				expiresAt: NEVER,
 			},
@@ -67,7 +77,7 @@ export async function holdInvite(
 	});
 }
 
-/** Once an invite code is deleted: the address that may hold it goes too. */
+/** Once an invite code is deleted: its hold goes too. */
 export async function forgetHold(inviteId: string): Promise<void> {
 	await db.verification.deleteMany({
 		where: { identifier: holdOf(inviteId) },
@@ -91,7 +101,10 @@ async function settle(
 	});
 	// This address has its account: what it held elsewhere is free.
 	await tx.verification.deleteMany({
-		where: { identifier: { startsWith: holdOf("") }, value: user.email },
+		where: {
+			identifier: { startsWith: holdOf("") },
+			value: holderOf(user.email),
+		},
 	});
 	return count === 1;
 }

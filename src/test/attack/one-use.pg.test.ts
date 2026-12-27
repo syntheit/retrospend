@@ -194,12 +194,19 @@ describe("an invite code", () => {
 
 	it("is used when the server stopped between the account and the note of its use", async () => {
 		const invite = await invited();
-		const { user } = await createTestUser();
-		expect(await holdInvite(invite.code, user.email)).toBe(true);
+		const email = address();
+		expect(await holdInvite(invite.code, email)).toBe(true);
 		await holdIsOver(invite.id);
+		// Its account, made a second after the hold.
+		const { user } = await createTestUser();
+		await adminDb.user.update({
+			where: { id: user.id },
+			data: { email, createdAt: new Date(Date.now() - 120_000) },
+		});
 		// Whenever the next one comes: better-auth deletes what has expired.
 		const [hold] = await holds(invite.id);
 		expect(Number(hold?.expiresAt)).toBeGreaterThan(Date.UTC(2100, 0));
+		expect(JSON.stringify(hold)).not.toContain(email);
 		expect(await signUp(address())).toBe(0);
 		expect(await inviteNow(invite.id)).toMatchObject({
 			usedById: user.id,
