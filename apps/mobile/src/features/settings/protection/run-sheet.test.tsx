@@ -375,6 +375,67 @@ it.each([
 	},
 );
 
+// A 500 on the last step ends the run as one that got no answer. The server
+// answering afterwards shows the phone is connected, so it is not called offline.
+it("does not call an unconfirmed last step offline while the server answers", async () => {
+	const run = held(turnOn);
+	const tree = await open("on");
+	await turnOnWith(tree);
+	await act(async () => run.report(step("finishing")));
+	await act(async () => run.finish({ ok: false, reason: "offline" }));
+	await flush();
+	expect(words(tree)).toContain(`Couldn't finish. ${UNKNOWN}`);
+	expect(words(tree)).not.toContain("offline");
+	expect(button(tree, "Try again")).toBeDefined();
+	expect(mockKeep.mock.calls.at(-1)?.[0]).toMatchObject({ code: "failed" });
+	const send = tree.root.findAll((n) => n.props.label === "Send feedback")[0];
+	const report = send?.props.onPress as (() => void) | undefined;
+	await act(async () => report?.());
+	expect(mockFeedback).toHaveBeenCalledWith({ afterSheet: true });
+});
+
+it("calls it offline when the server does not answer either", async () => {
+	readMe.mockRejectedValue(new Error("offline"));
+	const run = held(turnOn);
+	const tree = await open("on");
+	await turnOnWith(tree);
+	await act(async () => run.report(step("finishing")));
+	await act(async () => run.finish({ ok: false, reason: "offline" }));
+	await flush();
+	expect(words(tree)).toContain(`You're offline. ${UNKNOWN}`);
+});
+
+it("offers Send feedback where the password step fails, and keeps that it did", async () => {
+	mockUnlock.mockRejectedValue(new KeyFlowError("serverError"));
+	const tree = await open("on");
+	await turnOnWith(tree);
+	await flush();
+	expect(words(tree)).toContain("Couldn't finish. Try again.");
+	expect(turnOn).not.toHaveBeenCalled();
+	expect(mockKeep.mock.calls.at(-1)?.[0]).toEqual({
+		flow: "on",
+		code: "failed",
+		names: [],
+		occurredAt: expect.any(String),
+	});
+	const send = tree.root.findAll((n) => n.props.label === "Send feedback")[0];
+	const report = send?.props.onPress as (() => void) | undefined;
+	await act(async () => report?.());
+	expect(protectionRun.get(scope)).toBeNull();
+	expect(mockFeedback).toHaveBeenCalledWith({ afterSheet: true });
+});
+
+it("offers none for a wrong password", async () => {
+	mockUnlock.mockRejectedValue(new KeyFlowError("wrongPassword"));
+	const tree = await open("on");
+	await turnOnWith(tree);
+	await flush();
+	expect(words(tree)).toContain("Wrong password");
+	expect(
+		tree.root.findAll((n) => n.props.label === "Send feedback"),
+	).toHaveLength(0);
+});
+
 describe("why a run stopped, for the feedback report", () => {
 	const reportOf = (tree: Tree) =>
 		tree.root.findAll((n) => n.props.label === "Send feedback")[0];

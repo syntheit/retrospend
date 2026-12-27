@@ -165,7 +165,8 @@ export function createRunStore() {
 			result = { ok: false, reason: "failed", detail };
 		}
 		if (abort !== mine) return;
-		noteEnd(direction, result, mine.signal.aborted);
+		const aborted = mine.signal.aborted;
+		noteEnd(direction, result, aborted);
 		const { rows } = result.ok ? {} : result;
 		const more = rows && hadRows ? true : undefined;
 		hadRows = rows !== undefined;
@@ -198,12 +199,18 @@ export function createRunStore() {
 		if (abort !== mine) return;
 		abort = null;
 		const protection = sayable(direction, reason, switching, answer);
+		// A server error on the last step reads as no answer. The server answering
+		// right after shows the phone is connected, so it is not called offline.
+		const isAnswering =
+			switching && reason === "offline" && answer !== "unknown";
+		const said = isAnswering ? "failed" : reason;
+		if (isAnswering) noteEnd(direction, { ok: false, reason: said }, aborted);
 		doubt = protection === "unknown" ? { direction } : null;
 		set({
 			phase: "done",
 			direction,
 			ok: false,
-			reason,
+			reason: said,
 			stopped,
 			without: result.without,
 			protection,

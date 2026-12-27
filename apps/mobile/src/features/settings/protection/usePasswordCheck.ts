@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 import { type ProofFailure, provePassword } from "@/auth/prove-password";
 import { useSession } from "@/auth/session";
 import { keyHolderFor } from "@/protection/key-holder";
+import { noteEnd } from "./noteStop";
 import type { Direction } from "./run";
 
 /** What the person reads when the password could not be proved. */
@@ -22,6 +23,8 @@ const blank = (step: object | null) => ({
 	password: "",
 	busy: false,
 	error: null as string | null,
+	/** It failed for no reason the person can act on, so a report is offered. */
+	failed: false,
 });
 
 /**
@@ -37,17 +40,21 @@ export function usePasswordCheck(step: { direction: Direction } | null) {
 	const [held, setHeld] = useState(() => blank(step));
 	// Dropped in the render that sees another step, not kept unseen.
 	if (held.step !== step) setHeld(blank(step));
-	const { password, busy, error } = held.step === step ? held : blank(step);
+	const { password, busy, error, failed } =
+		held.step === step ? held : blank(step);
 	/** A check that ends after its step says nothing on the next one. */
 	const update = (patch: Partial<ReturnType<typeof blank>>) =>
 		setHeld((now) => (now.step === step ? { ...now, ...patch } : now));
 	async function check(): Promise<boolean> {
 		if (busy || !api || !baseUrl || !me) return false;
-		update({ busy: true, error: null });
+		update({ busy: true, error: null, failed: false });
 		const account = { baseUrl, userId: me.id };
 		const holder = keyHolderFor(account);
 		const no = (words: Parameters<typeof t>[0]) => {
-			update({ busy: false, error: t(words) });
+			const failed = words === "errors.failed";
+			if (failed && step)
+				noteEnd(step.direction, { ok: false, reason: "failed" }, false);
+			update({ busy: false, error: t(words), failed });
 			return false;
 		};
 		try {
@@ -64,6 +71,7 @@ export function usePasswordCheck(step: { direction: Direction } | null) {
 		update({ password: "", busy: false });
 		return true;
 	}
-	const type = (text: string) => update({ password: text, error: null });
-	return { password, type, busy, error, check };
+	const type = (text: string) =>
+		update({ password: text, error: null, failed: false });
+	return { password, type, busy, error, failed, check };
 }
