@@ -127,6 +127,12 @@ describe("sign-up", () => {
 		}
 	});
 
+	it("cannot set a picture address", async () => {
+		const a = await signUp({ image: "https://example.invalid/a.png" });
+		expect(a.res.status).toBe(400);
+		expect(await storedUser(a.email)).toBeNull();
+	});
+
 	it("still makes the first account of a server its admin", async () => {
 		const count = vi.spyOn(adminDb.user, "count").mockResolvedValueOnce(1);
 		try {

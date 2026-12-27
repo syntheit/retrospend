@@ -121,6 +121,19 @@ function guardSignUpPassword(path: string, body: unknown) {
 }
 
 /**
+ * A picture comes from the upload route only. better-auth's sign-up would
+ * store any web address as one, and the phones of the people who share with
+ * the account would load it. No client sends one.
+ */
+function guardSignUpImage(path: string, body: unknown) {
+	if (path !== "/sign-up/email") return;
+	if ((body as { image?: unknown } | undefined)?.image === undefined) return;
+	throw new APIError("BAD_REQUEST", {
+		message: "Add a picture after signing up",
+	});
+}
+
+/**
  * The device token endpoint creates a plain session; this stamps it with the
  * scopes the device asked for, capped to what the approver's own web session
  * can use, and its client id, before the token leaves the server. If the
@@ -254,6 +267,7 @@ export const auth = betterAuth({
 	hooks: {
 		before: createAuthMiddleware(async (context) => {
 			guardSignUpPassword(context.path, context.body);
+			guardSignUpImage(context.path, context.body);
 			const requestHeaders = context.request?.headers ?? context.headers;
 			const guarded = requestHeaders
 				? await guardScopedSessions(
