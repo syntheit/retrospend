@@ -4,7 +4,7 @@
 // hands it over here; the API client asks here and nowhere else. With none
 // open a personal route is refused, never sent.
 import type { PersonalStore } from "@retrospend/device-server";
-import { invalidateReads } from "@/features/read/readLedger";
+import { announceEntryChange } from "@/features/entry/events";
 
 let held: { scope: string; store: PersonalStore; stop: () => void } | null =
 	null;
@@ -18,10 +18,14 @@ export const localStore = {
 	isPartial: async (scope: string): Promise<boolean> =>
 		(await localStore.of(scope)?.isPartial()) ?? false,
 
-	/** From now on a change in the store, a write here or a pull, makes every read stale. */
+	/**
+	 * From now on a change in the store, a write here or a pull, makes every read
+	 * stale and has the page in front read again. No loop: a read changes the
+	 * store only when it has something to write once (device-account, drive.ts).
+	 */
 	open(scope: string, store: PersonalStore): void {
 		localStore.close();
-		held = { scope, store, stop: store.onChange(invalidateReads) };
+		held = { scope, store, stop: store.onChange(announceEntryChange) };
 	},
 
 	close(): void {
