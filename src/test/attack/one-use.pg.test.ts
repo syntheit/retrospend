@@ -4,7 +4,7 @@
  * after the other.
  */
 import { randomBytes, randomUUID } from "node:crypto";
-import { symmetricDecrypt } from "better-auth/crypto";
+import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { Client } from "pg";
 import {
 	afterAll,
@@ -165,11 +165,41 @@ describe("an invite code", () => {
 		}
 	});
 
+	it("tells whoever comes too late that the code is not valid any more", async () => {
+		const invite = await invited();
+		await holdInvite(invite.code, address());
+		const late = await authPost("/sign-up/email", {
+			email: address(),
+			password: madeCredential().text,
+			name: "N",
+			username: username(),
+		});
+		expect(late.status).toBe(400);
+		expect(await late.json()).toMatchObject({
+			message: "This invite code is not valid any more",
+		});
+	});
+
+	it("takes the address that holds it along when it is deleted", async () => {
+		const invite = await invited();
+		await holdInvite(invite.code, address());
+		await updateAppSettings({ allowAllUsersToGenerateInvites: true });
+		const web = await webOf(invite.createdById);
+		const { status } = await web.call("invite.deleteUserCode", {
+			id: invite.id,
+		});
+		expect(status).toBe(200);
+		expect(await holds(invite.id)).toEqual([]);
+	});
+
 	it("is used when the server stopped between the account and the note of its use", async () => {
 		const invite = await invited();
 		const { user } = await createTestUser();
 		expect(await holdInvite(invite.code, user.email)).toBe(true);
 		await holdIsOver(invite.id);
+		// Whenever the next one comes: better-auth deletes what has expired.
+		const [hold] = await holds(invite.id);
+		expect(Number(hold?.expiresAt)).toBeGreaterThan(Date.UTC(2100, 0));
 		expect(await signUp(address())).toBe(0);
 		expect(await inviteNow(invite.id)).toMatchObject({
 			usedById: user.id,
@@ -297,7 +327,19 @@ describe("a two-factor code", () => {
 				.filter((c) => !c.endsWith("="))
 				.join("; ");
 		const signIn = async (code: string) => verify(code, await challenge());
-		return { id: user.id, codeNow, verify, challenge, signIn };
+		/** Off and on again in the same moment: another secret. */
+		const renew = async () => {
+			await adminDb.twoFactor.update({
+				where: { id: row.id },
+				data: {
+					secret: await symmetricEncrypt({
+						key: (await auth.$context).secretConfig,
+						data: secret,
+					}),
+				},
+			});
+		};
+		return { id: user.id, codeNow, verify, challenge, signIn, renew };
 	}
 	const pass = (ms: number) => vi.setSystemTime(Date.now() + ms);
 
@@ -311,6 +353,15 @@ describe("a two-factor code", () => {
 		pass(30_000);
 		expect(await a.signIn(code)).toBe(401);
 		expect(await a.signIn(await a.codeNow())).toBe(200);
+	});
+
+	it("of a secret made anew is not the old one's", async () => {
+		const a = await guarded();
+		const code = await a.codeNow();
+		expect(await a.signIn(code)).toBe(200);
+		await a.renew();
+		expect(await a.signIn(code)).toBe(200);
+		expect(await a.signIn(code)).toBe(401);
 	});
 
 	it("opens one of two sign-ins at once", async () => {

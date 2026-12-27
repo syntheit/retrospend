@@ -10,15 +10,16 @@
  * stopped before it could say so) is settled for that account instead.
  *
  * Holds are rows of better-auth's `verification` table, which it empties of
- * what has expired by itself.
+ * what has expired by itself: a hold does not expire, or a code whose account
+ * was never noted would be free again. It goes when the code is settled, taken
+ * by somebody else, or deleted.
  */
 import { db } from "~/server/db";
 import type { Prisma } from "~prisma";
 
 /** Longer than any sign-up takes. */
 const HOLD_MS = 2 * 60_000;
-/** How long a hold can still say whose it was. */
-const KEPT_MS = 24 * 60 * 60_000;
+const NEVER = new Date("9999-12-31T00:00:00Z");
 
 const holdOf = (inviteId: string) => `invite-hold:${inviteId}`;
 
@@ -59,10 +60,17 @@ export async function holdInvite(
 				identifier,
 				value: email,
 				createdAt: now,
-				expiresAt: new Date(now.getTime() + KEPT_MS),
+				expiresAt: NEVER,
 			},
 		});
 		return true;
+	});
+}
+
+/** Once an invite code is deleted: the address that may hold it goes too. */
+export async function forgetHold(inviteId: string): Promise<void> {
+	await db.verification.deleteMany({
+		where: { identifier: holdOf(inviteId) },
 	});
 }
 

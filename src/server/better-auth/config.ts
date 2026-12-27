@@ -439,12 +439,16 @@ export const auth = betterAuth({
 							?.split("=")[1];
 
 						if (!inviteCode) {
-							throw new Error("Invite code required for new users");
+							throw new APIError("BAD_REQUEST", {
+								message: "You need an invite code to sign up",
+							});
 						}
 
 						// Last here: whoever is refused above has not held the code.
 						if (!(await holdInvite(inviteCode, user.email))) {
-							throw new Error("Invalid or expired invite code");
+							throw new APIError("BAD_REQUEST", {
+								message: "This invite code is not valid any more",
+							});
 						}
 					}
 				},

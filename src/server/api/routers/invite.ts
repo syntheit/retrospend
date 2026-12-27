@@ -8,6 +8,7 @@ import {
 	protectedProcedure,
 	publicProcedure,
 } from "~/server/api/trpc";
+import { forgetHold } from "~/server/services/auth/invite-claim";
 import { isAllowAllUsersToGenerateInvitesEnabled } from "~/server/services/settings";
 import { Prisma } from "~prisma";
 
@@ -161,6 +162,7 @@ export const inviteRouter = createTRPCRouter({
 			await db.inviteCode.delete({
 				where: { id: input.id },
 			});
+			await forgetHold(input.id);
 
 			return { success: true };
 		}),
@@ -303,6 +305,7 @@ export const inviteRouter = createTRPCRouter({
 			await db.inviteCode.delete({
 				where: { id: input.id },
 			});
+			await forgetHold(input.id);
 
 			return { success: true };
 		}),
