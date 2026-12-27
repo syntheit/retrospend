@@ -1,0 +1,20 @@
+{
+	"working": "Annulation du changement d’e-mail",
+	"stopped": {
+		"title": "Changement d’e-mail annulé",
+		"body": "Tous les appareils sont déconnectés. Si ce n’était pas toi, réinitialise ton mot de passe."
+	},
+	"undone": {
+		"title": "Ton ancien e-mail est de retour",
+		"body": "Tous les appareils sont déconnectés. Réinitialise maintenant ton mot de passe.",
+		"bodyRecoveryKey": "Tous les appareils sont déconnectés. Si quelqu’un connaît ton mot de passe, réinitialise-le avec ta clé de récupération."
+	},
+	"failed": {
+		"title": "Impossible d’annuler le changement d’e-mail",
+		"dead": "Ce lien ne fonctionne plus.",
+		"taken": "Un autre compte utilise maintenant cet e-mail.",
+		"other": "Un problème est survenu. Réessaie."
+	},
+	"resetPassword": "Réinitialiser le mot de passe",
+	"signIn": "Se connecter"
+}

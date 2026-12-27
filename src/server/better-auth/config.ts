@@ -42,6 +42,7 @@ import {
 	verify,
 } from "~/server/services/auth/credential";
 import { seedDefaultCategories } from "~/server/services/category.service";
+import { isHeldForUndo } from "~/server/services/email-change-undo";
 import { migrateGuestDataForVerifiedUser } from "~/server/services/guest-migration.service";
 import { cleanName } from "~/server/services/profile-name";
 import { isInviteOnlyEnabled } from "~/server/services/settings";
@@ -422,6 +423,14 @@ export const auth = betterAuth({
 							});
 						}
 					}
+
+					// The old address of an email change that can still be undone
+					// belongs to that account: answered like any address in use.
+					if (await isHeldForUndo(user.email))
+						throw new APIError("UNPROCESSABLE_ENTITY", {
+							code: "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL",
+							message: "User already exists. Use another email.",
+						});
 
 					// Check if invite-only mode is enabled
 					const inviteOnlyEnabled = await isInviteOnlyEnabled();

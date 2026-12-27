@@ -1,0 +1,20 @@
+{
+	"working": "E-Mail-Änderung wird abgebrochen",
+	"stopped": {
+		"title": "E-Mail-Änderung abgebrochen",
+		"body": "Alle Geräte sind abgemeldet. Wenn du das nicht warst, setze dein Passwort zurück."
+	},
+	"undone": {
+		"title": "Deine alte E-Mail ist wieder da",
+		"body": "Alle Geräte sind abgemeldet. Setze jetzt dein Passwort zurück.",
+		"bodyRecoveryKey": "Alle Geräte sind abgemeldet. Wenn jemand dein Passwort kennt, setze es mit deinem Wiederherstellungsschlüssel zurück."
+	},
+	"failed": {
+		"title": "E-Mail-Änderung konnte nicht abgebrochen werden",
+		"dead": "Dieser Link funktioniert nicht mehr.",
+		"taken": "Ein anderes Konto nutzt diese E-Mail jetzt.",
+		"other": "Etwas ist schiefgelaufen. Versuche es noch einmal."
+	},
+	"resetPassword": "Passwort zurücksetzen",
+	"signIn": "Anmelden"
+}

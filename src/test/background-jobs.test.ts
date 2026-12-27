@@ -137,6 +137,7 @@ const SIDECAR: Record<string, string> = {
  */
 const SIDECAR_TABLES = [
 	"audit_log_entry",
+	"email_change_undo",
 	"event_log",
 	"exchange_rate",
 	"exchange_rate_favorite",

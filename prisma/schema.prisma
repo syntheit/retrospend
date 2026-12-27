@@ -113,6 +113,7 @@ model User {
   syncChanges             SyncChange[]
   protectionKeySet        ProtectionKeySet?
   passwordResetTokens     PasswordResetToken[]
+  emailChangeUndos        EmailChangeUndo[]
   protectionKeyWraps      ProtectionKeyWrap[]
   protectionRestoreRows   ProtectionRestoreRow[]
   protectionSharedLinks   ProtectionSharedLink[]
@@ -2687,6 +2688,23 @@ model ProtectionReceipt {
 
   @@index([userId, createdAt])
   @@map("protection_receipt")
+}
+
+/// The way back after a confirmed email change, for 7 days
+/// (services/email-change-undo.ts owns every read and write; migration
+/// 20261227100000_email_change_undo). "tokenHash" is the SHA-256 of the link
+/// the old address got. Owner connection only.
+model EmailChangeUndo {
+  tokenHash     String   @id
+  userId        String
+  previousEmail String   @db.VarChar(255)
+  createdAt     DateTime @default(now())
+  expiresAt     DateTime
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([previousEmail])
+  @@map("email_change_undo")
 }
 
 /// A file that must be deleted (20261224300000_pending_file): the row goes when

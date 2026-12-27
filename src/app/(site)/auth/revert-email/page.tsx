@@ -1,100 +1,91 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
+import { TRPCClientError } from "@trpc/client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { AuthPanel } from "~/app/(site)/_components/auth-panel";
 import { Button } from "~/components/ui/button";
-import { api } from "~/trpc/react";
+import { api, type RouterOutputs } from "~/trpc/react";
 
+type Result = RouterOutputs["auth"]["revertEmailChange"];
+type Failure = "dead" | "taken" | "other";
+
+function failureOf(error: unknown): Failure {
+	const code = error instanceof TRPCClientError ? error.data?.code : undefined;
+	if (code === "NOT_FOUND") return "dead";
+	return code === "CONFLICT" ? "taken" : "other";
+}
+
+/**
+ * Where the old mailbox's link leads: it stops a pending email change, or
+ * brings the old address back after a confirmed one
+ * (services/email-change-undo.ts), and the way on is a new password.
+ */
 function RevertEmailInner() {
-	const searchParams = useSearchParams();
-	const token = searchParams.get("token");
-	const [status, setStatus] = useState<"loading" | "success" | "error">(
-		"loading",
+	const t = useTranslations("emailChange");
+	const token = useSearchParams().get("token");
+	const { mutateAsync } = api.auth.revertEmailChange.useMutation();
+	const [result, setResult] = useState<Result>();
+	const [failure, setFailure] = useState<Failure | undefined>(
+		token ? undefined : "dead",
 	);
-	const [errorMsg, setErrorMsg] = useState<string>("");
-
-	const revertMutation = api.auth.revertEmailChange.useMutation({
-		onSuccess: () => {
-			setStatus("success");
-		},
-		onError: (error) => {
-			setStatus("error");
-			setErrorMsg(error.message);
-		},
-	});
+	// The link works once, so it is followed once, also when effects run twice.
+	const followed = useRef(false);
 
 	useEffect(() => {
-		if (!token) {
-			setStatus("error");
-			setErrorMsg("No token provided.");
-			return;
-		}
+		if (!token || followed.current) return;
+		followed.current = true;
+		mutateAsync({ token }).then(setResult, (error) =>
+			setFailure(failureOf(error)),
+		);
+	}, [token, mutateAsync]);
 
-		if (
-			status === "loading" &&
-			!revertMutation.isPending &&
-			!revertMutation.isError &&
-			!revertMutation.isSuccess
-		) {
-			revertMutation.mutate({ token });
-		}
-	}, [token, revertMutation, status]);
-
-	return (
-		<div className="bg-bg flex min-h-screen items-center justify-center px-4">
-			{status === "loading" && (
-				<AuthPanel
-					busy
-					description="Cancelling the email change request"
-					title="Reverting email change"
-				/>
-			)}
-			{status === "success" && (
-				<AuthPanel
-					description="The email change has been cancelled and your original email remains active. For security, all sessions have been signed out. If you didn't request this change, reset your password."
-					title="Email change cancelled"
-					tone="positive"
-				>
-					<div className="flex w-full flex-col gap-2">
-						<Button asChild className="w-full" kind="primary">
-							<Link href="/auth/forgot-password">Reset password</Link>
-						</Button>
-						<Button asChild className="w-full" kind="secondary">
-							<Link href="/login">Sign in</Link>
-						</Button>
-					</div>
-				</AuthPanel>
-			)}
-			{status === "error" && (
-				<AuthPanel
-					description={errorMsg || "An unknown error occurred."}
-					title="Revert failed"
-					tone="danger"
-				>
-					<Button asChild className="w-full" kind="secondary">
-						<Link href="/">Return to app</Link>
+	if (result) {
+		const { outcome, needsRecoveryKey } = result;
+		return (
+			<AuthPanel
+				description={
+					outcome === "stopped"
+						? t("stopped.body")
+						: t(needsRecoveryKey ? "undone.bodyRecoveryKey" : "undone.body")
+				}
+				title={t(outcome === "stopped" ? "stopped.title" : "undone.title")}
+				tone="positive"
+			>
+				<div className="flex w-full flex-col gap-2">
+					<Button asChild className="w-full" kind="primary">
+						<Link href="/auth/forgot-password">{t("resetPassword")}</Link>
 					</Button>
-				</AuthPanel>
-			)}
-		</div>
-	);
+					<Button asChild className="w-full" kind="secondary">
+						<Link href="/login">{t("signIn")}</Link>
+					</Button>
+				</div>
+			</AuthPanel>
+		);
+	}
+	if (failure)
+		return (
+			<AuthPanel
+				description={t(`failed.${failure}`)}
+				title={t("failed.title")}
+				tone="danger"
+			>
+				<Button asChild className="w-full" kind="secondary">
+					<Link href="/login">{t("signIn")}</Link>
+				</Button>
+			</AuthPanel>
+		);
+	return <AuthPanel busy title={t("working")} />;
 }
 
 export default function RevertEmailPage() {
 	return (
-		<Suspense
-			fallback={
-				<div className="bg-bg flex min-h-screen items-center justify-center px-4">
-					<div className="flex w-full max-w-md items-center justify-center p-12">
-						<Loader2 className="text-fg-3 size-8 animate-spin" />
-					</div>
-				</div>
-			}
-		>
-			<RevertEmailInner />
-		</Suspense>
+		<div className="bg-bg flex min-h-screen items-center justify-center px-4">
+			<Suspense>
+				<RevertEmailInner />
+			</Suspense>
+		</div>
 	);
 }

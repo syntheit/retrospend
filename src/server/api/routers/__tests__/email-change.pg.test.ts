@@ -5,7 +5,7 @@
  * that waits for the address.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { appRouter } from "~/server/api/root";
 import { createCallerFactory, createTRPCContext } from "~/server/api/trpc";
 import {
@@ -21,12 +21,19 @@ import {
 import { contactHashFor } from "~/server/services/keys/contact-hash";
 import { lockCredential } from "~/server/services/protection-keys/password-writes";
 import {
+	authPost,
 	deriveCredential,
 	freshIp,
 	madeCredential,
 	signUpOldAccount,
 } from "~/test/credentials";
+import { startedEmailChange } from "~/test/email-change";
 import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
+import { recoverable, storedHash } from "~/test/recoverable";
+import { issueLinkFor } from "~/test/reset-links";
+
+endsWithProtectionOff();
 
 vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
@@ -111,6 +118,8 @@ async function waitingFor(email: string) {
 			ghosts: await adminDb.shadowProfile.count({ where: { id: ghost.id } }),
 		}),
 		untouched: { member: guest.guestSessionId, ghosts: 1 },
+		guests: () =>
+			adminDb.guestSession.count({ where: { id: guest.guestSessionId } }),
 	};
 }
 
@@ -157,6 +166,11 @@ const DEAD = {
 	message: expect.stringMatching(/link does not work any more/),
 };
 
+// A later file's rollback test needs the key tables empty.
+afterAll(async () => {
+	await adminDb.protectionKeyWrap.deleteMany({});
+	await adminDb.protectionKeySet.deleteMany({});
+});
 beforeEach(() => {
 	mail.on = true;
 	mail.sent.length = 0;
@@ -211,13 +225,6 @@ describe("an email change while the server sends mail", () => {
 		expect(
 			await adminDb.session.count({ where: { userId: c.id } }),
 		).toBeGreaterThan(0);
-	});
-
-	it("leaves the old mailbox's link without effect once it is confirmed", async () => {
-		const c = await changing();
-		await confirm(c.confirm);
-		await expect(revert(c.revert)).rejects.toMatchObject(DEAD);
-		expect((await identity(c.id)).email).toBe(c.next);
 	});
 
 	it("is not confirmed once it was replaced", async () => {
@@ -337,6 +344,61 @@ describe("an email change while the server sends no mail", () => {
 		});
 });
 
+describe("an email change that applies at once", () => {
+	it("ends an older one that waits for its confirm", async () => {
+		const c = await changing();
+		mail.on = false;
+		const at = address();
+		await (await api(c.cookie)).profile.update({
+			email: at,
+			currentPassword: PASSWORD,
+		});
+		await expect(confirm(c.confirm)).rejects.toMatchObject(DEAD);
+		await expect(revert(c.revert)).rejects.toMatchObject(DEAD);
+		expect(await identity(c.id)).toEqual({
+			email: at,
+			emailVerified: false,
+			pendingEmail: null,
+		});
+	});
+});
+
+describe("deleting an account", () => {
+	const ways: Record<
+		string,
+		(id: string, cookie: Record<string, string>) => Promise<unknown>
+	> = {
+		"by its owner": async (_id, cookie) =>
+			(await api(cookie)).user.deleteAccount({ password: PASSWORD }),
+		"by an admin": async (id) => {
+			const { user } = await createTestUser({ role: "ADMIN" });
+			await (await api(await webCookieFor(user.id))).admin.deleteUser({
+				userId: id,
+			});
+		},
+	};
+	for (const [way, remove] of Object.entries(ways))
+		it(`${way} leaves the guest of an address it never proved`, async () => {
+			const a = await account();
+			const waiting = await waitingFor(a.email);
+			await adminDb.user.update({
+				where: { id: a.id },
+				data: { emailVerified: false },
+			});
+			await remove(a.id, a.cookie);
+			expect(await adminDb.user.count({ where: { id: a.id } })).toBe(0);
+			expect(await waiting.holders()).toEqual(waiting.untouched);
+			expect(await waiting.guests()).toBe(1);
+		});
+
+	it("removes the guest of its own proven address", async () => {
+		const a = await account();
+		const waiting = await waitingFor(a.email);
+		await (await api(a.cookie)).user.deleteAccount({ password: PASSWORD });
+		expect(await waiting.guests()).toBe(0);
+	});
+});
+
 describe("user.updateProfile", () => {
 	it("does not take a new address without the password", async () => {
 		const a = await account();
@@ -437,5 +499,226 @@ describe("a new password ends a pending email change", () => {
 		});
 		await confirm(c.confirm);
 		expect((await identity(c.id)).email).toBe(c.next);
+	});
+});
+
+describe("an undo from the old mailbox after the confirm", () => {
+	type Changed = Awaited<ReturnType<typeof changed>>;
+	async function changed() {
+		const c = await changing();
+		await confirm(c.confirm);
+		return { ...c, cookie: await webCookieFor(c.id) };
+	}
+	/** Another confirmed change of the same account, and its two links. */
+	async function changeAgain(c: Changed, from: string, to = address()) {
+		mail.sent.length = 0;
+		await (await api(c.cookie)).profile.update({
+			email: to,
+			currentPassword: PASSWORD,
+		});
+		const links = {
+			next: to,
+			confirm: tokenIn(to, "confirm-email"),
+			revert: tokenIn(from, "revert-email"),
+		};
+		await confirm(links.confirm);
+		return links;
+	}
+	const rows = (userId: string) =>
+		adminDb.emailChangeUndo.count({ where: { userId } });
+
+	it("brings the old address back, signs everyone out and tells the dropped address", async () => {
+		const c = await changed();
+		await adminDb.user.update({
+			where: { id: c.id },
+			data: { twoFactorEnabled: true },
+		});
+		await issueLinkFor(c.id);
+		mail.sent.length = 0;
+		expect(await revert(c.revert)).toEqual({
+			success: true,
+			outcome: "undone",
+			email: c.email,
+			needsRecoveryKey: false,
+		});
+		expect(await identity(c.id)).toEqual({
+			email: c.email,
+			emailVerified: true,
+			pendingEmail: null,
+		});
+		expect(await adminDb.session.count({ where: { userId: c.id } })).toBe(0);
+		expect(
+			await adminDb.passwordResetToken.count({ where: { userId: c.id } }),
+		).toBe(0);
+		expect(
+			await adminDb.user.findUniqueOrThrow({
+				where: { id: c.id },
+				select: { twoFactorEnabled: true },
+			}),
+		).toEqual({ twoFactorEnabled: true });
+		expect(mail.sent.map((m) => m.to)).toEqual([c.next]);
+		// What moved with the new address stays with the account.
+		expect(await c.waiting.holders()).toEqual({ member: c.id, ghosts: 0 });
+		// And the way on: the old address gets the normal reset link.
+		mail.sent.length = 0;
+		await (await api()).auth.requestPasswordReset({ email: c.email });
+		expect(mail.sent.map((m) => m.to)).toEqual([c.email]);
+	});
+
+	it("works once, also when the link is opened twice at the same moment", async () => {
+		const c = await changed();
+		// Both read the link before either may write.
+		const opened: Promise<unknown>[] = [];
+		await adminDb.$transaction(async (tx) => {
+			await lockCredential(tx, c.id);
+			opened.push(revert(c.revert), revert(c.revert));
+			for (const one of opened) one.catch(() => undefined);
+			await new Promise((r) => setTimeout(r, 500));
+		});
+		const both = await Promise.allSettled(opened);
+		expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+		await expect(revert(c.revert)).rejects.toMatchObject(DEAD);
+	});
+
+	it("ends after 7 days", async () => {
+		const c = await changed();
+		const row = await adminDb.emailChangeUndo.findFirstOrThrow({
+			where: { userId: c.id },
+		});
+		expect(row.expiresAt.getTime() - row.createdAt.getTime()).toBe(
+			7 * 24 * 60 * 60_000,
+		);
+		await adminDb.emailChangeUndo.updateMany({
+			where: { userId: c.id },
+			data: { expiresAt: new Date(Date.now() - 1000) },
+		});
+		await expect(revert(c.revert)).rejects.toMatchObject(DEAD);
+		expect((await identity(c.id)).email).toBe(c.next);
+	});
+
+	it("outlives a second change, a new password and a change under way, and ends them", async () => {
+		const c = await changed();
+		const second = await changeAgain(c, c.next);
+		const password = madeCredential().text;
+		await (await api(c.cookie)).profile.changePassword({
+			currentPassword: PASSWORD,
+			newPassword: password,
+			confirmPassword: password,
+		});
+		const third = await startedEmailChange(c.id);
+		await revert(c.revert);
+		expect((await identity(c.id)).email).toBe(c.email);
+		await third.isDead();
+		// The address in between cannot undo the undo.
+		await expect(revert(second.revert)).rejects.toMatchObject(DEAD);
+		expect((await identity(c.id)).email).toBe(c.email);
+		expect(await rows(c.id)).toBe(0);
+	});
+
+	it("of a later change leaves the older mailbox its own way back", async () => {
+		const c = await changed();
+		const second = await changeAgain(c, c.next);
+		await revert(second.revert);
+		expect((await identity(c.id)).email).toBe(c.next);
+		await revert(c.revert);
+		expect((await identity(c.id)).email).toBe(c.email);
+	});
+
+	it("is not needed after a change back to the old address, which leaves the other mailbox none", async () => {
+		const c = await changed();
+		const back = await changeAgain(c, c.next, c.email);
+		expect((await identity(c.id)).email).toBe(c.email);
+		await expect(revert(back.revert)).rejects.toMatchObject(DEAD);
+		await expect(revert(c.revert)).rejects.toMatchObject(DEAD);
+		expect((await identity(c.id)).email).toBe(c.email);
+	});
+
+	it("keeps the old address from everyone else until then", async () => {
+		const c = await changed();
+		const signUp = () =>
+			authPost("/sign-up/email", {
+				email: c.email,
+				password: madeCredential().text,
+				name: "Other",
+				username: `o${randomBytes(6).toString("hex")}`,
+			});
+		expect((await signUp()).status).toBe(422);
+		const other = await account();
+		const take = async () =>
+			(await api(other.cookie)).profile.update({
+				email: c.email,
+				currentPassword: PASSWORD,
+			});
+		await expect(take()).rejects.toMatchObject({ code: "CONFLICT" });
+		// A change to it that is already under way is refused at its confirm.
+		const under = await startedEmailChange(other.id);
+		await adminDb.user.update({
+			where: { id: other.id },
+			data: { pendingEmail: c.email },
+		});
+		await expect(confirm(under.confirm)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+		expect((await identity(other.id)).email).toBe(other.email);
+
+		await adminDb.emailChangeUndo.updateMany({
+			where: { userId: c.id },
+			data: { expiresAt: new Date(Date.now() - 1000) },
+		});
+		expect((await signUp()).status).toBe(200);
+	});
+
+	it("changes nothing when another account has the old address all the same", async () => {
+		const c = await changed();
+		const { user } = await createTestUser();
+		await adminDb.user.update({
+			where: { id: user.id },
+			data: { email: c.email },
+		});
+		const sessions = await adminDb.session.count({ where: { userId: c.id } });
+		await expect(revert(c.revert)).rejects.toMatchObject({ code: "CONFLICT" });
+		expect((await identity(c.id)).email).toBe(c.next);
+		expect(await adminDb.session.count({ where: { userId: c.id } })).toBe(
+			sessions,
+		);
+		expect(await rows(c.id)).toBe(1);
+	});
+
+	it("leaves the keys and the password of a protected account alone, and says it needs the recovery key", async () => {
+		const k = await recoverable({ state: "ON" });
+		const change = await startedEmailChange(k.id);
+		await confirm(change.confirm);
+		const sealed = async () => ({
+			set: await adminDb.protectionKeySet.findUniqueOrThrow({
+				where: { userId: k.id },
+			}),
+			wraps: await adminDb.protectionKeyWrap.findMany({
+				where: { userId: k.id },
+				orderBy: { id: "asc" },
+			}),
+			hash: await storedHash(k.id),
+			state: (
+				await adminDb.user.findUniqueOrThrow({
+					where: { id: k.id },
+					select: { protectionState: true },
+				})
+			).protectionState,
+		});
+		const before = await sealed();
+		expect(await revert(change.stop)).toMatchObject({
+			outcome: "undone",
+			email: k.email,
+			needsRecoveryKey: true,
+		});
+		expect(await sealed()).toEqual(before);
+		// The link a reset request mails now does not reach the plain reset.
+		const token = await issueLinkFor(k.id);
+		await expect(
+			(await api()).auth.resetPassword({
+				token,
+				newPassword: madeCredential().text,
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(await sealed()).toEqual(before);
 	});
 });

@@ -12,18 +12,22 @@ import {
 	getEmailChangeVerificationTemplate,
 } from "~/server/email-templates";
 import { isEmailDeliveryEnabled } from "~/server/lib/email-delivery";
+import { sendEmail } from "~/server/mailer";
+import { spendPasswordTry } from "~/server/services/account-security.service";
 import { refuseTypedText, verify } from "~/server/services/auth/credential";
 import {
 	deleteUserResetTokens,
 	lockUserRow,
 } from "~/server/services/auth/reset-tokens";
-import { sendEmail } from "~/server/mailer";
-import { spendPasswordTry } from "~/server/services/account-security.service";
 import {
 	deadConfirmLink,
 	NO_PENDING_CHANGE,
 	newEmailChangeTokens,
 } from "~/server/services/email-change-tokens";
+import {
+	isHeldForUndo,
+	keepWayBack,
+} from "~/server/services/email-change-undo";
 import { cleanName } from "~/server/services/profile-name";
 import { lockCredential } from "~/server/services/protection-keys/password-writes";
 import { changeUsername } from "~/server/services/username.service";
@@ -134,7 +138,7 @@ async function assertEmailFree(db: AppDb, userId: string, email: string) {
 		},
 		select: { id: true },
 	});
-	if (taken) {
+	if (taken || (await isHeldForUndo(email, userId))) {
 		throw new TRPCError({
 			code: "CONFLICT",
 			message: "Email is already in use",
@@ -237,7 +241,13 @@ export async function updateProfile(
 					await lockUserRow(tx, userId);
 					const updated = await tx.user.update({
 						where: { id: userId },
-						data: { ...write, email: newEmail, emailVerified: false },
+						data: {
+							...write,
+							email: newEmail,
+							emailVerified: false,
+							// Its stop link went to the address this one replaces.
+							...NO_PENDING_CHANGE,
+						},
 						select: IDENTITY_SELECT,
 					});
 					await deleteUserResetTokens(tx, userId);
@@ -258,7 +268,6 @@ export async function updateProfile(
 /** An email change waiting for its new address, as it was read. */
 export interface PendingEmailChange {
 	userId: string;
-	oldEmail: string;
 	newEmail: string;
 	/** `pendingEmailToken` as stored: names this change and no other. */
 	stored: string;
@@ -268,20 +277,20 @@ export interface PendingEmailChange {
  * The write behind a confirmed email change: the new address, its credential
  * account key (better-auth uses the email as accountId) and the end of every
  * reset link made for the old address, in one transaction so a failure keeps
- * the old address. Refused when the change was stopped, canceled or replaced
- * since it was read. Runs on the owner connection.
+ * the old address. The old mailbox keeps a way back (email-change-undo.ts).
+ * Refused when the change was stopped, canceled or replaced since it was read.
+ * Runs on the owner connection.
  */
 export async function applyConfirmedEmail(
 	client: Pick<AppDb, "$transaction">,
-	{ userId, oldEmail, newEmail, stored }: PendingEmailChange,
+	{ userId, newEmail, stored }: PendingEmailChange,
 ): Promise<void> {
 	await client.$transaction(async (tx) => {
 		// The credential row first, then the user row, as every password write
 		// takes them (they end a pending change): the reverse could deadlock.
 		await lockCredential(tx, userId);
-		// Redundant today: the UPDATE below takes the same row lock. Kept first so a
-		// statement added before the UPDATE stays safe against a link being made.
-		await lockUserRow(tx, userId);
+		// The address the change replaces, read under the lock a link is made with.
+		const oldEmail = await lockUserRow(tx, userId);
 		const { count } = await tx.user.updateMany({
 			where: { id: userId, pendingEmailToken: stored },
 			data: {
@@ -290,7 +299,13 @@ export async function applyConfirmedEmail(
 				...NO_PENDING_CHANGE,
 			},
 		});
-		if (count === 0) throw deadConfirmLink();
+		if (count === 0 || oldEmail === null) throw deadConfirmLink();
+		await keepWayBack(tx, {
+			userId,
+			previousEmail: oldEmail,
+			newEmail,
+			stored,
+		});
 		await tx.account.updateMany({
 			where: { userId, providerId: "credential", accountId: oldEmail },
 			data: { accountId: newEmail },

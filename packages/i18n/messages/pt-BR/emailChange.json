@@ -1,0 +1,20 @@
+{
+	"working": "Cancelando a mudança de e-mail",
+	"stopped": {
+		"title": "Mudança de e-mail cancelada",
+		"body": "Todos os dispositivos foram desconectados. Se não foi você, redefina sua senha."
+	},
+	"undone": {
+		"title": "Seu e-mail antigo voltou",
+		"body": "Todos os dispositivos foram desconectados. Agora redefina sua senha.",
+		"bodyRecoveryKey": "Todos os dispositivos foram desconectados. Se alguém sabe sua senha, redefina-a com sua chave de recuperação."
+	},
+	"failed": {
+		"title": "Não foi possível cancelar a mudança de e-mail",
+		"dead": "Este link não funciona mais.",
+		"taken": "Outra conta usa esse e-mail agora.",
+		"other": "Algo deu errado. Tente de novo."
+	},
+	"resetPassword": "Redefinir senha",
+	"signIn": "Entrar"
+}

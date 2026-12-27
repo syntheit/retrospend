@@ -713,7 +713,6 @@ describe("an address change and a new link", () => {
 		const issuing = await issueInFlight(a.id);
 		const changing = applyConfirmedEmail(adminDb, {
 			userId: a.id,
-			oldEmail: a.email,
 			newEmail: next,
 			stored: `pending ${a.id}`,
 		});

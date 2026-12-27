@@ -39,13 +39,13 @@ import {
 	clearPendingEmailChange,
 	confirmedBy,
 	deadConfirmLink,
-	deadStopLink,
-	NO_PENDING_CHANGE,
-	stoppedBy,
 } from "~/server/services/email-change-tokens";
+import {
+	followOldMailboxLink,
+	isHeldForUndo,
+} from "~/server/services/email-change-undo";
 import { migrateGuestDataForVerifiedUser } from "~/server/services/guest-migration.service";
 import { applyConfirmedEmail } from "~/server/services/profile.service";
-import { endAllSessions } from "~/server/services/protection-keys/password-writes";
 
 const rateLimiter = new InMemoryRateLimiter();
 
@@ -302,7 +302,7 @@ export const authRouter = createTRPCRouter({
 			const emailTaken = await db.user.findUnique({
 				where: { email: user.pendingEmail },
 			});
-			if (emailTaken) {
+			if (emailTaken || (await isHeldForUndo(user.pendingEmail, user.id))) {
 				await clearPendingEmailChange(db, user.id);
 				throw new TRPCError({
 					code: "CONFLICT",
@@ -316,7 +316,6 @@ export const authRouter = createTRPCRouter({
 
 			await applyConfirmedEmail(db, {
 				userId: user.id,
-				oldEmail,
 				newEmail,
 				stored: user.pendingEmailToken,
 			});
@@ -351,28 +350,6 @@ export const authRouter = createTRPCRouter({
 				});
 			}
 
-			const { db } = ctx;
-
-			// No expiry check: the old mailbox can stop the change for as long as
-			// it is pending. Once it is confirmed there is nothing left to stop.
-			const user = await db.user.findFirst({
-				where: stoppedBy(input.token),
-			});
-
-			if (!user) {
-				throw deadStopLink();
-			}
-
-			// Clear this pending change, unless it was confirmed since the read.
-			const { count } = await db.user.updateMany({
-				where: { id: user.id, pendingEmailToken: user.pendingEmailToken },
-				data: NO_PENDING_CHANGE,
-			});
-			if (count === 0) throw deadStopLink();
-
-			// Invalidate all sessions for security (attacker may have the password)
-			await endAllSessions(db, user.id);
-
-			return { success: true, email: user.email };
+			return { success: true, ...(await followOldMailboxLink(input.token)) };
 		}),
 });

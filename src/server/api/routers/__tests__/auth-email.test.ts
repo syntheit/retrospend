@@ -20,6 +20,7 @@ const mockDb = vi.hoisted(() => ({
 	$transaction: vi.fn(),
 	$queryRaw: vi.fn(async () => []),
 	verificationToken: { findFirst: vi.fn(), delete: vi.fn() },
+	emailChangeUndo: { findFirst: vi.fn(async () => null) },
 }));
 
 vi.mock("~/env", () => ({ env: mockEnv }));

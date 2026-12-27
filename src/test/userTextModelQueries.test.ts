@@ -111,6 +111,11 @@ const ALLOWED: { file: string; column: string; reason: string }[] = [
 		reason: "shared descriptions, same two paths as titles",
 	},
 	{
+		file: "src/server/services/email-change-undo.ts",
+		column: "identifier",
+		reason: "verification tokens of a dropped address: the table is not mapped",
+	},
+	{
 		file: "src/server/services/expense-duplicate.ts",
 		column: "title",
 		reason: "D7: SQL path used only without a keyring",

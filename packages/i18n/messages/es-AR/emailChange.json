@@ -1,0 +1,20 @@
+{
+	"working": "Cancelando el cambio de correo",
+	"stopped": {
+		"title": "Cambio de correo cancelado",
+		"body": "Se cerró la sesión en todos los dispositivos. Si no fuiste vos, restablecé tu contraseña."
+	},
+	"undone": {
+		"title": "Volvió tu correo anterior",
+		"body": "Se cerró la sesión en todos los dispositivos. Ahora restablecé tu contraseña.",
+		"bodyRecoveryKey": "Se cerró la sesión en todos los dispositivos. Si alguien sabe tu contraseña, restablecela con tu clave de recuperación."
+	},
+	"failed": {
+		"title": "No se pudo cancelar el cambio de correo",
+		"dead": "Este enlace ya no funciona.",
+		"taken": "Otra cuenta usa ahora ese correo.",
+		"other": "Algo salió mal. Probá de nuevo."
+	},
+	"resetPassword": "Restablecer contraseña",
+	"signIn": "Iniciar sesión"
+}

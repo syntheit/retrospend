@@ -1,0 +1,20 @@
+{
+	"working": "Canceling the email change",
+	"stopped": {
+		"title": "Email change canceled",
+		"body": "Every device is signed out. If it was not you, reset your password."
+	},
+	"undone": {
+		"title": "Your old email is back",
+		"body": "Every device is signed out. Reset your password next.",
+		"bodyRecoveryKey": "Every device is signed out. If someone knows your password, reset it with your recovery key."
+	},
+	"failed": {
+		"title": "Couldn't cancel the email change",
+		"dead": "This link does not work any more.",
+		"taken": "Another account uses that email now.",
+		"other": "Something went wrong. Try again."
+	},
+	"resetPassword": "Reset password",
+	"signIn": "Sign in"
+}
