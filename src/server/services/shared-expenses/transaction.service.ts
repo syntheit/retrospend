@@ -17,6 +17,7 @@ import { type DecimalInput, dec } from "@retrospend/domain/precise-decimal";
 import { serializeDecimal, serializeTransaction } from "./serialize";
 import {
 	assertCanModifyTransaction,
+	assertCanMoveTransaction,
 	requireProjectRole,
 } from "./project-permissions";
 import { assertShadowsAddable, requireProjectMembers } from "./project-people";
@@ -339,16 +340,13 @@ export class SharedTransactionService {
 				};
 				fieldUpdates.projectId = input.projectId;
 
-				if (input.projectId) {
-					// Moving into a project takes the same role as creating there.
-					await requireProjectRole(
-						tx,
-						input.projectId,
-						this.actor.participantType,
-						this.actor.participantId,
-						"CONTRIBUTOR",
-					);
-				}
+				await assertCanMoveTransaction(
+					tx,
+					existing,
+					input.projectId ?? null,
+					this.actor.participantType,
+					this.actor.participantId,
+				);
 
 				// The old project's billing period means nothing in the new one.
 				// Mirror create: join the target's current OPEN period, if any.

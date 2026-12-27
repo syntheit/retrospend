@@ -226,3 +226,38 @@ export async function assertCanModifyTransaction(
 
 	return transaction;
 }
+
+/**
+ * Moving an expense to another project, or out of every project (null), takes
+ * the right to modify it where it lands, by the rules above: its creator needs
+ * to be able to add there, anybody else to be an EDITOR there, and outside
+ * projects only its creator has a say. Without this an editor could put
+ * someone's expense where they cannot reach it again themselves.
+ */
+export async function assertCanMoveTransaction(
+	db: DbClient,
+	transaction: { createdByType: string; createdById: string },
+	toProjectId: string | null,
+	participantType: "user" | "guest" | "shadow",
+	participantId: string,
+): Promise<void> {
+	const isCreator =
+		transaction.createdByType === participantType &&
+		transaction.createdById === participantId;
+	if (toProjectId) {
+		await requireProjectRole(
+			db,
+			toProjectId,
+			participantType,
+			participantId,
+			isCreator ? "CONTRIBUTOR" : "EDITOR",
+		);
+		return;
+	}
+	if (!isCreator)
+		throw new TRPCError({
+			code: "FORBIDDEN",
+			message:
+				"Only the person who added this expense can take it out of its project",
+		});
+}
