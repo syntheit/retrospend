@@ -1,23 +1,11 @@
 /**
- * The envelope pure core lives in @retrospend/domain; these paths re-export
- * it. Parity: the server sees the very same functions, and values that come
+ * The envelope pure core lives in @retrospend/domain. Parity: values that come
  * out of Postgres as Prisma Decimals give the same minor units as the same
  * digits as strings (the device sees strings).
  */
-import * as domainEngine from "@retrospend/domain/envelope/engine";
-import * as engine from "@retrospend/domain/envelope/engine";
-import * as domainUnits from "@retrospend/domain/envelope/units";
-import * as units from "@retrospend/domain/envelope/units";
+import { toMinor } from "@retrospend/domain/envelope/units";
 import { describe, expect, it } from "vitest";
 import { Prisma } from "~prisma";
-
-describe("server paths re-export the domain envelope core", () => {
-	it("is one function, not a copy", () => {
-		expect(engine.computeBook).toBe(domainEngine.computeBook);
-		expect(units.toMinor).toBe(domainUnits.toMinor);
-		expect(units.mulDiv).toBe(domainUnits.mulDiv);
-	});
-});
 
 describe("toMinor on Prisma Decimals and strings (hand-derived)", () => {
 	const cases = [
@@ -38,8 +26,8 @@ describe("toMinor on Prisma Decimals and strings (hand-derived)", () => {
 	];
 	for (const c of cases) {
 		it(`${c.amount} ${c.currency}`, () => {
-			expect(units.toMinor(c.amount, c.currency)).toBe(c.minor);
-			expect(units.toMinor(new Prisma.Decimal(c.amount), c.currency)).toBe(
+			expect(toMinor(c.amount, c.currency)).toBe(c.minor);
+			expect(toMinor(new Prisma.Decimal(c.amount), c.currency)).toBe(
 				c.minor,
 			);
 		});

@@ -1,11 +1,10 @@
 /**
  * Integration Test Suite 2: Project and Billing Period Lifecycle
  *
- * Tests the project creation flow, billing period management, and
- * the locking/settlement lifecycle. Uses a stateful mock DB and
- * exercises the service classes directly (SharedTransactionService,
- * VerificationService). For the billing period router logic, we test
- * the key invariants by manipulating DB state directly.
+ * Which period an expense joins, and who may do what in a project. Uses a
+ * stateful mock DB and the service classes directly. Closing and settling a
+ * period are tested through their procedures on Postgres
+ * (billing-periods.pg.test.ts, settle-period.pg.test.ts).
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,7 +24,6 @@ import {
 	makeUserRef,
 } from "./test-utils";
 import { SharedTransactionService } from "./transaction.service";
-import { VerificationService } from "./verification.service";
 
 const ALICE = "alice";
 const BOB = "bob";
@@ -189,9 +187,9 @@ describe("Suite 2A: Project with billing period: expense auto-linking", () => {
 	});
 });
 
-// ── Suite 2B: Billing period close → new period ───────────────────────────────
+// ── Suite 2B: New expenses after a period closes ──────────────────────────────
 
-describe("Suite 2B: Billing period lifecycle: close and settle", () => {
+describe("Suite 2B: New expenses after a period closes", () => {
 	let db: ReturnType<typeof createStatefulDb>;
 	let projectId: string;
 	let openPeriodId: string;
@@ -202,9 +200,6 @@ describe("Suite 2B: Billing period lifecycle: close and settle", () => {
 		const project = addProject(db, {
 			createdById: ALICE,
 			billingCycleLength: "MONTHLY",
-			// Manual approval so non-actor splits start PENDING; this suite verifies
-			// that unaccepted splits gate billing-period close/settle.
-			autoAcceptSplits: false,
 		});
 		projectId = project.id;
 
@@ -229,85 +224,6 @@ describe("Suite 2B: Billing period lifecycle: close and settle", () => {
 			status: "OPEN",
 		});
 		openPeriodId = period.id;
-	});
-
-	it("closing a CLOSING period requires all splits to be ACCEPTED/AUTO_ACCEPTED", async () => {
-		// Create an expense in the period
-		const txService = new SharedTransactionService(db as never, aliceRef);
-		await txService.create({
-			amount: 100,
-			currency: "USD",
-			description: "Office lunch",
-			date: new Date("2026-03-15"),
-			paidBy: aliceRef,
-			splitWith: [aliceRef, bobRef],
-			splitMode: "EQUAL",
-			projectId,
-		});
-
-		// Manually set the period to CLOSING (simulates billingPeriod.closeCurrent)
-		const period = db._stores.billingPeriods.get(openPeriodId)!;
-		db._stores.billingPeriods.set(openPeriodId, {
-			...period,
-			status: "CLOSING",
-		});
-
-		// Count PENDING splits in the closing period
-		const pendingSplits = [...db._stores.splits.values()].filter((sp) => {
-			const tx = db._stores.transactions.get(sp.transactionId);
-			return (
-				tx?.billingPeriodId === openPeriodId &&
-				sp.verificationStatus === "PENDING"
-			);
-		});
-
-		// Bob hasn't accepted yet: should be 1 PENDING split
-		expect(pendingSplits).toHaveLength(1);
-		expect(pendingSplits[0]?.participantId).toBe(BOB);
-	});
-
-	it("after all splits accepted: settlePeriod locks all transactions", async () => {
-		// Create and accept expense
-		const txService = new SharedTransactionService(db as never, aliceRef);
-		const { transaction } = await txService.create({
-			amount: 100,
-			currency: "USD",
-			description: "Office lunch",
-			date: new Date("2026-03-15"),
-			paidBy: aliceRef,
-			splitWith: [aliceRef, bobRef],
-			splitMode: "EQUAL",
-			projectId,
-		});
-
-		const verifyService = new VerificationService(db as never, bobRef);
-		await verifyService.accept(transaction.id);
-
-		// Simulate settlePeriod: period → SETTLED, transactions → isLocked = true
-		const period = db._stores.billingPeriods.get(openPeriodId)!;
-		db._stores.billingPeriods.set(openPeriodId, {
-			...period,
-			status: "CLOSING",
-		});
-
-		// Manually settle (simulates billingPeriod.settlePeriod)
-		db._stores.billingPeriods.set(openPeriodId, {
-			...period,
-			status: "SETTLED",
-			settledAt: new Date(),
-		});
-		const tx = db._stores.transactions.get(transaction.id)!;
-		db._stores.transactions.set(transaction.id, { ...tx, isLocked: true });
-
-		// Now try to edit the locked transaction
-		await expect(
-			txService.update({ id: transaction.id, description: "Edit attempt" }),
-		).rejects.toThrow("Settled transactions cannot be modified");
-
-		// And try to delete it
-		await expect(txService.delete(transaction.id)).rejects.toThrow(
-			"Settled transactions cannot be modified",
-		);
 	});
 
 	it("new expense after period close goes into the NEW open period", async () => {
@@ -354,60 +270,6 @@ describe("Suite 2B: Billing period lifecycle: close and settle", () => {
 		expect(result.transaction.billingPeriodId).toBe(newPeriod.id);
 	});
 
-	it("closing a billing period with zero expenses works: period becomes CLOSING", async () => {
-		// No expenses in the period
-		expect([...db._stores.transactions.values()]).toHaveLength(0);
-
-		// Simulate closeCurrent: no unverified splits to block the close
-		const pendingSplits = [...db._stores.splits.values()].filter((sp) => {
-			const tx = db._stores.transactions.get(sp.transactionId);
-			return (
-				tx?.billingPeriodId === openPeriodId &&
-				sp.verificationStatus === "PENDING"
-			);
-		});
-		expect(pendingSplits).toHaveLength(0);
-
-		// The period can be closed even with zero transactions
-		const period = db._stores.billingPeriods.get(openPeriodId)!;
-		db._stores.billingPeriods.set(openPeriodId, {
-			...period,
-			status: "CLOSING",
-			closedAt: new Date(),
-		});
-
-		expect(db._stores.billingPeriods.get(openPeriodId)?.status).toBe("CLOSING");
-	});
-
-	it("cannot settle a period with unverified REJECTED participants", async () => {
-		// Create expense
-		const txService = new SharedTransactionService(db as never, aliceRef);
-		const { transaction } = await txService.create({
-			amount: 100,
-			currency: "USD",
-			description: "Test expense",
-			date: new Date("2026-03-10"),
-			paidBy: aliceRef,
-			splitWith: [aliceRef, bobRef],
-			splitMode: "EQUAL",
-			projectId,
-		});
-
-		// Bob rejects: now there's a REJECTED split in this period
-		const verifyService = new VerificationService(db as never, bobRef);
-		await verifyService.reject(transaction.id, "Dispute");
-
-		// Simulate settlePeriod check: count PENDING or REJECTED splits
-		const unverifiedCount = [...db._stores.splits.values()].filter((sp) => {
-			const tx = db._stores.transactions.get(sp.transactionId);
-			if (tx?.billingPeriodId !== openPeriodId) return false;
-			return ["PENDING", "REJECTED"].includes(sp.verificationStatus);
-		}).length;
-
-		// Should be 1 (bob's REJECTED split)
-		expect(unverifiedCount).toBe(1);
-		// This would cause settlePeriod to throw BAD_REQUEST in the real router
-	});
 });
 
 // ── Suite 2C: Project membership and permissions ──────────────────────────────
