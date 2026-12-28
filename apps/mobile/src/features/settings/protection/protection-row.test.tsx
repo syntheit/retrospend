@@ -30,7 +30,12 @@ jest.mock("@retrospend/api-contract", () =>
 	),
 );
 jest.mock("@/crypto/native", () => ({ getPrimitives: jest.fn() }));
-jest.mock("@/lib/secure-store", () => ({ secureStore: {} }));
+jest.mock("@/lib/secure-store", () => ({
+	secureStore: {
+		getItemAsync: async () => null,
+		setItemAsync: async () => undefined,
+	},
+}));
 const mockCallbacks = { makeKeys: jest.fn(), save: jest.fn() };
 const mockEnableFactory = jest.fn(() => mockCallbacks);
 jest.mock("@/auth/enable", () => ({
@@ -329,10 +334,17 @@ describe("keys that this phone did not make", () => {
 });
 
 describe("the row with the wiring in place", () => {
+	const unsettled = jest.fn();
+	const settle = jest.fn();
+	const toTell = new Set<() => void>();
 	const scope = accountScope("https://example.test", "me1");
 	const lifecycle = {
-		unsettled: async () => null,
-		subscribe: () => () => undefined,
+		unsettled: () => unsettled(),
+		settle: () => settle(),
+		subscribe: (tell: () => void) => {
+			toTell.add(tell);
+			return () => toTell.delete(tell);
+		},
 	} as unknown as ProtectionLifecycle;
 	const shown = async () => {
 		const tree = await mount(
@@ -347,6 +359,71 @@ describe("the row with the wiring in place", () => {
 		mockOpenRoute.mockClear();
 		protectionRun.keepOnly(null);
 		protectionRun.keepOnly(scope);
+		unsettled.mockReset().mockResolvedValue(null);
+		settle.mockReset().mockResolvedValue("settled");
+	});
+
+	describe("after a restart with a turn-on that may still land", () => {
+		const me = async () => ({ id: "me1", protection: "OFF" });
+		const withMe = (over: Parameters<typeof setApi>[0]) => {
+			setApi(over);
+			Object.assign((world.api as never as { platform: object }).platform, {
+				me,
+			});
+		};
+		it("never says Off nor offers to turn on, and opens the page", async () => {
+			withMe({});
+			settle.mockResolvedValue("password");
+			unsettled.mockResolvedValue("on");
+			const tree = await shown();
+			expect(words(tree)).toBe("Advanced protection");
+			act(() => tap(button(tree, "Advanced protection")));
+			expect(mockOpenRoute).toHaveBeenCalledWith("protection");
+		});
+
+		it("says neither before the phone has looked, and looks again when it could not", async () => {
+			withMe({});
+			unsettled.mockRejectedValueOnce(new Error("Nobody is signed in"));
+			const tree = await shown();
+			expect(words(tree)).toBe("Advanced protection");
+			await act(async () => {
+				for (const tell of [...toTell]) tell();
+			});
+			await flush();
+			expect(words(tree)).toContain("Ready to turn on");
+		});
+
+		it.each([
+			[
+				"gone",
+				async () => {
+					throw missing();
+				},
+				"Turn on",
+			],
+			[
+				"another phone's",
+				async () => ({ version: 1, createdAt: "2026-12-26T10:00:00.000Z" }),
+				"Make new keys on this phone",
+			],
+		])(
+			"settles it by itself where the keys are %s, and the setup is there again",
+			async (_, keys, offer) => {
+				withMe({ keys });
+				unsettled.mockResolvedValue("on");
+				settle.mockImplementation(async () => {
+					unsettled.mockResolvedValue(null);
+					return "settled";
+				});
+				const tree = await shown();
+				await flush();
+				expect(words(tree)).toContain(offer);
+				act(() => tap(button(tree, "Advanced protection")));
+				expect(mockSheet.mock.calls.at(-1)?.[0]).toMatchObject({
+					visible: true,
+				});
+			},
+		);
 	});
 
 	it("opens the protection page on keys ready, and starts to turn nothing on", async () => {

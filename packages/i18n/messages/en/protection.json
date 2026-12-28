@@ -10,6 +10,7 @@
 		"verifyEmailFirst": "Verify your email first",
 		"loadFailed": "Couldn't load",
 		"retry": "Try again",
+		"checkAgain": "Check again",
 		"on": "On"
 	},
 	"enable": {
@@ -127,6 +128,7 @@
 		"recoveryKeyVoid": "The recovery key you saved no longer counts.",
 		"recoveryKeyKeep": "Keep the recovery key you saved, it may still count.",
 		"notMoved": "Sign in once on the web, then try again.",
+		"noKeys": "Your keys are gone. Set up protection in Security again.",
 		"serverTooOld": "This server is too old for this app. Ask the person who runs it to update.",
 		"answerRefused": "The server's answer about this account looks wrong. Nothing was sent. Contact the person who runs this server.",
 		"wrongCode": "That code didn't work",

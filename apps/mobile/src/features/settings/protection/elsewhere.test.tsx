@@ -152,6 +152,7 @@ let issues: unknown[];
 const listeners = new Set<() => void>();
 const lifecycle = {
 	unsettled: async () => null,
+	settle: async () => "settled",
 	turnOn,
 	turnOff,
 	sendOn,

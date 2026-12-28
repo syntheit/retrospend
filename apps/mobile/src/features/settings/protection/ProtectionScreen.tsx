@@ -78,7 +78,7 @@ function IssuesRow({ lifecycle }: { lifecycle: ProtectionLifecycle }) {
 function StateRow({ known }: { known: boolean }) {
 	const t = useTranslations("protection");
 	const { scope } = useProtectionRun();
-	const { doubt, asking } = useDoubt();
+	const { doubt, asking, next, check, isUnread } = useDoubt();
 	const elsewhere = useTurnedOffElsewhere() !== null;
 	const isAgain = useWayOut() === "again";
 	if (elsewhere)
@@ -98,11 +98,21 @@ function StateRow({ known }: { known: boolean }) {
 				title={t("row.title")}
 			/>
 		);
+	// Known on is known; nobody says Off before it was looked at.
+	if (isUnread && !known)
+		return (
+			<ListRow
+				sub={<Skeleton shape="line" width="33%" />}
+				title={t("row.title")}
+			/>
+		);
 	if (doubt)
 		return (
 			<ListRow
 				end={
-					asking ? undefined : (
+					asking ? undefined : next === "check" ? (
+						<TextAction label={t("row.checkAgain")} onPress={check} />
+					) : (
 						<TextAction
 							label={t("row.retry")}
 							onPress={() => protectionRun.show(scope, doubt.direction)}

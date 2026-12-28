@@ -245,6 +245,7 @@ export function createAccountSession(changed: (account: Account) => void) {
 			const scope = scopeOf(account);
 			leaving = false;
 			holders.set(me, account);
+			tell();
 			copiesAreIn(scope, account.store);
 			// Found protected before its store was named: a phone without the keys
 			// opens nothing, and its plain copies must go all the same.
@@ -256,6 +257,9 @@ export function createAccountSession(changed: (account: Account) => void) {
 				return settle();
 			};
 		},
+
+		/** Runs `work` while no switch does: each waits for the other. */
+		quietly: <T>(work: () => Promise<T>): Promise<T> => inTurn(work),
 
 		/** The person left: a switch stops, unless it is at its one last step. */
 		stopSwitch: () => switching?.abort(),

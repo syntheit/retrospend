@@ -30,6 +30,7 @@ type Flows = Required<
 		| "sendOn"
 		| "resumable"
 		| "unsettled"
+		| "settle"
 	>
 >;
 type Run = { authKey: string | null; signal: AbortSignal };
@@ -103,6 +104,19 @@ export function createSwitching(
 		({ outbox }: Account) =>
 		async () =>
 			(await outbox.all()).length;
+
+	/** The direction of a commit that was sent and that this phone does not know to have happened. */
+	async function unsettledOf(account: Account) {
+		const marker = await markerFor(account).get();
+		const isOn = protectionState.peek(scopeOf(account)) === "protected";
+		const isThere = marker?.flow === (isOn ? "on" : "off");
+		return marker?.sent && !isThere ? marker.flow : null;
+	}
+	function signedIn(): Account {
+		const account = session.holder();
+		if (!account) throw new Error("Nobody is signed in");
+		return account;
+	}
 
 	return {
 		turnOn: (onProgress, signal) =>
@@ -202,12 +216,17 @@ export function createSwitching(
 		},
 
 		async unsettled() {
-			const account = session.holder();
-			if (!account) throw new Error("Nobody is signed in");
-			const marker = await markerFor(account).get();
-			const isOn = protectionState.peek(scopeOf(account)) === "protected";
-			const isThere = marker?.flow === (isOn ? "on" : "off");
-			return marker?.sent && !isThere ? marker.flow : null;
+			return unsettledOf(signedIn());
+		},
+
+		async settle() {
+			const account = signedIn();
+			const flow = await unsettledOf(account);
+			if (flow === null) return "settled";
+			if (flow === "on")
+				return session.quietly(() => heavy().settleLostOn(boundTo(account)));
+			await session.confirmOff();
+			return (await unsettledOf(account)) === null ? "settled" : "password";
 		},
 	};
 }

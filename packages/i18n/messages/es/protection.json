@@ -10,6 +10,7 @@
 		"verifyEmailFirst": "Verifica primero tu correo",
 		"loadFailed": "No se pudo cargar",
 		"retry": "Reintentar",
+		"checkAgain": "Volver a comprobar",
 		"on": "Activada"
 	},
 	"enable": {
@@ -127,6 +128,7 @@
 		"recoveryKeyVoid": "La clave de recuperación que guardaste ya no vale.",
 		"recoveryKeyKeep": "Conserva la clave de recuperación que guardaste: puede que siga valiendo.",
 		"notMoved": "Inicia sesión una vez en la web e inténtalo de nuevo.",
+		"noKeys": "Tus claves ya no están. Configura la protección de nuevo en Seguridad.",
 		"serverTooOld": "Este servidor es demasiado antiguo para esta app. Pide a la persona que lo administra que lo actualice.",
 		"answerRefused": "La respuesta del servidor sobre esta cuenta parece incorrecta. No se envió nada. Contacta a la persona que administra este servidor.",
 		"wrongCode": "Ese código no funcionó",

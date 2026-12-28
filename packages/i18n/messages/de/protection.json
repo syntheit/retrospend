@@ -10,6 +10,7 @@
 		"verifyEmailFirst": "Bestätige zuerst deine E-Mail-Adresse",
 		"loadFailed": "Konnte nicht geladen werden",
 		"retry": "Erneut versuchen",
+		"checkAgain": "Erneut prüfen",
 		"on": "Ein"
 	},
 	"enable": {
@@ -127,6 +128,7 @@
 		"recoveryKeyVoid": "Der gespeicherte Wiederherstellungsschlüssel gilt nicht mehr.",
 		"recoveryKeyKeep": "Behalte den gespeicherten Wiederherstellungsschlüssel, er gilt vielleicht noch.",
 		"notMoved": "Melde dich einmal im Web an und versuche es dann erneut.",
+		"noKeys": "Deine Schlüssel sind weg. Richte den Schutz unter Sicherheit neu ein.",
 		"serverTooOld": "Dieser Server ist zu alt für diese App. Bitte die Person, die ihn betreibt, ihn zu aktualisieren.",
 		"answerRefused": "Die Antwort des Servers zu diesem Konto wirkt falsch. Nichts wurde gesendet. Wende dich an die Person, die diesen Server betreibt.",
 		"wrongCode": "Dieser Code hat nicht funktioniert",

@@ -172,6 +172,8 @@ async function newServer() {
 		online: true,
 		/** Until a password reset deletes the key set. */
 		hasKeys: true,
+		/** Another one is another key set, or another password. */
+		salt: KDF.salt,
 		receipts: [] as Receipt[],
 		events: [] as object[],
 		requests: [] as string[],
@@ -229,7 +231,7 @@ async function newServer() {
 								};
 					case "/me/protection/keys":
 						if (!self.hasKeys) throw { status: 404, code: "not_found" };
-						return {};
+						return { kdf: { ...KDF, salt: self.salt } };
 					case "/me/protection/rows":
 						return { rows: [], nextCursor: null };
 					case "/auth/prelogin":

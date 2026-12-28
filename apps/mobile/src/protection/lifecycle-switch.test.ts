@@ -690,4 +690,90 @@ describe("turning on with keys that somebody else may have made", () => {
 		expect((await turnOn(app)).ok).toBe(false);
 		expect(uploads()).toBe(0);
 	});
+
+	describe("and a turn-on of an earlier start that got no answer", () => {
+		const SENT = {
+			flow: "on",
+			sent: "k",
+			head: 1,
+			salt: "oKGio6SlpqeoqaqrrK2urw",
+		};
+		async function left(made: Parameters<typeof ready>[0] = () => ({})) {
+			const app = await ready(made);
+			const { durablePart, markerOf } = require("@retrospend/device-account");
+			const marker = markerOf(durablePart(app.account.store.durable, SCOPE));
+			await marker.set(SENT);
+			return { app, marker, life: app.protectedAccount.lifecycle };
+		}
+
+		it("is settled with the phone's own keys, and turns nothing on", async () => {
+			const { app, marker, life } = await left();
+			expect(await life.unsettled()).toBe("on");
+			expect(await life.settle()).toBe("settled");
+			expect(uploads()).toBeGreaterThan(0);
+			expect(server.requests).not.toContain("POST /me/protection/on");
+			expect(await marker.get()).toBeNull();
+			expect(await life.unsettled()).toBeNull();
+			expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
+		});
+
+		it("is settled with no write once the keys are gone or somebody else's", async () => {
+			const gone = await left();
+			server.hasKeys = false;
+			expect(await gone.life.settle()).toBe("settled");
+			expect(await gone.marker.get()).toBeNull();
+			server.hasKeys = true;
+
+			// Nor does it write with those, while nothing proves that it is over.
+			const others = await left(() => ({
+				createdAt: "2026-12-23T10:00:00.000Z",
+			}));
+			expect(await others.life.settle()).toBe("password");
+			expect(await others.marker.get()).toEqual(SENT);
+			server.salt = "another";
+			expect(await others.life.settle()).toBe("settled");
+			expect(await others.marker.get()).toBeNull();
+			expect(uploads()).toBe(0);
+		});
+
+		it("holds up a turn-on that is asked for meanwhile, so its own marker stays", async () => {
+			const { app, marker, life } = await left();
+			const seen: unknown[] = [];
+			mockApp.switchOn = async () => {
+				seen.push(await marker.get());
+				await marker.set({ flow: "on", sent: "mine" });
+				return { ok: false, reason: "offline" };
+			};
+			const looking = new Promise<void>((there) => {
+				server.before = async (path) => {
+					if (path === "/me/protection/keys") there();
+				};
+			});
+			const settling = life.settle();
+			await looking;
+			await turnOn(app);
+			expect(await settling).toBe("settled");
+			mockApp.switchOn = null;
+			expect(seen).toEqual([null]);
+			expect(await marker.get()).toMatchObject({ sent: "mine" });
+		});
+
+		it("is left alone while a switch is under way, and says retry with no connection", async () => {
+			const { app, marker, life } = await left();
+			let during: unknown;
+			mockApp.switchOn = async () => {
+				void life.settle().then((end) => {
+					during = end;
+				});
+				return { ok: false, reason: "offline" };
+			};
+			await turnOn(app);
+			mockApp.switchOn = null;
+			await until(() => during !== undefined);
+			server.online = false;
+			await marker.set(SENT);
+			expect(await life.settle()).toBe("retry");
+			expect(await marker.get()).toEqual(SENT);
+		});
+	});
 });

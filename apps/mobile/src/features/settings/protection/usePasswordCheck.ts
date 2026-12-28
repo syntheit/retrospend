@@ -61,6 +61,9 @@ export function usePasswordCheck(step: { direction: Direction } | null) {
 			await holder.unlock(password, api.protection);
 		} catch (failure) {
 			const { code } = asKeyFlowError(failure);
+			// Gone with a password reset by email: only Security makes new ones.
+			if (code === "notFound" && step?.direction === "on")
+				return no("errors.noKeys");
 			if (code !== "notFound" || step?.direction !== "send")
 				return no(`errors.${enableFailureFor(code)}`);
 			const session = { signIn, dropCode };

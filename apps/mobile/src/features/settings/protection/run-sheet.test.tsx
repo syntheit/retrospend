@@ -526,6 +526,20 @@ it("offers Send feedback where the password step fails, and keeps that it did", 
 	expect(mockFeedback).toHaveBeenCalledWith({ afterSheet: true });
 });
 
+it("says where new keys are made when the account has none any more", async () => {
+	mockUnlock.mockRejectedValue(new KeyFlowError("notFound"));
+	const tree = await open("on");
+	await turnOnWith(tree);
+	await flush();
+	expect(words(tree)).toContain(
+		"Your keys are gone. Set up protection in Security again.",
+	);
+	expect(turnOn).not.toHaveBeenCalled();
+	expect(
+		tree.root.findAll((n) => n.props.label === "Send feedback"),
+	).toHaveLength(0);
+});
+
 it("offers none for a wrong password", async () => {
 	mockUnlock.mockRejectedValue(new KeyFlowError("wrongPassword"));
 	const tree = await open("on");
