@@ -153,6 +153,61 @@ describe("Undo of a shared expense delete", () => {
 		expect(share.categorySource).toBeNull();
 	});
 
+	it("takes a copy an older version made, which names the categories itself", async () => {
+		const { user } = await arsUser();
+		const paz = await seedUser();
+		const who = (id: string) => ({
+			participantType: "user" as const,
+			participantId: id,
+		});
+		const { value } = await forUser(user.id).apply(createSharedExpense, {
+			amount: 40,
+			currency: "USD",
+			description: `Cab ${randomUUID()}`,
+			date: TODAY,
+			paidBy: who(user.id),
+			splitWith: [who(user.id), who(paz.user.id)],
+			splitMode: "EQUAL",
+		});
+		const gone = await forUser(user.id).apply(deleteSharedExpense, {
+			id: value.id,
+			confirmUnsettled: true,
+			keepForUndo: true,
+		});
+		const stash = gone.value.stash as string;
+		const db = createUserScopedDb(user.id);
+		const row = await db.idempotencyKey.findFirstOrThrow({
+			where: { key: `undo-stash:${stash}` },
+		});
+		const body = row.responseBody as {
+			expense: object;
+			shares: { participantId: string }[];
+		};
+		await db.idempotencyKey.update({
+			where: { id: row.id },
+			data: {
+				responseBody: {
+					...body,
+					expense: { ...body.expense, categoryId: paz.dining },
+					shares: body.shares.map((s) =>
+						s.participantId === paz.user.id
+							? { ...s, categoryId: paz.dining, categorySource: "TITLE" }
+							: s,
+					),
+				},
+			},
+		});
+		await forUser(user.id).apply(restoreSharedExpense, { stash });
+		const back = await adminDb.sharedTransaction.findUniqueOrThrow({
+			where: { id: value.id },
+			include: { splitParticipants: true },
+		});
+		expect(back.categoryId).toBe(paz.dining);
+		expect(
+			back.splitParticipants.find((p) => p.participantId === paz.user.id),
+		).toMatchObject({ categoryId: paz.dining, categorySource: "TITLE" });
+	});
+
 	it("gives no stash when Undo was not asked for", async () => {
 		const { user } = await arsUser();
 		const created = await forUser(user.id).apply(createSharedExpense, {

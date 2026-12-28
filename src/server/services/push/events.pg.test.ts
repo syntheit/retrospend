@@ -70,7 +70,9 @@ describe("push for real v1 writes", () => {
 			})
 		).id;
 		await sweep();
-	});
+		// A sweep waits up to 30 s for transactions of other files and then names
+		// them; the usual limit of a hook would cut that off.
+	}, 60_000);
 
 	it("tells the other person when a shared expense is added and changed", async () => {
 		const body = {

@@ -18,6 +18,7 @@ import { TRPCError } from "@trpc/server";
 import { ProtectedAccountError } from "~/server/api/protection/guard";
 import { uniqueViolation } from "~/server/api/unique-violation";
 import { textUnavailableProblem } from "~/server/crypto/field-open";
+import { lostRace } from "~/server/db-contention";
 import { TransactionTimeoutError } from "~/server/db-tx";
 import { AdminFailureError } from "~/server/services/admin-failure";
 import { InvalidCursorError } from "~/server/services/api-v1/cursor";
@@ -140,6 +141,9 @@ const RECURRING_PROBLEM = {
 	changed: "recurring_changed",
 } as const satisfies Record<RecurringRefusalKind, ProblemCode>;
 
+const busyProblem = () =>
+	problem("busy", undefined, { retryAfter: BUSY_RETRY_SECONDS });
+
 export function toProblem(error: unknown, route?: string): unknown {
 	if (error instanceof ORPCError) return error;
 	// First: what the work of an expired transaction threw says nothing (db-tx.ts).
@@ -149,7 +153,7 @@ export function toProblem(error: unknown, route?: string): unknown {
 			(e) => e instanceof TransactionTimeoutError,
 		)
 	)
-		return problem("busy", undefined, { retryAfter: BUSY_RETRY_SECONDS });
+		return busyProblem();
 	if (error instanceof InvalidCursorError)
 		return problem("bad_request", error.message);
 	// A budget refusal keeps the `code` it always had (from the tRPC code it
@@ -215,6 +219,8 @@ export function toProblem(error: unknown, route?: string): unknown {
 		)
 	)
 		return problem("preview_busy");
+	// So did a write that lost to somebody else's: it can be sent again.
+	if (lostRace(error)) return busyProblem();
 	// A sealed text the caller may read whose key the server cannot load: the
 	// key store is lost or unreachable. The recorded code stays in the log.
 	const unavailable = textUnavailableProblem(error);

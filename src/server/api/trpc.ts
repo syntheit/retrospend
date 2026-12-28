@@ -31,7 +31,8 @@ import type { Session } from "~/server/better-auth/config";
 import { getWebSession } from "~/server/better-auth/web-session";
 import { assertNoSealedText } from "~/server/crypto/response-guard";
 import { createUserScopedDb, db } from "~/server/db";
-import { TransactionTimeoutError } from "~/server/db-tx";
+import { lostRace } from "~/server/db-contention";
+import { BUSY_MESSAGE, TransactionTimeoutError } from "~/server/db-tx";
 import { describeError } from "~/server/error-code";
 import {
 	type AdminListView,
@@ -228,6 +229,15 @@ const timingMiddleware = t.middleware(async ({ next }) => {
 			code: "SERVICE_UNAVAILABLE",
 			message: result.error.cause.message,
 			cause: result.error.cause,
+		});
+	}
+
+	// And one that lost to somebody else's: rolled back, so it can be sent again.
+	if (!result.ok && lostRace(result.error.cause)) {
+		throw new TRPCError({
+			code: "SERVICE_UNAVAILABLE",
+			message: BUSY_MESSAGE,
+			cause: new TransactionTimeoutError({ cause: result.error.cause }),
 		});
 	}
 

@@ -52,6 +52,7 @@ const NOT_SYNCED: Record<string, string> = {
 	device_code: "sign-in state, never on a device",
 	password_reset_token: "sign-in state, never on a device",
 	idempotency_key: "server only",
+	undo_stash_category: "server only: the categories of a stored undo",
 	export_job: "server only",
 	push_device: "server only",
 	api_event: "the events feed, a wake-up signal rather than rows",

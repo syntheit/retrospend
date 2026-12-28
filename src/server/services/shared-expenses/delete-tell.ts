@@ -58,7 +58,7 @@ export async function deleteSharedAndRecord(
 			db as never,
 			{ userId: actor.participantId },
 			"shared_expense.deleted",
-			{ id },
+			id,
 			{ id, tell },
 		);
 }

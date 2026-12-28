@@ -163,7 +163,8 @@ export const sharedRestoreSchema = z.object({
 	amount: z.number().positive(),
 	currency: currencyCodeSchema,
 	description: restoreText(500),
-	categoryId: z.string().nullable(),
+	// Left out when it is another person's: the server keeps that one itself.
+	categoryId: z.string().nullable().optional(),
 	date: entryDateSchema,
 	notes: restoreText(5000, { empty: true }).nullable(),
 	projectId: z.string().nullable(),
@@ -178,7 +179,7 @@ export const sharedRestoreSchema = z.object({
 		)
 		.max(50)
 		.optional(),
-	// Names the server's record of who that edit took off (`restore` of its result).
+	// Names the server's record of what that edit took off of others (`restore` of its result).
 	removedShares: z.uuid().optional(),
 });
 

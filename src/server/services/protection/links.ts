@@ -32,6 +32,8 @@ import {
 	writerOnSplit,
 } from "../category/own";
 import { sharedTransactionPermissions } from "../shared-expenses/transaction-detail";
+import { ProtectionSwitchError } from "./errors";
+import { takeRows } from "./held-rows";
 import { columnsSpec } from "./records";
 
 type Tx = Prisma.TransactionClient;
@@ -151,7 +153,42 @@ const ENUM_OF: Readonly<Record<string, string>> = {
 const sqlType = (type: string | undefined) =>
 	type?.startsWith("Boolean") ? "boolean" : "text";
 
-/** Raw SQL, so "updatedAt" stays: it is the version other people's edits name. */
+/** The one place a link is put on a row: which rows take it, for the write and for the look after it. */
+function linkSql(
+	model: Link,
+	rows: readonly WireRow[],
+	userId: string,
+	recorded: ReadonlySet<string>,
+) {
+	const { table } = columnsSpec(model);
+	const { columns, refs } = recordSpec(model);
+	const [link] = Object.keys(refs);
+	const names = Object.keys(columns).filter((c) => c !== "id");
+	const list = (of: (c: string) => string) =>
+		Prisma.raw(names.map(of).join(", "));
+	const value = (c: string) => `v."${c}"${ENUM_OF[c] ? `::${ENUM_OF[c]}` : ""}`;
+	return {
+		table: Prisma.raw(`"${table}"`),
+		set: list((c) => `"${c}" = ${value(c)}`),
+		differs: Prisma.sql`(${list((c) => `t."${c}"`)}) IS DISTINCT FROM (${list(value)})`,
+		sent: Prisma.sql`jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
+			AS v(${Prisma.raw(
+				Object.keys(columns)
+					.map((c) => `"${c}" ${sqlType(columns[c])}`)
+					.join(", "),
+			)})`,
+		waits: Prisma.sql`t."id" = v."id" AND t.${Prisma.raw(`"${link}"`)} IS NULL
+			AND (t."id" = ANY(${[...recorded]}::text[]) OR (${OWN_ROW[model](userId)}))`,
+	};
+}
+
+/**
+ * Puts the links on the rows, and looks whether every one is there: a link
+ * that will not stay ends the commit, nothing is deleted, and the phone sends
+ * its rows again. Nobody else holds one of the rows (`takeLinkedRows`).
+ *
+ * Raw SQL, so "updatedAt" stays: it is the version other people's edits name.
+ */
 async function write(
 	tx: Tx,
 	model: Link,
@@ -159,25 +196,40 @@ async function write(
 	userId: string,
 	recorded: ReadonlySet<string>,
 ): Promise<void> {
-	const { table } = columnsSpec(model);
-	const { columns, refs } = recordSpec(model);
-	const names = Object.keys(columns).filter((c) => c !== "id");
-	const [link] = Object.keys(refs);
+	const sql = linkSql(model, rows, userId, recorded);
 	await tx.$executeRaw`
-		UPDATE ${Prisma.raw(`"${table}"`)} t
-		SET ${Prisma.join(
-			names.map((c) =>
-				Prisma.raw(`"${c}" = v."${c}"${ENUM_OF[c] ? `::${ENUM_OF[c]}` : ""}`),
-			),
-		)}
-		FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
-			AS v(${Prisma.raw(
-				Object.keys(columns)
-					.map((c) => `"${c}" ${sqlType(columns[c])}`)
-					.join(", "),
-			)})
-		WHERE t."id" = v."id" AND t.${Prisma.raw(`"${link}"`)} IS NULL
-		  AND (t."id" = ANY(${[...recorded]}::text[]) OR (${OWN_ROW[model](userId)}))`;
+		UPDATE ${sql.table} t SET ${sql.set}
+		FROM ${sql.sent} WHERE ${sql.waits}`;
+	const missed = await tx.$queryRaw<{ one: number }[]>`
+		SELECT 1 AS "one" FROM ${sql.table} t, ${sql.sent}
+		WHERE ${sql.waits} AND ${sql.differs} LIMIT 1`;
+	if (missed.length > 0) throw new ProtectionSwitchError("stale");
+}
+
+/** The rows of one shared table among `records`. */
+const linkRows = (records: readonly WireRecord[], model: Link) =>
+	records.filter((r) => r.table === model).map((r) => r.row);
+
+/**
+ * Locks every shared row that gets a link back, on the owner connection, before
+ * the commit writes anything. A row that somebody else is changing, or deletes
+ * and writes anew under its old id, whatever code does it, is waited for first
+ * (held-rows.ts): an UPDATE that waited for it would pass over the new one.
+ */
+export async function takeLinkedRows(
+	tx: Tx,
+	records: readonly WireRecord[],
+): Promise<void> {
+	for (const model of SEALED_COLUMNS_MODELS) {
+		if (model === "User") continue;
+		const ids = linkRows(records, model).map((row) => String(row.id));
+		await takeRows(
+			tx,
+			Prisma.raw(`"${columnsSpec(model).table}"`),
+			Prisma.sql`"id" = ANY(${ids}::text[])`,
+			"NO KEY UPDATE",
+		);
+	}
 }
 
 /**
@@ -221,7 +273,7 @@ export async function restoreLinks(
 		const recorded = new Set(
 			linked.filter((l) => l.entity === model).map((l) => l.rowId),
 		);
-		const sent = records.filter((r) => r.table === model).map((r) => r.row);
+		const sent = linkRows(records, model);
 		const asked = sent.filter((r) => !recorded.has(String(r.id)));
 		const allowed =
 			model === "SharedTransaction"

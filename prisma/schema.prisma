@@ -107,6 +107,7 @@ model User {
   apiKeys                 Apikey[]
   deviceCodes             DeviceCode[]
   idempotencyKeys         IdempotencyKey[]
+  undoStashCategories UndoStashCategory[]
   pushDevices             PushDevice[]
   exportJobs              ExportJob[]
   apiEvents               ApiEvent[]
@@ -2309,8 +2310,32 @@ model IdempotencyKey {
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, key])
+  stashCategories UndoStashCategory[]
+
   @@index([expiresAt])
   @@map("idempotency_key")
+}
+
+/// A category an undo of a shared expense puts back on a share or the expense
+/// ("rowId"), kept beside its stash and not in it, so that turning protection
+/// on finds and deletes it (20261227200000_undo_stash_category). No foreign
+/// key: a category may come back under its id. The database fills in whose
+/// category it is ("categoryOwnerId"), whatever the writer says. Read and written by
+/// services/entry/undo-stash.ts.
+model UndoStashCategory {
+  stashId         String
+  rowId           String
+  userId          String
+  categoryId      String
+  categoryOwnerId String               @default(dbgenerated())
+  categorySource  ShareCategorySource?
+  stash           IdempotencyKey       @relation(fields: [stashId], references: [id], onDelete: Cascade)
+  user            User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([stashId, rowId])
+  @@index([categoryOwnerId])
+  @@index([userId])
+  @@map("undo_stash_category")
 }
 
 // API v1 rate limit counters (M16): fixed windows per key ("ip:<addr>",
@@ -2700,4 +2725,14 @@ model PendingFile {
 
   @@index([dueAt])
   @@map("pending_file")
+}
+
+/// A turn-on after which the planner's statistics were not made again yet
+/// (20261227300000_no_personal_statistics). Written and read on the owner
+/// connection only, by services/protection/statistics.ts.
+model PendingStatistics {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  @@map("pending_statistics")
 }
