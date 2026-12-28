@@ -377,6 +377,9 @@ jobs:
           api-level: 34
           arch: x86_64
           target: default
+          # Without one the screen is 320 by 640, too small to walk.
+          profile: pixel_6
+          ram-size: 3072M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           # One shell a line; the first that fails ends it.
