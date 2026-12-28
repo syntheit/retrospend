@@ -3,6 +3,9 @@ import { useCallback, useEffect, useState } from "react";
 import { lookAgain, protectionRun, targetOf } from "./run";
 import { useProtectionRun } from "./useProtectionRun";
 
+/** A phone stays online while its server is away, so nothing says when to ask again. */
+const ASK_AGAIN_MS = 10_000;
+
 /**
  * Whether it is open what protection is, after the last run or one of an
  * earlier start of the app. While no run's sheet is open the phone tries to
@@ -51,13 +54,17 @@ export function useDoubt() {
 		const { direction } = doubt;
 		let gone = false;
 		let wasOpen = false;
-		const ask = async () => {
-			setAsking(true);
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const ask = async (isQuiet = false) => {
+			if (!isQuiet) setAsking(true);
 			const end = await deps.lifecycle.settle().catch(() => "retry" as const);
 			const { answer, mayLand } = await lookAgain(deps);
 			if (gone) return;
 			setAsking(false);
-			setNext(direction === "on" && end !== "password" ? "check" : "password");
+			if (answer === null)
+				timer = setTimeout(() => void ask(true), ASK_AGAIN_MS);
+			const isLeft = direction === "on" && end !== "password";
+			setNext(answer === null || isLeft ? "check" : "password");
 			wasOpen = mayLand;
 			const isSaid = answer === "protected" || answer === "unprotected";
 			if (isSaid && (!mayLand || answer === targetOf(direction)))
@@ -78,6 +85,7 @@ export function useDoubt() {
 		});
 		return () => {
 			gone = true;
+			clearTimeout(timer);
 			stop();
 			setAsking(false);
 		};

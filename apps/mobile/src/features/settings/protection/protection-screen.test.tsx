@@ -350,6 +350,54 @@ describe("after a run that ended with nobody knowing", () => {
 		expect(says(tree)).toContain("Off");
 	});
 
+	it("asks again by itself while the page is open and the server stays away", async () => {
+		const tree = await ended();
+		jest.useFakeTimers();
+		try {
+			await act(async () => protectionRun.close());
+			await flush();
+			const asked = readMe.mock.calls.length;
+			await act(async () => jest.advanceTimersByTime(10_000));
+			await flush();
+			expect(readMe).toHaveBeenCalledTimes(asked + 1);
+			expect(says(tree)).toContain("Check again");
+			readMe.mockResolvedValue({ id: me, protection: "OFF" });
+			await act(async () => jest.advanceTimersByTime(10_000));
+			await flush();
+			expect(says(tree)).toContain("Off");
+			await act(async () => jest.advanceTimersByTime(60_000));
+			expect(readMe).toHaveBeenCalledTimes(asked + 2);
+		} finally {
+			jest.useRealTimers();
+		}
+	});
+
+	it.each([
+		[
+			"no answer",
+			"Check again",
+			async () => Promise.reject(new TypeError("x")),
+		],
+		[
+			"ON, while it may still land",
+			"Try again",
+			async () => ({ id: me, protection: "ON" }),
+		],
+	])("of a lost turn-off with %s it offers: %s", async (_, offer, answer) => {
+		const tree = await ended();
+		await protectionState.learn(doubted, { protection: "ON" });
+		mayLand = "off";
+		settle.mockResolvedValue("password");
+		readMe.mockImplementation(answer);
+		await act(async () => {
+			protectionRun.close();
+			protectionRun.settle();
+			protectionRun.recall(doubted, "off");
+		});
+		await flush();
+		expect(says(tree)).toContain(offer);
+	});
+
 	it("gets out of a turn-on that may still land without turning on: the phone settles it by itself, or with Check again", async () => {
 		const tree = await ended();
 		mayLand = "on";
