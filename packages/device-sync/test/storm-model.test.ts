@@ -433,7 +433,7 @@ it("the undo of a Keep is wrong when it leaves what was chosen, changes another 
 
 it("a Keep may only be refused for what can be seen in the rows, and the model finds it itself", () => {
 	const { trips, taxi, own } = keptTaxi();
-	const isUnread = () => false;
+	const isUnread = (_name: string) => false;
 	const how = { copies: [] as SealedRow[], isUnread };
 	const why = (
 		rows: SetAsideRow[],
