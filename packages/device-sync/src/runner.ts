@@ -8,6 +8,7 @@ import {
 import type { WireRow } from "@retrospend/api-contract/protection-rows";
 import { canonicalJson, rowPrint } from "@retrospend/crypto";
 import type { ActionLog, Entry } from "./action-log";
+import type { CountedCopy } from "./counted";
 import { LEG_MOVES } from "./derived";
 import {
 	editOf,
@@ -342,7 +343,11 @@ export function createRunner(
 		const standIns = isOwn ? [] : await standIn(input, undoes);
 		db.load(standIns);
 		const kept = keepInputOf(action.route, input);
-		const { outcome: done, clashes } = isOwn
+		const {
+			outcome: done,
+			clashes,
+			counts,
+		} = isOwn
 			? await keepRows(db, kept, action.at, {
 					isUnknown,
 					move: async (row) => {
@@ -369,7 +374,7 @@ export function createRunner(
 		}
 		const outcome: Outcome =
 			done.ok && isKeep(action.route)
-				? { ok: true, value: { undo: undoOf(action.key, changes) } }
+				? { ok: true, value: { undo: undoOf(action.key, changes, counts) } }
 				: done;
 		tx.commit();
 		if (!outcome.ok && told && (await isTakenBack(entry))) return stopped(told);
@@ -392,8 +397,11 @@ export function createRunner(
 	}
 
 	/** `kept`: the token names its Keep, as two that found nothing to do would have the same one. */
-	const undoOf = (kept: string, changes: readonly RowChange[]) =>
-		JSON.stringify({ kept, ...turnedAround(changes, idOf) });
+	const undoOf = (
+		kept: string,
+		changes: readonly RowChange[],
+		counts: CountedCopy[] = [],
+	) => JSON.stringify({ kept, ...turnedAround(changes, idOf, counts) });
 
 	/** Runs a step again, on a new database, when a stored action broke off: it is refused the next time. */
 	async function startingOver<T>(work: () => Promise<T>): Promise<T> {

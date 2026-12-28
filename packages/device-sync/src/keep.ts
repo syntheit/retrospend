@@ -22,20 +22,19 @@ import {
 import {
 	type AssetType,
 	balanceEffect,
-	cappedCounted,
 } from "@retrospend/domain/accounts/places";
 import { dec } from "@retrospend/domain/precise-decimal";
 import {
 	type Aside,
+	balanceWith,
 	columnsApart,
 	legAccount,
 	MADE_AGAIN,
 	moneyOf,
-	movedMoney,
 	movingLeg,
 	namedBy,
-	transfersOf,
 } from "./aside";
+import { type CountedCopy, countAgain, entriesOf, isBlind } from "./counted";
 import { follows } from "./derived";
 import { aloneColumns } from "./edits";
 import { rowIdOf } from "./records";
@@ -61,7 +60,7 @@ export const isKeep = (route: readonly string[]) =>
 export const UNDO_KEEP_ROUTE: readonly string[] = ["sync", "undo"];
 export const isUndoKeep = (route: readonly string[]) =>
 	route.join(".") === UNDO_KEEP_ROUTE.join(".");
-export type KeepInput = Pick<Aside, "rows" | "parents"> & {
+export type KeepInput = Pick<Aside, "rows" | "parents" | "counts"> & {
 	/** It takes a kept choice back, so nothing that was changed since is touched. */
 	isUndo?: true;
 };
@@ -70,6 +69,7 @@ export type KeepInput = Pick<Aside, "rows" | "parents"> & {
 export function turnedAround(
 	changes: readonly RowChange[],
 	idOf: (change: RowChange) => string,
+	counts: CountedCopy[],
 ): KeepInput {
 	const rows = changes.flatMap((change): SetAsideRow[] => {
 		const { before, after } = change;
@@ -84,16 +84,19 @@ export function turnedAround(
 		return columns.length > 0 ? [{ ...more, change: "edited", columns }] : [];
 	});
 	// What comes back with an account moves it again, so its copy is of before that.
-	const gone = (table: string) =>
-		changes.flatMap((c) =>
-			c.table === table && c.before && !c.after ? [c.before] : [],
-		);
-	const parents = gone("AssetAccount").map((row): FullRow => {
-		const legs = gone("AccountLeg").filter((leg) => leg.accountId === row.id);
-		const before = movedMoney(row, legs, gone("Transfer"), "delete");
-		return { table: "AssetAccount", id: String(row.id), row: before };
+	const { legs } = entriesOf(
+		changes.flatMap(({ table, before }) =>
+			before ? [{ table, row: before }] : [],
+		),
+	);
+	const parents = changes.flatMap(({ table, before, after }): FullRow[] => {
+		if (table !== "AssetAccount" || !before || after) return [];
+		const id = String(before.id);
+		const balance = balanceWith(before, legs.get(id) ?? [], "delete");
+		const countedUnits = counts.find((c) => c.account === id)?.part ?? "0";
+		return [{ table, id, row: { ...before, balance, countedUnits } }];
 	});
-	return { rows, parents };
+	return { rows, parents, counts };
 }
 
 /** The choice a token stands for; no rows for a token that is none. */
@@ -104,9 +107,9 @@ export function keepInputOf(
 	if (!isUndoKeep(route)) return input as KeepInput;
 	try {
 		const { token } = input as { token: string };
-		const { rows, parents } = JSON.parse(token) as KeepInput;
+		const { rows, parents, counts } = JSON.parse(token) as KeepInput;
 		if (Array.isArray(rows) && Array.isArray(parents))
-			return { rows, parents, isUndo: true };
+			return { rows, parents, ...(counts && { counts }), isUndo: true };
 	} catch {
 		// No Keep gave it, and the runner refuses such an undo before it gets here.
 	}
@@ -234,7 +237,12 @@ export async function isAnyThere(
 	return false;
 }
 
-type Kept = { outcome: Outcome; clashes: Clash[] };
+type Kept = {
+	outcome: Outcome;
+	clashes: Clash[];
+	/** What the undo has to know of the accounts it moves. */
+	counts?: CountedCopy[];
+};
 /** What a run asks about the rows beyond the database. */
 export interface Checks {
 	/** Whether a budget movement may go in. */
@@ -255,7 +263,7 @@ const refused = (code: string): Kept => ({
 /** Runs one choice. Nothing of it stays when it is refused: the caller rolls back. */
 export async function keepRows(
 	db: DeviceDb,
-	{ rows, parents, isUndo }: KeepInput,
+	{ rows, parents, counts, isUndo }: KeepInput,
 	at: string,
 	checks: Checks,
 ): Promise<Kept> {
@@ -270,8 +278,15 @@ export async function keepRows(
 				tx.rollback();
 				return refused("changed_since");
 			}
+			const changes = db.changesSince(tx);
+			const undo = await countAgain(
+				tablesOf(db),
+				kept.outcome.ok ? changes : [],
+				counts ?? [],
+				at,
+			);
 			tx.commit();
-			return kept;
+			return { ...kept, counts: undo };
 		} catch (error) {
 			tx.rollback();
 			if (!(error instanceof MadeAgain)) throw error;
@@ -340,14 +355,6 @@ async function keepOnce(
 	const having = (change: SetAsideRow["change"]) =>
 		sorted.filter((r) => r.change === change && !recorded.includes(r));
 	try {
-		// Money moved in with no income behind it counted units on the account
-		// itself, and its row does not say how many.
-		const isBlind = ({ table, mine, was }: SetAsideRow) => {
-			const row = mine ?? was;
-			return (
-				table === "WealthTransfer" && row?.countOnly && !row.sourceExpenseId
-			);
-		};
 		if (rows.some((r) => r.change !== "edited" && isBlind(r)))
 			throw new CannotKeep("cannot_keep");
 		for (const row of having("removed").reverse()) {
@@ -442,7 +449,6 @@ async function takeOut(
 	if (newer || columnsApart(table, now, was as Row).length > 0)
 		throw new CannotKeep("changed_since");
 	if (table === "AccountLeg") await typedLeg(tables, now, "delete", at);
-	if (table === "Transfer") await moveCounted(tables, now, -1, at);
 	await tables.remove(table, now);
 }
 
@@ -492,7 +498,6 @@ function adder(
 		if (later.length > 0)
 			await tables.write(table, { ...row, ...copies.get(name) }, later, at);
 		if (table === "AccountLeg") await typedLeg(tables, row, "insert", at);
-		if (table === "Transfer") await moveCounted(tables, row, 1, at);
 	};
 }
 
@@ -551,15 +556,11 @@ async function putNamed(
 
 // ── Money ─────────────────────────────────────────────────────────────────
 
-/** A copy of an account is of before its legs. The ones that are there without it moved it all the same, and no trigger fires for them again. */
+/** A copy of an account is of before its entries. The legs that are there without it moved it all the same, and no trigger fires for them again; what it counts comes last (counted.ts). */
 async function withItsLegs(tables: Tables, account: Row): Promise<Row> {
 	const legs = await tables.all("AccountLeg", { accountId: account.id });
-	const transfers: Row[] = [];
-	for (const id of transfersOf(legs)) {
-		const transfer = await tables.find("Transfer", { id });
-		if (transfer) transfers.push(transfer);
-	}
-	return movedMoney(account, legs, transfers, "insert");
+	const balance = balanceWith(account, legs, "insert");
+	return { ...account, balance, countedUnits: "0" };
 }
 
 /** An account with its snapshots, as the domain moves them. */
@@ -614,39 +615,6 @@ async function typedLeg(
 			["balance", "balanceInUSD"],
 			at,
 		);
-}
-
-/** The counted units a transfer took from one account and gave the other (transfers/create.mutation.ts); its row says how many. */
-async function moveCounted(
-	tables: Tables,
-	transfer: Row,
-	sign: 1 | -1,
-	at: string,
-): Promise<void> {
-	for (const [id, units, way] of [
-		[transfer.fromAccountId, transfer.countedFromUnits, -sign],
-		[transfer.toAccountId, transfer.countedToUnits, sign],
-	]) {
-		const by = dec(String(units)).mul(Number(way));
-		if (by.isZero() || !id) continue;
-		const account = await tables.find("AssetAccount", { id });
-		if (!account) continue;
-		const moved = dec(String(account.countedUnits)).plus(by);
-		const counted = moved.isNegative() ? dec(0) : moved;
-		// Going in, the money comes after its units, with the legs, and the trigger
-		// holds them to the balance then.
-		const held =
-			sign === 1
-				? counted
-				: cappedCounted(
-						String(account.type),
-						counted,
-						dec(String(account.balance)),
-					);
-		const countedUnits = held.toFixed();
-		const next = { ...account, countedUnits };
-		await tables.write("AssetAccount", next, ["countedUnits"], at);
-	}
 }
 
 /**

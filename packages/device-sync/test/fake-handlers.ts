@@ -49,10 +49,17 @@ const fields = (input: Input) => ({
 
 const token = (op: string, value: Input) => JSON.stringify({ op, value });
 
+async function accountOf(db: PrismaClient, id: unknown) {
+	const row = await db.assetAccount.findUnique({ where: { id: text(id) } });
+	if (!row) throw new Refused("not_found", 404);
+	return row;
+}
+
 async function createExpense({ db, input, userId, at, id }: Call) {
 	const expenseId = orNull(input.id) ?? id();
 	if (await db.expense.findUnique({ where: { id: expenseId } }))
 		throw new Refused("id_taken", 409);
+	if (input.accountId) await accountOf(db, input.accountId);
 	await db.expense.create({
 		data: {
 			id: expenseId,
@@ -150,21 +157,17 @@ async function undo(call: Call) {
 	};
 	await db.idempotencyKey.delete({ where });
 	await db.expense.create({ data: expense as never });
-	for (const leg of legs) await db.accountLeg.create({ data: leg as never });
+	// The leg of an account that is gone went with it.
+	for (const leg of legs as { accountId: string }[])
+		if (await db.assetAccount.findUnique({ where: { id: leg.accountId } }))
+			await db.accountLeg.create({ data: leg as never });
 	return { id: expense.id, redo: token("delete", { id: expense.id }) };
 }
 
 async function transfer({ db, input, userId, at, id }: Call) {
 	const transferId = id();
 	const { from, to, amount } = input;
-	const account = async (accountId: unknown) => {
-		const row = await db.assetAccount.findUnique({
-			where: { id: text(accountId) },
-		});
-		if (!row) throw new Refused("not_found", 404);
-		return row;
-	};
-	const [source, target] = [await account(from), await account(to)];
+	const [source, target] = [await accountOf(db, from), await accountOf(db, to)];
 	await db.transfer.create({
 		data: {
 			id: transferId,
@@ -313,9 +316,7 @@ async function createAccount({ db, input, userId, at, id }: Call) {
 /** A typed balance: the difference is a leg the trigger leaves alone, so the handler writes the account and the day's snapshot. */
 async function updateBalance({ db, input, userId, at, id }: Call) {
 	const accountId = text(input.id);
-	const account = await db.assetAccount.findUniqueOrThrow({
-		where: { id: accountId },
-	});
+	const account = await accountOf(db, accountId);
 	const day = new Date(`${at.toISOString().slice(0, 10)}T00:00:00.000Z`);
 	const balance = text(input.balance);
 	const isOwed = account.type.startsWith("LIABILITY_");
@@ -369,7 +370,7 @@ async function undoBalance(call: Call) {
 	const { db, input, at } = call;
 	const { value } = JSON.parse(text(input.token)) as { value: Input };
 	const where = { id: text(value.accountId) };
-	const account = await db.assetAccount.findUniqueOrThrow({ where });
+	const account = await accountOf(db, value.accountId);
 	const leg = value.legId
 		? await db.accountLeg.findUnique({ where: { id: text(value.legId) } })
 		: null;
@@ -390,6 +391,7 @@ const editAccount =
 	async (call: Call) => {
 		const { db, input, at } = call;
 		const where = { id: text(input.id) };
+		await accountOf(db, input.id);
 		const data = { ...change(call), updatedAt: at };
 		const account = await db.assetAccount.update({ where, data });
 		const isClosing = data.closedAt instanceof Date;
@@ -454,6 +456,7 @@ const ROUTES: Record<string, (call: Call) => Promise<unknown>> = {
 	"accounts.close": editAccount(({ at }) => ({ closedAt: at })),
 	"accounts.reopen": editAccount(() => ({ closedAt: null })),
 	"accounts.delete": async ({ db, input }) => {
+		await accountOf(db, input.id);
 		await db.assetAccount.delete({ where: { id: text(input.id) } });
 		return {};
 	},
@@ -538,6 +541,16 @@ const ROUTES: Record<string, (call: Call) => Promise<unknown>> = {
 				where: { id: text(input.id) },
 			})
 		).balance.toFixed(),
+	/** Every account with its entries, for a test of what a phone shows. */
+	"test.ledger": async ({ db }) => {
+		const all = async (table: string, rows: Promise<object[]>) =>
+			(await rows).map((row) => ({ table, row: fullRow(table, row as never) }));
+		return [
+			...(await all("AssetAccount", db.assetAccount.findMany())),
+			...(await all("AccountLeg", db.accountLeg.findMany())),
+			...(await all("Transfer", db.transfer.findMany())),
+		];
+	},
 	"test.rates": async ({ db }) =>
 		(await db.exchangeRate.findMany({ orderBy: { date: "asc" } })).map((r) =>
 			r.rate.toFixed(),

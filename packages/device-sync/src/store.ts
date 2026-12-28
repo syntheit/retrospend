@@ -249,10 +249,14 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			.asides()
 			.find(({ rows: lost }) => lost.some((r) => r.record === record));
 
-	const keepAction = ({ id, rows: lost, parents }: Aside): Action => ({
+	const keepAction = ({ id, rows: lost, parents, counts }: Aside): Action => ({
 		key: keepKeyOf(id),
 		route: KEEP_ROUTE,
-		input: { rows: lost, parents } satisfies KeepInput,
+		input: {
+			rows: lost,
+			parents,
+			...(counts && { counts }),
+		} satisfies KeepInput,
 		at: new Date(host.now()).toISOString(),
 		seed: toBase64Url(core.p.randomBytes(32)),
 	});
@@ -301,9 +305,10 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		if (!isUndoKeep(action.route) || !undoes) return null;
 		const kept = log.entries.get(undoes.key);
 		if (!kept || !isKeep(kept.action.route)) return null;
-		const { rows: lost, parents } = kept.action.input as KeepInput;
+		const { rows: lost, parents, counts } = kept.action.input as KeepInput;
 		const { key: id, at } = action;
-		return { id, at, undone: true, rows: lost, parents };
+		const known = counts && { counts };
+		return { id, at, undone: true, rows: lost, parents, ...known };
 	}
 
 	async function retryRecord(id: string, kind: Kind): Promise<Outcome> {

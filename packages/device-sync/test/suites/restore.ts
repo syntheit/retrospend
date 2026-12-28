@@ -1409,6 +1409,242 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await money(a)).toEqual(had);
 	});
 
+	/**
+	 * Cash with 300 the budget counts, and a jar opened empty: 100 comes in, all
+	 * counted, 90 is spent, and 50 comes in that is not. The jar holds 60, and the
+	 * budget counts 10 of it. `backups`: the vault before each step.
+	 */
+	async function jarInUse(w: World, a: Phone) {
+		const cash = recordId(p, w.keys, "AssetAccount", w.id.cash);
+		const row = { ...(await a.rows())[cash]?.row, countedUnits: "300" };
+		await w.put({ [cash]: { table: "AssetAccount", row } as never });
+		await a.sync();
+		const backups = [await w.pulled()];
+		const { id } = await make(a, "accounts.create", {
+			name: "Jar",
+			balance: "0",
+		});
+		const steps = [
+			["transfers.create", { from: w.id.cash, amount: "100", counted: "100" }],
+			["expenses.create", { ...spend(w, "Shoes", "90"), accountId: id }],
+			["transfers.create", { from: w.id.bank, amount: "50" }],
+		] as const;
+		for (const [route, input] of steps) {
+			await a.sync();
+			backups.push(await w.pulled());
+			await make(a, route, { to: id, ...input });
+		}
+		await a.sync();
+		const money = async () => {
+			const all = Object.values(await a.rows());
+			return [id, w.id.cash].map((one) => {
+				const is = all.find((r) => r.row.id === one)?.row;
+				return is && `${is.balance}, ${is.countedUnits} counted`;
+			});
+		};
+		expect(await money()).toEqual(["60, 10 counted", "900, 200 counted"]);
+		return { id, backups, money };
+	}
+	const ordersOf = <T>(all: readonly T[]): T[][] =>
+		all.length === 0
+			? [[]]
+			: all.flatMap((one, i) =>
+					ordersOf(all.toSpliced(i, 1)).map((rest) => [one, ...rest]),
+				);
+
+	it.each([0, 1, 2, 3])(
+		"an account counts what it did once all that a restore took is kept, in whatever order, and what the server had once that is undone (%i steps before it)",
+		async (step) => {
+			const lost = 4 - step;
+			// Of 24 orders every fifth will do: each of the four comes first and last in one.
+			const orders = ordersOf([...Array(lost).keys()]);
+			for (const order of orders.filter((_, n) => lost < 4 || n % 5 === 0)) {
+				const w = await newWorld();
+				const [a] = await w.phones(1);
+				const { backups, money } = await jarInUse(w, a);
+				await w.restore(backups[step] ?? []);
+				await a.sync();
+				const start = await money();
+				const listed = await choices(a);
+				expect(listed).toHaveLength(lost);
+				const undos: string[] = [];
+				for (const n of order) {
+					const { id } = listed[n] as Choice;
+					// The account may have come with what was kept before it.
+					if (!(await choices(a)).some((c) => c.id === id)) continue;
+					undos.push(ok<{ undo: string }>(await a.retry(id)).undo);
+					await a.sync();
+					// With the first transfer alone it counts all of it, as it did then.
+					const [jar] = await money();
+					if (jar?.startsWith("100,")) expect(jar).toBe("100, 100 counted");
+				}
+				expect(await money(), String(order)).toEqual([
+					"60, 10 counted",
+					"900, 200 counted",
+				]);
+				// Not the other way round, but the first one last: it may have brought the
+				// account, which is not taken out while it is used.
+				const [first, ...rest] = undos;
+				for (const token of [...rest, first]) {
+					ok(await a.do("sync.undo", { token }));
+					await a.sync();
+				}
+				expect(await money(), String(order)).toEqual(start);
+			}
+		},
+	);
+
+	it("a transfer that is kept before the income it took units from leaves the same units as after it", async () => {
+		for (const isIncomeFirst of [true, false]) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const backup = await w.pulled();
+			const rowOf = (id: string) => w.rows.find((r) => r.row.id === id)?.row;
+			const cash = { balance: "2000", countedUnits: "200" };
+			const times = { row: "2026-12-24T12:00:30.000Z" };
+			const [salary, inType] = ["salary", "INCOME"];
+			await w.put({
+				[recordId(p, w.keys, "Expense", salary)]: {
+					table: "Expense",
+					times,
+					row: {
+						...rowOf(w.id.lunch),
+						id: salary,
+						title: "Salary",
+						amount: "1000",
+						direction: "IN",
+						inType,
+					} as never,
+				},
+				[recordId(p, w.keys, "AccountLeg", "in")]: {
+					table: "AccountLeg",
+					times,
+					row: wholeRow("AccountLeg", {
+						id: "in",
+						userId: w.userId,
+						accountId: w.id.cash,
+						currency: "ARS",
+						amount: "1000",
+						countedUnits: "200",
+						source: inType,
+						expenseId: salary,
+						date: "2026-12-20T00:00:00.000Z",
+					}).row as never,
+				},
+				[recordId(p, w.keys, "AssetAccount", w.id.cash)]: {
+					table: "AssetAccount",
+					row: { ...rowOf(w.id.cash), ...cash } as never,
+				},
+			});
+			await a.sync();
+			const { cash: from, bank: to } = w.id;
+			const some = { from, to, amount: "100", counted: "50" };
+			await make(a, "transfers.create", some);
+			await a.sync();
+			await w.restore(backup);
+			await a.sync();
+			const isIncome = ({ rows }: Choice) =>
+				rows.some((r) => r.rowId === salary);
+			const all = await choices(a);
+			expect(all).toHaveLength(2);
+			all.sort((x) => (isIncome(x) === isIncomeFirst ? -1 : 1));
+			for (const { id } of all) ok(await a.retry(id));
+			await a.sync();
+			expect(await row(a, from)).toMatchObject({
+				balance: "1900",
+				countedUnits: "150",
+			});
+			expect(await row(a, to)).toMatchObject({
+				balance: "1100",
+				countedUnits: "50",
+			});
+		}
+	});
+
+	it("what somebody typed of the units since stays under a kept transfer, and what a lost move of units counted does not come with another entry", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const cash = recordId(p, w.keys, "AssetAccount", w.id.cash);
+		const typed = async (countedUnits: string, more = {}) => {
+			const row = { ...(await a.rows())[cash]?.row, countedUnits };
+			const account = { table: "AssetAccount", row } as never;
+			await w.put({ [cash]: account, ...more });
+			await a.sync();
+		};
+		const units = async () => (await row(a, w.id.cash))?.countedUnits;
+		const [from, to] = [w.id.cash, w.id.bank];
+		await typed("300");
+		const backup = await w.pulled();
+		await make(a, "transfers.create", {
+			from,
+			to,
+			amount: "100",
+			counted: "100",
+		});
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		await typed("350");
+		for (const { id } of await choices(a)) ok(await a.retry(id));
+		await a.sync();
+		expect(await units()).toBe("250");
+
+		const there = await w.pulled();
+		await typed("290", {
+			[recordId(p, w.keys, "WealthTransfer", "in")]: {
+				table: "WealthTransfer",
+				times: { row: "2026-12-24T12:00:00.000Z" },
+				row: wholeRow("WealthTransfer", {
+					id: "in",
+					bookId: w.id.book,
+					assetAccountId: w.id.cash,
+					countOnly: true,
+					direction: "FROM_WEALTH",
+					actorUserId: w.userId,
+					amount: "40",
+				}).row as never,
+			},
+		});
+		await make(a, "expenses.create", spend(w, "Taxi", "10"));
+		await a.sync();
+		expect(await units()).toBe("290");
+		await w.restore(there);
+		await a.sync();
+		ok(await a.retry((await withTitle(a, "Taxi")).id));
+		await a.sync();
+		expect(await units()).toBe("250");
+	});
+
+	it("an account counts what it did when only its own record was lost and is kept, and when its deletion was kept and that is undone", async () => {
+		for (const how of ["lost", "deleted"]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const { id, money } = await jarInUse(w, a);
+			await b.sync();
+			const there = await w.pulled();
+			const had = await money();
+			if (how === "lost") {
+				const record = recordId(p, w.keys, "AssetAccount", id);
+				// The disk of the server lost the account, and the head with it.
+				const lost = [record, headId(p, w.keys)];
+				await w.restore(there.filter((r) => !lost.includes(r.id)));
+				await a.sync();
+				await keepAll(a);
+			} else {
+				ok(await a.do("accounts.delete", { id }));
+				await a.sync();
+				await w.restore(there);
+				await a.sync();
+				const undos = await keepAll(a);
+				await a.sync();
+				expect(await money()).toEqual([undefined, "900, 200 counted"]);
+				for (const token of undos) ok(await a.do("sync.undo", { token }));
+			}
+			await agree(w, { [id]: 0 }, a, b);
+			expect(await money(), how).toEqual(had);
+		}
+	});
+
 	it("the undo of a kept deletion of an account brings it back with what it held", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);

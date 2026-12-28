@@ -21,9 +21,9 @@ import {
 	type LegAccount,
 	type LegChange,
 } from "@retrospend/domain/accounts/apply-legs";
-import { cappedCounted } from "@retrospend/domain/accounts/places";
 import { rowIdOfFrozenKey } from "@retrospend/domain/envelope/valuer";
-import { dec } from "@retrospend/domain/precise-decimal";
+import { type Decimal, dec } from "@retrospend/domain/precise-decimal";
+import { type CountedCopy, type Entries, unitsIn } from "./counted";
 import { follows, LEG_MOVES } from "./derived";
 import { deletedAt, ROW, type Times, timeOf } from "./edits";
 import { isGivenUp, type Payload, placeOf } from "./records";
@@ -40,6 +40,8 @@ export interface Aside {
 	rows: SetAsideRow[];
 	/** Copies of the rows these name, for one that is gone when they are kept. An account's is as it was before its legs. */
 	parents: FullRow[];
+	/** What there is to know of the units each account it touches counts; none from before there was a rule (counted.ts). */
+	counts?: CountedCopy[];
 }
 
 /** Rows made from other rows when a budget is read or a month closes: the phones make them again. */
@@ -193,16 +195,11 @@ export function choicesOf(lost: readonly SetAsideRow[]): SetAsideRow[][] {
 export function parentsOf(
 	choice: readonly SetAsideRow[],
 	mine: (table: string, id: string) => Row | undefined,
-	legsOf: (accountId: string) => Row[],
+	entries: Entries,
 ): FullRow[] {
 	const found = new Map<string, FullRow>();
-	const before = (account: Row, id: string) => {
-		const legs = legsOf(id);
-		const transfers = transfersOf(legs)
-			.map((at) => mine("Transfer", at))
-			.filter((row) => row !== undefined);
-		return movedMoney(account, legs, transfers, "delete");
-	};
+	const before = (account: Row, id: string) =>
+		beforeEntries(account, entries.legs.get(id) ?? [], unitsIn(id, entries));
 	const visit = (table: string, row: Row) => {
 		for (const ref of namedBy(table, row)) {
 			const name = `${ref.table}:${ref.id}`;
@@ -252,45 +249,34 @@ export const legAccount = (row: Row): LegAccount => ({
 	exchangeRate: row.exchangeRate === null ? null : String(row.exchangeRate),
 });
 
-/** The transfers these legs are of, each once. */
-export const transfersOf = (legs: readonly Row[]): string[] => [
-	...new Set(legs.flatMap(({ transferId: id }) => (id ? [String(id)] : []))),
-];
-
-/**
- * The account with all that these legs and transfers brought or took put in
- * (`insert`), or without it. The units the budget counts are added up as a
- * whole and held to the balance once: leg by leg the order would show in them.
- */
-export function movedMoney(
+/** The balance of an account with the money of these legs put in, or taken out. */
+export function balanceWith(
 	account: Row,
 	legs: readonly Row[],
-	transfers: readonly Row[],
 	op: "insert" | "delete",
-): Row {
+): string {
 	const id = String(account.id);
 	const changes = legs.map((leg): LegChange => ({ op, leg: movingLeg(leg) }));
 	const { accounts } = applyLegs(
 		{ accounts: new Map([[id, legAccount(account)]]), snapshots: [] },
 		changes,
 	);
-	const { balance } = moneyOf(accounts.get(id) as LegAccount);
-	let units = dec(0);
-	for (const leg of legs) units = units.plus(String(leg.countedUnits));
-	for (const row of transfers) {
-		if (row.fromAccountId === id)
-			units = units.minus(String(row.countedFromUnits));
-		if (row.toAccountId === id) units = units.plus(String(row.countedToUnits));
-	}
-	const had = dec(String(account.countedUnits));
-	const counted = op === "insert" ? had.plus(units) : had.minus(units);
-	const countedUnits = cappedCounted(
-		String(account.type),
-		counted.isNegative() ? dec(0) : counted,
-		dec(balance),
-	).toFixed();
-	return { ...account, balance, countedUnits };
+	return dec(String(accounts.get(id)?.balance)).toFixed();
 }
+
+/**
+ * The account before its entries: less the money of its legs, and with the part
+ * of what it counts that no entry explains, which may be below zero (counted.ts).
+ */
+export const beforeEntries = (
+	account: Row,
+	legs: readonly Row[],
+	units: Decimal,
+): Row => ({
+	...account,
+	balance: balanceWith(account, legs, "delete"),
+	countedUnits: dec(String(account.countedUnits)).minus(units).toFixed(),
+});
 
 /** What legs move in an account, as text. */
 export const moneyOf = ({ balance, countedUnits }: LegAccount) => ({

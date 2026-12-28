@@ -1,0 +1,238 @@
+// The units of an account that the budget counts already, when a Keep or the
+// undo of one changes what is in the account.
+//
+// The rule: an account counts a part that no entry explains plus the units its
+// entries say, never more than it holds, and that part is the phone's when the
+// account holds just what it held there, and the server's in between.
+//
+// The database moves the units entry by entry and holds them to the balance
+// after each, so the order would show in them. Here the whole is added up once,
+// when all rows of a choice are in or out. The part is what was typed or lost to
+// a low balance on the way: it is below zero where money that was counted left.
+import {
+	type AssetType,
+	cappedCounted,
+} from "@retrospend/domain/accounts/places";
+import { type Decimal, dec } from "@retrospend/domain/precise-decimal";
+import type { FullRow, RowChange, SetAsideRow } from "./types";
+
+type Row = FullRow["row"];
+const ZERO = dec(0);
+const num = (value: unknown): Decimal => dec(String(value ?? 0));
+
+/** What a choice knows of an account that its entries are in, as text. */
+export interface CountedCopy {
+	account: string;
+	/** What no entry explains, on the phone that has the choice. */
+	part: string;
+	/** The same on the server when the loss was found. Of an account that was gone, what was typed: what a low balance took comes back with the last of its entries. */
+	server: string;
+	/** What the account held on the phone, and the units its entries said. */
+	balance: string;
+	units: string;
+}
+
+/** The entries of each account: its legs, and the transfers from it and to it. */
+export interface Entries {
+	legs: ReadonlyMap<string, readonly Row[]>;
+	transfers: ReadonlyMap<string, readonly Row[]>;
+}
+export function entriesOf(
+	rows: Iterable<{ table: unknown; row: Row }>,
+): Entries {
+	const legs = new Map<string, Row[]>();
+	const transfers = new Map<string, Row[]>();
+	const add = (to: Map<string, Row[]>, id: unknown, row: Row) => {
+		if (typeof id === "string") to.set(id, [...(to.get(id) ?? []), row]);
+	};
+	for (const { table, row } of rows) {
+		if (table === "AccountLeg") add(legs, row.accountId, row);
+		if (table !== "Transfer") continue;
+		add(transfers, row.fromAccountId, row);
+		add(transfers, row.toAccountId, row);
+	}
+	return { legs, transfers };
+}
+
+/** The units these entries brought the account, less what they took. */
+export function unitsIn(account: string, { legs, transfers }: Entries) {
+	let units = ZERO;
+	for (const leg of legs.get(account) ?? [])
+		units = units.plus(num(leg.countedUnits));
+	for (const row of transfers.get(account) ?? []) {
+		if (row.fromAccountId === account)
+			units = units.minus(num(row.countedFromUnits));
+		if (row.toAccountId === account)
+			units = units.plus(num(row.countedToUnits));
+	}
+	return units;
+}
+
+/** What the account counts by the rule. */
+function countedBy(part: Decimal, units: Decimal, account: Row): Decimal {
+	const counted = part.plus(units);
+	return cappedCounted(
+		account.type as AssetType,
+		counted.isNegative() ? ZERO : counted,
+		num(account.balance),
+	);
+}
+
+/**
+ * Money moved in with no income behind it counted units on the account itself,
+ * and its row does not say how many, so it is never kept.
+ */
+export const isBlind = ({
+	table,
+	mine,
+	was,
+}: Pick<SetAsideRow, "table" | "mine" | "was">): boolean => {
+	const row = mine ?? was;
+	return table === "WealthTransfer" && !!row?.countOnly && !row.sourceExpenseId;
+};
+
+/** The accounts a row's entry is in. */
+const accountsIn = (table: string, row: Row | null): unknown[] =>
+	table === "AccountLeg"
+		? [row?.accountId]
+		: table === "Transfer"
+			? [row?.fromAccountId, row?.toAccountId]
+			: [];
+
+/** What a phone and the server know of each account that this choice names, or whose entries it moves. */
+export function copiesOf(
+	choice: readonly SetAsideRow[],
+	parents: readonly FullRow[],
+	/** All that was lost with it. */
+	lost: readonly SetAsideRow[],
+	mine: { account(id: string): Row | undefined; entries: Entries },
+	server: { account(id: string): Row | undefined; entries: Entries },
+): CountedCopy[] {
+	const ids = new Set<unknown>(
+		choice.flatMap((row) => [
+			...accountsIn(row.table, row.mine),
+			...accountsIn(row.table, row.was),
+		]),
+	);
+	for (const { table, id } of parents)
+		if (table === "AssetAccount") ids.add(id);
+	return [...ids].flatMap((account): CountedCopy[] => {
+		if (typeof account !== "string") return [];
+		const [had, has] = [mine.account(account), server.account(account)];
+		if (!had) return [];
+		const units = unitsIn(account, mine.entries);
+		const own = num(had.countedUnits).minus(units);
+		const theirs =
+			has && num(has.countedUnits).minus(unitsIn(account, server.entries));
+		// What such a move counted is in the phone's part, and does not come back.
+		const isApart = lost.some(
+			(row) =>
+				isBlind(row) && (row.mine ?? row.was)?.assetAccountId === account,
+		);
+		return [
+			{
+				account,
+				part: (isApart && theirs ? theirs : own).toFixed(),
+				server: (theirs ?? typedIn(own)).toFixed(),
+				balance: num(had.balance).toFixed(),
+				units: units.toFixed(),
+			},
+		];
+	});
+}
+
+const typedIn = (part: Decimal) => (part.isNegative() ? ZERO : part);
+
+/** The database, as far as this asks it. */
+interface Ledger {
+	find(table: "AssetAccount", key: Row): Promise<Row | null>;
+	all(
+		table: "AccountLeg" | "Transfer",
+		where: Record<string, unknown>,
+	): Promise<Row[]>;
+	write(
+		table: "AssetAccount",
+		row: Row,
+		columns: readonly string[],
+		at: string,
+	): Promise<unknown>;
+}
+
+/**
+ * Counts each account again whose entries these changes moved, or that they
+ * wrote anew. Answers what the undo of them has to know of the accounts.
+ */
+export async function countAgain(
+	ledger: Ledger,
+	changes: readonly RowChange[],
+	copies: readonly CountedCopy[],
+	at: string,
+): Promise<CountedCopy[]> {
+	const side = (which: "before" | "after") =>
+		changes.flatMap((change) => {
+			const row = change[which];
+			return row ? [{ table: change.table, row }] : [];
+		});
+	const [out, into] = [entriesOf(side("before")), entriesOf(side("after"))];
+	const accounts = new Map(
+		changes.flatMap((change) => {
+			const row = change.before ?? change.after;
+			return change.table === "AssetAccount" && row
+				? [[String(row.id), change] as const]
+				: [];
+		}),
+	);
+	const ids = new Set(
+		[out, into].flatMap((e) => [...e.legs.keys(), ...e.transfers.keys()]),
+	);
+	for (const [id, { before, after }] of accounts)
+		if (!before || !after) ids.add(id);
+
+	const undo: CountedCopy[] = [];
+	for (const id of ids) {
+		const now = await ledger.find("AssetAccount", { id });
+		const was = accounts.has(id) ? (accounts.get(id)?.before ?? null) : now;
+		const legs = await ledger.all("AccountLeg", {
+			accountId: id,
+			countedUnits: { gt: 0 },
+		});
+		const transfers = await ledger.all("Transfer", {
+			OR: [{ fromAccountId: id }, { toAccountId: id }],
+		});
+		const units = unitsIn(id, {
+			legs: new Map([[id, legs]]),
+			transfers: new Map([[id, transfers]]),
+		});
+		const had = units.minus(unitsIn(id, into)).plus(unitsIn(id, out));
+		const copy = copies.find(({ account }) => account === id);
+		const [own, theirs] = [num(copy?.part), num(copy?.server)];
+		const isAsThere =
+			num(now?.balance).eq(num(copy?.balance)) && units.eq(num(copy?.units));
+		let part = isAsThere ? own : theirs;
+		if (was) {
+			const isIt = (one: Decimal) =>
+				countedBy(one, had, was).eq(num(was.countedUnits));
+			const known = copy && [theirs, own].find(isIt);
+			// Neither, when somebody changed since what no entry explains: that stays.
+			const before = known ?? num(was.countedUnits).minus(had);
+			if (!known) part = before;
+			undo.push(
+				known && now
+					? copy
+					: {
+							account: id,
+							part: before.toFixed(),
+							server: before.toFixed(),
+							balance: num(was.balance).toFixed(),
+							units: had.toFixed(),
+						},
+			);
+		}
+		if (!now) continue;
+		const counted = countedBy(part, units, now);
+		if (counted.eq(num(now.countedUnits))) continue;
+		const next = { ...now, countedUnits: counted.toFixed() };
+		await ledger.write("AssetAccount", next, ["countedUnits"], at);
+	}
+	return undo;
+}

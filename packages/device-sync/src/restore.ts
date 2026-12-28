@@ -12,6 +12,7 @@ import {
 	wholesOf,
 } from "./aside";
 import type { Core } from "./core";
+import { copiesOf, entriesOf } from "./counted";
 import { ROW } from "./edits";
 import {
 	type Held,
@@ -19,6 +20,7 @@ import {
 	isForgottenBy,
 	isUnread,
 	type Merged,
+	onServer,
 } from "./held";
 import type { Payload } from "./records";
 import type { FullRow, SetAsideRow } from "./types";
@@ -37,16 +39,13 @@ export function createRestore(core: Core) {
 	/** What this phone has: the content it accepted, whatever the server says now. */
 	const mineOf = (table: string, id: string) =>
 		held.records.get(idOf(table, id))?.p?.row as Row | undefined;
-	function legsByAccount(): Map<string, Row[]> {
-		const legs = new Map<string, Row[]>();
-		for (const { p } of held.records.values()) {
-			if (p?.table !== "AccountLeg" || !p.row) continue;
-			const row = p.row as Row;
-			const account = String(row.accountId);
-			legs.set(account, [...(legs.get(account) ?? []), row]);
-		}
-		return legs;
-	}
+	/** The entries in these payloads, by account. */
+	const entriesIn = (payloads: Iterable<Payload | null | undefined>) =>
+		entriesOf(
+			[...payloads].flatMap((p) =>
+				p?.row ? [{ table: p.table, row: p.row as Row }] : [],
+			),
+		);
 
 	/**
 	 * With the parts of its rows that this phone holds and the server lacks,
@@ -97,14 +96,30 @@ export function createRestore(core: Core) {
 		return id;
 	}
 
+	/** `others`: the records the pull gave, this phone's own ones or not. */
 	async function putAside(
 		found: readonly SetAsideRow[],
 		now: (record: string) => Held | null | undefined,
+		others: Iterable<string>,
 	): Promise<void> {
 		// Of a first pull that was cut off nothing was ever shown.
 		if (found.length === 0 || !held.feed().complete) return;
 		const lost = withParts(found, now);
-		const legs = legsByAccount();
+		const mine = {
+			account: (id: string) => mineOf("AssetAccount", id),
+			entries: entriesIn([...held.records.values()].map(({ p }) => p)),
+		};
+		const theirsOf = (record: string) => {
+			const has = now(record);
+			return isGone(has) ? undefined : onServer(has ?? undefined);
+		};
+		const theirs = {
+			account: (id: string) =>
+				theirsOf(idOf("AssetAccount", id))?.row as Row | undefined,
+			entries: entriesIn(
+				[...new Set([...held.records.keys(), ...others])].map(theirsOf),
+			),
+		};
 		const before = held.records.get(idOfHead())?.p ?? {};
 		// Not before what the server has of these rows by now, whatever this phone's
 		// clock says: only what is written after that was done by somebody who saw it.
@@ -115,11 +130,13 @@ export function createRestore(core: Core) {
 			if (then > at) at = then;
 		}
 		for (const rows of choicesOf(lost)) {
+			const parents = parentsOf(rows, mineOf, mine.entries);
 			const aside: Aside = {
 				id: nameOf(before, rows),
 				at,
 				rows,
-				parents: parentsOf(rows, mineOf, (id) => legs.get(id) ?? []),
+				parents,
+				counts: copiesOf(rows, parents, lost, mine, theirs),
 			};
 			await log.setAside(aside);
 		}
@@ -162,8 +179,10 @@ export function createRestore(core: Core) {
 			if (row) lost.push(row);
 			taken.set(id, theirs ? { v: anyway ? 0 : s, s, p: theirs } : null);
 		}
-		await putAside(lost, (id) =>
-			taken.has(id) ? taken.get(id) : nowIn(merged)(id),
+		await putAside(
+			lost,
+			(id) => (taken.has(id) ? taken.get(id) : nowIn(merged)(id)),
+			changed.keys(),
 		);
 		for (const [id, record] of taken) changed.set(id, record);
 	}
@@ -172,6 +191,6 @@ export function createRestore(core: Core) {
 		adopt,
 		/** For a restored vault that does not add up, so nothing else of it is settled. */
 		keepLostUnder: (merged: Merged) =>
-			putAside(lostUnder(merged), nowIn(merged)),
+			putAside(lostUnder(merged), nowIn(merged), merged.changed.keys()),
 	};
 }
