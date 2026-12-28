@@ -36,6 +36,8 @@ export interface Held {
 	fix?: "put_back" | "give_up" | "rewrite";
 	/** A leg that somebody deleted, held until its entry is asked about (restore.ts). Its account went on without it. */
 	part?: true;
+	/** Of a deleted leg, while nobody here can read what became of its entry: the leg as this phone had it, to go back with the entry (mend.ts). */
+	had?: { v: number; p: Payload };
 }
 
 export const sameContent = (a: Payload, b: Payload) =>
@@ -80,9 +82,9 @@ export const isForgottenBy = (
 
 /** `held` without what was said of the version the server had. */
 function bare(held: Held): Held {
-	const { v, s, p, theirs, fix, part } = held;
+	const { v, s, p, theirs, fix, part, had } = held;
 	const own = fix === "rewrite" ? (theirs ?? p) : p;
-	return { v, s, p: own, ...(part && { part }) };
+	return { v, s, p: own, ...(part && { part }), ...(had && { had }) };
 }
 
 /** What a record from the feed does to what is held. A refused one never touches the content that is held. */
@@ -123,8 +125,9 @@ export function take(
 				}
 			: { v: version, s: version, p: payload };
 	}
+	const { had } = kept;
 	return sameContent(kept.p, payload)
-		? { v: version, s: version, p: kept.p }
+		? { v: version, s: version, p: kept.p, ...(had && { had }) }
 		: { ...kept, bad: "forked", theirs: payload };
 }
 

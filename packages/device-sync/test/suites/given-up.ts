@@ -1509,6 +1509,100 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect([row?.title, row?.amount]).toEqual(["Ride", "150"]);
 	});
 
+	it("an entry comes back with its leg by whatever way it goes over a deletion nobody here could read, and its account is asked about", async () => {
+		// By hand: cash 1000 less 100 for the taxi is 900. The deletion had put the
+		// 100 back, so it stands at 1000 with the leg there, and asks. A choice that
+		// is kept moves the money itself.
+		for (const how of [
+			"the person puts it back",
+			"the person puts it back after a restart",
+			"another phone gave it up",
+			"by itself, once the head can be read",
+			"kept after a restore",
+		]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const backup = await w.pulled();
+			const id = await buy(w, a, "Taxi", "100");
+			await a.sync();
+			await b.sync();
+			ok(await a.do("expenses.delete", { params: { id } }));
+			await a.sync();
+			const [entry, head] = [
+				recordId(p, w.keys, "Expense", id),
+				headId(p, w.keys),
+			];
+			const isHead = how.startsWith("by itself");
+			await w.backend.damage(entry, isHead ? {} : { key: true });
+			if (isHead) await w.backend.damage(head);
+			// The deletion of the leg is taken in while the entry waits.
+			for (let n = 0; n < 2; n++) await b.sync();
+			if (how.startsWith("the person")) {
+				if (how.endsWith("restart")) await b.restart();
+				expect((await about(b, entry)).discarding, how).toBe("puts_back");
+				await b.discard(entry);
+			} else if (how.startsWith("another")) {
+				const c = await w.fresh();
+				await c.discard(entry);
+				await c.sync();
+			} else if (isHead) await b.discard(head);
+			else {
+				await w.restore(backup);
+				await b.sync();
+				expect(await listedIn(b), how).toEqual([
+					["added AccountLeg", "added Expense"],
+				]);
+				for (const { id: one } of await b.issues()) ok(await b.retry(one));
+			}
+			for (let n = 0; n < 2; n++) await b.sync();
+			const isKept = how.startsWith("kept");
+			for (const phone of [b, await w.fresh()]) {
+				expect(await titles(phone), how).toEqual(["Lunch", "Taxi"]);
+				const legs = Object.values(await phone.rows()).filter(
+					({ table, row }) => table === "AccountLeg" && row.expenseId === id,
+				);
+				expect(legs, how).toHaveLength(1);
+				const cash = await balanceOf(phone, w.id.cash);
+				expect(cash, how).toBe(isKept ? "900" : "1000");
+				expect((await kinds(phone)).includes("check_balance"), how).toBe(
+					!isKept,
+				);
+			}
+			if (isKept) continue;
+			// Whoever has the deletions takes both out again.
+			for (const phone of [a, b, a, b]) await phone.sync();
+			for (const phone of [a, b, await w.fresh()]) {
+				expect(await titles(phone), how).toEqual(["Lunch"]);
+				const rows = Object.values(await phone.rows());
+				expect(rows.filter((r) => r.table === "AccountLeg")).toEqual([]);
+			}
+		}
+	});
+
+	it("a deleted leg forgets what it was once its entry can be read, so it never comes back alone", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const id = await buy(w, a, "Taxi", "100");
+		await a.sync();
+		await b.sync();
+		ok(await a.do("expenses.delete", { params: { id } }));
+		await a.sync();
+		const good = await w.pulled();
+		const entry = recordId(p, w.keys, "Expense", id);
+		await w.backend.damage(entry, { key: true });
+		await b.sync();
+		const had = async () =>
+			(await b.cache().entries("record:")).filter(([, t]) => JSON.parse(t).had)
+				.length;
+		expect(await had()).toBe(1);
+		await w.restore(good);
+		await b.retry(entry);
+		for (let n = 0; n < 2; n++) await b.sync();
+		expect(await had()).toBe(0);
+		expect(await titles(b)).toEqual(["Lunch"]);
+		await agree(w, a, b);
+	});
+
 	it("a leg that went by itself stays away when its entry goes back over a damaged version", async () => {
 		for (const how of ["its account is gone", "the entry has another"]) {
 			const w = await newWorld();

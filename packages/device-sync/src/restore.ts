@@ -64,7 +64,9 @@ export function createRestore(core: Core) {
 			if (row.change !== "added") continue;
 			const name = `${row.table}:${row.rowId}`;
 			const wholes = wholesOf(row);
-			for (const [id, { p }] of held.records) {
+			for (const [id, { p: own, had }] of held.records) {
+				// A deleted leg as well, while nobody can read what became of its entry.
+				const p = own?.row ? own : had?.p;
 				if (!p?.row || listed.has(id) || !isGone(now(id))) continue;
 				const other = lostOf(id, p, null, true);
 				if (other?.change !== "added") continue;

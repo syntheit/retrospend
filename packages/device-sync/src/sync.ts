@@ -242,7 +242,7 @@ export function createSync(core: Core) {
 			const after = new Map(judging.after(merged));
 			mend.putBack(merged, after, merged.given.payload);
 		}
-		mend.askBalances(merged);
+		mend.settleMoney(merged);
 		return isBack;
 	}
 

@@ -141,39 +141,50 @@ export function createMend(core: Core) {
 		}).map((name) => idOf(...placeIn(name)));
 
 	/**
-	 * The other way round: when the deletion of an entry can't be read and this
-	 * phone writes its copy back, the legs that went with it go back too, and the
-	 * accounts are asked about. The entry would move no money otherwise. Whoever
-	 * has the deletions writes them on top of all of it. Not a leg that went by
-	 * itself: its account is gone, or the entry was taken back and has another.
+	 * The other way round: when nobody here can read what became of an entry, a
+	 * leg of it that was deleted keeps what this phone had. Once the entry goes
+	 * back from this phone's copy, by itself or at the person's word, the leg does
+	 * too, and its account is asked about: the entry would move no money otherwise.
+	 * Whoever has the deletions writes them on top of all of it. Not a leg that
+	 * went by itself: its account is gone, or the entry was taken back and has
+	 * another. `replaced`: what this phone had before this pull.
 	 */
 	function bringLegs(
-		{ changed, replaced }: Merged,
-		after: ReadonlyMap<string, Held>,
+		changed: Merged["changed"],
+		replaced: ReadonlyMap<string, Payload> = new Map(),
 	): void {
-		const now = (id: string) => changed.get(id) ?? after.get(id);
-		for (const [id, mine] of replaced) {
+		const now = (id: string) =>
+			(changed.has(id) ? changed.get(id) : held.records.get(id)) ?? undefined;
+		for (const [id, p] of replaced) {
 			const has = changed.get(id);
-			const leg = mine.row as Row | undefined;
-			if (mine.table !== "AccountLeg" || !leg || !has?.p?.deleted) continue;
-			const isBack = wholesIn(mine).some((whole) => {
-				const { p, fix } = now(whole) ?? {};
-				return fix === "put_back" && !!p?.row;
-			});
-			if (!isBack) continue;
-			const account = now(idOf("AssetAccount", String(leg.accountId)));
-			if (account?.p?.deleted === true || hasOther(leg, after)) continue;
+			if (p.table !== "AccountLeg" || !p.row || !has?.p?.deleted) continue;
 			const { v = 0 } = held.records.get(id) ?? {};
-			const theirs = has.theirs ?? has.p;
-			changed.set(id, { v, s: has.s, p: mine, theirs, fix: "put_back" });
+			changed.set(id, { ...has, had: { v, p } });
+		}
+		for (const id of new Set([...held.records.keys(), ...changed.keys()])) {
+			const is = now(id);
+			if (!is?.had || !is.p?.deleted) continue;
+			const { had, ...leg } = is;
+			const wholes = wholesIn(had.p).map(now);
+			const goesBack = wholes.some((w) => w?.fix === "put_back" && !!w.p?.row);
+			const row = had.p.row as Row;
+			const account = now(idOf("AssetAccount", String(row.accountId)));
+			const isApart = () =>
+				account?.p?.deleted === true || hasOther(row, changed);
+			if (goesBack && !isApart()) {
+				const theirs = leg.theirs ?? is.p;
+				changed.set(id, { ...had, s: leg.s, theirs, fix: "put_back" });
+			} else if (goesBack || !wholes.some((w) => isUnread(w) && !!w?.p?.row))
+				changed.set(id, leg);
 		}
 	}
 	/** Whether an entry has another leg for the same account. */
 	const hasOther = (
 		{ id, accountId, expenseId, transferId }: Row,
-		after: ReadonlyMap<string, Held>,
+		changed: Merged["changed"],
 	) =>
-		[...after.values()].some(({ p }) => {
+		[...new Map([...held.records, ...changed]).values()].some((r) => {
+			const p = r?.p;
 			const row = p?.table === "AccountLeg" && (p.row as Row | undefined);
 			return (
 				!!row &&
@@ -217,17 +228,17 @@ export function createMend(core: Core) {
 			!checksum.counted(record.p, held.records);
 		const now: Held = { ...record, fix, ...(isOther && { v: 0 }) };
 		const changed: Merged["changed"] = new Map([[id, now]]);
+		bringLegs(changed);
 		askBalances(changed);
 		await held.commit(changed, new Map([[id, null]]));
 	}
 
 	/** Marks what this phone has a good copy of, in a vault that adds up. */
 	function putBack(
-		merged: Merged,
+		{ changed }: Merged,
 		after: ReadonlyMap<string, Held>,
 		head: Payload,
 	): void {
-		const { changed } = merged;
 		const counted = checksum.counted(head, after);
 		for (const [id, record] of after) {
 			if (id === idOfHead() || !isUnread(record)) continue;
@@ -242,7 +253,6 @@ export function createMend(core: Core) {
 			if (now.fix !== record.fix || now.counted !== record.counted)
 				changed.set(id, now);
 		}
-		bringLegs(merged, after);
 	}
 
 	/**
@@ -358,7 +368,11 @@ export function createMend(core: Core) {
 		putBack,
 		forgetAges,
 		closeGaps,
-		askBalances: ({ changed }: Merged) => askBalances(changed),
+		/** What else goes back with the rows that do, and what all of it does to the balances. */
+		settleMoney({ changed, replaced }: Merged): void {
+			bringLegs(changed, replaced);
+			askBalances(changed);
+		},
 		/** The person says that the balance is right. */
 		async confirm(id: string, record: Held): Promise<void> {
 			const { check: _check, ...p } = record.p as Payload;
