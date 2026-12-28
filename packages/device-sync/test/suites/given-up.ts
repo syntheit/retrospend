@@ -520,12 +520,104 @@ export function givenUpSuite(newWorld: NewWorld) {
 				.amount;
 		expect(await amount(b)).toBe("77");
 		await a.sync();
-		expect(await a.issues()).toMatchObject([
-			{ kind: "set_aside", rows: [{ mine: { title: "Dinner" } }] },
-		]);
-		await a.discard((await a.issues())[0]?.id as string);
+		// Also by B, which wrote over it: A may never have opened again.
+		for (const phone of [a, b]) {
+			expect(await phone.issues()).toMatchObject([
+				{ kind: "set_aside", rows: [{ mine: { title: "Dinner" } }] },
+			]);
+			await phone.discard((await phone.issues())[0]?.id as string);
+		}
 		await agree(w, a, b);
 		expect(await amount(a)).toBe("77");
+	});
+
+	it("what a copy from before a restore says and the newer one does not is listed also by the phone that writes over it, and it leaves no receipt till then (seed 12601428)", async () => {
+		for (const does of ["edits", "deletes"]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const backup = await w.pulled();
+			if (does === "edits") await rename(w, b, "Lunch", "10");
+			else ok(await b.do("expenses.delete", { params: { id: w.id.lunch } }));
+			await b.sync();
+			await w.restore(backup);
+			// A dealt with the restore and has the record of the restored server.
+			await a.sync();
+			await w.backend.damage(lunchIn(w), { silent: true });
+			// B alone knows what was lost, and it goes back as a copy of no known age.
+			await b.sync();
+			await b.sync();
+			const there = Object.values(await (await w.fresh()).rows());
+			const lunch = there.find(({ row }) => row.id === w.id.lunch)?.row;
+			expect(lunch?.amount, does).toBe(does === "edits" ? "10" : undefined);
+			// A has a copy whose age is known, which goes on top.
+			await a.sync();
+			expect(await a.issues(), does).toMatchObject([
+				{
+					kind: "set_aside",
+					rows: [
+						does === "edits"
+							? {
+									change: "edited",
+									columns: ["amount"],
+									mine: { amount: "10" },
+								}
+							: { change: "removed", rowId: w.id.lunch },
+					],
+				},
+			]);
+			expect(await receipt(a), does).toBeNull();
+			const [lost] = await a.issues();
+			ok(await a.retry(lost?.id as string));
+			await agree(w, a, b);
+			const now = (await a.rows())[lunchIn(w)]?.row;
+			expect(now?.amount, does).toBe(does === "edits" ? "10" : undefined);
+		}
+	});
+
+	it("what a phone writes over is listed once, though it meets it again before its own copy got there", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await rename(w, b, "Dinner");
+		await b.sync();
+		await w.restore(backup);
+		await a.sync();
+		await w.backend.damage(lunchIn(w), { silent: true });
+		await b.sync();
+		await b.sync();
+		// A conflict nothing explains makes the next pull go over everything.
+		a.faults.writes = async () => {
+			throw Object.assign(new Error(), { status: 409, code: "conflict" });
+		};
+		await a.sync();
+		expect(await kinds(a)).toEqual(["set_aside"]);
+		await a.discard((await a.issues())[0]?.id as string);
+		a.faults.writes = undefined;
+		await a.sync();
+		expect(await a.issues()).toEqual([]);
+		await b.sync();
+		for (const { id } of await b.issues()) await b.discard(id);
+		await agree(w, a, b);
+		expect(await titleOf(b, w.id.lunch)).toBe("Lunch");
+	});
+
+	it("an older copy that a phone writes over is not listed, whatever the clocks said: that phone knew of it", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		await rename(w, b, "Dinner");
+		await b.sync();
+		await a.sync();
+		// The clock of A goes back, so its later edit has the earlier time.
+		w.wait(-3 * 3_600_000);
+		await rename(w, a, "Brunch");
+		await a.sync();
+		await w.backend.damage(lunchIn(w));
+		await b.sync();
+		expect(await titleOf(await w.fresh(), w.id.lunch)).toBe("Dinner");
+		await a.sync();
+		expect(await a.issues()).toEqual([]);
+		await agree(w, a, b);
+		expect(await titleOf(b, w.id.lunch)).toBe("Brunch");
 	});
 
 	it("a phone that could not close a gap at once still does, whatever comes in between", async () => {

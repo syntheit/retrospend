@@ -13,7 +13,13 @@
 // types the balance or says that it is right.
 import { wholesOf } from "./aside";
 import type { Core } from "./core";
-import { type Held, isForgottenBy, isUnread, type Merged } from "./held";
+import {
+	type Held,
+	isForgottenBy,
+	isUnread,
+	type Merged,
+	sameContent,
+} from "./held";
 import { gapAfter, gapIn, originOf, standing, withGap } from "./mended";
 import { isGivenUp, type Payload, sealWrite } from "./records";
 import type { Discarding, FullRow, Issue } from "./types";
@@ -213,8 +219,9 @@ export function createMend(core: Core) {
 	/**
 	 * Somebody changed a record that had been written again without this phone's
 	 * newer copy. The change stays, and the gap closes with what this phone knew.
-	 * Answers what it had of each. Not after a restore: the numbers were used
-	 * again since, and restore.ts sets aside whatever was lost.
+	 * Answers what it had of each, and what this phone writes over. Not after a
+	 * restore: the numbers were used again since, and restore.ts sets aside
+	 * whatever was lost.
 	 */
 	function closeGaps({ changed, replaced, own }: Merged): Map<string, Payload> {
 		const covered = new Map<string, Payload>();
@@ -239,7 +246,24 @@ export function createMend(core: Core) {
 			const p = isAccount ? { ...closed, check: true } : closed;
 			changed.set(id, { ...now, p, theirs: now.p, fix: "rewrite" });
 		}
+		for (const [id, theirs] of writtenOver(changed)) covered.set(id, theirs);
 		return covered;
+	}
+
+	/**
+	 * The copies that this phone's own go on top of. One of no known age may say
+	 * what was lost in a restore and is not in this phone's. Whoever wrote it lists
+	 * that too, but may never wake, and drops it when a receipt of this phone says
+	 * that it may. Once each: they come again while this phone's is on its way.
+	 */
+	function* writtenOver(
+		changed: Merged["changed"],
+	): Generator<[string, Payload]> {
+		for (const [id, now] of changed) {
+			if (now?.fix !== "put_back" || !now.theirs) continue;
+			const was = held.records.get(id)?.theirs;
+			if (!was || !sameContent(was, now.theirs)) yield [id, now.theirs];
+		}
 	}
 
 	/**

@@ -151,12 +151,12 @@ export function createRestore(core: Core) {
 		}
 	}
 
-	/** Changes of this phone that a newer version of the server does not know of: written since the restore, by a phone that had the older copy. */
+	/** Changes that a newer version does not know of: written since the restore, by a phone that had the older copy, or by this one over a copy from before it. */
 	function lostUnder({ changed, replaced }: Merged): SetAsideRow[] {
 		return [...replaced].flatMap(([id, mine]) => {
 			const now = changed.get(id);
 			if (id === idOfHead() || !now || now.bad) return [];
-			return lostOf(id, mine, now.p, false, now.s) ?? [];
+			return lostOf(id, mine, now.p, false, now.v) ?? [];
 		});
 	}
 
