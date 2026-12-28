@@ -4,8 +4,8 @@
 appId: app.retrospend
 ---
 - extendedWaitUntil:
-    visible: "Spent in .*[1-9].*"
+    visible: "${output.words.mobile.home.card.spentIn}[1-9].*"
     timeout: 60000
 - copyTextFrom:
-    text: "Spent in .*[1-9].*"
+    text: "${output.words.mobile.home.card.spentIn}[1-9].*"
 - evalScript: ${output.spent = maestro.copiedText.match(/[\d.,]*\d/)[0]}

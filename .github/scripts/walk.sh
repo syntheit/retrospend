@@ -13,6 +13,8 @@ mkdir -p "$out"
 export MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true
 export MAESTRO_DRIVER_STARTUP_TIMEOUT=180000
 
+# The flows find buttons by the words of the catalogs.
+node apps/mobile/maestro/words.mjs
 for flow in sign-in protection; do
   "${RUNNER_TEMP:?}/maestro/bin/maestro" test -e "SERVER=$server" \
     --debug-output "$out/$flow" --flatten-debug-output \

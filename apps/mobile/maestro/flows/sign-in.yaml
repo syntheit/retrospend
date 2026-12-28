@@ -8,6 +8,7 @@ env:
   PASSWORD: Sofia-e2e-2026!
 ---
 - runScript: ../_common/require-server.js
+- runScript: ../_common/words.js
 - launchApp:
     clearState: true
 - tapOn:
@@ -34,7 +35,7 @@ env:
 - tapOn:
     id: signIn.submit
 - extendedWaitUntil:
-    visible: That email and password don't match.
+    visible: ${output.words.mobile.signIn.error.invalidCredentials}
     timeout: 15000
 - tapOn:
     id: signIn.password

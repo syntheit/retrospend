@@ -21,6 +21,9 @@ db.sqlite
 /generated/
 /packages/device-server/dist/
 
+# The flows' words, written by apps/mobile/maestro/words.mjs
+/apps/mobile/maestro/_common/words.js
+
 # next.js
 /.next/
 /out/

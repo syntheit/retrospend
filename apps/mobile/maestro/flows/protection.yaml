@@ -17,23 +17,23 @@ env:
 
 # The new password.
 - runFlow: ../_common/open-protection.yaml
-- tapOn: Continue
+- tapOn: ${output.words.protection.enable.what.continue}
 - tapOn:
-    text: New password
+    text: ${output.words.mobile.settings.security.password.new}
     index: 1
 - inputText: ${NEW_PASSWORD}
 - tapOn:
-    text: Confirm new password
+    text: ${output.words.mobile.settings.security.password.confirm}
     index: 1
 - inputText: ${NEW_PASSWORD}
 - hideKeyboard
-- tapOn: Continue
+- tapOn: ${output.words.protection.enable.newPassword.continue}
 
 # The recovery key, written down and proven.
 - extendedWaitUntil:
-    visible: Create key
+    visible: ${output.words.protection.methods.createKey}
     timeout: 60000
-- tapOn: Create key
+- tapOn: ${output.words.protection.methods.createKey}
 - runScript:
     file: ../_common/recovery-key.js
     env:
@@ -42,57 +42,57 @@ env:
     times: 9
     commands:
       - copyTextFrom:
-          text: "Group ${output.at}, .*"
+          text: "${output.group}, .*"
       - runScript:
           file: ../_common/recovery-key.js
           env:
             STEP: keep
-- tapOn: I saved it
+- tapOn: ${output.words.protection.recoveryKey.saved}
 - copyTextFrom:
-    text: Type group.*
+    text: ${output.words.protection.recoveryKey.confirmBody}
 - runScript:
     file: ../_common/recovery-key.js
     env:
       STEP: asked
 - tapOn:
-    text: "Group ${output.first}"
+    text: ${output.first}
     index: 1
 - inputText: ${output.firstGroup}
 - tapOn:
-    text: "Group ${output.second}"
+    text: ${output.second}
     index: 1
 - inputText: ${output.secondGroup}
 - hideKeyboard
-- tapOn: Continue
+- tapOn: ${output.words.protection.enable.methods.continue}
 - extendedWaitUntil:
-    notVisible: Type group.*
+    notVisible: ${output.words.protection.recoveryKey.confirmBody}
     timeout: 10000
-- tapOn: Continue
+- tapOn: ${output.words.protection.enable.methods.continue}
 
 # The keys are made with the old password, protection goes on with the new one.
 - tapOn:
-    text: Password
+    text: ${output.words.mobile.signIn.password}
     index: 1
 - inputText: ${PASSWORD}
 - hideKeyboard
-- tapOn: Save keys
+- tapOn: ${output.words.protection.enable.confirmYou.continue}
 - extendedWaitUntil:
-    visible: Your keys are ready.*
+    visible: ${output.words.protection.enable.notice}
     timeout: 60000
-- tapOn: Continue
+- tapOn: ${output.words.protection.enable.what.continue}
 - extendedWaitUntil:
-    visible: Before you turn it on
+    visible: ${output.words.protection.turnOn.title}
     timeout: 15000
 - tapOn:
-    text: Password
+    text: ${output.words.mobile.signIn.password}
     index: 1
 - inputText: ${NEW_PASSWORD}
 - hideKeyboard
-- tapOn: Turn on
+- tapOn: ${output.words.protection.turnOn.confirm}
 - extendedWaitUntil:
-    visible: Advanced protection is on
+    visible: ${output.words.protection.turnOn.done}
     timeout: 240000
-- tapOn: Done
+- tapOn: ${output.words.mobile.common.done}
 
 # Opened again, the phone reads what only it can.
 - stopApp
@@ -102,18 +102,18 @@ env:
 
 # And off again.
 - runFlow: ../_common/open-protection.yaml
-- tapOn: Turn off
+- tapOn: ${output.words.protection.turnOff.confirm}
 - extendedWaitUntil:
-    visible: Turn off Advanced protection
+    visible: ${output.words.protection.turnOff.title}
     timeout: 15000
 - tapOn:
-    text: Password
+    text: ${output.words.mobile.signIn.password}
     index: 1
 - inputText: ${NEW_PASSWORD}
 - hideKeyboard
-- tapOn: Turn off
+- tapOn: ${output.words.protection.turnOff.confirm}
 - extendedWaitUntil:
-    visible: Advanced protection is off
+    visible: ${output.words.protection.turnOff.done}
     timeout: 240000
 - stopApp
 - launchApp

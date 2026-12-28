@@ -6,6 +6,7 @@ env:
   PASSWORD: Sofia-e2e-2026!
 ---
 - runScript: require-server.js
+- runScript: words.js
 - launchApp:
     clearState: true
     clearKeychain: true
