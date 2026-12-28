@@ -8,15 +8,16 @@ jest.mock("@/ui/alert", () => ({
 		mockAlert(title, text, buttons),
 }));
 
-let mockProtected = false;
+let mockKnown: "protected" | "unprotected" | "unknown" | null = "unprotected";
 jest.mock("@/protection/useProtected", () => ({
-	useProtected: () => mockProtected,
+	useProtected: () => mockKnown === "protected",
+	useMayBeProtected: () => mockKnown !== "unprotected",
 }));
 jest.mock("@/lib/secure-store", () => ({ secureStore: {} }));
 
 beforeEach(() => {
 	mockAlert.mockClear();
-	mockProtected = false;
+	mockKnown = "unprotected";
 });
 
 async function ask(unsynced: number | null, lastCopy = false) {
@@ -112,7 +113,7 @@ describe("a protected account", () => {
 		} as never;
 	};
 	beforeEach(() => {
-		mockProtected = true;
+		mockKnown = "protected";
 	});
 
 	it("is always asked, with nothing waiting too, and only the confirm signs out", async () => {
@@ -134,6 +135,17 @@ describe("a protected account", () => {
 		async (_, says) => {
 			sends(says);
 			expect((await ask(0)).text).toBe(PASSWORD);
+		},
+	);
+
+	it.each(["unknown", null] as const)(
+		"is asked while nobody can say (%s), and told of the password alone",
+		async (known) => {
+			mockKnown = known;
+			sends(true);
+			const { text } = await ask(0);
+			expect(text).toBe(PASSWORD);
+			expect(world.signOut).not.toHaveBeenCalled();
 		},
 	);
 
