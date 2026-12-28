@@ -120,10 +120,15 @@ type Held = {
 	replaced: boolean;
 	/** Its keys are gone: nothing may be sent with it. */
 	wiped: boolean;
+	/** A send of it was not surely refused. A read-back with no keys does not take that back: the send may still land. */
+	mayBeStored: boolean;
 };
 
+/** A draft that says whether the server may hold its keys: then its recovery key may be the account's. */
+export type EnableDraft = KeyDraft & { mayBeStored: () => boolean };
+
 export type EnableCallbacks = {
-	makeKeys(password: string): Promise<KeyDraft>;
+	makeKeys(password: string): Promise<EnableDraft>;
 	save(
 		draft: KeyDraft,
 		input: { password: string; code: string | null },
@@ -219,6 +224,8 @@ export function createEnableCallbacks(
 		// The sheet may have closed meanwhile: a wiped draft sends nothing.
 		if (held.wiped) throw new KeyFlowError("failed");
 		const earlier = held.sends++;
+		const mightAlready = held.mayBeStored;
+		held.mayBeStored = true;
 		try {
 			await sendEnable(
 				{
@@ -235,6 +242,7 @@ export function createEnableCallbacks(
 			// commit), may have stored it. A conflict or a reused key means an
 			// earlier send of this draft may have.
 			if (mayHaveCommitted(code, earlier)) held.phase = "unknown";
+			else held.mayBeStored = mightAlready;
 			throw error;
 		}
 		held.phase = "stored";
@@ -313,9 +321,11 @@ export function createEnableCallbacks(
 				recorded: false,
 				replaced: false,
 				wiped: false,
+				mayBeStored: false,
 			};
-			const draft: KeyDraft = {
+			const draft: EnableDraft = {
 				keyText: prepared.recoveryKeyText,
+				mayBeStored: () => held.mayBeStored,
 				wipe: () => {
 					held.wiped = true;
 					prepared.wipe();

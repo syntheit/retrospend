@@ -125,6 +125,7 @@
 		"wrongPassword": "Mot de passe incorrect",
 		"samePassword": "C'est ton nouveau mot de passe. Saisis l'ancien. S'ils sont identiques, reviens en arrière et choisis-en un autre.",
 		"recoveryKeyVoid": "La clé de récupération que tu as enregistrée n'est plus valable.",
+		"recoveryKeyKeep": "Garde la clé de récupération que tu as enregistrée, elle est peut-être encore valable.",
 		"notMoved": "Connecte-toi une fois sur le web, puis réessaie.",
 		"serverTooOld": "Ce serveur est trop ancien pour cette application. Demande à la personne qui le gère de le mettre à jour.",
 		"answerRefused": "La réponse du serveur sur ce compte semble incorrecte. Rien n'a été envoyé. Contacte la personne qui gère ce serveur.",

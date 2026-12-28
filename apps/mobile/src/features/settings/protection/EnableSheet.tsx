@@ -2,7 +2,7 @@ import {
 	type FailureCode,
 	failureCode,
 	isFinalFailure,
-	type KeyDraft,
+	type EnableDraft,
 	pickConfirmGroups,
 	randomBelow,
 } from "@retrospend/crypto/client";
@@ -40,7 +40,7 @@ export type EnableSheetProps = {
 	 * close, unmount and Back from the methods, a draft it replaces, and a
 	 * late one that arrives after its sheet is gone.
 	 */
-	makeKeys: (password: string) => Promise<KeyDraft>;
+	makeKeys: (password: string) => Promise<EnableDraft>;
 	/**
 	 * Last step: sign in again if needed, send and read back with this draft.
 	 * It must not wipe the draft (closing does). Reject with an EnableFailure
@@ -48,7 +48,7 @@ export type EnableSheetProps = {
 	 * two-factor is off.
 	 */
 	save: (
-		draft: KeyDraft,
+		draft: EnableDraft,
 		input: { password: string; code: string | null },
 	) => Promise<void>;
 	/** The keys are saved: on to sealing. Without it the sheet ends at "keys ready". */
@@ -140,7 +140,7 @@ export function EnableSheet({
 
 	// The controller owns what a closed sheet leaves behind: the draft's wipe,
 	// the running flag, and what a job that outlives the sheet may do.
-	const life = useEnableLifecycle({ open: visible, reset });
+	const life = useEnableLifecycle<EnableDraft>({ open: visible, reset });
 
 	function close() {
 		// Not while a job runs: the keys are not cut off by a swipe or Android's back.
@@ -185,15 +185,23 @@ export function EnableSheet({
 		setFinal(isFinalFailure(code));
 	}
 
-	/** The keys were made for the password that is set again now, so they go, and the recovery key with them. */
+	/**
+	 * The keys were made for the password that is set again now, so they go, and
+	 * the recovery key with them. Unless the server may hold them already: then it
+	 * may be the only one that counts.
+	 */
 	function backToPassword() {
 		const hadKey = keySaved;
+		const mayCount = life.draft?.mayBeStored() ?? true;
 		life.back("methods");
 		setKeyText(null);
 		setKeySaved(false);
 		setPair(null);
 		go("password");
-		if (hadKey) setError(t("errors.recoveryKeyVoid"));
+		if (hadKey)
+			setError(
+				t(mayCount ? "errors.recoveryKeyKeep" : "errors.recoveryKeyVoid"),
+			);
 	}
 
 	async function confirmGroups() {

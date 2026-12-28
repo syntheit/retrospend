@@ -452,5 +452,35 @@
 		"tests": [
 			"apps/mobile/src/features/settings/protection/protection-screen.test.tsx :: says it could not confirm when that read has no answer, and Try again asks for the password"
 		]
+	},
+	{
+		"id": "enable.may-be-stored",
+		"what": "A send may have stored the keys until it was surely refused",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "\t\theld.mayBeStored = true;\n",
+		"replace": "",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: while a send has no answer yet, and after one that never came, also once no keys were found or a later one was refused"
+		]
+	},
+	{
+		"id": "enable.may-be-stored-earlier",
+		"what": "A later refusal takes back no earlier send that may have",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "else held.mayBeStored = mightAlready;",
+		"replace": "else held.mayBeStored = false;",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: while a send has no answer yet, and after one that never came, also once no keys were found or a later one was refused"
+		]
+	},
+	{
+		"id": "enable.key-may-count",
+		"what": "The person is told to keep a recovery key that may count",
+		"file": "apps/mobile/src/features/settings/protection/EnableSheet.tsx",
+		"find": "life.draft?.mayBeStored() ?? true;",
+		"replace": "false;",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/enable-sheet.test.tsx :: going back after an answer that never came says to keep the recovery key: it may be the one that counts"
+		]
 	}
 ]

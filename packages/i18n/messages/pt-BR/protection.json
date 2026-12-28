@@ -125,6 +125,7 @@
 		"wrongPassword": "Senha incorreta",
 		"samePassword": "Essa é sua nova senha. Digite a antiga. Se forem iguais, volte e escolha outra.",
 		"recoveryKeyVoid": "A chave de recuperação que você salvou não vale mais.",
+		"recoveryKeyKeep": "Guarde a chave de recuperação que você salvou, ela ainda pode valer.",
 		"notMoved": "Entre uma vez na web e tente de novo.",
 		"serverTooOld": "Este servidor é antigo demais para este app. Peça à pessoa que o administra para atualizá-lo.",
 		"answerRefused": "A resposta do servidor sobre esta conta parece errada. Nada foi enviado. Fale com a pessoa que administra este servidor.",

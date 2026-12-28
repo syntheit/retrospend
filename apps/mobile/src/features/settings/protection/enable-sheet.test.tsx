@@ -163,9 +163,17 @@ const PASSWORD = "Battery staple 2";
 const makeKeys = jest.fn();
 const saveKeys = jest.fn();
 // Every draft makeKeys hands out, so a test can say whose wipe ran.
-const drafts: { keyText: string; wipe: jest.Mock }[] = [];
+const drafts: {
+	keyText: string;
+	wipe: jest.Mock;
+	mayBeStored: jest.Mock;
+}[] = [];
 const draftOf = () => {
-	const draft = { keyText: KEY, wipe: jest.fn() };
+	const draft = {
+		keyText: KEY,
+		wipe: jest.fn(),
+		mayBeStored: jest.fn(() => false),
+	};
 	drafts.push(draft);
 	return draft;
 };
@@ -714,6 +722,22 @@ describe("EnableSheet, confirm it is you", () => {
 		await s.press("Save");
 		expect(saveKeys.mock.calls[1]?.[0]).toBe(drafts[1]);
 		expect(s.title()).toBe("Password and key saved");
+	});
+
+	it("going back after an answer that never came says to keep the recovery key: it may be the one that counts", async () => {
+		saveKeys.mockRejectedValueOnce(new EnableFailure("failed"));
+		const s = render();
+		await toConfirmYou(s);
+		drafts[0]?.mayBeStored.mockReturnValue(true);
+		s.type("Password", "old password");
+		await s.press("Save");
+		await s.press("Back");
+		await s.press("Back");
+		expect(s.title()).toBe("Set a new password");
+		expect(s.texts()).toContain(
+			"Keep the recovery key you saved, it may still count.",
+		);
+		expect(s.texts().join(" ")).not.toContain("no longer counts");
 	});
 
 	it("shows the notice, and no way to the web, for an account that has not moved; trying again clears it", async () => {

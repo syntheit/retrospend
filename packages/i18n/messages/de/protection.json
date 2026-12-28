@@ -125,6 +125,7 @@
 		"wrongPassword": "Falsches Passwort",
 		"samePassword": "Das ist dein neues Passwort. Gib das alte ein. Sind beide gleich, geh zurück und wähle ein anderes.",
 		"recoveryKeyVoid": "Der gespeicherte Wiederherstellungsschlüssel gilt nicht mehr.",
+		"recoveryKeyKeep": "Behalte den gespeicherten Wiederherstellungsschlüssel, er gilt vielleicht noch.",
 		"notMoved": "Melde dich einmal im Web an und versuche es dann erneut.",
 		"serverTooOld": "Dieser Server ist zu alt für diese App. Bitte die Person, die ihn betreibt, ihn zu aktualisieren.",
 		"answerRefused": "Die Antwort des Servers zu diesem Konto wirkt falsch. Nichts wurde gesendet. Wende dich an die Person, die diesen Server betreibt.",
