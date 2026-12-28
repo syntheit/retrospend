@@ -68,6 +68,8 @@ export function createLineage() {
 	const versions = new Map<string, Set<string>>();
 	/** All that was ever in each record. */
 	const contents = new Map<string, Set<string>>();
+	/** The contents each content was made from, whatever version it was. */
+	const made = new Map<string, Set<string>>();
 	/** What the server has of each record, also of one nobody can read. */
 	let server = new Map<string, string>();
 	const key = (id: string, payload: Payload) => `${id}:${printOf(payload)}`;
@@ -76,6 +78,8 @@ export function createLineage() {
 		const name = key(id, payload);
 		const known = versions.get(name) ?? new Set();
 		versions.set(name, new Set([...known, ...from, contentOf(payload)]));
+		const content = `${id}:${contentOf(payload)}`;
+		made.set(content, new Set([...(made.get(content) ?? []), ...from]));
 		server.set(id, name);
 		contents.set(id, (contents.get(id) ?? new Set()).add(contentOf(payload)));
 	}
@@ -93,6 +97,9 @@ export function createLineage() {
 		restored(before: Map<string, string>) {
 			server = new Map(before);
 		},
+		/** Whether a row with this content was made from `had`: who has it has all that `had` says. */
+		isFrom: (id: string, row: Payload, had: Payload): boolean =>
+			made.get(`${id}:${contentOf(row)}`)?.has(contentOf(had)) ?? false,
 		/** Whether `now` was made by somebody who had `had`, or changed later what `had` changed. */
 		covers(id: string, had: Payload, now: Payload | null | undefined): boolean {
 			const before = contentOf(had);
@@ -171,12 +178,21 @@ export function createWatch(w: World, lineage: Lineage) {
 		owing.set(phone, known);
 		return known;
 	};
-	const isListed = (rows: Rows, { id, had }: Lost) =>
-		rows.some(
-			({ record, table, mine }) =>
-				record === id &&
-				contentOf(mine && ({ table, row: mine } as Payload)) === contentOf(had),
-		);
+	/**
+	 * Whether a listed row says what `had` did: it is that, or what this phone
+	 * made of it in an upload it never pulled.
+	 */
+	const saysAll = (
+		{ record, table, mine }: Rows[number],
+		{ id, had }: Lost,
+	): boolean => {
+		if (record !== id) return false;
+		const row = mine && ({ table, row: mine } as Payload);
+		if (contentOf(row) === contentOf(had)) return true;
+		return !!row && !!rowOf(had) && lineage.isFrom(id, row, had);
+	};
+	const isListed = (rows: Rows, lost: Lost) =>
+		rows.some((row) => saysAll(row, lost));
 	const say = ({ id, had }: Lost, now: Payload | null | undefined) => {
 		const apart = columnsApart(had, now).map(
 			(c) => `${c} ${rowOf(had)?.[c]} is ${rowOf(now)?.[c]}`,
@@ -234,12 +250,17 @@ export function createWatch(w: World, lineage: Lineage) {
 				if (rows.some((r) => r.record === id)) owed.delete(name);
 			const goes = going.get(phone) ?? new Set();
 			going.set(phone, goes);
-			for (const { record, table, mine } of rows) {
-				const name = `${record}:${contentOf(mine && ({ table, row: mine } as Payload))}`;
+			for (const row of rows) {
+				const { record: id, table, mine } = row;
+				const listed = `${id}:${contentOf(mine && ({ table, row: mine } as Payload))}`;
+				decided.add(listed);
+				if (isKept) goes.delete(listed);
+				const had = seen.get(phone)?.get(id);
+				if (!had || !saysAll(row, { id, had })) continue;
+				const name = nameOf({ id, had });
 				decided.add(name);
-				const had = seen.get(phone)?.get(record);
 				if (isKept) goes.delete(name);
-				else if (had && nameOf({ id: record, had }) === name) goes.add(name);
+				else goes.add(name);
 			}
 		},
 		/** They were kept, and that was taken back: they are listed as before. */

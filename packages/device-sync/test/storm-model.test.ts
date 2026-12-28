@@ -1,8 +1,9 @@
 /** What the random rounds take for a loss, on days written out by hand. */
 import { expect, it } from "vitest";
+import { openWire, recordId, type WireRecordDto } from "../src/records";
 import { memoryBackend } from "./memory-vault";
 import { createLineage, createWatch } from "./suites/storm-model";
-import { Crash, newWorld, ok, type Phone } from "./world";
+import { Crash, newWorld, ok, type Phone, p } from "./world";
 
 const choiceOn = async (phone: Phone) => {
 	const [issue] = await phone.issues();
@@ -67,5 +68,63 @@ it("a row that goes while nobody discarded it, or after a whole sync still had i
 			await a.actions.delete(key);
 		await a.restart();
 		expect(await watch.look(a)).toContain("lost without a word");
+	}
+});
+
+it("a row the phone lists as its own later upload has it is no loss, one listed as it never was is (seed 10100242)", async () => {
+	for (const isKnown of [true, false]) {
+		const w = await newWorld(await memoryBackend());
+		const [a] = await w.phones(1);
+		const lunch = recordId(p, w.keys, "Expense", w.id.lunch);
+		const lineage = createLineage();
+		const { writes } = w.vault;
+		w.vault.writes = async (batch) => {
+			const answer = await writes(batch);
+			for (const { id, baseVersion, ciphertext } of batch.writes) {
+				const wire = { id, version: baseVersion + 1, ciphertext };
+				const opened = openWire(p, w.keys, wire as WireRecordDto);
+				if ("payload" in opened && isKnown)
+					lineage.wrote(id, opened.payload, wire.version);
+			}
+			return answer;
+		};
+		const edit = async (title: string) =>
+			ok(
+				await a.do("expenses.update", {
+					id: w.id.lunch,
+					title,
+					amount: "12.5",
+					currency: "ARS",
+					date: "2026-12-23",
+				}),
+			);
+		await edit("Dinner");
+		await a.sync();
+		const watch = createWatch(w, lineage);
+		expect(await watch.look(a)).toBeNull();
+		// The next one is stored, and the phone does not hear of it.
+		await edit("Supper");
+		a.faults.writes = async (batch) => {
+			await w.vault.writes(batch);
+			a.faults.changes = async () => {
+				throw new Error("offline");
+			};
+			throw new Error("the answer is lost");
+		};
+		await a.sync();
+		await w.restore(await w.pulled());
+		await w.backend.damage(lunch);
+		const other = await w.fresh();
+		await other.discard(lunch);
+		await other.sync();
+		a.faults.writes = undefined;
+		a.faults.changes = undefined;
+		await a.sync();
+		expect((await choiceOn(a)).rows).toMatchObject([
+			{ record: lunch, change: "added", mine: { title: "Supper" } },
+		]);
+		const said = await watch.look(a);
+		if (isKnown) expect(said).toBeNull();
+		else expect(said).toContain("lost without a word");
 	}
 });
