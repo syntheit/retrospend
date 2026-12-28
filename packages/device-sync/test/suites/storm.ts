@@ -1165,10 +1165,18 @@ async function vouch(r: Round, phone: Phone) {
 	for (const other of r.phones) {
 		if (other === phone || !(await other.store.period.fits([receipt])))
 			continue;
-		const said = await r.watch.mayDrop(phone, other, r.phones, (row) =>
-			[row.id, row.expenseId, row.transferId].some(
-				(id) => (r.saved.get(String(id))?.undoneBy.length ?? 0) > 0,
-			),
+		const said = await r.watch.mayDrop(
+			phone,
+			other,
+			r.phones,
+			(row) =>
+				[row.id, row.expenseId, row.transferId].some(
+					(id) => (r.saved.get(String(id))?.undoneBy.length ?? 0) > 0,
+				) ||
+				r.opened.some(
+					({ id, isDeleted }) =>
+						isDeleted && [row.id, row.accountId].includes(id),
+				),
 		);
 		if (said) throw new Error(`At ${receipt.head} ${said}`);
 	}
@@ -1217,10 +1225,9 @@ async function verdict(r: Round): Promise<string | null> {
 	}
 	const about = new Set([...lost].flatMap((id) => rowsAbout(r, id)));
 	// The leg of an expense nobody could read before a restore is in no choice,
-	// and nothing in the expense says that it had one. A transfer names its accounts.
-	const legless = new Set(
-		[...(r.restored ? r.hurt : [])].flatMap((id) => rowsAbout(r, id)),
-	);
+	// and nothing in the expense says that it had one. A transfer names its
+	// accounts. Nor does an expense that was deleted meanwhile and put back have it.
+	const legless = new Set([...r.hurt].flatMap((id) => rowsAbout(r, id)));
 	await look(r, fresh);
 	const said = await money(r, fresh, rows, lost.size + r.asked.size === 0);
 	if (said) return said;
@@ -1371,7 +1378,8 @@ async function headless(r: Round): Promise<string | null> {
 }
 
 /** A known limit, of an expense only. */
-const HALF = "an expense whose leg nobody could read before a restore";
+const HALF =
+	"an expense whose leg nobody could read before a restore or a deletion";
 function wrongWith(
 	one: Saved,
 	rows: Record<string, SealedRow>,
@@ -1381,7 +1389,7 @@ function wrongWith(
 		isLegless,
 		isCut,
 	}: {
-		/** A leg of it was damaged, and the server restored. */
+		/** A leg of it was damaged. */
 		isLegless: boolean;
 		/** An account it is in was deleted, which takes its legs there along. */
 		isCut: boolean;
