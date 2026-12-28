@@ -131,9 +131,14 @@ export function createRestore(core: Core) {
 		}
 		for (const rows of choicesOf(lost)) {
 			const parents = parentsOf(rows, mineOf, mine.entries);
-			const asks = parents.flatMap(({ table, id }) =>
-				held.records.get(idOf(table, id))?.p?.check === true ? [id] : [],
-			);
+			const asks = parents.flatMap(({ table, id }) => {
+				const has = held.records.get(idOf(table, id));
+				// One that already waited apart from the server's: its entries may have
+				// gone on without it, so nobody can say what it held before them.
+				const isBehind = !!has && isApart(has);
+				const isAsked = has?.p?.check === true || isBehind;
+				return table === "AssetAccount" && isAsked ? [id] : [];
+			});
 			const aside: Aside = {
 				id: nameOf(before, rows),
 				at,

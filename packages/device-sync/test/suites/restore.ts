@@ -1857,6 +1857,53 @@ export function restoreSuite(newWorld: NewWorld) {
 		}
 	});
 
+	it("an account whose entries went while its own record waited under a damaged head asks for its balance when it is kept (seed 11600625)", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const jar = { name: "Jar", balance: "15" };
+		const { id } = await make(a, "accounts.create", jar);
+		await a.sync();
+		const out = { from: id, to: w.id.bank, amount: "19" };
+		await make(a, "transfers.create", out);
+		await a.sync();
+		await b.sync();
+		const backup = await w.pulled();
+		const into = { from: w.id.cash, to: id, amount: "34" };
+		await make(a, "transfers.create", into);
+		await a.sync();
+		await w.restore(backup);
+		await b.sync();
+		ok(await b.do("accounts.delete", { id }));
+		await b.sync();
+		// The phone takes in that the leg went, and keeps its own copy of the account.
+		const head = headId(p, w.keys);
+		await w.backend.damage(head);
+		await a.sync();
+		await b.sync();
+		await b.discard(head);
+		await b.sync();
+		await a.sync();
+		const all = await choices(a);
+		const account = all.find((c) => tablesOf(c).includes("AssetAccount"));
+		ok(await a.retry(account?.id as string));
+		await a.sync();
+		const left = await balanceOf(a, id);
+		console.log(
+			"LEFT",
+			left,
+			(await a.issues()).map((i) => i.kind),
+			all.map(tablesOf),
+		);
+		// Nobody can say what it held before the leg that is gone.
+		expect(await balanceOf(a, id)).not.toBe("15");
+		expect(await a.issues()).toContainEqual(
+			expect.objectContaining({
+				kind: "check_balance",
+				account: { id, name: "Jar" },
+			}),
+		);
+	});
+
 	it("a balance the person said is right is not asked about again by a Keep of a transfer from before that", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
