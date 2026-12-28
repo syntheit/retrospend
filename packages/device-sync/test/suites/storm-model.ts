@@ -516,6 +516,16 @@ export function createUnits() {
 				known.set(holds, (known.get(holds) ?? new Set()).add(counted));
 			}
 		},
+		/** What the phone showed before a Keep, and shows once that is taken back. */
+		undone(before: readonly Entry[], after: readonly Entry[]): string | null {
+			const was = countedIn(before);
+			for (const [id, [holds, counted]] of countedIn(after)) {
+				const [held, did] = was.get(id) ?? [];
+				if (held === holds && did !== counted)
+					return `the account ${id.slice(0, 4)} is as before, and counts ${counted} instead of ${did}`;
+			}
+			return null;
+		},
 		/** What the phone shows before and after a Keep. */
 		kept(
 			phone: Phone,

@@ -208,19 +208,20 @@ export async function countAgain(
 		});
 		const had = units.minus(unitsIn(id, into)).plus(unitsIn(id, out));
 		const copy = copies.find(({ account }) => account === id);
-		const [own, theirs] = [num(copy?.part), num(copy?.server)];
-		const isAsThere =
-			num(now?.balance).eq(num(copy?.balance)) && units.eq(num(copy?.units));
-		let part = isAsThere ? own : theirs;
+		const partIn = (account: Row | null, of: Decimal) => {
+			const isAsThere =
+				num(account?.balance).eq(num(copy?.balance)) && of.eq(num(copy?.units));
+			return num(isAsThere ? copy?.part : copy?.server);
+		};
+		let part = partIn(now, units);
 		if (was) {
-			const isIt = (one: Decimal) =>
-				countedBy(one, had, was).eq(num(was.countedUnits));
-			const known = copy && [theirs, own].find(isIt);
-			// Neither, when somebody changed since what no entry explains: that stays.
-			const before = known ?? num(was.countedUnits).minus(had);
-			if (!known) part = before;
+			let before = partIn(was, had);
+			const is = num(was.countedUnits);
+			// Somebody changed since what no entry explains: that stays.
+			const isOther = !copy || !countedBy(before, had, was).eq(is);
+			if (isOther) before = part = is.minus(had);
 			undo.push(
-				known && now
+				copy && now && !isOther
 					? copy
 					: {
 							account: id,

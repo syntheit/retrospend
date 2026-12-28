@@ -123,11 +123,18 @@ interface Past {
 	/** The rows each record has held. */
 	rows: Map<string, SealedRow["row"]>;
 }
+interface Kept {
+	by: Phone;
+	rows: SetAsideRow[];
+	undo: string;
+	/** The accounts as they were shown before it. */
+	before: SealedRow[];
+}
 interface Round {
 	/** Balances that were typed, with the undo of each. */
 	typings: { by: Phone; account: string; undo: string }[];
 	/** Choices that were kept, with the undo of each. */
-	keeps: { by: Phone; rows: SetAsideRow[]; undo: string }[];
+	keeps: Kept[];
 	/** Balances are typed in this round, or transfers move units the budget counts: a typed balance caps them. */
 	types: boolean;
 	counts: boolean;
@@ -497,7 +504,7 @@ async function act(
 	r: Round,
 	phone: Phone,
 	through?: ProtectedStore,
-	only?: "edit" | "delete",
+	only?: "edit" | "delete" | "open" | "shut" | "expense" | "transfer",
 ) {
 	const kind = only ?? r.dice.pick([...KINDS, "expense", "undo"]);
 	const draft =
@@ -564,9 +571,7 @@ async function viewed(phone: Phone, rows: readonly SetAsideRow[]) {
 /** The person kept a choice and thinks again: it is listed as before, so nothing is decided. False: that was refused, and it stays kept. */
 async function takeBack(
 	r: Round,
-	phone: Phone,
-	rows: readonly SetAsideRow[],
-	token: string,
+	{ by: phone, rows, undo: token, before: shown }: Kept,
 ): Promise<boolean> {
 	let isRefused = false;
 	if (r.dice.chance(0.5)) await sync(r, phone);
@@ -591,6 +596,8 @@ async function takeBack(
 		if (out.ok && !isListed) throw new Error("A choice undone is not listed");
 		isRefused = !out.ok;
 		if (isRefused) return;
+		const said = r.units.undone(shown, await ledgerOn(phone));
+		if (said) throw new Error(`The undo of a keep: ${said}`);
 		r.watch.owesAgain(phone, rows);
 		for (const { rowId } of rows) delete r.saved.get(rowId)?.goneBy;
 	});
@@ -695,9 +702,9 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 			}
 		// A discard the app died in may have gone through.
 		if (issue.kind !== "set_aside") continue;
-		if (undo && r.dice.chance(0.3))
-			if (await takeBack(r, phone, issue.rows, undo)) continue;
-		if (undo) r.keeps.push({ by: phone, rows: issue.rows, undo });
+		const kept = undo && { by: phone, rows: issue.rows, undo, before };
+		if (kept && r.dice.chance(0.3)) if (await takeBack(r, kept)) continue;
+		if (kept) r.keeps.push(kept);
 		const isGone = !(await phone.issues()).some((i) => i.id === issue.id);
 		for (const { rowId, change, mine } of isGone ? issue.rows : []) {
 			// A leg that is kept brings back what it is part of, though that was deleted.
@@ -878,6 +885,32 @@ async function loseDeletion(r: Round, phone: Phone) {
 	await damage(r, phone);
 }
 
+/**
+ * An account is opened and used, and a restore takes it, its entries or its
+ * deletion: by chance alone that hardly meets with a low balance on the way.
+ */
+async function loseAccount(r: Round, phone: Phone) {
+	const { dice: d } = r;
+	for (const one of r.phones) await sync(r, one);
+	if (r.release) return;
+	const backups = [await backUp(r)];
+	const steps = ["open", "transfer", "expense", "transfer"] as const;
+	for (const step of steps) {
+		await act(r, phone, undefined, step);
+		await sync(r, phone);
+		if (r.release) return;
+		if (d.chance(0.5)) backups.push(await backUp(r));
+	}
+	if (d.chance(0.4)) {
+		backups.splice(0, backups.length, await backUp(r));
+		await act(r, phone, undefined, "shut");
+		await sync(r, phone);
+	}
+	await restore(r, d.pick(backups));
+	await sync(r, phone);
+	await decide(r, phone, 0.9);
+}
+
 async function clearCache(r: Round, phone: Phone) {
 	await phone.wipeCache();
 	r.watch.forget(phone);
@@ -946,9 +979,9 @@ async function happen(r: Round, keepsUpTo: { backup: Backup }) {
 	if (r.rots && d.chance(0.12)) return damage(r);
 	if (r.rots && d.chance(0.06)) return visit(r);
 	if (r.rots && d.chance(0.05)) return loseDeletion(r, phone);
+	if (d.chance(0.03)) return loseAccount(r, phone);
 	if (r.keeps.length > 0 && d.chance(0.12)) {
-		const { by, rows, undo } = d.pick(r.keeps);
-		return void (await takeBack(r, by, rows, undo));
+		return void (await takeBack(r, d.pick(r.keeps)));
 	}
 	const event = d.below(16);
 	if (event < 6) {
@@ -1187,7 +1220,7 @@ async function verdict(r: Round): Promise<string | null> {
 		else if (said) return `${one.kind} ${one.id}: ${said}`;
 		if (said) continue;
 		const more = isPure
-			? wrongEdits(r, one, rows, refused)
+			? wrongEdits(r, one, rows, refused, isCut)
 			: lostEdit(r, one, rows, refused, texts);
 		if (more) return `${one.kind} ${one.id}: ${more}`;
 	}
@@ -1266,6 +1299,8 @@ function wrongEdits(
 	one: Saved,
 	rows: Record<string, SealedRow>,
 	refused: ReadonlySet<string>,
+	/** Somebody deleted an account it is in, which touches it too. */
+	isCut: boolean,
 ): string | null {
 	const row = Object.values(rows).find((x) => x.row.id === one.id)?.row;
 	const all = newestOf(one, refused);
@@ -1276,7 +1311,11 @@ function wrongEdits(
 		u.key,
 		...(u.back ? [u.back] : []),
 	]);
-	if (one.touched.size === 1 && undone.some((key) => refused.has(key)))
+	if (
+		one.touched.size === 1 &&
+		!isCut &&
+		undone.some((key) => refused.has(key))
+	)
 		return "an undo of what one phone alone touched was refused";
 	return null;
 }

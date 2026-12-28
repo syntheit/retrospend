@@ -287,4 +287,7 @@ it("an account that a Keep gives back what it had is held to what it counted the
 	expect(units.kept(a, before, ledger("1000", "5"))).toContain("counts 5");
 	expect(units.kept(a, before, ledger("950", "5"))).toBeNull();
 	expect(units.kept(a, ledger("1000", "5"), ledger("1000", "5"))).toBeNull();
+	expect(units.undone(before, before)).toBeNull();
+	expect(units.undone(before, ledger("900", "5"))).toContain("counts 5");
+	expect(units.undone(before, ledger("950", "5"))).toBeNull();
 });

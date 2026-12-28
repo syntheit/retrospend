@@ -1773,6 +1773,31 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await units()).toBe("250");
 	});
 
+	it("an account whose copy went back without the units of an entry counts them from then on, whatever its part was when the loss was found", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const cash = recordId(p, w.keys, "AssetAccount", w.id.cash);
+		const typed = async (countedUnits: string) => {
+			const more = { balance: "1000", countedUnits };
+			const row = { ...(await a.rows())[cash]?.row, ...more };
+			await w.put({ [cash]: { table: "AssetAccount", row } as never });
+			await a.sync();
+		};
+		await typed("300");
+		const backup = await w.pulled();
+		for (const title of ["Taxi", "Bus"]) {
+			await make(a, "expenses.create", spend(w, title, "10"));
+			await a.sync();
+		}
+		await w.restore(backup);
+		// The server's copy says less when the loss is found, and is right later.
+		await typed("296");
+		await typed("300");
+		ok(await a.retry((await withTitle(a, "Taxi")).id));
+		await a.sync();
+		expect((await row(a, w.id.cash))?.countedUnits).toBe("300");
+	});
+
 	it("the units of an entry nobody can read when the loss is found are not counted twice once it is read", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
