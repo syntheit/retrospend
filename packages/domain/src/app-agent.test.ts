@@ -16,6 +16,13 @@ describe("the app's name at a sign-in", () => {
 		expect(modelOfAgent(agent)).toBe(read);
 	});
 
+	it("reads no more than the app writes, whoever sent it", () => {
+		const long = `Retrospend/1 (${"m".repeat(5_800)}; x)`;
+		expect(modelOfAgent(long)).toBe("m".repeat(64));
+		expect(modelOfAgent("Retrospend/1 (a\u202e\nb; x)")).toBe("ab");
+		expect(modelOfAgent("Retrospend/1 (\u202e; x)")).toBeNull();
+	});
+
 	it("reads none where there is none", () => {
 		const none = appAgent({
 			version: undefined,

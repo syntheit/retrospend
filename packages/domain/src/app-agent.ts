@@ -20,10 +20,10 @@ export function appAgent(app: {
 	return `Retrospend/${plain(app.version ?? "") || "0"} (${about.join("; ")})`;
 }
 
-/** The model in it, or null: an app from before, or a phone that does not say. */
+/** The model in it, or null: an app from before, or a phone that does not say. Anybody can send any text here, so it is cut to what the app would write. */
 export function modelOfAgent(userAgent: string | null): string | null {
 	const found = /^Retrospend\/\S+ \(([^;()]+); [^;()]*\)$/.exec(
 		userAgent ?? "",
 	);
-	return found?.[1] ?? null;
+	return plain(found?.[1] ?? "") || null;
 }
