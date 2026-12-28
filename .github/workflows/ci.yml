@@ -49,8 +49,8 @@ jobs:
       # A pull request is compared with the branch it goes into. A push is
       # compared with the last commit whose run was green, so a red or cancelled
       # run hides nothing from the next one, and a merge of a branch that
-      # was green here runs only what the merge adds. Pull requests do not count
-      # as green: a fork names its branches as it likes.
+      # was green here runs only what the merge adds. Which runs count is in the
+      # script (greenCommits): never a pull request's.
       - name: Pick the jobs
         id: paths
         env:
@@ -63,8 +63,7 @@ jobs:
               if git rev-parse -q --verify HEAD^2 >/dev/null; then compare=(--base HEAD^1); fi ;;
             push)
               gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?status=success&per_page=100" \
-                --jq '.workflow_runs[] | select(.event != "pull_request") | .head_sha' >"$RUNNER_TEMP/green" \
-                || : >"$RUNNER_TEMP/green"
+                >"$RUNNER_TEMP/green" || : >"$RUNNER_TEMP/green"
               compare=(--green "$RUNNER_TEMP/green") ;;
           esac
           node .github/scripts/pick-jobs.mjs pick "${compare[@]}"
@@ -98,8 +97,8 @@ jobs:
           read -ra compare <<<"$COMPARE"
           node .github/scripts/pick-jobs.mjs pick "${compare[@]}" --bundled "$RUNNER_TEMP/bundled"
 
-  # The part of `check` that reads docs and message catalogs, for a change of
-  # nothing else.
+  # The part of `check` and of the phone's tests that reads docs and message
+  # catalogs, for a change of nothing else.
   words:
     needs: pick
     if: contains(fromJSON(needs.pick.outputs.jobs), 'words')
@@ -127,12 +126,11 @@ jobs:
       - name: Prisma generate
         run: pnpm exec prisma generate
 
-      # A key that went out of a catalog is a type error where it is used.
-      - name: Typecheck
-        run: pnpm exec tsc --noEmit
-
       - name: Test
         run: pnpm test:words
+
+      - name: The phone's catalogs
+        run: pnpm --filter @retrospend/mobile test src/lib/catalog-keys.test.ts
 
   check:
     needs: pick
@@ -454,6 +452,16 @@ jobs:
           for t in TestRecordRateHistory TestBackupAsOwnerCoversForceRLSTablesAndKeystore TestKeystoreRestoreSteps; do
             grep -q -- "--- PASS: $t" db-tests.log
           done
+
+      # docs/self-hosting.md, what to do when the keystore is gone: a change of
+      # that page runs this job, and the whole Postgres suite would be 13 minutes.
+      - name: The recovery steps of the docs
+        working-directory: .
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:testpassword@127.0.0.1:5436/retrospend_test_sidecar
+          DATABASE_URL: postgresql://postgres:testpassword@127.0.0.1:5436/retrospend_test_sidecar
+          BETTER_AUTH_SECRET: ci-only-placeholder-secret-not-used-for-anything
+        run: pnpm test:pg src/server/services/keys/data-key.service.pg.test.ts
 
   # The Playwright suite on a seeded database (e2e/fixtures/seed.ts). The
   # helpers' unit tests run in the check job.

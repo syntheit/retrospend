@@ -62,12 +62,14 @@ Or use Nix: `nix develop` provides all of the above, plus the Prisma schema engi
 
 | A change of | Runs | About |
 |---|---|---|
-| Docs, `*.md`, message catalogs | `words` (typecheck and `pnpm test:words`) | 2 to 3 min |
+| Docs, `*.md`, texts in the message catalogs | `words` (`pnpm test:words` and the phone's catalog test); the sidecar too for `docs/self-hosting.md`, whose recovery steps two database tests follow | 2 to 3 min |
+| Keys added to, removed from or renamed in a catalog | check, mobile | 8 min |
+| An English text that stands in `e2e/` | `words`, e2e, e2e-sealed | 16 min |
 | `apps/mobile` | check, mobile, both app builds | 23 min |
 | Only tests or Maestro flows in `apps/mobile` | check, mobile | 8 min |
 | `sidecar` | check, sidecar, docker | 10 min |
 | `e2e` | check, e2e, e2e-sealed, visual | 16 min |
-| `src`, `public` | everything but the sidecar and the phones; the phones too when the app's own server is built from the file | 16 or 23 min |
+| `src`, `public` | everything but the sidecar and the phones (`public` runs the phone's tests); the phones too when the app's own server is built from the file | 16 or 23 min |
 | Near the encryption (keys, vault, sync, sign-in, migrations), `packages`, `prisma`, workflows, lockfile, or a path without a rule | everything | 23 min |
 
 The minutes are estimates from measured parts until the first runs. The last job, `ci`, is the one to look at: it fails when a job that was picked did not pass, was cancelled or is missing. To see what a branch would run:

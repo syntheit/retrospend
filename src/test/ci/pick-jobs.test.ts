@@ -10,8 +10,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
+	catalogChange,
 	EVERYTHING,
+	greenCommits,
 	JOBS,
+	NEAR,
+	NEAR_NAMES,
 	nearEncryption,
 	pick,
 	ruleOf,
@@ -126,6 +130,62 @@ describe("a change near the encryption", () => {
 		).toEqual([]);
 	});
 
+	// For each word of the rule a file that nothing else in it catches.
+	const CAUGHT_BY: [string, string][] = [
+		["(en|de)?crypt.*", "apps/mobile/src/crypto/native.ts"],
+		["cipher.*", "apps/mobile/test/cipherFake.ts"],
+		["(un)?seal.*", "e2e/sealing-seed.ts"],
+		["protect.*", "e2e/fixtures/protected-user.ts"],
+		["vaults?", "src/server/api/v1/vault/index.ts"],
+		["keys?", "src/lib/category-name-key.ts"],
+		["keyed", "src/server/api/keyed-write.ts"],
+		["sync.*", "apps/mobile/src/data/sync.ts"],
+		["device", "src/app/device/page.tsx"],
+		["engine", "src/test/engine-store.ts"],
+		["auth(n|z|enticat.*|oriz.*)?", "e2e/auth.spec.ts"],
+		["passwords?", "apps/mobile/app/forgot-password.tsx"],
+		["credentials?", "e2e/fixtures/credentials.ts"],
+		["secrets?", "src/lib/redact-secrets.ts"],
+		["sessions?", "src/hooks/use-session.ts"],
+		["tokens?", "src/styles/tokens.css"],
+		["factor", "apps/mobile/test/twoFactorCodeLength.ts"],
+		["recover.*", "src/features/recovery/reset-flow.tsx"],
+		["turned", "apps/mobile/test/home-turned.test.tsx"],
+		["k9", "src/test/k9-core-paths.test.ts"],
+		["migrat.*", "src/lib/schemas/envelope-migration.ts"],
+		["rls", "src/server/__tests__/rls.pg.test.ts"],
+		["privileges?", "src/server/__tests__/least-privilege.pg.test.ts"],
+		["owner", "sidecar/config/owner.go"],
+		["access", "src/app/dev/components/access.ts"],
+		["scopes?", "src/server/api/v1/scopes.ts"],
+		["backup", "sidecar/tasks/backup.go"],
+		["restore", "src/server/services/payments/confirm-restore.ts"],
+		["wipe", "apps/mobile/src/data/wipe-paths.test.ts"],
+		["db", "e2e/db-guard.ts"],
+		["login", "src/app/(site)/login/page.tsx"],
+		["unlock", "apps/mobile/app/unlock.tsx"],
+		["admin", "e2e/flows/admin.spec.ts"],
+		["guest", "e2e/flows/guest-project.spec.ts"],
+		["claim", "src/server/api/routers/claim.ts"],
+		["invite.*", "src/server/api/routers/invite.ts"],
+		["trpc", "src/trpc/links.ts"],
+		["security", "src/lib/security-txt.ts"],
+		["csp", "src/lib/csp.ts"],
+		["principal", "src/server/services/api-v1/principal.service.ts"],
+		[String(/^src\/proxy\.ts$/), "src/proxy.ts"],
+		[String(/sign-?(in|up|out)/i), "e2e/flows/sign-up.spec.ts"],
+		[String(/turn-?o(n|ff)/i), "src/test/attack/race-turn-on.pg.test.ts"],
+	];
+	it.each(CAUGHT_BY)("knows the word %s by %s", (_word, file) => {
+		expect(tracked).toContain(file);
+		expect(pick([file], nothing).jobs).toEqual(EVERYTHING);
+	});
+	it("has no word without a file of its own", () => {
+		expect([...NEAR, ...NEAR_NAMES.map(String)].sort()).toEqual(
+			CAUGHT_BY.map(([word]) => word).sort(),
+		);
+	});
+
 	it("reads names however they are written", () => {
 		for (const path of [
 			"src/a/useVault.ts",
@@ -156,17 +216,53 @@ describe("a change of", () => {
 
 	it("words or docs runs the two minutes", () => {
 		expect(
-			jobs(
-				"docs/ui/GUIDELINE.md",
-				"README.md",
-				"apps/mobile/README.md",
-				"packages/i18n/messages/es/budget.json",
-			),
+			jobs("docs/ui/GUIDELINE.md", "README.md", "apps/mobile/README.md"),
 		).toEqual(["words"]);
 	});
 
-	it("the restore steps runs the test that carries them out", () => {
+	it("a page that a database test follows runs that test", () => {
+		const sidecar = read(".github/workflows/ci.yml")
+			.split(/^ {2}sidecar:$/m)[1]
+			?.split(/^ {2}[a-z][\w-]*:$/m)[0];
+		const missed = tracked
+			.filter((file) => /(\.pg\.test\.ts|_test\.go)$/.test(file))
+			.flatMap((file) =>
+				[...read(file).matchAll(/["'`](?:[^"'`\n]*\/)?([\w.-]+\.md)["'`]/g)]
+					.flatMap(([, name]) =>
+						tracked.filter((page) => page.endsWith(`/${name}`)),
+					)
+					.filter((page) => {
+						const run = jobs(page);
+						const there =
+							file.startsWith("sidecar/") || sidecar?.includes(file);
+						return !run.includes("pg") && !(there && run.includes("sidecar"));
+					})
+					.map((page) => `${page} for ${file}`),
+			);
+		expect(missed).toEqual([]);
 		expect(jobs("docs/self-hosting.md")).toEqual(["words", "sidecar"]);
+	});
+
+	it("a file the phone's tests read runs them", () => {
+		const outside = tracked
+			.filter((file) => /^apps\/mobile\/.*\.test\.tsx?$/.test(file))
+			.flatMap((file) =>
+				[
+					...read(file)
+						.replace(/",\s*"/g, "/")
+						.matchAll(/["/]((?:src|public)\/[\w./-]+)"/g),
+				].map((match) => match[1] as string),
+			)
+			.filter(
+				(path) =>
+					path.startsWith("public/") ||
+					(tracked.includes(path) && !tracked.includes(`apps/mobile/${path}`)),
+			);
+		expect(outside).toContain("src/lib/version.ts");
+		expect(outside).toContain("public/images/flags");
+		expect(outside.filter((path) => !jobs(path).includes("mobile"))).toEqual(
+			[],
+		);
 	});
 
 	it("words beside code runs them once, in check", () => {
@@ -233,6 +329,109 @@ describe("server code that is built into the phone app", () => {
 	it("does not ask when the answer changes nothing", () => {
 		expect(pick([file, "pnpm-lock.yaml"]).askBundler).toBe(false);
 		expect(pick(["docs/a.md"]).askBundler).toBe(false);
+	});
+});
+
+describe("a change of message catalogs", () => {
+	const EN = "packages/i18n/messages/en/budget.json";
+	const ES = "packages/i18n/messages/es/budget.json";
+	const page = 'await page.getByRole("button", { name: "Save the plan" })';
+	const change = (path: string, before: unknown, after: unknown) =>
+		catalogChange(
+			[
+				{
+					path,
+					before: before ? JSON.stringify(before) : null,
+					after: after ? JSON.stringify(after) : null,
+				},
+			],
+			page,
+		);
+
+	it("runs the words alone when only texts changed that no browser test holds", () => {
+		expect(change(EN, { a: { b: "Old" } }, { a: { b: "New" } })).toEqual([]);
+		expect(pick([EN, ES], nothing, []).jobs).toEqual(["words"]);
+	});
+
+	it.each([
+		["came", { a: "A" }, { a: "A", b: "B" }],
+		["went", { a: "A", b: "B" }, { a: "A" }],
+		["has another name", { a: "A" }, { b: "A" }],
+		["moved into a group", { a: "A" }, { a: { a: "A" } }],
+		["came with a new file", null, { a: "A" }],
+		["went with its file", { a: "A" }, null],
+	])("runs check and the phone's tests when a key %s", (_, before, after) => {
+		expect(change(ES, before, after)).toEqual(["check", "mobile"]);
+		expect(pick([ES], nothing, ["check", "mobile"]).jobs).toEqual([
+			"check",
+			"mobile",
+		]);
+	});
+
+	it("runs the browser tests when they hold the English text that is gone", () => {
+		const browser = ["e2e", "e2e-sealed"];
+		expect(change(EN, { a: "Save the plan" }, { a: "Keep it" })).toEqual(
+			browser,
+		);
+		expect(change(EN, { a: "save the plan {n}" }, { a: "Keep" })).toEqual(
+			browser,
+		);
+		expect(change(EN, { a: "Save the plan" }, {})).toEqual([
+			"check",
+			"mobile",
+			...browser,
+		]);
+		// A new text cannot be looked for yet, and a page in Spanish is not walked.
+		expect(change(EN, { a: "Keep it" }, { a: "Save the plan" })).toEqual([]);
+		expect(change(ES, { a: "Save the plan" }, { a: "Guardar" })).toEqual([]);
+	});
+
+	it("runs all it could need when nobody read the catalogs", () => {
+		expect(pick([ES], nothing).jobs).toEqual([
+			"check",
+			"mobile",
+			"e2e",
+			"e2e-sealed",
+		]);
+	});
+});
+
+describe("a green commit", () => {
+	const here = "syntheit/retrospend";
+	const run = (over: object = {}) => ({
+		event: "push",
+		status: "completed",
+		conclusion: "success",
+		head_sha: "good",
+		head_repository: { full_name: here },
+		...over,
+	});
+	const green = (over: object) =>
+		greenCommits({ workflow_runs: [run(over)] }, here);
+
+	it.each(["push", "schedule", "workflow_dispatch"])(
+		"comes from a %s in this repository",
+		(event) => {
+			expect(green({ event })).toEqual(["good"]);
+		},
+	);
+
+	it.each([
+		["a pull request", { event: "pull_request" }],
+		["a pull request on its own terms", { event: "pull_request_target" }],
+		["an event nobody thought of", { event: "workflow_run" }],
+		["no event", { event: undefined }],
+		["a fork", { head_repository: { full_name: "someone/retrospend" } }],
+		["a fork that is gone", { head_repository: null }],
+		["a red run", { conclusion: "failure" }],
+		["a cancelled run", { conclusion: "cancelled" }],
+		["a run that is not over", { status: "in_progress", conclusion: null }],
+	])("never comes from %s", (_, over) => {
+		expect(green(over)).toEqual([]);
+	});
+
+	it("is none in an answer that holds no runs", () => {
+		expect(greenCommits({}, here)).toEqual([]);
 	});
 });
 
@@ -334,7 +533,12 @@ describe("the choice on a real history", () => {
 		execFileSync("node", [script, "pick", ...args], {
 			cwd: dir,
 			stdio: "pipe",
-			env: { ...process.env, GITHUB_OUTPUT: out, GITHUB_STEP_SUMMARY: "" },
+			env: {
+				...process.env,
+				GITHUB_OUTPUT: out,
+				GITHUB_STEP_SUMMARY: "",
+				GITHUB_REPOSITORY: "o/r",
+			},
 		});
 		const jobs = /^jobs=(.*)$/m.exec(readFileSync(out, "utf8"))?.[1] ?? "";
 		return JSON.parse(jobs) as string[];
@@ -366,21 +570,80 @@ describe("the choice on a real history", () => {
 		]);
 		const [first, second] = commits as [string, string];
 		const green = join(dir, ".git", "green");
+		const runs = (event: string, ...shas: string[]) =>
+			writeFileSync(
+				green,
+				JSON.stringify({
+					workflow_runs: shas.map((head_sha) => ({
+						event,
+						head_sha,
+						status: "completed",
+						conclusion: "success",
+						head_repository: { full_name: "o/r" },
+					})),
+				}),
+			);
 		try {
 			// The commit in between was never green: its files count too.
-			writeFileSync(green, `${"0".repeat(40)}\n${first}\n`);
+			runs("push", "0".repeat(40), first);
 			expect(choose(dir, ["--green", green])).toEqual([
 				"check",
 				"docker",
 				"sidecar",
 			]);
-			writeFileSync(green, `${second}\n${first}\n`);
+			runs("push", second, first);
 			expect(choose(dir, ["--green", green])).toEqual(["words"]);
-			writeFileSync(green, `${"0".repeat(40)}\n`);
+			runs("pull_request", second, first);
+			expect(choose(dir, ["--green", green])).toEqual(EVERYTHING);
+			runs("push", "0".repeat(40));
 			expect(choose(dir, ["--green", green])).toEqual(EVERYTHING);
 			writeFileSync(green, "");
 			expect(choose(dir, ["--green", green])).toEqual(EVERYTHING);
 			expect(choose(dir, [])).toEqual(EVERYTHING);
+		} finally {
+			rmSync(dir, { recursive: true });
+		}
+	});
+
+	it("reads what a commit changed in the catalogs", () => {
+		const en = "packages/i18n/messages/en/a.json";
+		const { dir, commits } = history([
+			(_, git) => {
+				const top = git("rev-parse", "--show-toplevel");
+				execFileSync("mkdir", [
+					"-p",
+					join(top, en, ".."),
+					join(top, "e2e/flows"),
+				]);
+				writeFileSync(join(top, en), '{"a":"Save it","b":"Other"}');
+				writeFileSync(join(top, "e2e/flows/a.spec.ts"), 'name: "Save it"');
+			},
+			(_, git) =>
+				writeFileSync(
+					join(git("rev-parse", "--show-toplevel"), en),
+					'{"a":"Save it","b":"Another"}',
+				),
+			(_, git) =>
+				writeFileSync(
+					join(git("rev-parse", "--show-toplevel"), en),
+					'{"a":"Keep it","b":"Another"}',
+				),
+			(_, git) =>
+				writeFileSync(
+					join(git("rev-parse", "--show-toplevel"), en),
+					'{"a":"Keep it"}',
+				),
+		]);
+		try {
+			const git = (...args: string[]) =>
+				execFileSync("git", args, { cwd: dir, stdio: "pipe" });
+			const from = (at: number) => {
+				git("checkout", "-q", commits[at + 1] as string);
+				return choose(dir, ["--base", commits[at] as string]);
+			};
+			expect(from(0)).toEqual(["words"]);
+			expect(from(1)).toEqual(["words", "e2e", "e2e-sealed"]);
+			expect(from(2)).toEqual(["check", "mobile"]);
 		} finally {
 			rmSync(dir, { recursive: true });
 		}
@@ -397,6 +660,9 @@ describe("pnpm test:words", () => {
 			scripts: Record<string, string>;
 		};
 		const [, , ...filters] = (scripts["test:words"] ?? "").split(" ");
+		expect(read(".github/workflows/ci.yml")).toContain(
+			"run: pnpm --filter @retrospend/mobile test src/lib/catalog-keys.test.ts\n",
+		);
 		expect(filters.length).toBeGreaterThan(5);
 		const readers = tracked.filter(
 			(file) =>

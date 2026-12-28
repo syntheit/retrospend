@@ -6,8 +6,8 @@
 //   node .github/scripts/pick-jobs.mjs pick [--base <commit> | --green <file>] [--bundled <file>]
 //   node .github/scripts/pick-jobs.mjs verdict      PICKED and NEEDS from the workflow
 //
-// --green is a list of commits that passed, newest first: the change is all
-// that came after the first one this commit stands on, so what a red or a
+// --green is GitHub's list of this workflow's runs, newest first: the change is
+// all that came after the first green one this commit stands on, so what a red or a
 // cancelled run left untested is tested by the next.
 //
 // Fails closed: a path no rule names, or no commit to compare with, means
@@ -35,18 +35,64 @@ export const JOBS = /** @type {const} */ ([
 /** @type {readonly Job[]} */
 export const EVERYTHING = JOBS.filter((job) => job !== "words");
 
-/** Text only a person reads, or a translator: no program takes a decision from it. */
-const WORDS =
-	/^(docs\/|packages\/i18n\/messages\/|\.github\/ISSUE_TEMPLATE\/|LICENSE$)|\.md$/;
+/** Text only a person reads. */
+const WORDS = /^(docs\/|\.github\/ISSUE_TEMPLATE\/|LICENSE$)|\.md$/;
 
 /**
  * Words in a path that put it near the encryption, the keys, the vault, sync,
  * migrations or signing in. A name too many costs minutes; one too few would
- * let a change there skip a suite.
+ * let a change there skip a suite. Each has a file that only it catches
+ * (src/test/ci/pick-jobs.test.ts names it).
  */
-const NEAR =
-	/^((en|de)?crypt.*|cipher.*|(un)?seal.*|protect.*|vaults?|keys?|keyed|key(ring|store|holder)|sodium|libsodium|epochs?|blind|sync.*|resync|device|engine|auth(n|z|enticat.*|oriz.*)?|passwords?|passkeys?|credentials?|secrets?|sessions?|tokens?|factor|recover.*|rotate|rotation|turned|k9|migrat.*|rls|grants?|privileges?|owner|access|scopes?|backup|restore|erase|wipe|leave|db|login|unlock|admin|guest|claim|invite.*|trpc|security|csp|principal)$/;
-const NEAR_PAIRS = /^src\/proxy\.ts$|sign-?(in|up|out)|turn-?o(n|ff)|lost-?record/i;
+export const NEAR = [
+	"(en|de)?crypt.*",
+	"cipher.*",
+	"(un)?seal.*",
+	"protect.*",
+	"vaults?",
+	"keys?",
+	"keyed",
+	"sync.*",
+	"device",
+	"engine",
+	"auth(n|z|enticat.*|oriz.*)?",
+	"passwords?",
+	"credentials?",
+	"secrets?",
+	"sessions?",
+	"tokens?",
+	"factor",
+	"recover.*",
+	"turned",
+	"k9",
+	"migrat.*",
+	"rls",
+	"privileges?",
+	"owner",
+	"access",
+	"scopes?",
+	"backup",
+	"restore",
+	"wipe",
+	"db",
+	"login",
+	"unlock",
+	"admin",
+	"guest",
+	"claim",
+	"invite.*",
+	"trpc",
+	"security",
+	"csp",
+	"principal",
+];
+const NEAR_WORD = new RegExp(`^(${NEAR.join("|")})$`);
+/** The same for names of more than one word. */
+export const NEAR_NAMES = [
+	/^src\/proxy\.ts$/,
+	/sign-?(in|up|out)/i,
+	/turn-?o(n|ff)/i,
+];
 
 /** @param {string} path */
 export function nearEncryption(path) {
@@ -54,7 +100,58 @@ export function nearEncryption(path) {
 		.replace(/([a-z0-9])([A-Z])/g, "$1-$2")
 		.toLowerCase()
 		.split(/[^a-z0-9]+/);
-	return NEAR_PAIRS.test(path) || words.some((word) => NEAR.test(word));
+	return (
+		NEAR_NAMES.some((name) => name.test(path)) ||
+		words.some((word) => NEAR_WORD.test(word))
+	);
+}
+
+const isCatalog = (/** @type {string} */ path) =>
+	path.startsWith("packages/i18n/messages/");
+const isEnglish = (/** @type {string} */ path) =>
+	/^packages\/i18n\/messages\/en(\/|\.json$)/.test(path);
+
+/** Every text of a catalog under its key. @param {unknown} tree @param {string} at @returns {[string, string][]} */
+const textsOf = (tree, at = "") =>
+	tree && typeof tree === "object"
+		? Object.entries(tree).flatMap(([key, value]) =>
+				textsOf(value, `${at}.${key}`),
+			)
+		: [[at, String(tree)]];
+
+/**
+ * What a change of message catalogs reaches beyond the catalogs. A key that
+ * came or went is looked up by code: check and the phone's tests. An English
+ * text that is gone and stands in the browser tests, whole or up to its first
+ * placeholder's edge, is what they look for on the page: the browser jobs. The
+ * phone's flows hold no text of ours (apps/mobile/test/maestro-flows.test.ts).
+ * @param {readonly { path: string; before: string | null; after: string | null }[]} catalogs null: no such file
+ * @param {string} browserTests the source of e2e/
+ * @returns {Job[]}
+ */
+export function catalogChange(catalogs, browserTests) {
+	/** @type {Set<Job>} */
+	const jobs = new Set();
+	const page = browserTests.toLowerCase();
+	for (const { path, before, after } of catalogs) {
+		const was = new Map(textsOf(JSON.parse(before ?? "{}")));
+		const is = new Map(textsOf(JSON.parse(after ?? "{}")));
+		if (was.size !== is.size || [...was.keys()].some((key) => !is.has(key)))
+			for (const job of /** @type {const} */ (["check", "mobile"]))
+				jobs.add(job);
+		if (!isEnglish(path)) continue;
+		for (const [key, text] of was) {
+			if (is.get(key) === text) continue;
+			const [longest = ""] = text
+				.split(/[{}]/)
+				.map((part) => part.trim().toLowerCase())
+				.sort((a, b) => b.length - a.length);
+			if (longest && page.includes(longest))
+				for (const job of /** @type {const} */ (["e2e", "e2e-sealed"]))
+					jobs.add(job);
+		}
+	}
+	return [...jobs];
 }
 
 /** @type {readonly Job[]} */
@@ -74,13 +171,22 @@ const WEB = [
  * @type {readonly { name: string; fits: (path: string) => boolean; jobs: readonly Job[] }[]}
  */
 export const RULES = [
-	// A Go test runs the restore steps of this page.
+	// A Go test and a Postgres test, both in that job, run the steps of this page.
 	{
 		name: "restore steps",
 		fits: (p) => p === "docs/self-hosting.md",
 		jobs: ["words", "sidecar"],
 	},
+	// And what its texts and keys ask for, catalogChange below.
+	{ name: "catalog", fits: isCatalog, jobs: ["words"] },
 	{ name: "words", fits: (p) => WORDS.test(p), jobs: ["words"] },
+	// The phone's tests compare their flags and version with these. Before the next
+	// rule: public/images/crypto holds the icons of coins.
+	{
+		name: "read by phone tests",
+		fits: (p) => p.startsWith("public/") || p === "src/lib/version.ts",
+		jobs: [...WEB, "mobile"],
+	},
 	{ name: "near the encryption", fits: nearEncryption, jobs: EVERYTHING },
 	// Built from everything, or what the other jobs are built with.
 	{
@@ -116,7 +222,7 @@ export const RULES = [
 	},
 	{
 		name: "server and web",
-		fits: (p) => /^(src|public)\//.test(p),
+		fits: (p) => p.startsWith("src/"),
 		jobs: WEB,
 	},
 	{
@@ -141,9 +247,11 @@ const MAYBE_BUNDLED = /^src\//;
  * @param {ReadonlySet<string> | null} bundled what the bundler builds into the
  *   phone app (packages/device-server/inputs.ts); null when nobody asked it,
  *   and then any code of the server might be
+ * @param {readonly Job[] | null} catalog what catalogChange says; null when
+ *   nobody read the catalogs, and then all it could say
  * @returns {{ jobs: Job[]; why: Record<string, string>; askBundler: boolean }}
  */
-export function pick(files, bundled = null) {
+export function pick(files, bundled = null, catalog = null) {
 	/** @type {Map<Job, string>} */
 	const why = new Map();
 	/** @param {readonly Job[]} jobs @param {string} reason */
@@ -155,6 +263,11 @@ export function pick(files, bundled = null) {
 		const rule = ruleOf(file);
 		need(rule?.jobs ?? EVERYTHING, `${file} (${rule?.name ?? "no rule"})`);
 		if (MAYBE_BUNDLED.test(file)) open.push(file);
+		if (isCatalog(file))
+			need(
+				catalog ?? ["check", "mobile", "e2e", "e2e-sealed"],
+				"a key or an English text of a catalog that is used elsewhere",
+			);
 	}
 	const already = why.has("phones") && why.has("mobile");
 	for (const file of open)
@@ -205,6 +318,24 @@ export const changed = (base, head) =>
 		.split("\0")
 		.filter(Boolean);
 
+/**
+ * The commits whose run may stand for "all of this was tested", newest first.
+ * Only a run on a branch of this repository, started by a push, the clock or a
+ * person who may write here. A pull request never counts, a fork's least of
+ * all: it brings its own workflow, and names its branch as it likes.
+ * @param {{ workflow_runs?: { event?: string; conclusion?: string | null; head_sha?: string; head_repository?: { full_name?: string } | null }[] }} answer of GitHub, for one workflow
+ * @param {string} repository owner/name
+ */
+export const greenCommits = (answer, repository) =>
+	(answer.workflow_runs ?? [])
+		.filter(
+			(run) =>
+				["push", "schedule", "workflow_dispatch"].includes(run.event ?? "") &&
+				run.head_repository?.full_name === repository &&
+				run.conclusion === "success",
+		)
+		.flatMap((run) => run.head_sha ?? []);
+
 /** The first commit of the list that `head` stands on. @param {readonly string[]} commits @param {string} head */
 export const standsOn = (commits, head) =>
 	commits.find((commit) => {
@@ -229,17 +360,48 @@ const tell = (line) => {
 	if (page) appendFileSync(page, `${line}\n`);
 };
 
+/** GitHub's answer in `file`; no answer is no green commit. @param {string} file */
+function readGreen(file) {
+	const answer = readFileSync(file, "utf8").trim();
+	const repository = process.env.GITHUB_REPOSITORY;
+	return answer && repository
+		? greenCommits(JSON.parse(answer), repository)
+		: [];
+}
+
+/** @param {readonly string[]} files @param {string} base */
+function readCatalogs(files, base) {
+	const catalogs = files.filter(isCatalog);
+	if (catalogs.length === 0) return [];
+	/** @param {string} commit @param {string} path */
+	const at = (commit, path) =>
+		git("ls-tree", commit, "--", path)
+			? git("show", `${commit}:${path}`)
+			: null;
+	return catalogChange(
+		catalogs.map((path) => ({
+			path,
+			before: at(base, path),
+			after: at("HEAD", path),
+		})),
+		git("ls-files", "-z", "--", "e2e/*.ts")
+			.split("\0")
+			.filter(Boolean)
+			.map((file) => readFileSync(file, "utf8"))
+			.join("\n"),
+	);
+}
+
 function runPick() {
 	const green = optionOf("--green");
-	const base = green
-		? standsOn(readFileSync(green, "utf8").split("\n").filter(Boolean), "HEAD")
-		: optionOf("--base");
+	const base = green ? standsOn(readGreen(green), "HEAD") : optionOf("--base");
 	const list = optionOf("--bundled");
 	const bundled = list
 		? new Set(readFileSync(list, "utf8").split("\n").filter(Boolean))
 		: null;
+	const files = base ? changed(base, "HEAD") : [];
 	const picked = base
-		? pick(changed(base, "HEAD"), bundled)
+		? pick(files, bundled, readCatalogs(files, base))
 		: {
 				jobs: [...EVERYTHING],
 				why: Object.fromEntries(EVERYTHING.map((job) => [job, "a full run"])),
