@@ -26,6 +26,7 @@ import { type Decimal, dec } from "@retrospend/domain/precise-decimal";
 import { type CountedCopy, type Entries, unitsIn } from "./counted";
 import { follows, LEG_MOVES } from "./derived";
 import { deletedAt, ROW, type Times, timeOf } from "./edits";
+import { mendedIn } from "./mended";
 import { isGivenUp, type Payload, placeOf } from "./records";
 import type { FullRow, SetAsideRow } from "./types";
 
@@ -83,11 +84,23 @@ function madeAt(table: string, row: Row, times: Times | undefined): string {
 }
 
 /**
+ * A deletion some phone put back as a copy of no known age (mended.ts), after a
+ * restore: it may be older than somebody's word that the row stays, which left
+ * no trace in the row, so whoever has the row is asked. Not of a leg that only
+ * went with its expense or transfer (mend.ts), which says of itself when it went.
+ */
+const mayBeOld = (theirs: Payload | null): boolean =>
+	theirs?.deleted === true &&
+	theirs.check !== true &&
+	mendedIn(theirs)?.from === 0;
+
+/**
  * What the server lost of `mine`, a record's content on this phone, given what
  * it has now, or null for nothing. `sure`: the server's copy is an older or
  * another one. Otherwise it is newer, and only a change of this phone that the
  * copy's own times do not know of is lost. A record that was given up knows of
- * nothing, so under it all this phone had is lost, whoever wrote it and when.
+ * nothing, so under it all this phone had is lost, whoever wrote it and when,
+ * and so it is under a deletion nobody knows the age of.
  */
 export function lostOf(
 	record: string,
@@ -103,7 +116,7 @@ export function lostOf(
 	const [myTimes, theirTimes] = [timesOf(mine), timesOf(theirs)];
 	const myTime = myTimes?.[ROW] ?? "";
 	const base = { record, table, rowId };
-	const isAll = isGivenUp(theirs);
+	const isAll = isGivenUp(theirs) || mayBeOld(theirs);
 	if (has && was) {
 		// A column nobody changed on this phone's side is only what it was before.
 		const columns = columnsApart(table, has, was).filter((c) => {

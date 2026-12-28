@@ -598,6 +598,87 @@ export function restoreSuite(newWorld: NewWorld) {
 		}
 	});
 
+	it("a row the person said stays is not taken by another phone's old deletion after a second restore", async () => {
+		// The old deletion goes over a record that was given up, or that is only damaged.
+		for (const isGivenUp of [true, false]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const { expense } = await make(
+				a,
+				"expenses.create",
+				spend(w, "Taxi", "100"),
+			);
+			await a.sync();
+			await b.sync();
+			const backup = await w.pulled();
+			ok(await a.do("expenses.delete", { params: { id: expense.id } }));
+			await a.sync();
+			await b.sync();
+			await w.restore(backup);
+			await b.sync();
+			const [removed] = await choices(b);
+			expect(removed?.rows.map((r) => r.change)).toContain("removed");
+			await b.discard(removed?.id as string);
+			await b.sync();
+			expect(await titles(b)).toContain("Taxi");
+			const record = recordId(p, w.keys, "Expense", expense.id);
+			await w.restore(backup);
+			await w.backend.damage(record);
+			b.faults.writes = async () => {
+				throw new Error("offline");
+			};
+			await b.sync();
+			b.faults.writes = undefined;
+			if (isGivenUp) {
+				const c = await w.fresh();
+				await c.discard(record);
+				await c.sync();
+			}
+			for (const phone of [a, b]) await phone.sync();
+			const lost = (await choices(b)).find(({ rows }) =>
+				rows.some((r) => r.mine?.title === "Taxi"),
+			);
+			expect(
+				lost?.rows.map((r) => `${r.change} ${r.table}`),
+				String(isGivenUp),
+			).toEqual(["added Expense"]);
+			ok(await b.retry(lost?.id as string));
+			await b.sync();
+			await a.sync();
+			// The other person's word is still open, and not done by itself.
+			for (const { id } of await choices(a)) await a.discard(id);
+			const fresh = await agree(w, {}, a, b);
+			expect(await titles(fresh)).toEqual(["Lunch", "Taxi"]);
+			expect(await balanceOf(fresh, w.id.cash)).toBe("900");
+		}
+	});
+
+	it("a leg that goes over a damaged record with its deleted expense is no old deletion, and nobody is asked about it", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const { expense } = await make(
+			a,
+			"expenses.create",
+			spend(w, "Taxi", "100"),
+		);
+		await a.sync();
+		await b.sync();
+		const [leg] = Object.entries(await a.rows()).find(
+			([, r]) => r.table === "AccountLeg",
+		) as [string, SealedRow];
+		await w.restore(await w.pulled());
+		await w.backend.damage(leg);
+		// It never had the leg, and deletes the expense.
+		const c = await w.fresh();
+		ok(await c.do("expenses.delete", { params: { id: expense.id } }));
+		await c.sync();
+		await a.sync();
+		await b.sync();
+		expect(await titles(b)).toEqual(["Lunch"]);
+		expect(await choices(b)).toEqual([]);
+		expect((await b.issues()).map((i) => i.kind)).toEqual(["check_balance"]);
+	});
+
 	it("a lost deletion that was kept is listed again when nobody can read its row by the time it is sent", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
