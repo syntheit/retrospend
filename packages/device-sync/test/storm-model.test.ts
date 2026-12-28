@@ -554,6 +554,15 @@ it("the undo of a Keep may only be refused for what can be seen in the rows", ()
 	const takenBack = [keptOf(main, [group])];
 	expect(reasonAgainst(one, [group], used)).toBeNull();
 	expect(reasonAgainst(one, [group], { ...used, takenBack })).toContain("used");
+	const changed = keptOf(main, []);
+	for (const row of changed.rows) row.change = "edited" as never;
+	expect(reasonAgainst(changed, both, used)).toBeNull();
+	const isRestored = true;
+	expect(reasonAgainst(changed, both, { ...used, isRestored })).toContain(
+		"uses",
+	);
+	const since = { ...used, standing, isRestored };
+	expect(reasonAgainst(one, both, since)).not.toBeNull();
 	const rots = true;
 	expect(reasonAgainst(one, both, { ...used, standing, rots })).not.toBeNull();
 	expect(reasonAgainst(keptOf(group, [main]), both, used)).toBeNull();

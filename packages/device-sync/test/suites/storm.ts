@@ -50,6 +50,7 @@ import {
 	type Lineage,
 } from "./storm-model";
 import {
+	changedIn,
 	chosenIn,
 	type KeptChoice,
 	reasonAgainst,
@@ -771,7 +772,7 @@ async function takeBack(
 			// The person had brought it back by the undo of its deletion.
 			!!writerOf(r, rowId, rows)?.undoneBy.some((u) => u.back);
 		const isChosen = (k: Kept, id: string) =>
-			chosenIn(k).some((name) => name.endsWith(`:${id}`));
+			[...chosenIn(k), ...changedIn(k)].some((name) => name.endsWith(`:${id}`));
 		const mayStay = (rowId: string) =>
 			isPartial ||
 			r.keeps.some((k) => k !== kept && k.by === phone && isChosen(k, rowId));
@@ -845,6 +846,7 @@ async function mayRefuse(
 		),
 		rots: r.rots,
 		isLater,
+		isRestored: r.restores > kept.restores,
 		takenBack: r.keeps.filter(
 			(k) => isLater && k !== kept && k.by === kept.by && k.isOver,
 		),

@@ -74,6 +74,10 @@ export const chosenIn = ({ rows }: Pick<KeptChoice, "rows">) =>
 		.filter(({ change, brought }) => change === "added" && !brought)
 		.map(nameIn);
 
+/** The ones it only changed, which it may have had to bring back first. */
+export const changedIn = ({ rows }: Pick<KeptChoice, "rows">) =>
+	rows.filter(({ change }) => change === "edited").map(nameIn);
+
 /** What is wrong with an undo that was told as done, or null. */
 export function wrongUndo(
 	kept: KeptChoice,
@@ -162,9 +166,14 @@ export function wrongUndo(
 		if (other.some((c) => `${table}.${c}` !== "AssetSnapshot.recordedAt"))
 			return `leaves ${short(name)} other than it was: ${other}`;
 	}
+	// With one that may stay all it uses does.
+	const staying = new Set([...has.keys()].filter((x) => mayStay(idIn(x))));
+	for (const name of staying) {
+		const one = has.get(name);
+		for (const next of one ? namesIn(one) : []) staying.add(next);
+	}
 	for (const name of has.keys())
-		if (!first.has(name) && !mayStay(idIn(name)))
-			return `leaves ${short(name)}`;
+		if (!first.has(name) && !staying.has(name)) return `leaves ${short(name)}`;
 	return null;
 }
 
@@ -302,6 +311,7 @@ export function reasonAgainst(
 		standing = [],
 		rots = false,
 		isLater = false,
+		isRestored = false,
 		takenBack = [],
 	}: {
 		code: string;
@@ -315,6 +325,8 @@ export function reasonAgainst(
 		rots?: boolean;
 		/** It was refused when it was sent, and what was done after it has run by now. */
 		isLater?: boolean;
+		/** The server was restored since the Keep, so two halves may have come back by two Keeps. */
+		isRestored?: boolean;
 		/** The Keeps of this phone that were taken back since: they may have been in the way then. */
 		takenBack?: readonly KeptChoice[];
 	},
@@ -331,6 +343,8 @@ export function reasonAgainst(
 		if (own.some((name) => is.has(name) !== was.has(name)))
 			return "the keep did not go through";
 	if (code === "still_used") {
+		// After a later restore, one it changed may be one it brought back.
+		for (const name of isRestored ? changedIn(kept) : []) chosen.add(name);
 		const others = new Set(standing.flatMap(chosenIn));
 		// One that has both is taken back first, and then neither is in the way.
 		const isStuck = (name: string, used: string) =>
@@ -356,7 +370,7 @@ export function reasonAgainst(
 			const used = namesIn(one).find((to) => chosen.has(to) && is.has(to));
 			// Two that use each other would keep each other for good.
 			const isRing = used && others.has(name) && isStuck(name, used);
-			if (used && (!isRing || rots))
+			if (used && (!isRing || rots || isRestored))
 				return `${short(name)} uses ${short(used)}`;
 		}
 		return null;
