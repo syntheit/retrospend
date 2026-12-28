@@ -287,9 +287,7 @@ async function undoStartingMoney(
 		where: { id: bookId },
 		data: { startingBalanceExpenseId: null, startingMoneyConfirmedAt: null },
 	});
-	// Already gone is as it should be.
-	if (b.expenseId)
-		await tx.expense.deleteMany({ where: { id: b.expenseId, userId } });
+	if (b.expenseId) await tx.expense.delete({ where: { id: b.expenseId } });
 	if (b.adjustmentId) await removeAdjustment(tx, userId, b.adjustmentId);
 	forgetMonthViews(tx);
 }
