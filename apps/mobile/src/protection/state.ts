@@ -57,6 +57,8 @@ export function createProtectionState(
 	/** Protected accounts the server last said are not. */
 	const saidOff = new Set<string>();
 	const listeners = new Set<() => void>();
+	/** Told apart: a server that comes and goes changes nothing of the protection. */
+	const hearing = new Set<() => void>();
 	const inTurn = serial();
 
 	function settle(scope: string, value: Protection): Protection {
@@ -66,6 +68,14 @@ export function createProtectionState(
 			for (const tell of [...listeners]) tell();
 		}
 		return value;
+	}
+
+	/** Notes whether the server answers this account now. */
+	function hears(scope: string, answers: boolean): void {
+		const did = heardAt.has(scope);
+		if (answers) heardAt.set(scope, Date.now());
+		else heardAt.delete(scope);
+		if (did !== answers) for (const tell of [...hearing]) tell();
 	}
 
 	/** Notes what the server said of an account this phone holds as protected. */
@@ -119,7 +129,7 @@ export function createProtectionState(
 		/** Takes a fresh GET /me answer in. */
 		learn: (scope: string, me: Answer): Promise<Protection> =>
 			inTurn(async () => {
-				heardAt.set(scope, Date.now());
+				hears(scope, true);
 				if (me.protection !== undefined && isProtected(me.protection)) {
 					await keepOn(scope);
 					said(scope, false);
@@ -186,8 +196,15 @@ export function createProtectionState(
 			if (heardAt.has(scope)) heardAt.set(scope, Date.now());
 		},
 		/** A call got no answer: what was heard before it says nothing about now. */
-		unheard(scope: string): void {
-			heardAt.delete(scope);
+		unheard: (scope: string): void => hears(scope, false),
+		/** Whether the server said in this run who this is, and no call went without an answer since. */
+		isHeard: (scope: string): boolean => heardAt.has(scope),
+		/** Tells when `isHeard` changes. */
+		subscribeHeard(tell: () => void): () => void {
+			hearing.add(tell);
+			return () => {
+				hearing.delete(tell);
+			};
 		},
 		/** Whether the server answered in this run, at most `ms` ago. */
 		heardWithin(scope: string, ms: number): boolean {

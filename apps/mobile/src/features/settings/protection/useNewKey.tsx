@@ -6,14 +6,17 @@ import { useSession } from "@/auth/session";
 import { getPrimitives } from "@/crypto/native";
 import { serverOffersProtection } from "@/lib/server-info";
 import { keyHolderFor } from "@/protection/key-holder";
+import { useAnswersAgain } from "@/protection/useAnswersAgain";
 import { NewKeySheet } from "./NewKeySheet";
 
 /** Whether the server has said that it takes a new key; false until then. */
 function useTakesNewKey(api: RetrospendClient | null | undefined): boolean {
 	const [takes, setTakes] = useState(false);
 	const online = useNetworkState().isInternetReachable !== false;
+	const again = useAnswersAgain();
 	// biome-ignore lint/correctness/useExhaustiveDependencies: what an earlier server said does not count
 	useEffect(() => setTakes(false), [api]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a server that answers again is asked again
 	useEffect(() => {
 		// Asked again once the connection is back; what it said stays until then.
 		if (!online) return;
@@ -26,7 +29,7 @@ function useTakesNewKey(api: RetrospendClient | null | undefined): boolean {
 		return () => {
 			gone = true;
 		};
-	}, [api, online]);
+	}, [api, online, again]);
 	return takes;
 }
 

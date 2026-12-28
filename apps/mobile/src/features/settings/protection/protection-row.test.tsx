@@ -1,9 +1,10 @@
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 import { accountScope } from "@/data/scope";
 import {
 	type ProtectionLifecycle,
 	ProtectionLifecycleContext,
 } from "@/protection/lifecycle-context";
+import { protectionState } from "@/protection/state";
 import { SHEET_LEAVES_MS } from "@/ui/sheetContext";
 import {
 	act,
@@ -180,6 +181,76 @@ describe("the Advanced protection row", () => {
 		expect(text).toContain("Advanced protection");
 		expect(text).not.toContain("Turn on");
 		expect(text).not.toContain("Ready to turn on");
+	});
+
+	it("is there once the server answers, though the phone never lost its network", async () => {
+		const scope = accountScope("https://example.test", "me1");
+		protectionState.unheard(scope);
+		let isAway = true;
+		setApi({
+			info: async () => {
+				if (isAway) throw new TypeError("No answer");
+				return { features: { advancedProtection: true } };
+			},
+		});
+		const tree = await show();
+		expect(words(tree)).toBe("");
+		isAway = false;
+		await act(async () => {
+			await protectionState.learn(scope, { protection: "OFF" });
+		});
+		await flush();
+		expect(words(tree)).toContain("Ready to turn on");
+		expect(words(tree)).toContain("Make new key");
+	});
+
+	it("is there once the network is back", async () => {
+		world.reachable = false;
+		setApi({
+			info: async () => {
+				if (!world.reachable) throw new TypeError("No answer");
+				return { features: { advancedProtection: true } };
+			},
+		});
+		let redraw = () => {};
+		function Again() {
+			const [, set] = useState(0);
+			redraw = () => set((n) => n + 1);
+			return <Probe />;
+		}
+		const tree = await mount(<Again />);
+		expect(words(tree)).toBe("");
+		world.reachable = true;
+		await act(async () => redraw());
+		await flush();
+		expect(words(tree)).toContain("Ready to turn on");
+	});
+
+	it("keeps what it read, and the sheet over it, when the server comes and goes", async () => {
+		const scope = accountScope("https://example.test", "me1");
+		await protectionState.learn(scope, { protection: "OFF" });
+		let isAway = false;
+		setApi({
+			info: async () => {
+				if (isAway) throw new TypeError("No answer");
+				return { features: { advancedProtection: true } };
+			},
+			keys: async () => {
+				throw missing();
+			},
+		});
+		const tree = await show();
+		act(() => tap(button(tree, "Advanced protection")));
+		isAway = true;
+		await act(async () => {
+			protectionState.unheard(scope);
+		});
+		await act(async () => {
+			await protectionState.learn(scope, { protection: "OFF" });
+		});
+		await flush();
+		expect(words(tree)).toContain("Turn on");
+		expect(mockSheet.mock.lastCall?.[0]).toMatchObject({ visible: true });
 	});
 
 	it("says it could not load and offers Try again, which asks again", async () => {

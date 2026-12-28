@@ -1,9 +1,11 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import { isDateOf } from "@retrospend/crypto/client";
+import { useNetworkState } from "expo-network";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { statusOf } from "@/auth/sign-in-secret";
 import { serverOffersProtection } from "@/lib/server-info";
 import { madeSetOf } from "@/protection/made-keys";
+import { useAnswersAgain } from "@/protection/useAnswersAgain";
 
 /**
  * What the Security row shows. `hidden` is the state until the server has said
@@ -47,7 +49,11 @@ export async function readProtectionStatus(
 	}
 }
 
-/** The row's status for the signed-in account, and a way to read it again (after the sheet closes, or Try again). */
+/**
+ * The row's status for the signed-in account, and a way to read it again (after
+ * the sheet closes, or Try again). One that could not be read is read again by
+ * itself once the server can be reached.
+ */
 export function useProtectionStatus(
 	api: StatusApi | null,
 	baseUrl: string | null,
@@ -74,5 +80,14 @@ export function useProtectionStatus(
 			run.current += 1;
 		};
 	}, [reload]);
+	const online = useNetworkState().isInternetReachable !== false;
+	const back = `${online} ${useAnswersAgain()}`;
+	const seen = useRef(back);
+	useEffect(() => {
+		if (seen.current === back) return;
+		seen.current = back;
+		// What was read stays: a sheet may be open over it.
+		if (online && (status === "hidden" || status === "error")) void reload();
+	}, [back, online, status, reload]);
 	return { status, reload };
 }

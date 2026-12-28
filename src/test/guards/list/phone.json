@@ -587,7 +587,7 @@
 		"id": "key.asked-again",
 		"what": "The server is asked again about new keys once the connection is back",
 		"file": "apps/mobile/src/features/settings/protection/useNewKey.tsx",
-		"find": "}, [api, online]);",
+		"find": "}, [api, online, again]);",
 		"replace": "}, [api]);",
 		"tests": [
 			"apps/mobile/src/features/settings/protection/protection-screen.test.tsx :: asks again whether the server takes a new key once the connection is back"

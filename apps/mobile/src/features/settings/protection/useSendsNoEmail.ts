@@ -1,6 +1,7 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import { useEffect, useState } from "react";
 import { serverSendsNoEmail } from "@/lib/server-info";
+import { useAnswersAgain } from "@/protection/useAnswersAgain";
 
 /**
  * True once the server has said it sends no email. Until then, and when it
@@ -11,6 +12,8 @@ export function useSendsNoEmail(
 	api: Pick<RetrospendClient, "platform"> | null | undefined,
 ): boolean {
 	const [noEmail, setNoEmail] = useState(false);
+	const again = useAnswersAgain();
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a server that answers again is asked again
 	useEffect(() => {
 		let gone = false;
 		const ask = async () => {
@@ -25,6 +28,6 @@ export function useSendsNoEmail(
 		return () => {
 			gone = true;
 		};
-	}, [api]);
+	}, [api, again]);
 	return noEmail;
 }
