@@ -556,5 +556,15 @@
 		"tests": [
 			"packages/device-sync/test/move-head.test.ts :: leaves a head it cannot read, and does nothing without the keys"
 		]
+	},
+	{
+		"id": "mh.no-vault",
+		"what": "A head made where the server showed none fits no vault",
+		"file": "packages/device-sync/src/move-head.ts",
+		"find": "\t\t\tsum: noVault(p),\n",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/move-head.test.ts :: alone never passes for a whole vault: a new phone says that records are held back"
+		]
 	}
 ]
