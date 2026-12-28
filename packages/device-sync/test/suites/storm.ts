@@ -761,12 +761,13 @@ async function mourn(r: Round) {
 				if (action && !sentAt) actions.add(action.key);
 			}
 	}
-	// A leg that names its expense is no copy of it.
+	// A leg that names its expense is no copy of it, and an edit goes on a row that is there.
 	const isSetAside = (id: string) =>
 		texts.some((text) => {
 			const { rows: lost, parents } = JSON.parse(text) as Aside;
 			return (
-				lost.some((x) => x.rowId === id) || parents.some((x) => x.id === id)
+				lost.some((x) => x.rowId === id && x.change !== "edited") ||
+				parents.some((x) => x.id === id)
 			);
 		});
 	for (const one of r.saved.values()) {
