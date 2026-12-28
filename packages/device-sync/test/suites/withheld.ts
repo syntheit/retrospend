@@ -244,28 +244,40 @@ export function withheldSuite(newWorld: NewWorld) {
 	});
 
 	it("pages of a first pull from before a restore are held against nothing and hide nothing: the second one in a pull, one between two looks, one that leaves a single page", async () => {
+		/** Dinner instead of lunch, then tea: of both uploads the feed gives a row after the head. */
+		const started = async () => {
+			for (;;) {
+				const w = await newWorld();
+				const [a, b] = await w.phones(2);
+				const [head, lunch] = [
+					headId(p, w.keys),
+					recordId(p, w.keys, "Expense", w.id.lunch),
+				];
+				// The one in memory goes by the order of the writes.
+				const { writes } = w.vault;
+				w.vault.writes = (batch) =>
+					writes({ writes: [...batch.writes].reverse() });
+				const backup = await w.pulled();
+				const edit = async (phone: Phone, title: string) => {
+					const { accountId: _, ...rest } = spend(w, title);
+					ok(await phone.do("expenses.update", { ...rest, id: w.id.lunch }));
+					await phone.sync();
+				};
+				const order = async () => (await w.pulled()).map(({ id }) => id);
+				await edit(b, "Dinner");
+				const ids = await order();
+				// The phone remembers a higher head than the restored server will have.
+				await made(b, w, "Tea");
+				await b.sync();
+				// The real server goes by the ids, which are random: then another world.
+				const isFirst = ids.indexOf(head) < ids.indexOf(lunch);
+				if (isFirst && (await order()).at(-1) !== head)
+					return { w, a, head, lunch, backup, edit };
+			}
+		};
 		for (const how of ["twice", "between looks", "one page"] as const) {
-			const w = await newWorld();
-			const [a, b] = await w.phones(2);
-			const [head, lunch, red] = [
-				headId(p, w.keys),
-				recordId(p, w.keys, "Expense", w.id.lunch),
-				recordId(p, w.keys, "Category", w.id.red),
-			];
-			// The feed may give the head of an upload before its rows.
-			const { writes } = w.vault;
-			w.vault.writes = (batch) =>
-				writes({ writes: [...batch.writes].reverse() });
-			const backup = await w.pulled();
-			const edit = async (phone: Phone, title: string) => {
-				const { accountId: _, ...rest } = spend(w, title);
-				ok(await phone.do("expenses.update", { ...rest, id: w.id.lunch }));
-				await phone.sync();
-			};
-			await edit(b, "Dinner");
-			// The phone remembers a higher head than the restored server will have.
-			await made(b, w, "Tea");
-			await b.sync();
+			const { w, a, head, lunch, backup, edit } = await started();
+			const red = recordId(p, w.keys, "Category", w.id.red);
 			await a.sync();
 			await a.wipeCache();
 			// Seen for the first time, it has the phone look at the whole vault again.
