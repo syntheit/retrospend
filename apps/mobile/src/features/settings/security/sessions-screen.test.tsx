@@ -42,13 +42,8 @@ beforeEach(() => {
 	} as never;
 });
 
-let shown: Awaited<ReturnType<typeof mount>> | undefined;
-// A toast it still shows must not end after the test.
-afterEach(() => act(() => shown?.unmount()));
-
 async function show() {
 	const tree = await mount(<SessionsScreen />);
-	shown = tree;
 	for (let i = 0; i < 100 && !words(tree).includes("iPhone 17"); i++)
 		await wait(10);
 	return tree;
