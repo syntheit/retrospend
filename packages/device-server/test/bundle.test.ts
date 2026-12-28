@@ -5,12 +5,36 @@ import { contract } from "@retrospend/api-contract";
 import { listContractRoutes } from "@retrospend/api-contract/common";
 import { placeOf } from "@retrospend/api-contract/protection-places";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Prisma } from "~prisma";
+import { HELD_MODELS } from "../../device-db/scripts/gen-schema";
 import { ALIASES } from "../aliases";
 import { bundle, MAX_BYTES } from "../build";
 import type { HandlerCall, Outcome } from "../src";
 import { freeNames } from "./free-names";
 import { ledger, NOW, USER, ZONE } from "./ledger";
 import { loadOnPhone, PHONE_GLOBALS } from "./phone";
+
+const delegateOf = (model: string) =>
+	(model[0] as string).toLowerCase() + model.slice(1);
+/**
+ * SQL, and tables a phone does not hold, that are in the bundle all the same,
+ * each with why no personal route gets there. Anything else belongs in a
+ * function of an `X.sql.ts`, with its twin.
+ */
+const NEVER_ASKED: Readonly<Record<string, string>> = {
+	"EXTRACT(YEAR FROM date)":
+		"getFilterOptions, a method of a class others are used of: the web page's",
+	'SELECT st."epoch"': "The sync's stamps: its routes are locked",
+	'SELECT DISTINCT "currency", "type"':
+		"The list of currencies: public rates, which the server answers",
+	'SELECT "id", "title", "date", "amount"::text':
+		"The search on a server whose text is open; stubs/db.ts says it is not",
+	".inviteCode.find": "phone-routes.ts gives the export an empty one",
+	".notificationPreference.find":
+		"phone-routes.ts gives the export an empty one",
+	".appSettings.upsert":
+		"Whether the server sends mail: stubs/env.ts has no mail host, so it is not asked",
+};
 
 let code: string;
 beforeAll(async () => {
@@ -78,6 +102,29 @@ describe("the build", () => {
 		expect(
 			freeNames(code).filter((n) => !PHONE_GLOBALS.has(n) && !own.includes(n)),
 		).toEqual([]);
+	});
+
+	it("asks the phone's database nothing it has no answer for", () => {
+		const held = new Set(HELD_MODELS.map((name) => delegateOf(name)));
+		const models = Object.values(Prisma.ModelName)
+			.map(delegateOf)
+			.filter((name) => !held.has(name));
+		const calls = new RegExp(
+			`\\.(${models.join("|")})\\.(?:find|create|update|delete|upsert|count|aggregate|groupBy)\\w*\\(`,
+			"g",
+		);
+		const asked = [
+			...[...code.matchAll(/\.\$(?:query|execute)Raw\b/g)].map(({ index }) =>
+				code.slice(index, index + 400).replace(/\s+/g, " "),
+			),
+			...[...code.matchAll(calls)].map(([call]) => call),
+		];
+		const known = Object.keys(NEVER_ASKED);
+		expect(asked.filter((a) => !known.some((k) => a.includes(k)))).toEqual([]);
+		// An entry stands for one place, and one nothing needs goes.
+		expect(
+			known.map((k) => [k, asked.filter((a) => a.includes(k)).length]),
+		).toEqual(known.map((k) => [k, 1]));
 	});
 
 	it("fails on a Node module with no alias", async () => {
