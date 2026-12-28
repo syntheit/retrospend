@@ -236,9 +236,15 @@ async function survives(work: () => Promise<unknown>) {
 	}
 	return true;
 }
-const start = async (phone: Phone) => {
+/** Once at a time: a task of the other phone that is still at it may start this one as well. */
+const starting = new WeakMap<Phone, Promise<void>>();
+const start = (phone: Phone): Promise<void> => {
 	phone.faults.crashIn = undefined;
-	await phone.restart();
+	const begun =
+		starting.get(phone) ??
+		phone.restart().finally(() => void starting.delete(phone));
+	starting.set(phone, begun);
+	return begun;
 };
 
 /** The id a write answers with. */
@@ -767,7 +773,11 @@ async function takeBack(
 		const mayStay = (rowId: string) =>
 			isPartial ||
 			r.keeps.some((k) => k !== kept && k.by === phone && isChosen(k, rowId));
-		const how = { listed, isAtOnce, isOthers, mayStay };
+		const isKept = (rowId: string) =>
+			r.keeps.some(
+				(k) => k !== kept && k.by === phone && !k.isOver && isChosen(k, rowId),
+			);
+		const how = { listed, isAtOnce, isOthers, mayStay, isKept };
 		const said =
 			wrongUndo(kept, before, after, how) ??
 			(isNow ? r.units.undone(kept.before, after) : null);

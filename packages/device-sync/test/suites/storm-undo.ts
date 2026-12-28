@@ -84,6 +84,7 @@ export function wrongUndo(
 		isAtOnce,
 		isOthers,
 		mayStay,
+		isKept = () => false,
 	}: {
 		/** The choice as it is listed again. */
 		listed: readonly SetAsideRow[];
@@ -93,6 +94,8 @@ export function wrongUndo(
 		isOthers(rowId: string): boolean;
 		/** A row that only came along is held by another choice, or records are missing. */
 		mayStay(rowId: string): boolean;
+		/** Another choice of this phone that stays kept has this row as a lost one. */
+		isKept?(rowId: string): boolean;
 	},
 ): string | null {
 	const [had, has] = [byName(before), byName(after)];
@@ -134,7 +137,8 @@ export function wrongUndo(
 		const whole = `${of}:${row.transferId ?? row.expenseId}`;
 		// It had none before the Keep either.
 		const wasWithout = first.has(whole) && !first.has(name);
-		if (has.has(whole) && !wasWithout)
+		// Kept by itself as well, an entry stays with that, and its leg is listed.
+		if (has.has(whole) && !wasWithout && !isKept(idIn(whole)))
 			return `leaves ${short(whole)} without its leg`;
 	}
 	const lost = new Set(chosenIn(kept));

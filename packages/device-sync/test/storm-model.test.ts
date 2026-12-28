@@ -420,6 +420,8 @@ it("the undo of a Keep is wrong when it leaves what was chosen, changes another 
 	expect(wrongUndo(both, [taxi, leg], [taxi], half)).toContain(
 		"without its leg",
 	);
+	const isKept = (id: string) => id === "taxi";
+	expect(wrongUndo(both, [taxi, leg], [taxi], { ...half, isKept })).toBeNull();
 	const lone = { ...both, before: [taxi] };
 	expect(wrongUndo(lone, [taxi, leg], [taxi], half)).toBeNull();
 	const unseen = { ...deletion, before: [] };
