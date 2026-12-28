@@ -6,10 +6,12 @@
  */
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
+import { spendSignInPass } from "~/server/services/auth/sign-in-pass";
 import {
 	DEVICE_COOKIE,
 	DEVICE_COOKIE_SECONDS,
 	deviceCookieFor,
+	rememberProvenSender,
 	returnSignInTry,
 	SignInTriesError,
 	type SignInTry,
@@ -39,10 +41,17 @@ async function challenged(ctx: Ctx): Promise<string | null> {
 
 async function spend(ctx: Ctx, request: Request): Promise<SignInTry | null> {
 	if (ctx.path === PASSWORD) {
-		const email = (ctx.body as { email?: unknown } | undefined)?.email;
-		return typeof email === "string"
-			? spendSignInTry("password", { email }, request.headers)
-			: null;
+		const { email, password } = (ctx.body ?? {}) as Record<string, unknown>;
+		if (typeof email !== "string") return null;
+		if (typeof password === "string") {
+			const passed = await spendSignInPass(email, password);
+			if (passed) {
+				// For the code that may follow, whose count strangers can use up too.
+				await rememberProvenSender(passed, request.headers);
+				return null;
+			}
+		}
+		return spendSignInTry("password", { email }, request.headers);
 	}
 	const userId = await challenged(ctx);
 	return userId ? spendSignInTry("code", { userId }, request.headers) : null;

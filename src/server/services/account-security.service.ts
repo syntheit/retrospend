@@ -21,6 +21,7 @@ import {
 	isCredentialOf,
 	newCredential,
 	refuseTypedText,
+	type ServerMadeCredential,
 	type StoredCredential,
 	verify,
 } from "./auth/credential";
@@ -29,6 +30,7 @@ import {
 	PLAIN_RESET_ORIGINS,
 	spendResetToken,
 } from "./auth/reset-tokens";
+import { leaveSignInPass } from "./auth/sign-in-pass";
 import {
 	endSessions,
 	hasKeySet,
@@ -316,16 +318,20 @@ export async function moveOwnSignIn(input: {
  * everything back), and every other pending link of the user goes with the
  * reset, a pending email change too. Without a credential account the email reset still ends the
  * sessions (`continue`); the admin reset answers not found and changes nothing.
- * `auditReason` writes the audit entry in the same transaction.
+ * `auditReason` writes the audit entry in the same transaction. `serverMade`
+ * is a password the operator hands over: it leaves the pass that lets the
+ * person in past a stranger's guesses (sign-in-pass.ts).
  */
-export async function resetPasswordHash(input: {
-	userId: string;
-	hashed: StoredCredential;
-	by: ResetBy;
-	token?: string;
-	auditReason?: "owner_script";
-	whenNoCredential: "continue" | "not_found";
-}): Promise<void> {
+export async function resetPasswordHash(
+	input: {
+		userId: string;
+		by: ResetBy;
+		token?: string;
+		auditReason?: "owner_script";
+		whenNoCredential: "continue" | "not_found";
+	} & ({ hashed: StoredCredential } | { serverMade: ServerMadeCredential }),
+): Promise<void> {
+	const hashed = "serverMade" in input ? input.serverMade : input.hashed;
 	await db.$transaction(async (tx) => {
 		// The credential row first, then the link, as every other writer takes
 		// them (swapCredentialHash locks, then drops links): the reverse order
@@ -343,8 +349,10 @@ export async function resetPasswordHash(input: {
 			await settleKeysForReset(tx, input.userId, locked, input.by);
 			await tx.account.updateMany({
 				where: { userId: input.userId, providerId: "credential" },
-				data: { password: input.hashed },
+				data: { password: hashed },
 			});
+			if ("serverMade" in input)
+				await leaveSignInPass(tx, input.userId, input.serverMade);
 		} else if (input.whenNoCredential === "not_found") {
 			throw new TRPCError({
 				code: "NOT_FOUND",

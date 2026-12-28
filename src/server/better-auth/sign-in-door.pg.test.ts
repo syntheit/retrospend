@@ -4,13 +4,20 @@
  * they are known. Each `authPost` comes from an address of its own.
  */
 import { randomBytes } from "node:crypto";
+import { deriveSignInSecret } from "@retrospend/crypto/client";
+import { createWebPrimitives } from "@retrospend/crypto/web";
 import { symmetricDecrypt } from "better-auth/crypto";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { appRouter } from "~/server/api/root";
 import { createCallerFactory, createTRPCContext } from "~/server/api/trpc";
+import { webCookieFor } from "~/server/api/v1/core/__tests__/harness";
 import { auth } from "~/server/better-auth";
-import { newCredential } from "~/server/services/auth/credential";
-import { SIGN_IN_TRIES } from "~/server/services/auth/sign-in-tries";
+import { kdfOf, newCredential } from "~/server/services/auth/credential";
+import { setOneTimePassword } from "~/server/services/auth/one-time-password";
+import {
+	SIGN_IN_TRIES,
+	spendSignInTry,
+} from "~/server/services/auth/sign-in-tries";
 import { authPost, freshIp, madeCredential } from "~/test/credentials";
 import { adminDb, createTestUser } from "~/test/pg-harness";
 import { stayInWindow } from "~/test/rate-window";
@@ -146,7 +153,7 @@ describe("the person, while a stranger guesses", () => {
 		).toBe(429);
 	});
 
-	it("signs in anywhere after a reset by the mailed link", async () => {
+	it("signs in from where they used the mailed link", async () => {
 		const a = await account();
 		await guesses(a, PASSWORD.stranger + 1);
 		const here = freshIp();
@@ -172,6 +179,110 @@ describe("the person, while a stranger guesses", () => {
 		]);
 		// The strangers' count is untouched.
 		expect((await signIn(a)).status).toBe(200);
+	});
+});
+
+/** How the operator gives an account a password; each answers it as typed. */
+const OPERATOR: Record<string, (a: Account) => Promise<string>> = {
+	"an admin reset": async (a) => {
+		const { user } = await createTestUser({ role: "ADMIN" });
+		const caller = createCallerFactory(appRouter)(
+			await createTRPCContext({
+				headers: new Headers(await webCookieFor(user.id)),
+			}),
+		);
+		return (await caller.admin.resetPassword({ userId: a.id })).newPassword;
+	},
+	"the one-time password script": (a) =>
+		setOneTimePassword({ email: a.email, form: "argon2id" }),
+};
+/** The account with a password from the operator, in the form its device sends. */
+async function handedOver(
+	a: Account,
+	way = OPERATOR["the one-time password script"],
+): Promise<Account> {
+	const typed = await way?.(a);
+	const { password } = await adminDb.account.findFirstOrThrow({
+		where: { userId: a.id },
+	});
+	const kdf = kdfOf(password ?? "");
+	if (!typed || !kdf) throw new Error("no password from the operator");
+	const secret = await deriveSignInSecret(
+		{ primitives: createWebPrimitives },
+		typed,
+		kdf,
+	);
+	return { ...a, secret };
+}
+
+describe("a password from the operator, while a stranger guesses", () => {
+	for (const [name, way] of Object.entries(OPERATOR))
+		it(`gets the person in from anywhere, once: ${name}`, async () => {
+			const before = await account();
+			await guesses(before, PASSWORD.stranger + 1);
+			const a = await handedOver(before, way);
+			const here = freshIp();
+			// Guesses made after the reset change nothing either.
+			expect(await guesses(a, 3)).toEqual([429, 429, 429]);
+			expect((await signIn(a, here)).status).toBe(200);
+			await forgetSessions(a);
+			expect((await signIn(a)).status).toBe(429);
+			// Where it was used is known now, as after a mailed link.
+			expect((await signIn(a, here)).status).toBe(200);
+		});
+
+	it("gives the stranger no more guesses", async () => {
+		const a = await handedOver(await account());
+		expect(await guesses(a, PASSWORD.stranger + 3)).toEqual([
+			...wrong(PASSWORD.stranger),
+			429,
+			429,
+			429,
+		]);
+		expect((await signIn(a)).status).toBe(200);
+	});
+
+	it("gets in one of two who send it at once", async () => {
+		const a = await handedOver(await account());
+		await guesses(a, PASSWORD.stranger);
+		const both = await Promise.all([signIn(a), signIn(a)]);
+		expect(both.map((r) => r.status).sort()).toEqual([200, 429]);
+	});
+
+	it("stands for that password only: one the person chose later waits", async () => {
+		const a = await handedOver(await account());
+		await guesses(a, PASSWORD.stranger);
+		const chosen = madeCredential();
+		await adminDb.account.updateMany({
+			where: { userId: a.id },
+			data: { password: newCredential(chosen.text) },
+		});
+		expect((await signIn(a, {}, chosen.secret)).status).toBe(429);
+	});
+
+	it("is a sign-in like any other after 7 days", async () => {
+		const a = await handedOver(await account());
+		await guesses(a, PASSWORD.stranger);
+		const pass = { identifier: `sign-in-pass:${a.id}` };
+		const { expiresAt } = await adminDb.verification.findFirstOrThrow({
+			where: pass,
+		});
+		expect(
+			Math.abs(expiresAt.getTime() - Date.now() - 7 * 86_400_000),
+		).toBeLessThan(60_000);
+		await adminDb.verification.updateMany({
+			where: pass,
+			data: { expiresAt: new Date(Date.now() - 1_000) },
+		});
+		expect((await signIn(a)).status).toBe(429);
+	});
+
+	it("gets in on a device that has used up its own tries", async () => {
+		const before = await account();
+		const cookie = deviceOf(await signIn(before));
+		await guesses(before, PASSWORD.known, { cookie });
+		const a = await handedOver(before);
+		expect((await signIn(a, { cookie })).status).toBe(200);
 	});
 });
 
@@ -275,5 +386,23 @@ describe("two-factor codes", () => {
 		);
 		expect(done.status).toBe(200);
 		expect(deviceOf(done)).toContain(a.device.split(".")[0]);
+	});
+
+	it("wait for nobody who holds a password from the operator, though somebody used up the day's", async () => {
+		const before = await guarded();
+		for (let i = 0; i < CODE.stranger; i++)
+			await spendSignInTry("code", { userId: before.id }, new Headers());
+		await expect(
+			spendSignInTry("code", { userId: before.id }, new Headers()),
+		).rejects.toThrow("Too many tries");
+		const a = { ...before, ...(await handedOver(before)) };
+		const here = freshIp();
+		const cookie = cookiesOf(await signIn(a, here)).join("; ");
+		const done = await authPost(
+			"/two-factor/verify-totp",
+			{ code: await a.code() },
+			{ ...here, cookie },
+		);
+		expect(done.status).toBe(200);
 	});
 });
