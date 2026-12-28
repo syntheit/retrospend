@@ -816,8 +816,11 @@ async function mourn(r: Round) {
 		if (undoneBy.length === 0 || !isSentAgain || wrote(onServer, id) > 0)
 			continue;
 		r.watch.wantsBack(id);
-		// Then the deletion comes again as well.
-		if (undoneBy.some((u) => actions.has(u.key))) continue;
+		// Then the deletion comes again as well, and finds nothing if it comes first.
+		if (undoneBy.some((u) => actions.has(u.key))) {
+			one.loose = true;
+			continue;
+		}
 		one.kept = true;
 		r.tally.limits.push("a deletion that was lost");
 	}
