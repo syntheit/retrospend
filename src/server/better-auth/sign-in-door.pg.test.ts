@@ -19,6 +19,7 @@ import {
 	spendSignInTry,
 } from "~/server/services/auth/sign-in-tries";
 import { authPost, freshIp, madeCredential } from "~/test/credentials";
+import { holdLock } from "~/test/locks";
 import { adminDb, createTestUser } from "~/test/pg-harness";
 import { stayInWindow } from "~/test/rate-window";
 import { issueLinkFor } from "~/test/reset-links";
@@ -245,7 +246,22 @@ describe("a password from the operator, while a stranger guesses", () => {
 	it("gets in one of two who send it at once", async () => {
 		const a = await handedOver(await account());
 		await guesses(a, PASSWORD.stranger);
-		const both = await Promise.all([signIn(a), signIn(a)]);
+		const waiting = async () => {
+			const [row] = await adminDb.$queryRaw<{ n: number }[]>`
+				SELECT count(*)::int AS n FROM pg_stat_activity
+				WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+			return row?.n ?? 0;
+		};
+		// Both have found the pass before either can take it.
+		const both = await holdLock(
+			(tx) =>
+				tx.$queryRaw`SELECT "id" FROM "verification" WHERE "identifier" = ${`sign-in-pass:${a.id}`} FOR UPDATE`,
+			() =>
+				vi.waitFor(async () => expect(await waiting()).toBe(2), {
+					timeout: 20_000,
+				}),
+			() => Promise.all([signIn(a), signIn(a)]),
+		);
 		expect(both.map((r) => r.status).sort()).toEqual([200, 429]);
 	});
 
