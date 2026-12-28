@@ -143,6 +143,7 @@ function isLater(had: Payload, now: Payload | null | undefined): boolean {
 }
 
 interface Stored {
+	v?: number;
 	p: Payload | null;
 	bad?: string;
 	fix?: string;
@@ -282,8 +283,6 @@ export function createWatch(w: World, lineage: Lineage) {
 					if (!MADE_AGAIN.includes(payload.table)) now.set(id, payload);
 			for (const [id, had] of seen.get(phone) ?? []) {
 				const has = now.get(id);
-				// Somebody deleted it again since.
-				if (rowOf(had) && has?.deleted) wanted.delete(rowOf(had)?.id);
 				const isBackAsAsked = !rowOf(had) && isWanted(rowOf(has));
 				if (isBackAsAsked || isCovered(phone, { id, had }, has)) continue;
 				const name = nameOf({ id, had });
@@ -307,11 +306,24 @@ export function createWatch(w: World, lineage: Lineage) {
 		/** After a whole sync: what it still has, the server has too, whatever was discarded before. */
 		tookIn: (phone: Phone) => void going.delete(phone),
 		/** The person took the deletion of this row back. */
-		wantsBack: (rowId: string) => void wanted.add(rowId),
+		wantsBack(rowId: string): void {
+			wanted.add(rowId);
+			goneAgain.delete(rowId);
+		},
 		/** Somebody deletes this row now, or keeps a deletion of it. */
-		goes(rowId: string): void {
-			goingSince.add(rowId);
+		goes: (rowId: string) => void goingSince.add(rowId),
+		/** And was told that it is gone. */
+		went(rowId: string): void {
+			wanted.delete(rowId);
 			if (keptRows.has(rowId)) goneAgain.add(rowId);
+		},
+		/** Of a row this phone just listed as lost: whether somebody who had it deleted it since, which is no loss. */
+		async isNeedless(phone: Phone, { record, table, mine }: Rows[number]) {
+			const now = (await heldBy(phone))?.get(record);
+			if (!mine || !now?.p?.deleted || now.p.givenUp || now.bad) return false;
+			const { at } = (now.p.mended ?? {}) as { at?: number };
+			const had = { table, row: mine } as Payload;
+			return at !== now.v && lineage.covers(record, had, now.p);
 		},
 		/** The person lets go of a lost deletion. Not when another one is on its way already, or stored by now. */
 		stays(phone: Phone, rowId: string, record: string): void {
