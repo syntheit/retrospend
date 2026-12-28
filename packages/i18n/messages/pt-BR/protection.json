@@ -321,6 +321,7 @@
 			"record_unreadable": "Este celular não consegue ler agora algo de que isto precisa.",
 			"not_listed": "Outro celular já resolveu isso.",
 			"undo_not_valid": "Não dá mais para desfazer.",
+			"still_used": "Outros lançamentos usam isto agora.",
 			"discard": "Isto não pode ser descartado agora.",
 			"month_closed_removal": "Esse mês está fechado, por isso não dá para excluir.",
 			"make_again_removal": "Esta mudança no orçamento não pode ser refeita. Confira em Orçamento.",

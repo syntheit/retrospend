@@ -66,12 +66,15 @@ export async function openCore(host: Host) {
 	const knownTimes = (id: string) =>
 		held.records.get(id)?.p?.times as Times | undefined;
 
+	/** The person is asked about the balance of this account (mend.ts). */
+	const isAsked = (id: string) => held.records.get(id)?.p?.check === true;
+
 	const runner = createRunner(host, rows, log, () => keys().userId, {
 		idOf,
 		timesOf: knownTimes,
 		isUnknown: (id) => isUnknown(held.records.get(id)),
 		isOpenLoss: (id) => isOpenLoss(held.records.get(id)),
-		isAsked: (id) => held.records.get(id)?.p?.check === true,
+		isAsked,
 		loss: () => (!isPartial() ? "none" : isUnread() ? "unread" : "gone"),
 	});
 	const checksum = createChecksum(p, keys);
@@ -234,6 +237,7 @@ export async function openCore(host: Host) {
 		keys,
 		idOf,
 		idOfHead,
+		isAsked,
 		head,
 		step,
 		reload,

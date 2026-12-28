@@ -1,0 +1,940 @@
+/**
+ * What the undo of a Keep takes out (src/undo-keep.ts): every row the person
+ * chose, and of what came along with them only what nothing uses any more.
+ * Amounts are worked out by hand, in ARS.
+ */
+import { expect, it } from "vitest";
+import { recordId } from "../../src/records";
+import type { Issue, SetAsideRow } from "../../src/types";
+import { wholeRow } from "../fake-db";
+import { books, spend } from "../ledger";
+import {
+	type NewWorld,
+	ok,
+	type Phone,
+	p,
+	type SealedRow,
+	type World,
+} from "../world";
+
+type Choice = Extract<Issue, { kind: "set_aside" }>;
+const choices = async (phone: Phone) =>
+	(await phone.issues()).filter((i): i is Choice => i.kind === "set_aside");
+const make = async (phone: Phone, route: string, input: object) =>
+	ok<{ id: string; expense: { id: string }; undo: string }>(
+		await phone.do(route, input),
+	);
+const valuesOf = ({ mine, was }: SetAsideRow) => mine ?? was ?? {};
+
+/** The choice with a row that has this title or amount, or that is alone in it. */
+async function choiceOf(phone: Phone, what: string): Promise<Choice> {
+	const all = await choices(phone);
+	const found =
+		all.find(({ rows }) =>
+			rows.some((r) => {
+				const { title, fromAmount, id } = valuesOf(r);
+				return [title, fromAmount, id].includes(what);
+			}),
+		) ?? all.find(({ rows }) => rows.length === 1 && rows[0]?.table === what);
+	if (!found) throw new Error(`Nothing is set aside of ${what}`);
+	return found;
+}
+/** Keeps it; answers the token of its undo. */
+const keep = async (phone: Phone, what: string) =>
+	ok<{ undo: string }>(await phone.retry((await choiceOf(phone, what)).id))
+		.undo;
+/** "ok", or the code of the refusal. */
+async function undo(phone: Phone, token: string): Promise<string> {
+	const out = await phone.do("sync.undo", { token });
+	return out.ok ? "ok" : out.error.code;
+}
+const tablesOf = ({ rows }: Choice) => rows.map((r) => r.table).sort();
+
+const shown = (phone: Phone) => phone.read<SealedRow[]>("test.ledger");
+const rowOn = async (phone: Phone, id: string) =>
+	(await shown(phone)).find(({ row }) => row.id === id)?.row;
+/** What an account holds, and how much of that the budget counts: "gone" without one. */
+async function money(phone: Phone, ...ids: string[]): Promise<string[]> {
+	const rows = await Promise.all(ids.map((id) => rowOn(phone, id)));
+	return rows.map((r) => (r ? `${r.balance}/${r.countedUnits}` : "gone"));
+}
+/** Each expense with the name of its category, and every category made in the test. */
+async function filed(phone: Phone): Promise<string[]> {
+	const rows = await shown(phone);
+	const names = new Map(
+		rows.flatMap(({ table, row }) =>
+			table === "Category" ? [[row.id, String(row.name)] as const] : [],
+		),
+	);
+	const isNew = (name: string) => name !== "red" && name !== "blue";
+	return [
+		...rows.flatMap(({ table, row }) =>
+			table === "Expense" && row.title !== "Lunch"
+				? [`${row.title} in ${names.get(row.categoryId) ?? "none"}`]
+				: [],
+		),
+		...[...names.values()].filter(isNew),
+	].sort();
+}
+/** Both phones and a new one show the same, and every balance is what its legs say. */
+async function agree(
+	w: World,
+	opened: Record<string, number>,
+	...all: Phone[]
+) {
+	for (const phone of [...all, ...all]) await phone.sync();
+	const fresh = await w.fresh();
+	for (const phone of all)
+		expect(await phone.rows()).toEqual(await fresh.rows());
+	for (const [stored, byLegs] of Object.values(await books(fresh, opened)))
+		expect(stored).toBe(byLegs);
+	return fresh;
+}
+
+export function undoKeepSuite(newWorld: NewWorld) {
+	const buy = (w: World, phone: Phone, title: string, more: object = {}) =>
+		make(phone, "expenses.create", { ...spend(w, title, "10"), ...more });
+	/** Rows somebody else's app wrote, as far as this phone knows. */
+	const put = (w: World, ...rows: [table: string, row: { id: string }][]) =>
+		w.put(
+			Object.fromEntries(
+				rows.map(([table, row]) => [
+					recordId(p, w.keys, table, row.id),
+					{ table, row: wholeRow(table, row).row } as never,
+				]),
+			),
+		);
+
+	/** Taxi and Hotel, both in the new category Trips, and a restore that took all three. */
+	async function tripsLost() {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		const { id } = await make(a, "categories.create", { name: "Trips" });
+		for (const title of ["Taxi", "Hotel"]) {
+			await a.sync();
+			await buy(w, a, title, { categoryId: id });
+		}
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		return { w, a, b, id };
+	}
+	/** An account opened at 0 with two transfers in, of 100 and 40, and a restore that took all three. */
+	async function newLost() {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		const { id } = await make(a, "accounts.create", {
+			name: "New",
+			balance: "0",
+		});
+		for (const amount of ["100", "40"]) {
+			await a.sync();
+			const some = { from: w.id.cash, to: id, amount };
+			await make(a, "transfers.create", some);
+		}
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		return { w, a, b, id };
+	}
+
+	it.each([
+		"stays",
+		"is deleted and back",
+		"is deleted and back in one upload",
+		"is deleted by the other phone and back by a restore",
+	])(
+		"a category two kept expenses came back with goes with the last of them, whichever is undone first, when it %s meanwhile",
+		async (how) => {
+			for (const order of [
+				["Taxi", "Hotel"],
+				["Hotel", "Taxi"],
+			] as const) {
+				const { w, a, b, id } = await tripsLost();
+				const tokens = {
+					Taxi: await keep(a, "Taxi"),
+					Hotel: await keep(a, "Hotel"),
+				};
+				await a.sync();
+				await a.sync();
+				const both = ["Hotel in Trips", "Taxi in Trips", "Trips"];
+				expect(await filed(a)).toEqual(both);
+				if (how.startsWith("is deleted and")) {
+					const gone = await make(a, "categories.delete", { params: { id } });
+					if (!how.endsWith("upload")) await a.sync();
+					expect(await filed(a)).toEqual(["Hotel in none", "Taxi in none"]);
+					await make(a, "categories.undo", { token: gone.undo });
+				}
+				if (how.endsWith("restore")) {
+					const second = await w.pulled();
+					await b.sync();
+					await make(b, "categories.delete", { params: { id } });
+					for (const phone of [b, a]) await phone.sync();
+					await w.restore(second);
+					for (const phone of [a, b, a]) {
+						await phone.sync();
+						// The person says that it stays.
+						for (const one of await choices(phone)) await phone.discard(one.id);
+					}
+				}
+				await a.sync();
+				expect(await filed(a), how).toEqual(both);
+				const [first, last] = order;
+				expect(await undo(a, tokens[first]), how).toBe("ok");
+				await a.sync();
+				expect(await filed(a), how).toEqual([`${last} in Trips`, "Trips"]);
+				expect(tablesOf(await choiceOf(a, first))).not.toContain("Category");
+				expect(await undo(a, tokens[last]), how).toBe("ok");
+				await a.sync();
+				expect(await filed(await agree(w, {}, a, b)), how).toEqual([]);
+				expect(tablesOf(await choiceOf(a, last))).toContain("Category");
+				// Both can be kept again, and are as they were.
+				for (const title of order) await keep(a, title);
+				expect(await filed(await agree(w, {}, a, b)), how).toEqual(both);
+				expect(await a.issues()).toEqual([]);
+			}
+		},
+	);
+
+	it.each(["stays", "is deleted by the other phone and back by a restore"])(
+		"an account two kept transfers came back with goes with the last of them, whichever is undone first, when it %s meanwhile",
+		async (how) => {
+			// By hand: cash 1000 less 100 and 40 is 860, and New holds 140.
+			for (const [first, last, left] of [
+				["100", "40", ["960/0", "40/0"]],
+				["40", "100", ["900/0", "100/0"]],
+			] as const) {
+				const { w, a, b, id } = await newLost();
+				const both = { [first]: "", [last]: "" };
+				for (const amount of ["100", "40"])
+					both[amount] = await keep(a, amount);
+				await a.sync();
+				expect(await money(a, w.id.cash, id)).toEqual(["860/0", "140/0"]);
+				if (how !== "stays") {
+					const second = await w.pulled();
+					await b.sync();
+					await make(b, "accounts.delete", { id });
+					for (const phone of [b, a]) await phone.sync();
+					// What left cash stays gone: only the entries in New go with it.
+					expect(await money(a, w.id.cash, id)).toEqual(["860/0", "gone"]);
+					await w.restore(second);
+					for (const phone of [a, b, a]) {
+						await phone.sync();
+						for (const one of await choices(phone)) await phone.discard(one.id);
+					}
+				}
+				expect(await money(a, w.id.cash, id), how).toEqual(["860/0", "140/0"]);
+				expect(await undo(a, both[first] as string), how).toBe("ok");
+				await a.sync();
+				expect(await money(a, w.id.cash, id), how).toEqual(left);
+				expect(await undo(a, both[last] as string), how).toBe("ok");
+				const fresh = await agree(w, { [id]: 0 }, a, b);
+				expect(await money(fresh, w.id.cash, id)).toEqual(["1000/0", "gone"]);
+			}
+		},
+	);
+
+	it("an expense filed under a category since keeps it when the Keep that brought the category is undone, whoever typed it and whenever that is known", async () => {
+		for (const who of ["this phone", "the other one", "the other one, later"]) {
+			const { w, a, b, id } = await tripsLost();
+			const token = await keep(a, "Taxi");
+			await a.sync();
+			await b.sync();
+			const by = who === "this phone" ? a : b;
+			await buy(w, by, "Dinner", { categoryId: id });
+			if (who === "the other one") {
+				await b.sync();
+				await a.sync();
+			}
+			expect(await undo(a, token), who).toBe("ok");
+			// Asked before Dinner was known here, and sent after.
+			await b.sync();
+			await a.sync();
+			expect((await a.issues()).map((i) => i.kind)).not.toContain("refused");
+			const fresh = await agree(w, {}, a, b);
+			expect(await filed(fresh), who).toEqual(["Dinner in Trips", "Trips"]);
+			// One listed too many is there already when it is kept again.
+			await keep(a, "Taxi");
+			expect(await filed(await agree(w, {}, a, b)), who).toEqual([
+				"Dinner in Trips",
+				"Taxi in Trips",
+				"Trips",
+			]);
+		}
+	});
+
+	it("an income rule that matches a category uses it, though no foreign key says so", async () => {
+		const { w, a, b, id } = await tripsLost();
+		const token = await keep(a, "Taxi");
+		await a.sync();
+		const rule = {
+			id: "refunds",
+			bookId: w.id.book,
+			envelopeId: w.id.food,
+			name: "Refunds",
+			matchKind: "CATEGORY",
+			matchValue: id,
+			action: "FILL",
+		};
+		await put(w, ["IncomeRule", rule]);
+		await a.sync();
+		expect(await undo(a, token)).toBe("ok");
+		expect(await filed(await agree(w, {}, a, b))).toEqual(["Trips"]);
+	});
+
+	it("a list that only sorts or prefills accounts does not hold on to one", async () => {
+		const { w, a, b, id } = await newLost();
+		const token = await keep(a, "100");
+		await a.sync();
+		const settings = { order: [w.id.cash, id] };
+		const page = { userId: w.userId, page: "WEALTH", settings };
+		await put(w, ["UserPageSetting", { id: "wealth", ...page }]);
+		await a.sync();
+		expect(await undo(a, token)).toBe("ok");
+		const fresh = await agree(w, {}, a, b);
+		expect(await money(fresh, w.id.cash, id)).toEqual(["1000/0", "gone"]);
+	});
+
+	it("a category that came along and is a kept choice of its own stays until that is undone", async () => {
+		const { w, a, b } = await tripsLost();
+		const taxi = await keep(a, "Taxi");
+		const trips = await keep(a, "Category");
+		await a.sync();
+		expect(await undo(a, taxi)).toBe("ok");
+		expect(await filed(await agree(w, {}, a, b))).toEqual(["Trips"]);
+		expect(await undo(a, trips)).toBe("ok");
+		expect(await filed(await agree(w, {}, a, b))).toEqual([]);
+	});
+
+	it("a category that came along stays while a record is missing that may use it, and the undo is done all the same", async () => {
+		for (const how of ["unread", "given up"]) {
+			const { w, a } = await tripsLost();
+			const token = await keep(a, "Taxi");
+			await a.sync();
+			// One nobody has a copy of: this phone's cache is gone.
+			const lost = recordId(p, w.keys, "Expense", w.id.lunch);
+			await w.backend.damage(lost);
+			await a.wipeCache();
+			await a.sync();
+			if (how === "given up") {
+				await a.discard(lost);
+				await a.sync();
+			}
+			expect(await undo(a, token), how).toBe("ok");
+			await a.sync();
+			expect(await filed(await w.fresh()), how).toEqual(["Trips"]);
+			expect(tablesOf(await choiceOf(a, "Taxi")), how).not.toContain(
+				"Category",
+			);
+		}
+	});
+
+	it("a category that came along and was renamed since stays under its new name, and the undo is done all the same", async () => {
+		const { w, a, b, id } = await tripsLost();
+		const token = await keep(a, "Taxi");
+		await a.sync();
+		await make(a, "categories.update", { id, name: "Travel" });
+		await a.sync();
+		expect(await undo(a, token)).toBe("ok");
+		expect(await filed(await agree(w, {}, a, b))).toEqual(["Travel"]);
+	});
+
+	it("the undo of a kept category or account that something uses by now is refused, changes nothing, and works once that is gone", async () => {
+		const { w, a, b, id } = await tripsLost();
+		const trips = await keep(a, "Category");
+		await a.sync();
+		const { expense } = await buy(w, a, "Dinner", { categoryId: id });
+		const before = await shown(a);
+		expect(await undo(a, trips)).toBe("still_used");
+		expect(await shown(a)).toEqual(before);
+		expect(await choices(a)).toHaveLength(2);
+		// Nor when that is only known by the time it is sent.
+		await make(a, "expenses.delete", { params: { id: expense.id } });
+		await a.sync();
+		await b.sync();
+		await buy(w, b, "Supper", { categoryId: id });
+		expect(await undo(a, trips)).toBe("ok");
+		await b.sync();
+		await a.sync();
+		expect(await a.issues()).toContainEqual(
+			expect.objectContaining({
+				kind: "refused",
+				error: { code: "still_used", status: 409 },
+			}),
+		);
+		expect(await filed(await agree(w, {}, a, b))).toEqual([
+			"Supper in Trips",
+			"Trips",
+		]);
+	});
+
+	it("the undo takes out nothing by the time it is sent that was not listed when the person asked", async () => {
+		const { w, a, b, id } = await tripsLost();
+		const token = await keep(a, "Taxi");
+		await a.sync();
+		const dinner = await buy(w, a, "Dinner", { categoryId: id });
+		await a.sync();
+		await b.sync();
+		expect(await undo(a, token)).toBe("ok");
+		expect(tablesOf(await choiceOf(a, "Taxi"))).not.toContain("Category");
+		// Nothing uses the category any more when it is sent.
+		await make(b, "expenses.delete", { params: { id: dinner.expense.id } });
+		await b.sync();
+		await a.sync();
+		expect(await filed(await agree(w, {}, a, b))).toEqual(["Trips"]);
+		expect(tablesOf(await choiceOf(a, "Taxi"))).not.toContain("Category");
+	});
+
+	it("the undo of a Keep whose row somebody changed since is refused, and changes nothing", async () => {
+		const { w, a, b, id } = await tripsLost();
+		const token = await keep(a, "Taxi");
+		await a.sync();
+		const taxi = (await shown(a)).find(({ row }) => row.title === "Taxi")?.row;
+		await make(a, "expenses.update", {
+			id: taxi?.id,
+			title: "Cab",
+			amount: "10",
+			currency: "ARS",
+			date: "2026-12-24",
+			categoryId: id,
+		});
+		await a.sync();
+		expect(await undo(a, token)).toBe("changed_since");
+		expect(await filed(await agree(w, {}, a, b))).toEqual([
+			"Cab in Trips",
+			"Trips",
+		]);
+	});
+
+	it("an undo that was refused when it was sent and is tried again lists what it takes out then", async () => {
+		const { w, a, b, id } = await newLost();
+		const token = await keep(a, "100");
+		await a.sync();
+		const snack = await buy(w, a, "Snack", { accountId: id, amount: "5" });
+		expect(await undo(a, token)).toBe("ok");
+		// By then something uses the transfer itself.
+		const kept = JSON.parse(token) as { rows: SetAsideRow[] };
+		const row = kept.rows.find((r) => r.table === "Transfer");
+		const use = {
+			id: "moved in",
+			bookId: w.id.book,
+			direction: "TO_WEALTH",
+			transferId: row?.rowId,
+			date: "2026-12-24",
+			amount: "100",
+			actorUserId: w.userId,
+			createdAt: "2026-12-24T10:00:00.000Z",
+		};
+		await put(w, ["WealthTransfer", use]);
+		await a.sync();
+		const [refused] = (await a.issues()).filter((i) => i.kind === "refused");
+		expect(refused).toMatchObject({ error: { code: "still_used" } });
+		expect(await money(a, w.id.cash, id)).toEqual(["900/0", "95/0"]);
+		// Neither that nor the snack is there any more.
+		await w.put({
+			[recordId(p, w.keys, "WealthTransfer", use.id)]: {
+				table: "WealthTransfer",
+				id: use.id,
+				deleted: true,
+				times: {},
+			},
+		});
+		const { id: gone } = snack.expense;
+		await make(a, "expenses.delete", { params: { id: gone } });
+		await a.sync();
+		ok(await a.retry(refused?.id as string));
+		const fresh = await agree(w, {}, a, b);
+		expect(await money(fresh, w.id.cash, id)).toEqual(["1000/0", "gone"]);
+		expect(tablesOf(await choiceOf(a, "100"))).toContain("AssetAccount");
+	});
+
+	it("a row that came along and is back by itself is left as it is by the next Keep", async () => {
+		const { w, a, b, id } = await tripsLost();
+		expect(await undo(a, await keep(a, "Taxi"))).toBe("ok");
+		await a.sync();
+		// The other phone brought it back, and gave it another name.
+		const row = { id, userId: w.userId, name: "Travel", color: "blue" };
+		await put(w, ["Category", row]);
+		await a.sync();
+		await keep(a, "Taxi");
+		expect(await filed(await agree(w, {}, a, b))).toEqual([
+			"Taxi in Travel",
+			"Travel",
+		]);
+	});
+
+	it("an account that is listed with its transfer again is brought along by the next Keep as by the first, so its undo is not refused for it", async () => {
+		const { w, a, b, id } = await newLost();
+		expect(await undo(a, await keep(a, "100"))).toBe("ok");
+		const again = await choiceOf(a, "100");
+		expect(again.rows.map((r) => [r.table, r.brought ?? false])).toContainEqual(
+			["AssetAccount", true],
+		);
+		const token = await keep(a, "100");
+		await a.sync();
+		await buy(w, a, "Snack", { accountId: id, amount: "5" });
+		await a.sync();
+		// By hand: New 0 + 100 - 5, and without the 100 again it is 5 short.
+		expect(await money(a, w.id.cash, id)).toEqual(["900/0", "95/0"]);
+		expect(await undo(a, token)).toBe("ok");
+		const fresh = await agree(w, { [id]: 0 }, a, b);
+		expect(await money(fresh, w.id.cash, id)).toEqual(["1000/0", "-5/0"]);
+	});
+
+	it("a listed choice whose own rows are back is gone from the list, whatever became of the account it came with", async () => {
+		const { w, a, b, id } = await newLost();
+		const token = await keep(a, "100");
+		await a.sync();
+		const there = await w.pulled();
+		expect(await undo(a, token)).toBe("ok");
+		await a.sync();
+		expect((await choiceOf(a, "100")).rows).toHaveLength(4);
+		// The other phone has it all, and gives the account another name.
+		await w.restore(there);
+		await b.sync();
+		await make(b, "accounts.update", { id, name: "Jar" });
+		await b.sync();
+		await a.sync();
+		for (const one of await choices(a))
+			if (one.rows.every((r) => r.change === "removed"))
+				await a.discard(one.id);
+		await a.sync();
+		const left = (await choices(a)).flatMap(({ rows }) => rows.map(valuesOf));
+		expect(left.map((r) => r.fromAmount)).not.toContain("100");
+		expect((await rowOn(a, id))?.name).toBe("Jar");
+	});
+
+	it("a row that an earlier Keep brought is not the next one's once somebody deleted it and wanted it back, or that Keep was undone", async () => {
+		for (const how of ["wanted back", "undone", "undone unsent"]) {
+			const { w, a, b, id } = await tripsLost();
+			const taxi = await keep(a, "Taxi");
+			if (how !== "undone unsent") await a.sync();
+			let dinner = "";
+			if (how === "wanted back") {
+				const gone = await make(a, "categories.delete", { params: { id } });
+				await a.sync();
+				await make(a, "categories.undo", { token: gone.undo });
+				await a.sync();
+			} else {
+				const typed = await buy(w, a, "Dinner", { categoryId: id });
+				dinner = typed.expense.id;
+				expect(await undo(a, taxi)).toBe("ok");
+			}
+			const hotel = await keep(a, "Hotel");
+			if (dinner) await make(a, "expenses.delete", { params: { id: dinner } });
+			else expect(await undo(a, taxi)).toBe("ok");
+			await a.sync();
+			expect(await undo(a, hotel), how).toBe("ok");
+			expect(await filed(await agree(w, {}, a, b)), how).toEqual(["Trips"]);
+		}
+	});
+
+	it("a category that another phone's Keep brought is not taken out by the undo of this one's", async () => {
+		const { w, a, b, id } = await tripsLost();
+		// The other phone never had them, and gets the category by itself.
+		await b.sync();
+		await put(w, [
+			"Category",
+			{ id, userId: w.userId, name: "Trips", color: "blue" } as never,
+		]);
+		await a.sync();
+		const token = await keep(a, "Taxi");
+		await a.sync();
+		expect(await undo(a, token)).toBe("ok");
+		expect(await filed(await agree(w, {}, a, b))).toEqual(["Trips"]);
+	});
+
+	it("an undo whose choice somebody deleted by the time it is sent is done, and leaves what came along", async () => {
+		const { w, a, b } = await tripsLost();
+		const token = await keep(a, "Taxi");
+		await a.sync();
+		await b.sync();
+		expect(await undo(a, token)).toBe("ok");
+		const taxi = (await shown(b)).find(({ row }) => row.title === "Taxi")?.row;
+		await make(b, "expenses.delete", { params: { id: taxi?.id } });
+		await b.sync();
+		// It hears of that, and its own upload does not get out: it shows no less.
+		await buy(w, a, "Bus");
+		a.faults.writes = async () => {
+			throw new Error("offline");
+		};
+		await a.sync();
+		expect(await filed(a)).toEqual(["Bus in none", "Trips"]);
+		a.faults.writes = undefined;
+		await a.sync();
+		expect((await a.issues()).map((i) => i.kind)).not.toContain("refused");
+		expect(await filed(await agree(w, {}, a, b))).toEqual([
+			"Bus in none",
+			"Trips",
+		]);
+	});
+
+	it("a row that came along is listed as it is when it goes, not as it was when it was lost", async () => {
+		const { w, a, b, id } = await tripsLost();
+		const taxi = await keep(a, "Taxi");
+		await a.sync();
+		await make(a, "categories.update", { id, name: "Travel" });
+		await a.sync();
+		const hotel = await keep(a, "Hotel");
+		await a.sync();
+		expect(await undo(a, taxi)).toBe("ok");
+		expect(await undo(a, hotel)).toBe("ok");
+		expect(await filed(await agree(w, {}, a, b))).toEqual([]);
+		await keep(a, "Hotel");
+		expect(await filed(await agree(w, {}, a, b))).toEqual([
+			"Hotel in Travel",
+			"Travel",
+		]);
+	});
+
+	it("an account that came along with its balance in question asks again when it is brought back after an undo", async () => {
+		const { w, a, id } = await newLost();
+		const token = await keep(a, "100");
+		await a.sync();
+		const record = recordId(p, w.keys, "AssetAccount", id);
+		const now = (await a.rows())[record] as SealedRow;
+		await w.put({ [record]: { ...now, check: true } as never });
+		await a.sync();
+		const asked = async () =>
+			(await a.issues()).flatMap((i) =>
+				i.kind === "check_balance" ? [i.account.id] : [],
+			);
+		expect(await asked()).toEqual([id]);
+		expect(await undo(a, token)).toBe("ok");
+		await a.sync();
+		expect(await asked()).toEqual([]);
+		await keep(a, "100");
+		await a.sync();
+		expect(await asked()).toEqual([id]);
+	});
+
+	it("a recurring expense that came back with one it booked goes with that, and stays while another one names it", async () => {
+		for (const isUsed of [false, true]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const backup = await w.pulled();
+			const stamp = "2026-12-24T10:00:00.000Z";
+			const stamps = { createdAt: stamp, updatedAt: stamp };
+			const gym = {
+				id: "gym",
+				userId: w.userId,
+				name: "Gym",
+				amount: "50",
+				currency: "ARS",
+				frequency: "MONTHLY",
+				nextDueDate: "2027-01-24T00:00:00.000Z",
+				...stamps,
+			};
+			const lunch = w.rows.find((r) => r.row.id === w.id.lunch)?.row;
+			const booked = (id: string) => ({
+				...lunch,
+				id,
+				title: id,
+				recurringTemplateId: "gym",
+				...stamps,
+			});
+			await put(
+				w,
+				["RecurringTemplate", gym],
+				["Expense", booked("november")],
+				["Expense", booked("december")],
+			);
+			await a.sync();
+			await w.restore(backup);
+			await a.sync();
+			const token = await keep(a, "december");
+			if (isUsed) await keep(a, "november");
+			await a.sync();
+			expect(await rowOn(a, "gym")).toMatchObject({ name: "Gym" });
+			expect(await undo(a, token)).toBe("ok");
+			const fresh = await agree(w, {}, a, b);
+			const left = (await shown(fresh)).map(({ row }) => row.id);
+			expect(left.includes("december")).toBe(false);
+			expect(left.includes("gym")).toBe(isUsed);
+			expect(left.includes("november")).toBe(isUsed);
+		}
+	});
+
+	/** A second budget with an envelope that each names the other, in a group that does so too, and money in it: all lost, each a choice of its own. */
+	async function budgetLost() {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		const at = "2026-12-24T10:00:00.000Z";
+		const stamps = { sortOrder: 0, createdAt: at, updatedAt: at };
+		const { row: mine } = w.rows.find((r) => r.row.id === w.id.book) as never;
+		const bookId = "trip";
+		await put(
+			w,
+			[
+				"BudgetBook",
+				{
+					...(mine as object),
+					id: bookId,
+					isPersonal: false,
+					defaultEnvelopeId: "jar",
+				},
+			],
+			[
+				"EnvelopeGroup",
+				{
+					id: "group",
+					bookId,
+					name: "Group",
+					mainEnvelopeId: "jar",
+					...stamps,
+				} as never,
+			],
+			[
+				"Envelope",
+				{
+					id: "jar",
+					bookId,
+					groupId: "group",
+					name: "Jar",
+					...stamps,
+				} as never,
+			],
+			[
+				"BudgetMovement",
+				{
+					id: "money",
+					bookId,
+					month: 202612,
+					toEnvelopeId: "jar",
+					amount: "100",
+					kind: "ASSIGN",
+					actorUserId: w.userId,
+					createdAt: at,
+				} as never,
+			],
+		);
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const left = async (phone: Phone) => {
+			const ids = (await shown(phone)).map(({ row }) => row.id);
+			return ["trip", "group", "jar", "money"].filter((id) => ids.includes(id));
+		};
+		return { w, a, b, bookId, left };
+	}
+
+	it("rows that came along and name each other go together", async () => {
+		const { w, a, b, left } = await budgetLost();
+		const token = await keep(a, "money");
+		await a.sync();
+		expect(await left(a)).toEqual(["trip", "group", "jar", "money"]);
+		expect(await undo(a, token)).toBe("ok");
+		expect(await left(await agree(w, {}, a, b))).toEqual([]);
+		await keep(a, "money");
+		const fresh = await agree(w, {}, a, b);
+		expect(await left(fresh)).toEqual(["trip", "group", "jar", "money"]);
+		expect(await rowOn(fresh, "trip")).toMatchObject({
+			defaultEnvelopeId: "jar",
+		});
+	});
+
+	it("a lost budget can be kept, though it and its main envelope name each other", async () => {
+		const { w, a, b, left } = await budgetLost();
+		const own = (await choices(a)).find(({ rows }) =>
+			rows.some((r) => r.table === "BudgetBook"),
+		);
+		ok(await a.retry(own?.id as string));
+		const fresh = await agree(w, {}, a, b);
+		expect(await left(fresh)).toEqual(["trip", "group", "jar"]);
+		expect(await rowOn(fresh, "trip")).toMatchObject({
+			defaultEnvelopeId: "jar",
+		});
+		expect(await rowOn(fresh, "group")).toMatchObject({
+			mainEnvelopeId: "jar",
+		});
+		expect(await rowOn(fresh, "jar")).toMatchObject({ groupId: "group" });
+	});
+
+	it("one that stays keeps the ones it names, and they the next", async () => {
+		const { w, a, b, bookId, left } = await budgetLost();
+		const token = await keep(a, "money");
+		await a.sync();
+		// A second envelope in the group: that needs the group, its main envelope and the budget.
+		const at = "2026-12-24T11:00:00.000Z";
+		const more = { bookId, groupId: "group", name: "More", sortOrder: 1 };
+		await put(w, [
+			"Envelope",
+			{ id: "more", ...more, createdAt: at, updatedAt: at } as never,
+		]);
+		await a.sync();
+		expect(await undo(a, token)).toBe("ok");
+		expect(await left(await agree(w, {}, a, b))).toEqual([
+			"trip",
+			"group",
+			"jar",
+		]);
+	});
+
+	it("what the app makes again by itself holds on to nothing", async () => {
+		const { w, a, b, bookId, left } = await budgetLost();
+		const token = await keep(a, "money");
+		await a.sync();
+		const key = "a figure";
+		const value = {
+			bookId,
+			key,
+			minor: "1",
+			createdAt: "2026-12-24T11:00:00.000Z",
+		};
+		await w.put({
+			[recordId(p, w.keys, "BudgetRowValue", JSON.stringify([bookId, key]))]: {
+				table: "BudgetRowValue",
+				row: wholeRow("BudgetRowValue", { id: key, ...value }).row,
+			} as never,
+		});
+		await a.sync();
+		expect(await undo(a, token)).toBe("ok");
+		expect(await left(await agree(w, {}, a, b))).toEqual([]);
+	});
+
+	it("a kept change of category brings the category, and its undo files the expense as before and takes the category out", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const { expense } = await buy(w, a, "Taxi", { categoryId: w.id.red });
+		await a.sync();
+		const backup = await w.pulled();
+		const { id } = await make(a, "categories.create", { name: "Trips" });
+		await a.sync();
+		await make(a, "expenses.update", {
+			id: expense.id,
+			title: "Taxi",
+			amount: "10",
+			currency: "ARS",
+			date: "2026-12-24",
+			categoryId: id,
+		});
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const token = await keep(a, "Taxi");
+		await a.sync();
+		expect(await filed(a)).toEqual(["Taxi in Trips", "Trips"]);
+		expect(await undo(a, token)).toBe("ok");
+		expect(await filed(await agree(w, {}, a, b))).toEqual(["Taxi in red"]);
+	});
+
+	it("a kept change of category that was made with the category itself is undone whole", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		await make(a, "expenses.update", {
+			id: w.id.lunch,
+			title: "Lunch",
+			amount: "12.5",
+			currency: "ARS",
+			date: "2026-12-23",
+			categoryId: w.id.red,
+		});
+		await a.sync();
+		const backup = await w.pulled();
+		// One action: the category, and Lunch moved into it.
+		const at = "2026-12-24T18:00:00.000Z";
+		const lunch = await rowOn(a, w.id.lunch);
+		const trips = { id: "trips", userId: w.userId, name: "Trips" };
+		const of = (table: string, row: object, more: object = {}) =>
+			({ table, times: { row: at, ...more }, row }) as never;
+		await w.put({
+			[recordId(p, w.keys, "Category", "trips")]: of(
+				"Category",
+				wholeRow("Category", { ...trips, color: "blue" }).row,
+			),
+			[recordId(p, w.keys, "Expense", w.id.lunch)]: of(
+				"Expense",
+				{ ...lunch, categoryId: "trips" },
+				{ categoryId: at },
+			),
+		});
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		expect(tablesOf(await choiceOf(a, "Lunch"))).toEqual([
+			"Category",
+			"Expense",
+		]);
+		const token = await keep(a, "Lunch");
+		await a.sync();
+		expect(await rowOn(a, w.id.lunch)).toMatchObject({ categoryId: "trips" });
+		expect(await undo(a, token)).toBe("ok");
+		const fresh = await agree(w, {}, a, b);
+		expect(await rowOn(fresh, w.id.lunch)).toMatchObject({
+			categoryId: w.id.red,
+		});
+		expect(await filed(fresh)).toEqual([]);
+	});
+
+	it("an undo that is refused by the time it is sent, after it took a row out, has moved no money and is listed as refused", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		// One action that renamed Lunch and bought a taxi.
+		const at = "2026-12-24T10:00:00.000Z";
+		const lunch = w.rows.find((r) => r.row.id === w.id.lunch)?.row;
+		const cash = w.rows.find((r) => r.row.id === w.id.cash)?.row;
+		const leg = wholeRow("AccountLeg", {
+			id: "fare",
+			userId: w.userId,
+			accountId: w.id.cash,
+			expenseId: "taxi",
+			currency: "ARS",
+			amount: "-100",
+			source: "INCOME",
+			countedUnits: "0",
+			date: at,
+			createdAt: at,
+		}).row;
+		const times = { row: at, title: at };
+		const of = (table: string, row: object) => ({ table, times, row }) as never;
+		await w.put({
+			[recordId(p, w.keys, "Expense", w.id.lunch)]: of("Expense", {
+				...lunch,
+				title: "Dinner",
+			}),
+			[recordId(p, w.keys, "Expense", "taxi")]: of("Expense", {
+				...lunch,
+				id: "taxi",
+				title: "Taxi",
+				amount: "100",
+			}),
+			[recordId(p, w.keys, "AccountLeg", "fare")]: of("AccountLeg", leg),
+			[recordId(p, w.keys, "AssetAccount", w.id.cash)]: of("AssetAccount", {
+				...cash,
+				balance: "900",
+			}),
+		});
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		expect(tablesOf(await choiceOf(a, "Taxi"))).toEqual([
+			"AccountLeg",
+			"Expense",
+			"Expense",
+		]);
+		const token = await keep(a, "Taxi");
+		await a.sync();
+		await b.sync();
+		expect(await money(b, w.id.cash)).toEqual(["900/0"]);
+		expect(await undo(a, token)).toBe("ok");
+		await make(b, "expenses.update", {
+			id: w.id.lunch,
+			title: "Supper",
+			amount: "12.5",
+			currency: "ARS",
+			date: "2026-12-23",
+		});
+		await b.sync();
+		await a.sync();
+		expect(await a.issues()).toMatchObject([
+			{ kind: "refused", error: { code: "changed_since" } },
+		]);
+		const fresh = await agree(w, {}, a, b);
+		expect(await money(fresh, w.id.cash)).toEqual(["900/0"]);
+		expect(await filed(fresh)).toEqual(["Supper in none", "Taxi in none"]);
+	});
+}

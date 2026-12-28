@@ -67,8 +67,8 @@ export type KeepRefusal =
 	| "cannot_retry"
 	| "record_unreadable"
 	| "not_listed";
-/** Why a kept choice is not taken out again: a newer change (`changed_since`), or a token that is none. */
-export type UndoKeepRefusal = "undo_not_valid";
+/** Why a kept choice is not taken out again: a newer change (`changed_since`), something that uses it by now, or a token that is none. */
+export type UndoKeepRefusal = "undo_not_valid" | "still_used";
 /** The name of the error a refused discard rejects with. */
 export type DiscardRefusal = DiscardRefused["name"];
 

@@ -241,7 +241,8 @@ export interface ProtectedStore {
 	 * Run a refused action again, keep what was set aside, or read a record
 	 * again. Of a kept choice the value is `{undo}`, a token: written with the
 	 * route ["sync", "undo"] as `{token}`, it takes the rows out again and lists
-	 * the choice as before. A record the server went back on is kept: this phone's change of it
+	 * the choice as before. It is refused (`still_used`) while something else uses
+	 * a row the person chose (undo-keep.ts). A record the server went back on is kept: this phone's change of it
 	 * is made again on the server's copy. A refusal leaves the issue.
 	 *
 	 * `kind`: what the list said of this id when the person looked, as one id can

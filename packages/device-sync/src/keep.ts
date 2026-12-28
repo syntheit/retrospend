@@ -8,36 +8,28 @@ import {
 	recordSpec,
 	SEALED_MODELS,
 } from "@retrospend/api-contract/protection-inventory";
-import {
-	fromWireRow,
-	toWireRow,
-	type WireRow,
-} from "@retrospend/api-contract/protection-rows";
-import {
-	applyLegs,
-	type LegAccount,
-	type LegChange,
-	type LegSnapshot,
-} from "@retrospend/domain/accounts/apply-legs";
-import {
-	type AssetType,
-	balanceEffect,
-} from "@retrospend/domain/accounts/places";
-import { dec } from "@retrospend/domain/precise-decimal";
+import type { WireRow } from "@retrospend/api-contract/protection-rows";
 import {
 	type Aside,
 	balanceBefore,
-	balanceWith,
 	columnsApart,
-	legAccount,
 	MADE_AGAIN,
-	moneyOf,
-	movingLeg,
 	namedBy,
 } from "./aside";
 import { type CountedCopy, countAgain, entriesOf, isBlind } from "./counted";
 import { follows } from "./derived";
 import { aloneColumns } from "./edits";
+import { setSnapshot, typedLeg, withItsLegs } from "./keep-money";
+import {
+	CannotKeep,
+	type IsUnknown,
+	missing,
+	type Row,
+	type Table,
+	type Tables,
+	tablesOf,
+} from "./keep-tables";
+import { nameOf, usedBy } from "./namers";
 import { rowIdOf } from "./records";
 import type {
 	Clash,
@@ -47,11 +39,7 @@ import type {
 	RowChange,
 	SetAsideRow,
 } from "./types";
-
-type Row = FullRow["row"];
-type Table = SetAsideRow["table"];
-type Args = Record<string, unknown>;
-type Client = Record<string, Record<string, (args: Args) => Promise<unknown>>>;
+import { type Undoing, whatGoes } from "./undo-keep";
 
 /** No route of the contract: this package runs it itself. */
 export const KEEP_ROUTE: readonly string[] = ["sync", "keep"];
@@ -66,11 +54,12 @@ export type KeepInput = Pick<Aside, "rows" | "parents" | "counts" | "asks"> & {
 	isUndo?: true;
 };
 
-/** What a run changed, as the choice that puts it back. What only follows from other rows does so again. */
+/** What a run changed, as the choice that puts it back. What only follows from other rows does so again. `chosen`: of a Keep, the rows its choice lists as lost; any other it put in was brought along. */
 export function turnedAround(
 	changes: readonly RowChange[],
 	idOf: (change: RowChange) => string,
 	counts: CountedCopy[],
+	chosen?: readonly string[],
 ): KeepInput {
 	const rows = changes.flatMap((change): SetAsideRow[] => {
 		const { before, after } = change;
@@ -79,7 +68,11 @@ export function turnedAround(
 		const row = (before ?? after) as WireRow;
 		const base = { record: idOf(change), table, rowId: rowIdOf(table, row) };
 		const more = { ...base, mine: before, was: after, madeAt: [] };
-		if (!before) return [{ ...more, change: "removed" }];
+		const isBrought = chosen && !chosen.includes(nameOf(table, base.rowId));
+		if (!before)
+			return [
+				{ ...more, change: "removed", ...(isBrought && { brought: true }) },
+			];
 		if (!after) return [{ ...more, change: "added" }];
 		const columns = columnsApart(table, before, after);
 		return columns.length > 0 ? [{ ...more, change: "edited", columns }] : [];
@@ -158,11 +151,8 @@ function withoutRowOf(
 	});
 }
 
-class CannotKeep extends Error {
-	constructor(readonly code: string) {
-		super(code);
-	}
-}
+const isOptional = (table: Table, column: string) =>
+	!!recordSpec(table).columns[column]?.endsWith("?");
 
 /** In the order rows are restored: one comes after the rows it names. */
 const rank = (table: string) =>
@@ -172,94 +162,23 @@ const rank = (table: string) =>
 			? SEALED_MODELS.length
 			: (SEALED_MODELS as readonly string[]).indexOf(table);
 
-function tablesOf(db: DeviceDb) {
-	const client = db.client as Client;
-	const call = (table: Table, name: string, args: Args) => {
-		const run = client[`${table[0]?.toLowerCase()}${table.slice(1)}`]?.[name];
-		if (!run) throw new CannotKeep("cannot_keep");
-		return run(args);
-	};
-	const keyOf = (table: Table, row: Row) =>
-		Object.fromEntries(recordSpec(table).key.map((c) => [c, row[c]]));
-	const wire = (table: Table, stored: unknown) =>
-		toWireRow(table, stored as Row) as Row;
-	return {
-		async find(table: Table, key: Row): Promise<Row | null> {
-			const where = keyOf(table, key);
-			const stored = await call(table, "findFirst", { where });
-			return stored ? wire(table, stored) : null;
-		},
-		has: async (table: Table, key: Row) =>
-			(await call(table, "findFirst", { where: key })) !== null,
-		async all(table: Table, where: Args): Promise<Row[]> {
-			const rows = (await call(table, "findMany", { where })) as unknown[];
-			return rows.map((row) => wire(table, row));
-		},
-		create: (table: Table, row: Row) =>
-			call(table, "create", { data: fromWireRow(table, row as WireRow) }),
-		remove: (table: Table, row: Row) =>
-			call(table, "deleteMany", { where: keyOf(table, row) }),
-		/** Writes these columns of `row`; the row's stamp is the action's time. */
-		write(table: Table, row: Row, columns: readonly string[], at: string) {
-			const values = fromWireRow(table, row as WireRow);
-			const data: Args = Object.fromEntries(columns.map((c) => [c, values[c]]));
-			if ("updatedAt" in recordSpec(table).columns)
-				data.updatedAt = new Date(at);
-			return call(table, "updateMany", { where: keyOf(table, row), data });
-		},
-	};
-}
-type Tables = ReturnType<typeof tablesOf>;
-
-/** The row as the database has it now, if it does. */
-export const findRow = (db: DeviceDb, table: Table, key: Row) =>
-	tablesOf(db).find(table, key);
-
-/** Whether every one of these rows is there. */
-export async function areThere(
-	db: DeviceDb,
-	rows: readonly { table: string; key: Row }[],
-): Promise<boolean> {
-	const tables = tablesOf(db);
-	for (const { table, key } of rows)
-		if (!(await tables.has(table as Table, key))) return false;
-	return true;
-}
-
-/** Deletes a row that is there, with what the database deletes along. */
-export async function removeRow(
-	db: DeviceDb,
-	{ table, before }: RowChange,
-): Promise<void> {
-	await tablesOf(db).remove(table as Table, before ?? {});
-}
-
-export async function isAnyThere(
-	db: DeviceDb,
-	rows: readonly { table: string; key: Row }[],
-): Promise<boolean> {
-	for (const row of rows) if (await areThere(db, [row])) return true;
-	return false;
-}
-
 type Kept = {
 	outcome: Outcome;
 	clashes: Clash[];
 	/** What the undo has to know of the accounts it moves. */
 	counts?: CountedCopy[];
+	/** Of an undo: the rows it took out that the Keep had only brought along, by name. */
+	took?: string[];
 };
 /** What a run asks about the rows beyond the database. */
 export interface Checks {
 	/** Whether a budget movement may go in. */
 	move(row: Row): Promise<Outcome>;
 	/** Of a row that is not in the database: nobody here can say whether it is gone. */
-	isUnknown(table: string, key: Row): boolean;
+	isUnknown: IsUnknown;
+	/** What the undo of a Keep goes by. */
+	undoing: Undoing;
 }
-/** A row it needs is not in the database. */
-const missing = (checks: Checks, table: string, key: Row) =>
-	new CannotKeep(
-		checks.isUnknown(table, key) ? "record_unreadable" : "not_found",
-	);
 const refused = (code: string): Kept => ({
 	outcome: { ok: false, error: { code, status: 409 } },
 	clashes: [],
@@ -272,7 +191,9 @@ export async function keepRows(
 	at: string,
 	checks: Checks,
 ): Promise<Kept> {
-	let left = rows;
+	// What an earlier Keep of it brought along comes in the same way again: with a
+	// chosen row that names it, from its copy among the parents.
+	let left = isUndo ? rows : rows.filter((row) => !row.brought);
 	for (;;) {
 		const tx = db.begin();
 		try {
@@ -314,8 +235,8 @@ export async function keepRows(
  * the rows the app makes by itself, which it makes again. Asked of what may take
  * nothing else out:
  *
- * - the undo of a Keep: a budget comes back alone when only its own record was
- *   lost, and taken out again it would take every envelope with it.
+ * - the undo of a Keep: what uses a row keeps it there (undo-keep.ts), so this
+ *   only holds should the database know of a user the inventory does not.
  * - a kept deletion of a budget: an envelope somebody added since goes with it,
  *   and its money. The app itself deletes no budget that is in use.
  *
@@ -362,11 +283,20 @@ async function keepOnce(
 	try {
 		if (rows.some((r) => r.change !== "edited" && isBlind(r)))
 			throw new CannotKeep("cannot_keep");
-		for (const row of having("removed").reverse()) {
-			if (isUndo && row.table === "BudgetMovement")
-				await checkReversal(tables, row.was as Row, at, checks);
-			await takeOut(tables, row, at, checks);
-		}
+		const out = having("removed").reverse();
+		const going = isUndo
+			? await whatGoes(tables, out, rows, checks.isUnknown, checks.undoing)
+			: null;
+		// What an edited row names now goes once that row is as it was.
+		const named = having("edited").flatMap(({ table, was }) =>
+			usedBy(table, was as Row),
+		);
+		const isLate = ({ table, rowId, brought }: SetAsideRow) =>
+			brought || named.includes(nameOf(table, rowId));
+		const goes = going?.rows ?? [];
+		for (const row of goes.filter((r) => !isLate(r)))
+			await putOut(tables, row, goes, at, checks);
+		for (const row of going ? [] : out) await takeOut(tables, row, at, checks);
 		const clashes: Clash[] = [];
 		// A row made anew may be what an edited one names now, so it goes first.
 		const put = adder(tables, rows, parents, at, checks);
@@ -384,11 +314,14 @@ async function keepOnce(
 		for (const row of [...having("edited"), ...again])
 			clashes.push(...(await editAgain(tables, row, put, at, checks)));
 		if (isUndo && clashes.length > 0) throw new CannotKeep("changed_since");
+		for (const row of goes.filter(isLate))
+			await putOut(tables, row, goes, at, checks);
 		for (const row of recorded)
-			await setSnapshot(tables, row.mine as Row, checks);
+			await setSnapshot(tables, row.mine as Row, checks.isUnknown);
 		for (const { mine } of having("added").filter(isTransfer))
 			await checkWhole(tables, mine as Row);
-		return { outcome: { ok: true, value: {} }, clashes };
+		const took = going && { took: going.took };
+		return { outcome: { ok: true, value: {} }, clashes, ...took };
 	} catch (error) {
 		if (error instanceof MadeAgain) throw error;
 		// Also a row the database does not take beside the ones there are now.
@@ -436,7 +369,7 @@ async function checkWhole(tables: Tables, transfer: Row): Promise<void> {
 			throw new CannotKeep("cannot_keep");
 }
 
-/** Deletes a row again, unless it was changed since: a newer edit is never destroyed. One that nobody here can read is not gone: another phone may put it back. */
+/** Deletes a row again for a kept deletion, unless it was changed since: a newer edit is never destroyed. One that nobody here can read is not gone: another phone may put it back. */
 async function takeOut(
 	tables: Tables,
 	{ table, was }: SetAsideRow,
@@ -453,8 +386,39 @@ async function takeOut(
 		(await tables.all("AccountLeg", { accountId: now.id })).length > 0;
 	if (newer || columnsApart(table, now, was as Row).length > 0)
 		throw new CannotKeep("changed_since");
-	if (table === "AccountLeg") await typedLeg(tables, now, "delete", at);
-	await tables.remove(table, now);
+	await remove(tables, table, now, at);
+}
+
+/** Takes a row out for the undo of a Keep, which looked at all of them first (undo-keep.ts). `all`: the others go too, and one that names this row lets go of it before. */
+async function putOut(
+	tables: Tables,
+	{ table, rowId, was }: SetAsideRow,
+	all: readonly SetAsideRow[],
+	at: string,
+	checks: Checks,
+): Promise<void> {
+	if (table === "BudgetMovement")
+		await checkReversal(tables, was as Row, at, checks);
+	const now = await tables.find(table, was as Row);
+	if (!now) return;
+	for (const other of all) {
+		const columns = namedBy(other.table, other.was as Row).flatMap((ref) =>
+			ref.table === table &&
+			ref.id === rowId &&
+			isOptional(other.table, ref.column)
+				? [ref.column]
+				: [],
+		);
+		if (columns.length === 0) continue;
+		const none = Object.fromEntries(columns.map((column) => [column, null]));
+		await tables.write(other.table, { ...other.was, ...none }, columns, at);
+	}
+	await remove(tables, table, now, at);
+}
+
+async function remove(tables: Tables, table: Table, row: Row, at: string) {
+	if (table === "AccountLeg") await typedLeg(tables, row, "delete", at);
+	await tables.remove(table, row);
 }
 
 /** Answers a function that puts a row in with the rows it names, when it is not there. */
@@ -472,19 +436,37 @@ function adder(
 	}
 	/** On their way in: rows may name each other. */
 	const under = new Set<string>();
+	/** By a row that is not there yet: the columns that were left empty for it. */
+	const waiting = new Map<string, (() => Promise<unknown>)[]>();
+	/** Whether this row can't go in before one that is on its way: a budget has a main envelope, and no envelope is without a budget. */
+	function isAfter(name: string, seen: readonly string[] = []): boolean {
+		const row = copies.get(name);
+		const table = name.slice(0, name.indexOf(":")) as Table;
+		if (!row || seen.includes(name)) return false;
+		return namedBy(table, row).some((ref) => {
+			const to = nameOf(ref.table, String(ref.id));
+			if (isOptional(table, ref.column)) return false;
+			return under.has(to) || isAfter(to, [...seen, name]);
+		});
+	}
 
 	return async function put(table: Table, given: Row): Promise<void> {
 		if (await tables.find(table, given)) return;
 		const name = `${table}:${given.id}`;
 		const row = { ...(copies.get(name) ?? given) };
 		under.add(name);
-		const later: string[] = [];
+		const next: { table: string; copy: Row }[] = [];
 		for (const ref of namedBy(table, row)) {
 			const to = `${ref.table}:${ref.id}`;
 			const copy = copies.get(to);
-			if (under.has(to)) {
-				later.push(ref.column);
-				row[ref.column] = null;
+			const isLater = !!copy && isOptional(table, ref.column) && isAfter(to);
+			if (under.has(to) || isLater) {
+				const { column } = ref;
+				row[column] = null;
+				const whole = { ...row, ...copies.get(name) };
+				const fill = () => tables.write(table, whole, [column], at);
+				waiting.set(to, [...(waiting.get(to) ?? []), fill]);
+				if (copy && isLater) next.push({ table: ref.table, copy });
 			} else if (copy) await put(ref.table as Table, copy);
 		}
 		if (table === "BudgetMovement") {
@@ -500,9 +482,9 @@ function adder(
 			table === "AssetAccount" ? await withItsLegs(tables, row) : row,
 		);
 		under.delete(name);
-		if (later.length > 0)
-			await tables.write(table, { ...row, ...copies.get(name) }, later, at);
 		if (table === "AccountLeg") await typedLeg(tables, row, "insert", at);
+		for (const one of next) await put(one.table as Table, one.copy);
+		for (const fill of waiting.get(name) ?? []) await fill();
 	};
 }
 
@@ -520,7 +502,7 @@ async function editAgain(
 ): Promise<Clash[]> {
 	const [row, before] = [mine as Row, was as Row];
 	const now = await tables.find(table, row);
-	if (!now) throw missing(checks, table, row);
+	if (!now) throw missing(checks.isUnknown, table, row);
 	const apart = columnsApart(table, row, now);
 	const open = (columns ?? []).filter((c) => apart.includes(c));
 	if (open.length === 0) return [];
@@ -557,124 +539,4 @@ async function putNamed(
 	// Its copy is among the parents, which `put` looks up by id.
 	if (table !== "ExchangeRate" && !(await tables.find(table as Table, { id })))
 		await put(table as Table, { id });
-}
-
-// ── Money ─────────────────────────────────────────────────────────────────
-
-/** A copy of an account is of before its entries. The legs that are there without it moved it all the same, and no trigger fires for them again; what it counts comes last (counted.ts). */
-async function withItsLegs(tables: Tables, account: Row): Promise<Row> {
-	const legs = await tables.all("AccountLeg", { accountId: account.id });
-	const balance = balanceWith(account, legs, "insert");
-	return { ...account, balance, countedUnits: "0" };
-}
-
-/** An account with its snapshots, as the domain moves them. */
-async function moneyAt(tables: Tables, accountId: string) {
-	const account = await tables.find("AssetAccount", { id: accountId });
-	const snapshots = await tables.all("AssetSnapshot", { accountId });
-	return account && { account, snapshots };
-}
-const legSnapshot = (row: Row): LegSnapshot => ({
-	id: String(row.id),
-	accountId: String(row.accountId),
-	date: new Date(row.date as string),
-	balance: String(row.balance),
-	balanceInUSD: String(row.balanceInUSD),
-	currency: row.currency as string | null,
-	recordedAt: new Date(row.recordedAt as string),
-});
-const usdText = (row: LegSnapshot) => ({
-	balance: dec(row.balance).toFixed(),
-	balanceInUSD: dec(row.balanceInUSD).toFixed(),
-});
-
-/** Moves the balance by the leg of a typed balance, which the trigger leaves to the one who writes it. */
-async function typedLeg(
-	tables: Tables,
-	leg: Row,
-	op: "insert" | "delete",
-	at: string,
-): Promise<void> {
-	if (leg.source !== "BALANCE_UPDATE" || !leg.accountId) return;
-	const id = String(leg.accountId);
-	const money = await moneyAt(tables, id);
-	if (!money) return;
-	const after = applyLegs(
-		{
-			accounts: new Map([[id, legAccount(money.account)]]),
-			snapshots: money.snapshots.map(legSnapshot),
-		},
-		[{ op, leg: { ...movingLeg(leg), countedUnits: "0" } }],
-	);
-	const account = moneyOf(after.accounts.get(id) as LegAccount);
-	await tables.write(
-		"AssetAccount",
-		{ ...money.account, ...account },
-		["balance", "countedUnits"],
-		at,
-	);
-	for (const [i, row] of money.snapshots.entries())
-		await tables.write(
-			"AssetSnapshot",
-			{ ...row, ...usdText(after.snapshots[i] as LegSnapshot) },
-			["balance", "balanceInUSD"],
-			at,
-		);
-}
-
-/**
- * Records a balance of a day again. It says what the account held then: what it
- * holds now, less the legs of a later day and the ones made after it was
- * recorded. Its worth in USD moves with it, by the domain's rule.
- */
-async function setSnapshot(
-	tables: Tables,
-	mine: Row,
-	checks: Checks,
-): Promise<void> {
-	const { accountId, date } = mine;
-	const id = String(accountId);
-	const money = await moneyAt(tables, id);
-	if (!money) throw missing(checks, "AssetAccount", { id });
-	const sameDay = money.snapshots.find((s) => s.date === date);
-	// The day has this one or a newer one already.
-	if (sameDay && String(sameDay.recordedAt) >= String(mine.recordedAt)) return;
-	const outside = (await tables.all("AccountLeg", { accountId })).filter(
-		(leg) =>
-			String(leg.date) > String(date) ||
-			String(leg.createdAt) > String(mine.recordedAt),
-	);
-	const then = applyLegs(
-		{ accounts: new Map([[id, legAccount(money.account)]]), snapshots: [] },
-		outside.map((leg): LegChange => ({ op: "delete", leg: movingLeg(leg) })),
-	).accounts.get(id) as LegAccount;
-	const apart = dec(then.balance).minus(dec(String(mine.balance)));
-	const own = legSnapshot(mine);
-	const moved = applyLegs(
-		{
-			accounts: new Map([[id, legAccount(money.account)]]),
-			snapshots: [
-				own,
-				...money.snapshots.filter((s) => s !== sameDay).map(legSnapshot),
-			],
-		},
-		[
-			{
-				op: "insert",
-				leg: {
-					accountId: id,
-					amount: balanceEffect(money.account.type as AssetType, apart),
-					date: own.date,
-					createdAt: own.recordedAt,
-					source: "TRANSFER",
-					countedUnits: "0",
-				},
-			},
-		],
-	).snapshots[0] as LegSnapshot;
-	const row = { ...mine, ...(apart.isZero() ? {} : usdText(moved)) };
-	if (!sameDay) return void (await tables.create("AssetSnapshot", row));
-	const next = { ...row, id: sameDay.id };
-	const columns = Object.keys(row).filter((c) => c !== "id");
-	await tables.write("AssetSnapshot", next, columns, String(mine.recordedAt));
 }

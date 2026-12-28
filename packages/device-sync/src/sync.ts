@@ -22,7 +22,6 @@ import { createMend } from "./mend";
 import { gapIn } from "./mended";
 import { createNaming, type Raise } from "./naming";
 import { fromVault, persist, VaultFailure, waitAfter } from "./network";
-import { noteLapsed } from "./other-keeps";
 import { createPeriod, isOtherPeriod } from "./period";
 import { createPlain } from "./plain";
 import { createPrepare, type Upload } from "./prepare";
@@ -147,10 +146,6 @@ export function createSync(core: Core) {
 		await naming.noteHead(before, !wentBack);
 		const wrote = core.storedBatch()?.wrote ?? {};
 		await settleKnown();
-		await noteLapsed(log, (table, rowId) => {
-			const record = held.records.get(core.idOf(table, rowId));
-			return isUnknown(record) || !!record?.p?.row;
-		});
 		if (fresh.length > 0) {
 			rows.refresh(fresh.map(([record]) => record));
 			await listRefused();

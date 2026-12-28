@@ -300,8 +300,10 @@ export function isBack(
 	{ rows, at, undone }: Aside,
 	held: (record: string) => Payload | null | undefined,
 ): boolean {
-	return rows.every(({ record, table, rowId, change, mine, columns }) => {
-		if (MADE_AGAIN.includes(table)) return true;
+	return rows.every((lost) => {
+		const { record, table, rowId, change, mine, columns } = lost;
+		// The next Keep brings such a row along when it is needed.
+		if (MADE_AGAIN.includes(table) || lost.brought) return true;
 		const now = held(record) ?? null;
 		const row = rowOf(now) ?? clearedLink(table, rowId);
 		if (change === "removed") return !row;

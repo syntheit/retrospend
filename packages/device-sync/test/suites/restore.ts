@@ -941,7 +941,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		const { undo } = ok<{ undo: string }>(await a.retry(choice?.id as string));
 		await a.sync();
 		expect(await a.do("sync.undo", { token: undo })).toMatchObject({
-			error: { code: "changed_since" },
+			error: { code: "still_used" },
 		});
 		await a.sync();
 		const rows = Object.values(await (await w.fresh()).rows());
@@ -1685,19 +1685,22 @@ export function restoreSuite(newWorld: NewWorld) {
 			if (how !== "at once") await a.sync();
 			expect(await balanceOf(a, id)).toBe("35");
 			const [transfer, account] = undos as [string, string];
-			const order = isTransferFirst ? [transfer, account] : [account, transfer];
-			ok(await a.do("sync.undo", { token: order[0] }));
+			// The person chose the account, and the transfer uses it: that one first.
+			if (!isTransferFirst)
+				expect(await a.do("sync.undo", { token: account })).toMatchObject({
+					error: { code: "still_used" },
+				});
+			ok(await a.do("sync.undo", { token: transfer }));
 			await a.sync();
 			const left = await row(await w.fresh(), id);
-			expect(left?.balance, how).toBe(isTransferFirst ? "15" : "35");
+			expect(left?.balance, how).toBe("15");
 			// The account stays, so it is not listed with the transfer again.
-			if (isTransferFirst)
-				expect((await choices(a)).flatMap(tablesOf), how).toEqual([
-					"AccountLeg",
-					"AccountLeg",
-					"Transfer",
-				]);
-			ok(await a.do("sync.undo", { token: order[1] }));
+			expect((await choices(a)).flatMap(tablesOf), how).toEqual([
+				"AccountLeg",
+				"AccountLeg",
+				"Transfer",
+			]);
+			ok(await a.do("sync.undo", { token: account }));
 			await a.sync();
 			expect(await row(await w.fresh(), id)).toBeUndefined();
 			// Listed as before, and good to keep again.
@@ -1781,7 +1784,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		}
 	});
 
-	it("the undo of a Keep that is refused on the way out moves no money", async () => {
+	it("what was bought from an account that a Keep brings by the time it is sent stays, with the account, when that Keep is undone", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const backup = await w.pulled();
@@ -1805,12 +1808,13 @@ export function restoreSuite(newWorld: NewWorld) {
 		// By the time it is sent the Keep brings the account too, and the bus uses that.
 		await w.restore(backup);
 		await a.sync();
-		expect((await a.issues()).map((i) => i.kind)).toContain("refused");
+		expect((await a.issues()).map((i) => i.kind)).not.toContain("refused");
 		const fresh = await w.fresh();
-		expect(await titles(fresh)).toEqual(["Bus", "Lunch", "Taxi"]);
-		expect((await books(fresh, { [id]: 15 }))[id]).toEqual([7, 7]);
+		expect(await titles(fresh)).toEqual(["Bus", "Lunch"]);
+		// By hand: 15 less 4 for the bus.
+		expect((await books(fresh, { [id]: 15 }))[id]).toEqual([11, 11]);
 		await b.sync();
-		expect(await balanceOf(b, id)).toBe("7");
+		expect(await balanceOf(b, id)).toBe("11");
 	});
 
 	it("an account whose balance was in question asks again when it is kept, and when its kept deletion is undone", async () => {
@@ -1941,6 +1945,10 @@ export function restoreSuite(newWorld: NewWorld) {
 			expect(await titles(a)).toEqual(["Lunch", "Taxi"]);
 		}
 		expect(tokens).toHaveLength(2);
+		// The second put it in itself, though the first one that did still stands.
+		const { rows } = JSON.parse(tokens[1] as string);
+		const named = rows.map((r: SetAsideRow) => `${r.table}:${r.rowId}`);
+		expect(new Set(named).size).toBe(named.length);
 		await a.restart();
 		ok(await a.do("sync.undo", { token: tokens[1] }));
 		expect(await balanceOf(a, w.id.cash)).toBe("1000");

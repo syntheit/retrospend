@@ -1,126 +1,152 @@
-// Rows that more than one kept choice needs. A choice brings the account of its
-// transfer when that is gone, and the account may be a choice of its own; or a
-// second restore lists a row again that an older choice has too. Such a row goes
-// out with the undo of the last Keep that needs it, not of the first.
+// What the journal says of the Keeps for the undo of one (undo-keep.ts has the
+// rule): what a Keep put in, which other Keeps stand, and what is listed again.
 //
-// The rule: a Keep needs a row while it waits to be sent, and from then on for as
-// long as the row was never gone from the vault. Once a restore or a deletion
-// took it, whoever brings it back does so for a reason of their own.
+// A row that a Keep needs and finds there is recorded in its token as if it had
+// put it in, but only when an earlier Keep of this phone that stands did and the
+// row was not deleted since. So the account that the first of two transfers
+// brought goes with the last of them. Any other row it finds is not the Keep's,
+// and stays.
 import type { RecordModel } from "@retrospend/api-contract/protection-inventory";
-import type { WireRow } from "@retrospend/api-contract/protection-rows";
 import type { ActionLog, Entry } from "./action-log";
-import { findRow, isKeep, isUndoKeep, type KeepInput } from "./keep";
-import { rowIdOf } from "./records";
-import type { DeviceDb, FullRow, SetAsideRow } from "./types";
+import type { Aside } from "./aside";
+import { deletedAt, type Times } from "./edits";
+import {
+	isKeep,
+	isUndoKeep,
+	type KeepInput,
+	keepInputOf,
+	turnedAround,
+	UNDO_KEEP_ROUTE,
+} from "./keep";
+import { findRow } from "./keep-tables";
+import { nameOf } from "./namers";
+import type { DeviceDb, FullRow, Outcome, RowChange } from "./types";
 
-/** Rows by table and id: there may be hundreds of Keeps, and the name of a record takes a hash. */
-export interface OtherKeeps {
-	/** What their choices name as lost, or need for that. */
-	wanted: ReadonlySet<string>;
-	/** What of that they put in themselves. */
-	made: ReadonlySet<string>;
-}
-const nameOf = (table: string, rowId: string) => `${table}:${rowId}`;
-
-/** The rows a Keep names as lost, or needs for that. */
-const needsOf = ({ action }: Pick<Entry, "action">): [string, string][] => {
-	const { rows, parents } = action.input as KeepInput;
-	return [
-		...rows.flatMap(({ table, rowId, change }): [string, string][] =>
-			change === "added" ? [[table, rowId]] : [],
-		),
-		...parents.map(({ table, id }): [string, string] => [table, id]),
-	];
-};
-
-/** After every pull: notes of each sent Keep what it needs no more, as the vault has no such row. */
-export async function noteLapsed(
-	log: Pick<ActionLog, "entries" | "noteLapsed">,
-	isThere: (table: string, rowId: string) => boolean,
-): Promise<void> {
-	for (const entry of [...log.entries.values()]) {
-		if (!entry.sentAt || !isKeep(entry.action.route)) continue;
-		const lapsed = new Set(entry.lapsed);
-		const known = lapsed.size;
-		for (const [table, rowId] of needsOf(entry)) {
-			const name = nameOf(table, rowId);
-			if (!lapsed.has(name) && !isThere(table, rowId)) lapsed.add(name);
-		}
-		if (lapsed.size > known)
-			await log.noteLapsed(entry.action.key, [...lapsed]);
-	}
+/** A Keep that ran before an action and is not taken back. */
+export interface Standing {
+	at: string;
+	/** The rows its choice lists as lost. */
+	chosen: ReadonlySet<string>;
+	/** The rows it put in, or found there from an earlier one, by its newest run. */
+	put: ReadonlySet<string>;
 }
 
-/** The Keeps that ran before this action and stand, but for the one it takes back. */
-export function otherKeeps(
+/** The rows the person chose, of a choice: not what an earlier Keep of it brought along. */
+export const chosenIn = ({ rows }: Pick<KeepInput, "rows">): string[] =>
+	rows.flatMap(({ table, rowId, change, brought }) =>
+		change === "added" && !brought ? [nameOf(table, rowId)] : [],
+	);
+
+/** `cameTo`: what an action came to last. */
+export function standingKeeps(
 	log: Pick<ActionLog, "entries">,
 	{ action, undoes }: Pick<Entry, "action" | "undoes">,
-): OtherKeeps {
+	cameTo: (entry: Entry) => Outcome,
+): Standing[] {
 	const { n = Number.POSITIVE_INFINITY } = log.entries.get(action.key) ?? {};
 	const before = [...log.entries.values()].filter((e) => e.n < n);
 	const isOver = new Set([
 		undoes?.key,
 		...before.flatMap((e) =>
-			isUndoKeep(e.action.route) && e.undoes ? [e.undoes.key] : [],
+			isUndoKeep(e.action.route) && e.undoes && cameTo(e).ok
+				? [e.undoes.key]
+				: [],
 		),
 	]);
-	const [wanted, made] = [new Set<string>(), new Set<string>()];
-	for (const entry of before) {
-		const { action: keep, made: rows = [], lapsed = [] } = entry;
-		if (!isKeep(keep.route) || isOver.has(keep.key)) continue;
-		const names = needsOf(entry).map(([table, id]) => nameOf(table, id));
-		const needed = new Set(names.filter((name) => !lapsed.includes(name)));
-		for (const name of needed) wanted.add(name);
-		for (const { table, key } of rows) {
-			const name = nameOf(table, rowIdOf(table as RecordModel, key as WireRow));
-			if (needed.has(name)) made.add(name);
-		}
-	}
-	return { wanted, made };
+	return before.flatMap((entry): Standing[] => {
+		const { route, input, key, at } = entry.action;
+		if (!isKeep(route) || isOver.has(key)) return [];
+		const outcome = cameTo(entry);
+		if (!outcome.ok) return [];
+		const { undo: token } = (outcome.value ?? {}) as { undo?: string };
+		const { rows } = keepInputOf(UNDO_KEEP_ROUTE, { token });
+		const put = rows.filter(({ change }) => change === "removed");
+		return [
+			{
+				at,
+				chosen: new Set(chosenIn(input as KeepInput)),
+				put: new Set(put.map(({ table, rowId }) => nameOf(table, rowId))),
+			},
+		];
+	});
 }
 
-/** What the undo of a Keep takes out: not what another one still needs. */
-export const withoutNeeded = (
-	rows: readonly SetAsideRow[],
-	{ wanted }: OtherKeeps,
-): SetAsideRow[] =>
-	rows.filter(
-		({ change, table, rowId }) =>
-			change !== "removed" || !wanted.has(nameOf(table, rowId)),
-	);
-
-/** What a choice needs and another Keep had put in already, as what the undo takes out once that one is undone. */
-export async function putInBefore(
+/** The rows a Keep needs and found there from an earlier one, as rows of its token. `own`: the ones it wrote itself, which are in there. */
+export async function foundThere(
 	db: DeviceDb,
-	{ rows, parents }: KeepInput,
-	{ made }: OtherKeeps,
-	idOf: (table: string, rowId: string) => string,
-): Promise<SetAsideRow[]> {
-	const found = new Map<string, SetAsideRow>();
-	const look = async (table: string, rowId: string, key: FullRow["row"]) => {
-		const name = nameOf(table, rowId);
-		if (!made.has(name)) return;
-		const was = await findRow(db, table as RecordModel, key);
-		if (!was) return;
-		const base = { record: idOf(table, rowId), table: table as RecordModel };
-		const more = { rowId, mine: null, was, madeAt: [] };
-		found.set(name, { ...base, ...more, change: "removed" });
-	};
-	for (const { table, id, row } of parents) await look(table, id, row);
-	for (const { change, table, rowId, mine } of rows)
-		if (change === "added" && mine) await look(table, rowId, mine);
-	return [...found.values()];
+	input: KeepInput,
+	own: KeepInput["rows"],
+	keeps: readonly Standing[],
+	records: {
+		idOf(table: string, rowId: string): string;
+		timesOf(record: string): Times | undefined;
+	},
+): Promise<KeepInput["rows"]> {
+	const chosen = new Set(chosenIn(input));
+	const written = new Set(own.map((r) => nameOf(r.table, r.rowId)));
+	const needed = new Map<string, FullRow>();
+	for (const row of input.parents) needed.set(nameOf(row.table, row.id), row);
+	for (const { table, rowId, mine } of input.rows)
+		if (chosen.has(nameOf(table, rowId)) && mine)
+			needed.set(nameOf(table, rowId), { table, id: rowId, row: mine });
+	const found: KeepInput["rows"] = [];
+	for (const [name, { table: to, id: rowId, row }] of needed) {
+		const record = records.idOf(to, rowId);
+		const gone = deletedAt(records.timesOf(record));
+		const isOurs = keeps.some(({ put, at }) => put.has(name) && gone <= at);
+		if (written.has(name) || !isOurs) continue;
+		const table = to as RecordModel;
+		const was = await findRow(db, table, row);
+		if (!was) continue;
+		const more = chosen.has(name) ? {} : { brought: true as const };
+		const base = { record, table, rowId, mine: null, was, madeAt: [] };
+		found.push({ ...base, change: "removed", ...more });
+	}
+	return found;
 }
 
-/** What a Keep put in beside its choice, the account of a transfer, as rows of the choice that its undo lists again. */
-export const broughtAlong = (
-	taken: readonly SetAsideRow[],
-	choice: readonly SetAsideRow[],
-): SetAsideRow[] => {
-	const own = new Set(choice.map(({ record }) => record));
-	return taken.flatMap((row): SetAsideRow[] =>
-		row.change === "removed" && !own.has(row.record)
-			? [{ ...row, change: "added", mine: row.was, was: null }]
-			: [],
+/**
+ * The choice an undo takes back, to be listed again: under a name of its own,
+ * as keeping the first one has its answer. With what the run took out that the
+ * choice had only brought along, marked as that, so the next Keep brings it
+ * along again and does not take it for something the person chose.
+ */
+export function listedAgain(
+	kept: KeepInput,
+	{ key: id, at }: Entry["action"],
+	{ changes, took }: { changes: readonly RowChange[]; took: readonly string[] },
+	records: {
+		idOf(table: string, rowId: string): string;
+		isAsked(record: string): boolean;
+	},
+): Aside {
+	const idOf = ({ table, id }: RowChange) => records.idOf(table, id);
+	const { rows, parents, counts, asks = [] } = kept;
+	const gone = changes.filter((c) => took.includes(nameOf(c.table, c.id)));
+	const back = turnedAround(gone, idOf, []);
+	const copies = new Map(
+		parents.map((row) => [nameOf(row.table, row.id), row]),
 	);
-};
+	// As they are now: somebody else's Keep may have brought an older copy.
+	for (const { table, rowId, mine } of back.rows)
+		if (mine) copies.set(nameOf(table, rowId), { table, id: rowId, row: mine });
+	for (const row of turnedAround(changes, idOf, []).parents)
+		if (took.includes(nameOf(row.table, row.id)))
+			copies.set(nameOf(row.table, row.id), row);
+	const asked = back.rows.flatMap(({ table, rowId, record }) =>
+		table === "AssetAccount" && records.isAsked(record) ? [rowId] : [],
+	);
+	const all = [...new Set([...asks, ...asked])];
+	return {
+		id,
+		at,
+		undone: true,
+		rows: [
+			...rows.filter((row) => !row.brought),
+			...back.rows.map((row) => ({ ...row, brought: true as const })),
+		],
+		parents: [...copies.values()],
+		...(counts && { counts }),
+		...(all.length > 0 && { asks: all }),
+	};
+}

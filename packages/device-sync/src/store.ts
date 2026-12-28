@@ -9,18 +9,12 @@ import { canConfirm } from "./check";
 import { Locked, openCore } from "./core";
 import { editOf, fieldsNow } from "./edits";
 import { type Held, isApart } from "./held";
-import {
-	isKeep,
-	isUndoKeep,
-	KEEP_ROUTE,
-	type KeepInput,
-	keepInputOf,
-} from "./keep";
+import { isKeep, isUndoKeep, KEEP_ROUTE, type KeepInput } from "./keep";
 import { DiscardRefused, isAsking } from "./mend";
-import { broughtAlong, otherKeeps, withoutNeeded } from "./other-keeps";
+import { listedAgain } from "./other-keeps";
 import { EMPTY_PLAN, fits, planned } from "./plan";
 import { TOO_LARGE } from "./prepare";
-import { BrokenRun, refuse } from "./runner";
+import { BrokenRun, type Ran, refuse } from "./runner";
 import { createSync } from "./sync";
 import type { Action, Host, Issue, Outcome, ProtectedStore } from "./types";
 import { namesTakenBy, sayingUnread } from "./unread";
@@ -147,7 +141,8 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 
 	/** Runs an action on the view and keeps it; null when another opener's came first. */
 	async function attempt(
-		made: Omit<Entry, "n" | "outcome">,
+		// What an undo takes out is listed anew, whatever an earlier run of it took.
+		{ took: _took, ...made }: Omit<Entry, "n" | "outcome">,
 	): Promise<Outcome | null> {
 		const { action } = made;
 		runner.allowAgain(action.key);
@@ -155,7 +150,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		let kept = false;
 		try {
 			const ran = await runner.run(made, core.onView());
-			const { outcome, changes, times } = ran;
+			const { outcome, changes, times, took } = ran;
 			if (!outcome.ok) return outcome;
 			const plan = core.added(EMPTY_PLAN, changes, times, made);
 			if ("code" in plan) return { ok: false, error: plan };
@@ -163,9 +158,9 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			// Work the phone found already done.
 			if (action.job && plan.writes.size === 0) return outcome;
 			// Before the undo is kept: once its rows are gone, this is all there is.
-			const again = choiceAgain(made);
+			const again = choiceAgain(made, ran);
 			if (again) await log.setAside(again);
-			const saw = made.saw ?? runner.prints(made.undoes, changes);
+			const saw = made.saw ?? runner.prints(made.undoes, ran);
 			const put = made.made ?? runner.madeBy(changes);
 			const names = made.names ?? namesTakenBy(changes);
 			kept = await log.add({
@@ -173,6 +168,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 				...(saw ? { saw } : {}),
 				...(put ? { made: put } : {}),
 				...(names ? { names } : {}),
+				...(again && { took: [...took] }),
 				outcome,
 			});
 			if (!kept) {
@@ -311,23 +307,15 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			}
 		});
 
-	/** The choice an undo takes back, to be listed again: under a name of its own, as keeping the first one has its answer. */
-	function choiceAgain({
-		action,
-		undoes,
-	}: Omit<Entry, "n" | "outcome">): Aside | null {
+	/** The choice an undo takes back, as it is listed again. */
+	function choiceAgain(
+		{ action, undoes }: Omit<Entry, "n" | "outcome">,
+		ran: Pick<Ran, "changes" | "took">,
+	): Aside | null {
 		if (!isUndoKeep(action.route) || !undoes) return null;
-		const kept = log.entries.get(undoes.key);
-		if (!kept || !isKeep(kept.action.route)) return null;
-		const { rows: mine, ...more } = kept.action.input as KeepInput;
-		const { key: id, at } = action;
-		// With what it brought: a choice of its own that was dropped as back by then.
-		const taken = withoutNeeded(
-			keepInputOf(action.route, action.input).rows,
-			otherKeeps(log, { action, undoes }),
-		);
-		const lost = [...mine, ...broughtAlong(taken, mine)];
-		return { ...more, id, at, undone: true, rows: lost };
+		const kept = log.entries.get(undoes.key)?.action;
+		if (!kept || !isKeep(kept.route)) return null;
+		return listedAgain(kept.input as KeepInput, action, ran, core);
 	}
 
 	async function retryRecord(id: string, kind: Kind): Promise<Outcome> {

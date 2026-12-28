@@ -19,16 +19,16 @@ import {
 	timesAfter,
 } from "./edits";
 import {
-	areThere,
-	isAnyThere,
 	isKeep,
 	isUndoKeep,
 	keepInputOf,
 	keepRows,
 	turnedAround,
 } from "./keep";
+import { areThere, isAnyThere } from "./keep-tables";
 import { runOnWhatIsLeft } from "./left";
-import { otherKeeps, putInBefore, withoutNeeded } from "./other-keeps";
+import { nameOf as nameOfRow } from "./namers";
+import { chosenIn, foundThere, standingKeeps } from "./other-keeps";
 import { type Payload, rowIdOf } from "./records";
 import type { Rows } from "./rows";
 import type { Action, Clash, FullRow, Host, Outcome, RowChange } from "./types";
@@ -86,6 +86,8 @@ export interface Ran {
 	clashes: Clash[];
 	/** The new times of each record it changed. */
 	times: Map<string, Times>;
+	/** Of the undo of a Keep: the rows it took out that nobody had chosen, by name (undo-keep.ts). */
+	took: readonly string[];
 }
 /** What the actions run so far on these rows came to, and when each record they changed last changed. */
 export interface Pass {
@@ -159,24 +161,26 @@ export function createRunner(
 		return standInsFor(rows.db(), input, undone, userId(), isLost);
 	};
 
-	const nameOf = (c: RowChange) => `${c.table}:${c.id}`;
+	const nameOf = (c: RowChange) => nameOfRow(c.table, c.id);
 	const printOf = (row: FullRow["row"] | null) =>
 		row ? rowPrint(p, [], row as Payload) : "";
 	const sealed = (changes: readonly RowChange[]) =>
 		changes.filter((c) => isRecordModel(c.table));
 	/** A print of each row an undo changes, as it was before. */
-	const undone = (changes: readonly RowChange[]) =>
+	const undone = (changes: readonly RowChange[], took: readonly string[]) =>
 		Object.fromEntries(
 			sealed(changes)
-				.filter((c) => !MOVED_TOGETHER.has(c.table))
+				.filter(
+					(c) => !MOVED_TOGETHER.has(c.table) && !took.includes(nameOf(c)),
+				)
 				.map((c): [string, string] => [nameOf(c), printOf(c.before)]),
 		);
 	/** What to remember of the rows as they were: an undo of all it changes, any action of what it deletes. */
 	function prints(
 		undoes: Entry["undoes"],
-		changes: readonly RowChange[],
+		{ changes, took }: Pick<Ran, "changes" | "took">,
 	): Entry["saw"] {
-		if (undoes) return undone(changes);
+		if (undoes) return undone(changes, took);
 		const gone = sealed(changes).filter((c) => !c.after);
 		return gone.length > 0
 			? Object.fromEntries(gone.map((c) => [nameOf(c), printOf(c.before)]))
@@ -198,12 +202,12 @@ export function createRunner(
 	const timesOf = (id: string, pass: Pass) =>
 		pass.times.get(id) ?? records.timesOf(id);
 
-	/** What the undone action came to last: it may have run again since the person got its token. */
+	/** What an action came to last: it may have run again since the person was told. */
+	const cameTo = ({ action, sentOutcome, outcome }: Entry, pass: Pass) =>
+		pass.outcomes.get(action.key) ?? sentOutcome ?? outcome;
 	const targetOf = (undoes: NonNullable<Entry["undoes"]>, pass: Pass) => {
 		const entry = log.entries.get(undoes.key);
-		return (
-			pass.outcomes.get(undoes.key) ?? entry?.sentOutcome ?? entry?.outcome
-		);
+		return entry ? cameTo(entry, pass) : pass.outcomes.get(undoes.key);
 	};
 	function withNewestToken(
 		input: unknown,
@@ -253,6 +257,8 @@ export function createRunner(
 		}: Pick<Entry, "action" | "undoes" | "saw" | "base">,
 		changes: readonly RowChange[],
 		pass: Pass,
+		/** Rows it took out that nobody chose: it goes by the rows as they are now. */
+		took: readonly string[],
 	): Pick<Ran, "times" | "clashes"> & { changedSince: boolean } {
 		const times = new Map<string, Times>();
 		const clashes: Clash[] = [];
@@ -261,7 +267,7 @@ export function createRunner(
 			undoes !== undefined &&
 			saw !== undefined &&
 			!pass.outcomes.has(undoes.key) &&
-			canonicalJson(saw) !== canonicalJson(undone(changes));
+			canonicalJson(saw) !== canonicalJson(undone(changes, took));
 		for (const change of sealed(changes)) {
 			const id = idOf(change);
 			const known = timesOf(id, pass);
@@ -269,6 +275,7 @@ export function createRunner(
 			if (
 				change.after ||
 				!saw ||
+				took.includes(nameOf(change)) ||
 				saw[nameOf(change)] === printOf(change.before)
 			)
 				continue;
@@ -324,6 +331,7 @@ export function createRunner(
 			changes: [],
 			clashes: [],
 			times: new Map(),
+			took: [],
 		});
 		if (broken.has(action.key)) return stopped(refuse("internal", 500));
 		const target = undoes && targetOf(undoes, pass);
@@ -345,12 +353,14 @@ export function createRunner(
 		const standIns = isOwn ? [] : await standIn(input, undoes);
 		db.load(standIns);
 		const kept = keepInputOf(action.route, input);
-		const others = isOwn ? otherKeeps(log, entry) : null;
-		if (others && kept.isUndo) kept.rows = withoutNeeded(kept.rows, others);
+		const keeps = isOwn
+			? standingKeeps(log, entry, (e) => cameTo(e, pass))
+			: [];
 		const {
 			outcome: done,
 			clashes,
 			counts,
+			took = [],
 		} = isOwn
 			? await keepRows(db, kept, action.at, {
 					isUnknown,
@@ -360,12 +370,19 @@ export function createRunner(
 						const call = { row, at, userId: userId(), timeZone: zone };
 						return checkMove?.(db, call) ?? refuse("cannot_keep", 409);
 					},
+					undoing: {
+						isChosen: (name) => keeps.some(({ chosen }) => chosen.has(name)),
+						isIncomplete: records.loss() !== "none",
+						took: entry.took,
+					},
 				})
 			: {
 					outcome: await onRows(input, () =>
 						handle({ ...action, input }, zone, action.key),
 					),
 					clashes: fit.clashes,
+					counts: undefined,
+					took: undefined,
 				};
 		db.unload(standIns);
 		const changes = done.ok ? db.changesSince(tx) : [];
@@ -377,38 +394,44 @@ export function createRunner(
 			return stopped(refuse("record_unreadable", 409));
 		}
 		let outcome: Outcome = done;
-		if (done.ok && others && isKeep(action.route)) {
-			const also = await putInBefore(db, kept, others, records.idOf);
-			const undo = turnedAround(changes, idOf, counts ?? []);
+		if (done.ok && isKeep(action.route)) {
+			const undo = turnedAround(changes, idOf, counts ?? [], chosenIn(kept));
+			const found = await foundThere(db, kept, undo.rows, keeps, {
+				idOf: records.idOf,
+				timesOf: (id) => timesOf(id, pass),
+			});
 			const asks = undo.parents.flatMap(({ table, id }) =>
 				records.isAsked(records.idOf(table, id)) ? [id] : [],
 			);
 			if (asks.length > 0) undo.asks = asks;
-			undo.rows.push(...also);
+			undo.rows.push(...found);
 			// Named, as two that found nothing to do would have the same one.
 			const token = JSON.stringify({ kept: action.key, ...undo });
 			outcome = { ok: true, value: { undo: token } };
 		}
 		// What a refused one did by then is out before anybody looks at the rows.
-		if (outcome.ok) tx.commit();
-		else tx.rollback();
+		if (!outcome.ok) tx.rollback();
 		if (!outcome.ok && told && (await isTakenBack(entry))) return stopped(told);
 		const {
 			times,
 			clashes: more,
 			changedSince,
-		} = compared(entry, changes, pass);
-		// The undo of a Keep that changes nothing finds all as it was before that:
-		// a restore took what was kept. Done as well.
-		const isNothing = outcome.ok && changes.length === 0;
-		if (isNothing && changedSince && told && isUndoKeep(action.route))
+		} = compared(entry, changes, pass, took);
+		// The undo of a Keep that finds nothing of the choice there is done as well:
+		// a restore took what was kept. What that had brought along stays then.
+		const isNothing = outcome.ok && changes.length === took.length;
+		if (isNothing && changedSince && told && isUndoKeep(action.route)) {
+			tx.rollback();
 			return stopped(told);
+		}
+		if (outcome.ok) tx.commit();
 		return {
 			outcome:
 				outcome.ok && changedSince ? refuse("changed_since", 409) : outcome,
 			changes,
 			clashes: [...clashes, ...more],
 			times,
+			took,
 		};
 	}
 
