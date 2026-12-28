@@ -35,14 +35,18 @@
 //
 // What `save` may do again. A send whose answer never came (`unavailable`), that failed on the
 // server (a 5xx), or that was refused as a conflict or a reused key after an
-// earlier send of the same draft, may
-// have committed, so the keys are read back
-// first. Keys that match are the success; no keys at all mean nothing was
-// stored and a new send (a new Idempotency-Key) is allowed; anything else is
-// final. A read-back that could not be made is not an answer: saving again
-// makes it again and sends nothing. A send may land after such a read-back too:
-// then the current password is the new one, and is refused as wrong. That is
-// read back as well before it is said.
+// earlier send of the same draft, may have committed, and may still land after
+// a read-back that found nothing. So from then on every `save` reads the keys
+// back first. Keys that match are the success; no keys at all allow a new send
+// (a new Idempotency-Key); anything else is final. A read-back that could not
+// be made is not an answer: saving again makes it again and sends nothing. One
+// that lands between the two makes the current password the new one, which is
+// then refused as wrong. That is read back as well before it is said.
+//
+// What stays in memory. A sign-in secret is kept for a next try for
+// KEPT_SECRET_MS at most, and not at all once the app left the screen, also
+// when it left in the middle of a save. The body, which has the new one in it,
+// goes when the save is done or the sheet closes.
 import { isSamePassword } from "../keys";
 import { type EnableBody, type PreparedEnable, prepareKeys } from "./enable";
 import {
@@ -59,6 +63,7 @@ import {
 	KeyFlowError,
 	mayHaveCommitted,
 } from "./flow";
+import { type KeptSecrets, keptSecrets } from "./kept-secrets";
 import type { MadeSet } from "./made-set";
 import { type AccountKeys, type AdoptKeys, wipeAccountKeys } from "./open-keys";
 import { recordCall, recordedKeySet } from "./records";
@@ -131,26 +136,18 @@ export interface EnablePorts
 	proved?(authKey: string): void;
 }
 
-/** How long a sign-in secret stays in memory for a next try. The platform drops it sooner, when the app leaves the screen (`forgetSecrets`). */
-export const KEPT_SECRET_MS = 5 * 60_000;
-
 /** Where a draft stands with the server. */
 type Phase =
-	/** Nothing is known to be stored: a send is allowed. */
+	/** The server did not say that it has them. `mayBeStored` is whether it may. */
 	| "unsent"
-	/** A send ended without a usable answer: the server may hold the keys. */
-	| "unknown"
 	/** The server answered the send: only the records and the read-back remain. */
 	| "stored"
 	/** All of it is done, and the keys are wiped. */
 	| "done";
 
-/** A sign-in secret kept for the next try. */
-type Kept = { secret: string; until: number };
-
 type Held = {
 	keys: Awaited<ReturnType<typeof prepareKeys>>;
-	/** The keys with the new password on them. */
+	/** The keys with the new password on them, and its sign-in secret in the body. */
 	prepared: PreparedEnable | null;
 	/** That body was sent, so it is the only one there will ever be. */
 	left: boolean;
@@ -166,10 +163,10 @@ type Held = {
 	wiped: boolean;
 	/** A send of it was not surely refused. A read-back with no keys does not take that back: the send may still land. */
 	mayBeStored: boolean;
-	/** The current password's, which the server took at a sign-in. */
-	proof: Kept | null;
-	/** The new password's, once the keys read back. */
-	next: Kept | null;
+	secrets: KeptSecrets;
+	/** What `secrets.since()` was when the running save began. */
+	since: number;
+	saving: boolean;
 };
 
 /** What the sheet may ask of a draft. */
@@ -208,13 +205,6 @@ function failure(error: unknown): EnableFailure {
 	return new EnableFailure(line, detail);
 }
 
-const keep = (secret: string): Kept => ({
-	secret,
-	until: Date.now() + KEPT_SECRET_MS,
-});
-const isKept = (kept: Kept | null): kept is Kept =>
-	kept !== null && Date.now() < kept.until;
-
 /** The code a sign-in step failure means at its stage: the same rule on every platform. */
 function signInFailure(
 	step: Extract<EnableSignInStep, { status: "error" }>,
@@ -246,13 +236,20 @@ export function createEnableCallbacks(
 ): EnableCallbacks {
 	const drafts = new WeakMap<KeyDraft, Held>();
 
-	async function signIn(secret: string, code: string | null) {
+	/** The sheet may have closed at any wait: a wiped draft signs nobody in and sends nothing. */
+	function mustBeHere(held: Held) {
+		if (held.wiped) throw new KeyFlowError("failed");
+	}
+
+	async function signIn(held: Held, secret: string, code: string | null) {
+		mustBeHere(held);
 		let step = await ports.signIn(secret);
 		let stage: "password" | "code" = "password";
 		if (step.status === "twoFactor") {
 			// The sheet asks for the code whenever it is on, so a missing one is a wrong one.
 			if (!code) throw new KeyFlowError("wrongCode");
 			stage = "code";
+			mustBeHere(held);
 			step = await ports.verifyCode(code);
 		}
 		if (step.status === "error")
@@ -261,12 +258,14 @@ export function createEnableCallbacks(
 	}
 
 	/** The enable call, once more after signing in again when the session was too old (nothing was stored then). */
-	async function sendEnable(request: EnableRequest, idempotencyKey: string) {
+	async function sendEnable(held: Held, request: EnableRequest) {
+		const { idempotencyKey } = held;
 		try {
 			await ports.enable(request, idempotencyKey);
 		} catch (error) {
 			if (asKeyFlowError(error).code !== "sessionNotFresh") throw error;
-			await signIn(request.currentPassword, request.totpCode ?? null);
+			await signIn(held, request.currentPassword, request.totpCode ?? null);
+			mustBeHere(held);
 			await ports.enable(request, idempotencyKey);
 		}
 	}
@@ -283,10 +282,10 @@ export function createEnableCallbacks(
 	async function proveCurrent(held: Held, typed: EnableTyped): Promise<string> {
 		const proof = await signInSecretFor(ports, typed.current);
 		if (proof.form === "old") throw new KeyFlowError("notMoved");
-		if (!isKept(held.proof) || held.proof.secret !== proof.secret) {
-			held.proof = null;
-			await signIn(proof.secret, typed.code);
-			held.proof = keep(proof.secret);
+		if (held.secrets.get("proof") !== proof.secret) {
+			held.secrets.drop("proof");
+			await signIn(held, proof.secret, typed.code);
+			held.secrets.keep("proof", proof.secret, held.since);
 		}
 		return proof.secret;
 	}
@@ -311,29 +310,24 @@ export function createEnableCallbacks(
 		const secret = await proveCurrent(held, typed);
 		if (!held.left || !held.prepared)
 			held.prepared = await held.keys.withPassword(typed.next);
-		// The sheet may have closed meanwhile: a wiped draft sends nothing.
-		if (held.wiped) throw new KeyFlowError("failed");
+		mustBeHere(held);
 		const earlier = held.sends++;
 		const mightAlready = held.mayBeStored;
 		held.mayBeStored = true;
 		held.left = true;
 		try {
-			await sendEnable(
-				{
-					...held.prepared.body,
-					currentPassword: secret,
-					...(held.replaced && { replace: true as const }),
-					...(typed.code ? { totpCode: typed.code } : {}),
-				},
-				held.idempotencyKey,
-			);
+			await sendEnable(held, {
+				...held.prepared.body,
+				currentPassword: secret,
+				...(held.replaced && { replace: true as const }),
+				...(typed.code ? { totpCode: typed.code } : {}),
+			});
 		} catch (error) {
 			const code = asKeyFlowError(error).code;
 			// No answer, or a server failure (a gateway can answer 502 after the
 			// commit), may have stored it. A conflict or a reused key means an
 			// earlier send of this draft may have.
-			if (mayHaveCommitted(code, earlier)) held.phase = "unknown";
-			else held.mayBeStored = mightAlready;
+			held.mayBeStored = mayHaveCommitted(code, earlier) || mightAlready;
 			throw error;
 		}
 		held.phase = "stored";
@@ -351,7 +345,6 @@ export function createEnableCallbacks(
 		} catch (error) {
 			if (!isOpen || asKeyFlowError(error).code !== "wrongPassword")
 				throw error;
-			held.phase = "unknown";
 			if ((await lookForKeys(held)) === "absent") throw error;
 		}
 	}
@@ -393,7 +386,6 @@ export function createEnableCallbacks(
 			return "stored";
 		}
 		held.idempotencyKey = ports.newKey();
-		held.phase = "unsent";
 		return "absent";
 	}
 
@@ -414,16 +406,19 @@ export function createEnableCallbacks(
 			const { publicKey, authKey } = prepared.body;
 			const { createdAt } = keys;
 			await recordCall(() => ports.remember({ publicKey, createdAt }));
-			// The sheet that made it may be gone by now.
-			if (!held.wiped) held.next = keep(authKey);
+			held.secrets.keep("next", authKey, held.since);
 		} catch (error) {
 			wipeAccountKeys(keys);
 			throw error;
 		}
 		await handToHolder(keys);
 		held.phase = "done";
-		held.proof = null;
+		held.prepared = null;
+		held.secrets.drop("proof");
 		held.keys.wipe();
+		// For the turn-on that runs now; the holder has a limit of its own. The
+		// sheet that made them may be gone by now.
+		if (!held.wiped) ports.proved?.(prepared.body.authKey);
 	}
 	/** Best effort: the keys are saved and checked, and an empty holder asks for the password. */
 	async function handToHolder(keys: AccountKeys) {
@@ -450,29 +445,25 @@ export function createEnableCallbacks(
 				replaced: false,
 				wiped: false,
 				mayBeStored: false,
-				proof: null,
-				next: null,
-			};
-			const forgetSecrets = () => {
-				held.proof = null;
-				held.next = null;
+				secrets: keptSecrets(),
+				since: 0,
+				saving: false,
 			};
 			const draft: EnableDraft = {
 				keyText: keys.recoveryKeyText,
 				mayBeStored: () => held.mayBeStored,
 				hasLeft: () => held.left,
 				prove() {
-					if (!isKept(held.next)) {
-						held.next = null;
-						return false;
-					}
-					ports.proved?.(held.next.secret);
-					return true;
+					const secret = held.secrets.get("next");
+					if (secret !== null) ports.proved?.(secret);
+					return secret !== null;
 				},
-				forgetSecrets,
+				forgetSecrets: held.secrets.dropAll,
 				wipe() {
 					held.wiped = true;
-					forgetSecrets();
+					held.secrets.dropAll();
+					// A save that is running still records what the server has.
+					if (!held.saving) held.prepared = null;
 					draft.keyText = "";
 					keys.wipe();
 				},
@@ -486,17 +477,22 @@ export function createEnableCallbacks(
 			// Not made here, wiped or done with: nothing is sent (a send could not be read back).
 			if (!held || held.wiped || held.phase === "done")
 				throw new EnableFailure("failed");
+			held.saving = true;
+			held.since = held.secrets.since();
 			try {
 				if (held.left && held.phase !== "stored")
 					await mustBeItsPassword(held, typed.next);
-				// The last send may have committed: look before anything else.
-				if (held.phase === "unknown") await lookForKeys(held);
+				// An earlier send may have landed by now: look before anything else.
+				if (held.phase === "unsent" && held.mayBeStored)
+					await lookForKeys(held);
 				if (held.phase === "unsent") await sendOrFind(held, typed);
 				await finish(held);
 				draft.keyText = "";
-				if (isKept(held.next)) ports.proved?.(held.next.secret);
 			} catch (error) {
 				throw failure(error);
+			} finally {
+				held.saving = false;
+				if (held.wiped) held.prepared = null;
 			}
 		},
 	};

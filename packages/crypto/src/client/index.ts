@@ -27,7 +27,6 @@ export {
 	type EnableRequest,
 	type EnableSignInStep,
 	type EnableTyped,
-	KEPT_SECRET_MS,
 } from "./enable-flow";
 export {
 	createEnableLifecycle,

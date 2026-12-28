@@ -3,6 +3,8 @@
 // that follows and its digest check, signing in to prove the current password, the words each failure gets, and what a draft keeps
 // and wipes. The server here answers what it stored, so each test spoils one
 // thing in the answer.
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
 	ARGON2_DEFAULT,
@@ -24,13 +26,13 @@ import {
 	FAILURE_CODES,
 	failureCode,
 	isFinalFailure,
-	KEPT_SECRET_MS,
 	type KeyDraft,
 	type KeyFlowCode,
 	KeyFlowError,
 	type LookupAnswer,
 	type MadeSet,
 } from "../src/client";
+import { KEPT_SECRET_MS, keptSecrets } from "../src/client/kept-secrets";
 import { createWebPrimitives } from "../src/web";
 import { fakeRecords } from "./fake-records";
 
@@ -157,7 +159,24 @@ function setup(
 		stored = body;
 		sent.push({ body, key });
 	};
-	return { ports, callbacks, sent, wiped, accountKey, commit };
+	/** Lets go of all that this server was sent. */
+	const forget = () => {
+		stored = null;
+		sent.length = 0;
+		ports.enable.mockReset();
+		ports.open.mockReset();
+	};
+	return { ports, callbacks, sent, wiped, accountKey, commit, forget };
+}
+
+/** Everything nobody holds is gone after it. */
+async function collect() {
+	setFlagsFromString("--expose_gc");
+	const gc = runInNewContext("gc") as () => void;
+	for (let i = 0; i < 3; i++) {
+		await new Promise((done) => setImmediate(done));
+		gc();
+	}
 }
 
 const INPUT = {
@@ -579,6 +598,70 @@ describe("before anything is sent", () => {
 			);
 			expect(s.ports.signIn).toHaveBeenCalledTimes(3);
 		});
+
+		it("not when the app left the screen while it was made", async () => {
+			const s = setup();
+			const draft = await s.callbacks.makeKeys();
+			s.ports.signIn.mockImplementationOnce(async () => {
+				draft.forgetSecrets();
+				return { status: "signedIn" };
+			});
+			s.ports.enable.mockRejectedValueOnce(new KeyFlowError("wrongCode"));
+			await failsWith(s.callbacks.save(draft, INPUT), "wrongCode");
+			await s.callbacks.save(draft, INPUT);
+			expect(s.ports.signIn).toHaveBeenCalledTimes(2);
+		});
+	});
+});
+
+describe("a sheet that closed in the middle of a save", () => {
+	it("signs nobody in once its password is worked out", async () => {
+		const s = setup();
+		const draft = await s.callbacks.makeKeys();
+		s.ports.paint.mockImplementationOnce(async () => draft.wipe());
+		await failsWith(s.callbacks.save(draft, INPUT), "failed");
+		expect(s.ports.prelogin).toHaveBeenCalledTimes(1);
+		expect(s.ports.signIn).not.toHaveBeenCalled();
+	});
+
+	it("spends no two-factor code", async () => {
+		const s = setup();
+		const draft = await s.callbacks.makeKeys();
+		s.ports.signIn.mockImplementationOnce(async () => {
+			draft.wipe();
+			return { status: "twoFactor" };
+		});
+		const typed = { ...INPUT, code: "123456" };
+		await failsWith(s.callbacks.save(draft, typed), "failed");
+		expect(s.ports.verifyCode).not.toHaveBeenCalled();
+	});
+
+	it("does not send again after signing in anew", async () => {
+		const s = setup();
+		const draft = await s.callbacks.makeKeys();
+		s.ports.enable.mockImplementationOnce(async () => {
+			s.ports.signIn.mockImplementationOnce(async () => {
+				draft.wipe();
+				return { status: "signedIn" };
+			});
+			throw new KeyFlowError("sessionNotFresh");
+		});
+		await failsWith(s.callbacks.save(draft, INPUT), "failed");
+		expect(s.ports.signIn).toHaveBeenCalledTimes(2);
+		expect(s.ports.enable).toHaveBeenCalledTimes(1);
+	});
+
+	it("still records that the account is keyed, once the server took the keys", async () => {
+		const s = setup();
+		const draft = await s.callbacks.makeKeys();
+		s.ports.enable.mockImplementationOnce(async (body, key) => {
+			s.commit(body, key);
+			draft.wipe();
+		});
+		await s.callbacks.save(draft, INPUT).catch(() => undefined);
+		expect(s.ports.records.keys.set.mock.calls).toEqual([
+			[s.sent[0]?.body.kdf.salt],
+		]);
 	});
 });
 
@@ -674,6 +757,17 @@ describe("a send that landed after all", () => {
 		expect(s.ports.remember).toHaveBeenCalledTimes(1);
 	});
 
+	it("is found by every later try, also when one stopped after a read-back that found nothing", async () => {
+		const { s, draft, land } = await late();
+		s.ports.inTheWay.mockResolvedValueOnce("import_waiting");
+		await failsWith(s.callbacks.save(draft, INPUT), "blocked");
+		land();
+		// The password the account has now, which is the new one.
+		await s.callbacks.save(draft, { ...INPUT, current: INPUT.next });
+		expect(s.ports.enable).toHaveBeenCalledTimes(1);
+		expect(s.ports.remember).toHaveBeenCalledTimes(1);
+	});
+
 	it("and one the server answered goes straight to what is left", async () => {
 		const s = setup();
 		s.ports.open.mockRejectedValueOnce(new KeyFlowError("unavailable"));
@@ -757,6 +851,61 @@ describe("the new sign-in secret, for the turn-on that follows", () => {
 		end(draft);
 		expect(draft.prove()).toBe(false);
 		expect(s.ports.proved).toHaveBeenCalledTimes(2);
+	});
+
+	it("is not kept when the app left the screen during the save, and still serves the turn-on that runs", async () => {
+		const s = setup();
+		const draft = await s.callbacks.makeKeys();
+		s.ports.enable.mockImplementationOnce(async (body, key) => {
+			s.commit(body, key);
+			draft.forgetSecrets();
+		});
+		await s.callbacks.save(draft, INPUT);
+		expect(s.ports.proved).toHaveBeenCalledTimes(1);
+		expect(draft.prove()).toBe(false);
+		expect(s.ports.proved).toHaveBeenCalledTimes(1);
+	});
+
+	it("is dropped by a timer after five minutes, not at the next look", () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		const kept = keptSecrets();
+		kept.keep("proof", "old", kept.since());
+		vi.advanceTimersByTime(KEPT_SECRET_MS - 1);
+		// A new one has its own five minutes.
+		kept.keep("proof", "new", kept.since());
+		vi.advanceTimersByTime(KEPT_SECRET_MS - 1);
+		expect(kept.get("proof")).toBe("new");
+		vi.advanceTimersByTime(1);
+		expect(kept.get("proof")).toBeNull();
+	});
+
+	// Its body has the secret in it. What it sent shares the wraps with it.
+	it.each([
+		["is done", "done"],
+		["ended without an answer and the sheet closed", "closed"],
+		["the sheet did not wait for", "left"],
+	])("is nowhere in a draft whose save %s", async (_n, end) => {
+		const isDone = end === "done";
+		const s = setup();
+		const draft = await s.callbacks.makeKeys();
+		let wraps: WeakRef<object> | undefined;
+		s.ports.enable.mockImplementationOnce(async (body, key) => {
+			wraps = new WeakRef(body.wraps);
+			if (end === "left") draft.wipe();
+			if (!isDone) throw new KeyFlowError("unavailable");
+			s.commit(body, key);
+		});
+		const run = s.callbacks.save(draft, INPUT);
+		if (isDone) await run;
+		else await failsWith(run, "unreachable");
+		s.forget();
+		await collect();
+		expect(wraps?.deref() === undefined).toBe(end !== "closed");
+		draft.wipe();
+		await collect();
+		expect(wraps?.deref()).toBeUndefined();
+		// The draft itself is still here.
+		expect(draft.keyText).toBe("");
 	});
 
 	it.each(["remember", "adopt"] as const)(

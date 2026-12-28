@@ -4,7 +4,7 @@
 // the recovery wrap it keeps but never returns. A server that stored other
 // bytes, or answers another key set, fails here and the person is told the
 // keys could not be checked. Shared by the web and the phone through
-// prepareEnable.
+// withPassword (enable.ts).
 import { fromBase64Url } from "../base64url";
 import { recoveryWrapDigest, unwrapKey } from "../keys";
 import type { Primitives } from "../primitives";
