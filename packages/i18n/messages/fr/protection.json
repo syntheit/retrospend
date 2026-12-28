@@ -158,7 +158,7 @@
 	},
 	"turnOn": {
 		"title": "Avant de l'activer",
-		"deleted": "À la fin, le serveur supprime ce qu'il peut lire aujourd'hui, sauf les projets et les dépenses partagées.",
+		"deleted": "À la fin, le serveur supprime sa copie lisible des données verrouillées.",
 		"web": "Tes données n'apparaissent plus sur le web.",
 		"key": "Sans ton mot de passe, la clé de récupération est le seul moyen de revenir.",
 		"confirm": "Activer",

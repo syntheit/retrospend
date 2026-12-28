@@ -158,7 +158,7 @@
 	},
 	"turnOn": {
 		"title": "Bevor du ihn einschaltest",
-		"deleted": "Am Ende löscht der Server, was er jetzt lesen kann, außer Projekten und geteilten Ausgaben.",
+		"deleted": "Am Ende löscht der Server seine lesbare Kopie der verschlossenen Daten.",
 		"web": "Im Web siehst du deine Daten dann nicht mehr.",
 		"key": "Ohne dein Passwort ist der Wiederherstellungsschlüssel der einzige Weg zurück.",
 		"confirm": "Einschalten",

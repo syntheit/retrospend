@@ -158,7 +158,7 @@
 	},
 	"turnOn": {
 		"title": "Antes de ativar",
-		"deleted": "No final, o servidor apaga o que hoje consegue ler, exceto projetos e despesas compartilhadas.",
+		"deleted": "No final, o servidor apaga a cópia que consegue ler dos dados bloqueados.",
 		"web": "Seus dados não aparecem mais na web.",
 		"key": "Sem sua senha, a chave de recuperação é o único caminho de volta.",
 		"confirm": "Ativar",

@@ -158,7 +158,7 @@
 	},
 	"turnOn": {
 		"title": "Before you turn it on",
-		"deleted": "At the end, the server deletes what it can read now, except projects and shared expenses.",
+		"deleted": "At the end, the server deletes its readable copy of the data that gets locked.",
 		"web": "Your data no longer shows on the web.",
 		"key": "Without your password, your recovery key is the only way back.",
 		"confirm": "Turn on",

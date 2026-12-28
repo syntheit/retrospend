@@ -158,7 +158,7 @@
 	},
 	"turnOn": {
 		"title": "Antes de activarla",
-		"deleted": "Al final, el servidor borra lo que hoy puede leer, salvo los proyectos y los gastos compartidos.",
+		"deleted": "Al final, el servidor borra la copia que puede leer de los datos que se bloquean.",
 		"web": "En la web ya no verás tus datos.",
 		"key": "Sin tu contraseña, la clave de recuperación es la única forma de volver a entrar.",
 		"confirm": "Activar",

@@ -141,7 +141,7 @@ it("P42: the deletion and backup wording is shown, and nothing starts before the
 	turnOn.mockResolvedValue({ ok: true });
 	const tree = await open("on");
 	for (const line of [
-		"At the end, the server deletes what it can read now, except projects and shared expenses.",
+		"At the end, the server deletes its readable copy of the data that gets locked.",
 		"Older server backups keep a copy until they expire, 30 days by default.",
 		"Projects, even ones only you are in, and shared expenses stay visible to the server and the people in them.",
 		"Your data no longer shows on the web.",
