@@ -614,7 +614,6 @@ export const COMPLETENESS: Readonly<Record<string, Entry>> = {
 	// ── account ──────────────────────────────────────────────────────────
 	"user.deleteAccount": to("POST /me/deletion"),
 	"user.previewAccountDeletion": to("GET /me/deletion"),
-	"user.updateProfile": to("PATCH /profile"),
 
 	// ── verification of shared expenses ──────────────────────────────────
 	"verification.answer.preview": to(

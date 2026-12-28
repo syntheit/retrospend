@@ -495,19 +495,15 @@ describe("deleting an account", () => {
 	});
 });
 
-describe("user.updateProfile", () => {
+describe("profile.update", () => {
 	it("does not take a new address without the password", async () => {
 		const a = await account();
 		const next = address();
 		const waiting = await waitingFor(next);
 		const caller = await api(a.cookie);
-		await expect(
-			caller.user.updateProfile({
-				name: "Lucía",
-				username: a.username,
-				email: next,
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		await expect(caller.profile.update({ email: next })).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+		});
 		expect((await identity(a.id)).email).toBe(a.email);
 		expect(await waiting.holders()).toEqual(waiting.untouched);
 	});
@@ -538,15 +534,6 @@ describe("a new password ends a pending email change", () => {
 				currentPassword: PASSWORD,
 				newPassword: password,
 				confirmPassword: password,
-			});
-		},
-		"user.updateProfile": async (c) => {
-			await (await api(c.cookie)).user.updateProfile({
-				name: "Lucía",
-				username: c.username,
-				email: c.email,
-				password: madeCredential().text,
-				currentPassword: PASSWORD,
 			});
 		},
 		"the owner's script": (c) =>

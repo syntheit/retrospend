@@ -244,8 +244,6 @@ export async function updateProfile(
 ): Promise<{
 	emailChangePending: boolean;
 	user: UpdatedIdentity;
-	/** The current password was checked, which spent one try. */
-	passwordChecked: boolean;
 }> {
 	const userId = current.id;
 	const write: IdentityWrite = {
@@ -281,7 +279,7 @@ export async function updateProfile(
 			newEmail,
 		);
 		logRename();
-		return { emailChangePending: true, user, passwordChecked: true };
+		return { emailChangePending: true, user };
 	}
 	// The email column is not writable by the app role: an immediate change
 	// (no email delivery) goes through the owner connection, for the caller's
@@ -325,11 +323,7 @@ export async function updateProfile(
 				: await db.user.update(save);
 	}
 	logRename();
-	return {
-		emailChangePending: false,
-		user,
-		passwordChecked: newEmail !== null,
-	};
+	return { emailChangePending: false, user };
 }
 
 /** An email change waiting for its new address, as it was read. */

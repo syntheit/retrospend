@@ -12,7 +12,6 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { problemCode } from "~/server/api/error-formatter";
 import { adminRouter } from "~/server/api/routers/admin";
 import { authRouter } from "~/server/api/routers/auth";
-import { userRouter } from "~/server/api/routers/user";
 import { createCallerFactory } from "~/server/api/trpc";
 import {
 	call,
@@ -1274,41 +1273,6 @@ describe("better-auth two-factor routes that check the password", () => {
 		expect(noPassword.status).not.toBe(429);
 		const noSession = await post("/two-factor/enable", {});
 		expect(noSession.status).not.toBe(429);
-	}, 120_000);
-});
-
-describe("user.updateProfile with an email and a password change in one request", () => {
-	it("counts one try for the request, not one for each check", async () => {
-		stayInWindow(TRIES_WINDOW_MS);
-		const a = await passwordUser();
-		const caller = createCallerFactory(userRouter)({
-			session: makeSession({
-				id: a.id,
-				email: a.email,
-				username: "someone",
-			}),
-			db: adminDb,
-			headers: new Headers(),
-		} as never);
-		for (let i = 0; i < 3; i++) await spendPasswordTry(a.id, "session-1");
-		await caller.updateProfile({
-			name: "Lucía",
-			username: "someone",
-			email: `${randomUUID()}@pg-test.invalid`,
-			password: NEW.text,
-			currentPassword: PASSWORD,
-		});
-		// 3 before and 1 for the request leaves the fifth, and not the sixth.
-		await spendPasswordTry(a.id, "session-1");
-		await expect(spendPasswordTry(a.id, "session-1")).rejects.toBeInstanceOf(
-			PasswordTriesExceededError,
-		);
-		expect(
-			await verify({
-				password: NEW.secret,
-				hash: await storedHash(a.id),
-			}),
-		).toBe(true);
 	}, 120_000);
 });
 
