@@ -33,10 +33,6 @@ const member = (p: Person) => ({
 
 const RIGHT: Rules["right"] = {
 	...body(
-		(p) => ({ name: "Ana", username: "ana4711", email: p.facts.email }),
-		"user.updateProfile",
-	),
-	...body(
 		(p) => ({ password: p.facts.password }),
 		"user.deleteAccount",
 		"POST /me/deletion",
@@ -271,15 +267,11 @@ const REFUSED: Rules["refused"] = {
 		"POST /auth/password-reset/code",
 		"notification.unsubscribe",
 		"notification.unsubscribeAll",
-		"GET /verify-email",
-		"GET /reset-password/:token",
-		"GET /delete-user/callback",
 	),
 	...because(
 		"a test server sends no mail, and says so before it reads who asks",
 		"auth.requestPasswordReset",
 		"POST /auth/password-reset",
-		"POST /send-verification-email",
 	),
 	...because(
 		"for a guest with a token of their own, not for an account",
@@ -390,30 +382,8 @@ const REFUSED: Rules["refused"] = {
 		...twins("POST /income/move-in"),
 	),
 	...because(
-		"better-auth routes it and this server has it off: no social sign-in, no mail of its own, no account deletion or address change of its own, no one-time codes",
-		"POST /sign-in/social",
-		"POST /link-social",
-		"GET /callback/:id",
-		"POST /callback/:id",
-		"POST /unlink-account",
-		"POST /refresh-token",
-		"POST /get-access-token",
-		"GET /account-info",
-		"POST /delete-user",
-		"POST /change-email",
-		"POST /two-factor/send-otp",
-		"POST /two-factor/verify-otp",
-		"GET /expo-authorization-proxy",
-		"POST /get-session",
-	),
-	...because(
-		"every field a session has is the server's (closed-fields.pg.test.ts)",
-		"POST /update-session",
-	),
-	...because(
 		"needs two-factor on, or a code that was asked for; sign-in-abuse.pg.test.ts",
 		"POST /two-factor/disable",
-		"POST /two-factor/get-totp-uri",
 		"POST /two-factor/generate-backup-codes",
 		"POST /two-factor/verify-totp",
 		"POST /two-factor/verify-backup-code",
@@ -449,10 +419,6 @@ const ACCOUNT_WRITES: Rules["accountWrites"] = Object.fromEntries([
 	...["wealth.accounts.setDefault", "PUT /accounts/defaults/{currency}"].map(
 		(name) => [name, ["user.defaultAccounts"]],
 	),
-	[
-		"user.updateProfile",
-		["user.name", "user.username", "user.lastUsernameChangeAt"],
-	],
 	["PUT /profile/avatar", ["user.avatarPath"]],
 	// Somebody new, who is signed in at once.
 	["POST /sign-up/email", ["user.*", "session.*", "account.*"]],

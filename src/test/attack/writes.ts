@@ -12,6 +12,7 @@ import { env } from "~/env";
 import { appRouter } from "~/server/api/root";
 import { call, MOBILE_SCOPES } from "~/server/api/v1/core/__tests__/harness";
 import { auth } from "~/server/better-auth";
+import { OPEN_ROUTES } from "~/server/better-auth/open-routes";
 import { freshIp } from "~/test/credentials";
 import { adminDb } from "~/test/pg-harness";
 
@@ -27,6 +28,8 @@ export interface Write {
 	schema: unknown;
 	/** Its schema names fields that this server means nobody to send: they are tried as well. */
 	declaresTooMuch?: true;
+	/** Not open on this server (open-routes.ts): whatever is sent, it is not found. */
+	closed?: boolean;
 	send(as: SignedIn, input: unknown): Promise<Sent>;
 }
 
@@ -184,6 +187,7 @@ export function authEndpoints(): Write[] {
 				name: `${method} ${e.path}`,
 				schema: method === "GET" ? e.options?.query : e.options?.body,
 				declaresTooMuch: true as const,
+				closed: !OPEN_ROUTES.has(`${method} ${e.path}`),
 				async send(as: SignedIn, input: unknown) {
 					const body = { ...(input as Json | undefined) };
 					const path = (e.path ?? "").replace(/:(\w+)/g, (_, key) =>

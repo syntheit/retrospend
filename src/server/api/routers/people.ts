@@ -5,7 +5,6 @@ import { escapeLike } from "~/server/lib/escape-like";
 import { getImageUrl } from "~/server/storage";
 import { addShadow, assertEmailCheck, renameShadow } from "~/server/services/shadow-profile.service";
 import { frequentSplitPartners } from "~/server/services/people/frequent-partners";
-import { ilikeContains } from "~/server/services/search-fold";
 import { shadowsMatching, usersMatching } from "~/server/services/search.service";
 import { canSeeGhostContact } from "~/server/services/shared-expenses/contact-visibility";
 import { PeopleService } from "~/server/services/shared-expenses/people.service";
@@ -44,10 +43,8 @@ export const peopleRouter = createTRPCRouter({
 			// A name may be ciphertext in the database, so Postgres cannot match it:
 			// the matching runs in the app over every ghost the caller can see,
 			// newest first, until 50 match (search.service.ts).
-			// The match is a literal, case-insensitive substring, not
-			// `ilikeContains`: the old query only prefiltered with ILIKE and the
-			// literal check after it decided, so `%` and `_` never acted as
-			// wildcards for ghosts. The contacts below had no such second check.
+			// The match is a literal, case-insensitive substring: `%` and `_` in it
+			// are no wildcards, here and for the contacts below.
 			const shadows = (
 				await shadowsMatching(
 					ctx.db,
@@ -85,15 +82,18 @@ export const peopleRouter = createTRPCRouter({
 				contactUserIds.map((c) => c.participantId),
 			);
 
-			// Contacts: fuzzy search by name or email
+			// Contacts: fuzzy by name or username, but only the whole email (never shown).
 			// Matched here, not in SQL: a name may be ciphertext in the database.
-			const inContains = ilikeContains(query);
+			const inContains = (text: string | null) =>
+				(text ?? "").toLowerCase().includes(query);
 			const contactUsers = await usersMatching(
 				ctx.db,
 				userId,
 				[...contactIds],
 				(u) =>
-					inContains(u.name) || inContains(u.email ?? "") || inContains(u.username),
+					inContains(u.name) ||
+					u.email?.toLowerCase() === query ||
+					inContains(u.username),
 				10,
 			);
 

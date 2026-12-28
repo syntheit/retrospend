@@ -11,7 +11,7 @@ import {
 	type RateSeed,
 	seedParityRates,
 } from "~/test/parity/rates";
-import { sealedSuite } from "~/test/pg-harness";
+import { adminDb, createTestUser, sealedSuite } from "~/test/pg-harness";
 import { Base } from "./changes";
 import { type Person, person } from "./people";
 import { RULES } from "./rules";
@@ -63,6 +63,13 @@ export function walkers() {
 		rates = await seedParityRates(30);
 		world.base = await Base.open();
 		await world.base.startEmpty();
+		// A server has an admin; without one the first account becomes it, and
+		// CLOCK makes every sign-up of the walk the oldest.
+		const { user: admin } = await createTestUser();
+		await adminDb.user.update({
+			where: { id: admin.id },
+			data: { role: "ADMIN" },
+		});
 		world.victim = await person(world.base, 5, { planted: true });
 		const rows = await world.base.rows();
 		world.theirs = new Set(
@@ -114,8 +121,20 @@ export function itWalks(
 		const { answers, bodiless, faults, calls } = walk.result;
 		expect(faults).toEqual([]);
 
-		// Each was let through once with a right body, or says why it cannot be.
+		// A route we close is not found, whatever is sent.
+		const closed = new Set(all.filter((w) => w.closed).map((w) => w.name));
+		expect(
+			[...closed].flatMap((name) =>
+				(answers.get(name)?.tries ?? ["never tried"])
+					.filter((t) => !/^404 /.test(t))
+					.map((t) => `${name}: ${t}`),
+			),
+		).toEqual([]);
+		expect([...closed].filter((name) => answers.get(name)?.ok)).toEqual([]);
+
+		// Each other one was let through once with a right body, or says why it cannot be.
 		const turnedAway = all
+			.filter((w) => !closed.has(w.name))
 			.map((w) => ({ name: w.name, tries: answers.get(w.name)?.tries ?? [] }))
 			.filter(({ name }) => !answers.get(name)?.ok);
 		expect(

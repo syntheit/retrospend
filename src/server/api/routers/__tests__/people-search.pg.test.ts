@@ -15,6 +15,7 @@ import {
 	type TestUser,
 	verified,
 } from "~/server/api/v1/__tests__/g3-fixtures";
+import { escapeLike } from "~/server/lib/escape-like";
 import { adminDb, fixtureDb, sealedSuite } from "~/test/pg-harness";
 import { makeSession } from "~/test/trpc-test-utils";
 import { peopleRouter } from "../people";
@@ -52,15 +53,15 @@ async function oldShadowIds(query: string) {
 		.map((s) => s.id);
 }
 
-/** The old query for the people I have shared with. */
+/** The old query for the people I have shared with, its text taken literally and only the whole address. */
 async function oldContactIds(query: string, contactIds: string[]) {
 	const found = await me.db.user.findMany({
 		where: {
 			id: { in: contactIds },
 			OR: [
-				{ name: { contains: query, mode: "insensitive" } },
-				{ email: { contains: query, mode: "insensitive" } },
-				{ username: { contains: query, mode: "insensitive" } },
+				{ name: { contains: escapeLike(query), mode: "insensitive" } },
+				{ email: { equals: escapeLike(query), mode: "insensitive" } },
+				{ username: { contains: escapeLike(query), mode: "insensitive" } },
 			],
 		},
 		select: { id: true },
