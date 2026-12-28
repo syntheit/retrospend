@@ -130,14 +130,16 @@ export function useTurnOn(
 	}
 
 	const isFinal = isSetup && isFinalFailure(state.failed?.code ?? null);
+	const { failed } = state;
+	const isInNote = failed !== null && !AT_FIELD.includes(failed.code);
+	/** The line under the fields says to try again, to find out what became of the send. */
+	const asksAgain = isInNote && setup.mayBeStored && !isFinal;
 	function failedText(): string | null {
-		const { failed } = state;
-		if (!failed || AT_FIELD.includes(failed.code)) return null;
+		if (!failed || !isInNote) return null;
 		const words = failed.detail
 			? t(`reason.${failed.detail as Reason}`)
 			: t(`errors.${failed.code}`);
-		if (setup.mayBeStored && !isFinal)
-			return `${words} ${t("errors.mayHaveChanged")}`;
+		if (asksAgain) return `${words} ${t("errors.mayHaveChanged")}`;
 		return SAYS_NOTHING_CHANGED.includes(failed.code)
 			? `${words} ${t("errors.nothingChanged")}`
 			: words;
@@ -155,6 +157,7 @@ export function useTurnOn(
 		setup,
 		pw,
 		blocker,
+		asksAgain,
 		/** Closing would lose the key: the sheet asks first. */
 		holds: left !== null,
 		/** A refusal that leaves only Close, with its words for the body. */

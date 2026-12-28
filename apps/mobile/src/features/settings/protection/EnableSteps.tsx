@@ -40,6 +40,7 @@ export function PasswordStep({
 	disabled: boolean;
 	body: string;
 }) {
+	const t = useTranslations("protection.enable.newPassword");
 	const tp = useTranslations("mobile.settings.security.password");
 	const { space } = useTheme();
 	const differs = confirm !== "" && confirm !== next;
@@ -59,7 +60,7 @@ export function PasswordStep({
 				autoComplete="new-password"
 				disabled={disabled}
 				invalid={differs}
-				label={tp("confirm")}
+				label={t("again")}
 				onChangeText={onConfirm}
 				secure
 				value={confirm}

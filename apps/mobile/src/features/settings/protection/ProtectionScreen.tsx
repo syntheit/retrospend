@@ -80,9 +80,12 @@ function IssuesRow({ lifecycle }: { lifecycle: ProtectionLifecycle }) {
  */
 function StateRow({
 	known,
+	isUnfinished,
 	inDoubt,
 }: {
 	known: boolean;
+	/** Its keys are saved and it was never turned on with them: the words of the Security row. */
+	isUnfinished: boolean;
 	inDoubt: ReturnType<typeof useDoubt>;
 }) {
 	const t = useTranslations("protection");
@@ -140,16 +143,21 @@ function StateRow({
 				title={t("row.title")}
 			/>
 		);
+	const [says, does] = known
+		? ([t("row.on"), t("turnOff.confirm")] as const)
+		: isUnfinished
+			? ([t("row.notFinished"), t("row.finish")] as const)
+			: ([t("row.off"), t("turnOn.confirm")] as const);
 	return (
 		<ListRow
 			end={
 				<TextAction
-					label={known ? t("turnOff.confirm") : t("turnOn.confirm")}
+					label={does}
 					onPress={() => protectionRun.show(scope, known ? "off" : "on")}
 					tone={known ? "danger" : "brand"}
 				/>
 			}
-			sub={known ? t("row.on") : t("row.off")}
+			sub={says}
 			title={t("row.title")}
 		/>
 	);
@@ -194,7 +202,11 @@ export function ProtectionScreen() {
 			<SettingsPage>
 				<Block>
 					<ListGroup>
-						<StateRow inDoubt={inDoubt} known={known} />
+						<StateRow
+							inDoubt={inDoubt}
+							isUnfinished={read.status === "unfinished"}
+							known={known}
+						/>
 						{newKey.open && !inDoubt.isSilent ? (
 							<ListRow
 								end={

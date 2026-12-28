@@ -32,11 +32,11 @@ jest.mock("@retrospend/api-contract", () =>
 		"../../../../../packages/api-contract/src/account/password-rules",
 	),
 );
-let mockTitle: string;
+let mockHeader: { title: string; headerLargeTitle?: boolean };
 jest.mock("expo-router", () => ({
 	Stack: {
-		Screen: ({ options }: { options: { title: string } }) => {
-			mockTitle = options.title;
+		Screen: ({ options }: { options: typeof mockHeader }) => {
+			mockHeader = options;
 			return null;
 		},
 	},
@@ -105,7 +105,7 @@ const toPassword = async (tree: Tree) => {
 };
 const fillPasswords = (tree: Tree, a = PASSWORD, b = PASSWORD) => {
 	typeInto(tree, "New password", a);
-	typeInto(tree, "Confirm new password", b);
+	typeInto(tree, "New password again", b);
 };
 
 beforeEach(() => {
@@ -178,7 +178,13 @@ describe("Recovery, the key", () => {
 		).toHaveLength(0);
 		await toPassword(tree);
 		expect(words(tree)).toContain(NEW_PASSWORD);
-		expect(mockTitle).toBe("Choose a new password");
+		// On the page, where it wraps: the system's large title is one line.
+		const [title] = tree.root.findAll(
+			(n) => n.props.accessibilityRole === "header",
+		);
+		expect(title?.props.children).toBe("Choose a new password");
+		expect(title?.props.numberOfLines).toBeUndefined();
+		expect(mockHeader).toEqual({ title: "", headerLargeTitle: false });
 		expect(begin).toHaveBeenCalledTimes(1);
 		expect(finish).not.toHaveBeenCalled();
 	});
@@ -245,7 +251,7 @@ describe("Recovery, the new password", () => {
 		await pressAsync(tree, "Save and sign in");
 		expect(words(tree)).toContain("We couldn't confirm it. Try again.");
 		// The wait is over: the next press sends the same request.
-		for (const label of ["New password", "Confirm new password"])
+		for (const label of ["New password", "New password again"])
 			expect(group2(tree, label)?.props.editable).toBe(false);
 		await pressAsync(tree, "Save and sign in");
 		expect(finish).toHaveBeenCalledTimes(2);

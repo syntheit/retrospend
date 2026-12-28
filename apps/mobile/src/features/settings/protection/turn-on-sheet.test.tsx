@@ -56,6 +56,7 @@ interface Frame {
 	systemBack?: () => void;
 	locked?: boolean;
 	holdsSwipe?: boolean;
+	note?: string | null;
 }
 let mockFrame: Frame;
 jest.mock("@/ui/Sheet", () => {
@@ -582,6 +583,22 @@ describe("the password", () => {
 		drafts[0]?.mayBeStored.mockReturnValue(true);
 		await press(tree, "Turn on");
 		expect(button(tree, "Choose another password")).toBeUndefined();
+	});
+
+	it("the button says Try again as long as the line above it does", async () => {
+		const tree = await open();
+		refuse("unreachable");
+		await toPassword(tree);
+		fill(tree);
+		drafts[0]?.mayBeStored.mockReturnValue(true);
+		await press(tree, "Turn on");
+		expect(mockFrame.note).toContain("Try again to find out");
+		expect(button(tree, "Turn on")).toBeUndefined();
+		refuse("wrongPassword");
+		await press(tree, "Try again");
+		expect(mockSaveKeys).toHaveBeenCalledTimes(2);
+		// Said at its field now, and there is something to type.
+		expect(button(tree, "Turn on")).toBeDefined();
 	});
 
 	it("keeps the callbacks that made the draft, though signing in brought another address", async () => {

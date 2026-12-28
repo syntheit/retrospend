@@ -43,7 +43,7 @@ it("locks exactly the routes the router refuses, for every route of the contract
 		]);
 });
 
-it("lists every locked feature with its reason", async () => {
+it("lists every locked feature, and says why over the list, not in each row", async () => {
 	const tree = await mount(<LockedList />);
 	const json = JSON.stringify(
 		(tree as never as { toJSON(): unknown }).toJSON(),
@@ -53,7 +53,7 @@ it("lists every locked feature with its reason", async () => {
 	// The server answers these for a protected account, and rules run on the phone.
 	for (const open of ["Invite codes", "feedback", "ncome rules"])
 		expect(json).not.toContain(open);
-	expect(json).toContain("Off while protected");
+	expect(json).not.toContain("Off while protected");
 });
 
 it("says why a server export is off on a protected account, and asks the server for nothing", async () => {

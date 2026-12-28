@@ -38,9 +38,14 @@ jest.mock("@/auth/new-key", () => ({ phoneNewKeyCallbacks: () => ({}) }));
 jest.mock("@/protection/key-holder", () => ({
 	keyHolderFor: () => ({ adopt: jest.fn(), unlock: async () => undefined }),
 }));
+/** The keys are this phone's, and it was never on with them. */
+let mockIsOpen = false;
 jest.mock("@/protection/made-keys", () => ({
-	madeSetOf: async () => null,
-	isSetupOpen: async () => false,
+	madeSetOf: async () =>
+		mockIsOpen
+			? { publicKey: "A", createdAt: "2026-10-01T15:00:00.000Z" }
+			: null,
+	isSetupOpen: async () => mockIsOpen,
 }));
 jest.mock("./NewKeySheet", () => ({ NewKeySheet: () => null }));
 jest.mock("@/features/entry/SyncIssues", () => ({ SyncIssues: () => null }));
@@ -142,6 +147,22 @@ it("offers only Turn on while protection is off", async () => {
 	expect(json(tree)).not.toContain("Export your data");
 });
 
+it("says Finish where Security does, for keys it was never turned on with", async () => {
+	mockIsOpen = true;
+	const keys = async () => ({
+		version: 1,
+		createdAt: "2026-10-01T15:00:00.000Z",
+	});
+	const serverInfo = async () => ({ features: { advancedProtection: true } });
+	world.api = { protection: { keys }, platform: { serverInfo } } as never;
+	const tree = await mount(wrap(<ProtectionScreen />));
+	await flush();
+	expect(json(tree)).toContain('"Finish"');
+	expect(json(tree)).toContain("Off. Not finished.");
+	expect(json(tree)).not.toContain('"Turn on"');
+	mockIsOpen = false;
+});
+
 it("shows the state, sync, issues, export and turn off once protected", async () => {
 	await protectionState.learn(scope, { protection: "ON" });
 	const tree = await mount(wrap(<ProtectionScreen />));
@@ -156,6 +177,8 @@ it("shows the state, sync, issues, export and turn off once protected", async ()
 		"Projects, even ones only you are in, and shared expenses stay visible",
 	])
 		expect(json(tree)).toContain(words);
+	// Said once, over the list.
+	expect(json(tree).split("Off while protected")).toHaveLength(2);
 });
 
 it("asks again whether the server takes a new key once the connection is back", async () => {

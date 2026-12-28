@@ -72,7 +72,7 @@ export function FeaturesStep() {
 	return (
 		// The groups bring their own page gutter; the sheet has one already.
 		<View style={{ gap: space[3], marginHorizontal: -size.gutter.phone }}>
-			<LockedList plain />
+			<LockedList />
 			<View style={{ paddingHorizontal: size.gutter.phone }}>
 				<Text accessibilityRole="header" weight="semibold">
 					{t("locked.works")}

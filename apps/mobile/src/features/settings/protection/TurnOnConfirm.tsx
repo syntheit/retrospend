@@ -198,7 +198,11 @@ export function ConfirmFooter({ on }: { on: TurnOn }) {
 			return (
 				<>
 					{back}
-					{main(working, on.turnOn, setupReady(state, on.twoFactor))}
+					{main(
+						on.asksAgain && !isBusy ? tc("retry") : working,
+						on.turnOn,
+						setupReady(state, on.twoFactor),
+					)}
 				</>
 			);
 	}
