@@ -46,6 +46,12 @@ const ENV_GROUPS: EnvGroup[] = [
 				description:
 					"Comma-separated list of additional origins to trust for auth requests. Useful for tunnel setups.",
 			},
+			{
+				name: "TRUSTED_PROXIES",
+				required: false,
+				description:
+					"Which connections are proxies that may say whom a request comes from. Leave it empty behind a proxy or tunnel on the same machine. Set none when port 1997 is opened directly.",
+			},
 		],
 	},
 	{

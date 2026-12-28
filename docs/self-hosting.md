@@ -90,9 +90,18 @@ The limits on sign-in guesses, sign-ups, resets and invite links count by the se
 | The app's port open to the internet | The address of the connection. Headers are ignored |
 | **A proxy or load balancer with a public address, such as another VPS** | **The proxy's, so everyone behind it counts as one. Set `TRUSTED_PROXIES`.** The log says so once |
 | Two proxies in a row | The first proxy's, as before. Set `TRUSTED_PROXIES` to both |
-| Docker Desktop, rootless Docker, or IPv6 to an open port | Docker's own gateway address, for everyone, as before. Put a proxy in front |
+| **The port opened directly with Docker Desktop, rootless Docker, or over IPv6** | **Whatever the sender writes. Set `TRUSTED_PROXIES=none`, or put a proxy in front** (see below) |
+| The port opened directly on your home network, no proxy | The device's, and a device there can write another into `X-Forwarded-For`. Set `TRUSTED_PROXIES=none` |
 
 `TRUSTED_PROXIES` replaces the default. It is a comma-separated list of addresses and ranges (`203.0.113.10, 10.0.0.0/8`), and the words `private` (loopback, LAN, Docker and Tailscale ranges) and `cloudflare`. `X-Forwarded-For` is then read from the right, past every address in the list. Set `none` when the port is open and nothing stands in front. The server does not start with an entry it cannot read.
+
+The port of the compose file listens on every interface, so that phones on your home network can open `http://your-server:1997`. Pick the line that is yours:
+
+- **You open the port directly, without a proxy** (phones at home, a VPN such as Tailscale). Set `TRUSTED_PROXIES=none` in `.env`. Docker often hands such a connection to the app from its own gateway, a private address that looks like a proxy, and without the setting anyone who writes a new `X-Forwarded-For` into each request gets past every limit by address and chooses what the audit log shows. Where Docker does that (Docker Desktop, rootless Docker, IPv6), `none` counts everyone as one address, so a busy server there needs a proxy to tell people apart.
+- **A proxy or tunnel on the same machine** (nginx, Caddy, `cloudflared`). Leave the setting empty and publish the port to that machine only, with `"127.0.0.1:1997:1997"` under `ports`, so nobody goes around the proxy. A proxy in a container of the same Compose project needs no published port at all.
+- **A proxy on another machine.** Keep the port, close it to everyone else in your firewall, and set `TRUSTED_PROXIES` to the proxy's address.
+
+Do not use `none` behind a proxy: everyone would count as one address.
 
 ## Mobile apps
 

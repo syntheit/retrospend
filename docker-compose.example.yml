@@ -26,7 +26,9 @@ services:
       EXPORT_DIR: /data/exports
       # Optional: restrict accepted origins (e.g. if behind a tunnel with a different hostname)
       # TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-}
-      # Which connections are proxies; most setups need no value (docs/self-hosting.md)
+      # Whose word counts for a sender's address (docs/self-hosting.md, "Client addresses").
+      # Behind a proxy or tunnel: leave it empty. Port 1997 opened directly, also only
+      # at home: put TRUSTED_PROXIES=none in .env.
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       # SMTP settings (required for email notifications and password reset)
       # SMTP_HOST: ${SMTP_HOST:-}
@@ -44,6 +46,9 @@ services:
       # APNS_BUNDLE_ID: ${APNS_BUNDLE_ID:-}
       # APNS_KEY: ${APNS_KEY:-}
       # FCM_SERVICE_ACCOUNT: ${FCM_SERVICE_ACCOUNT:-}
+    # Open to your whole network, so phones at home can use http://your-server:1997.
+    # With a proxy or tunnel on this machine use "127.0.0.1:1997:1997" instead, so
+    # nobody goes around it.
     ports:
       - "1997:1997"
     volumes:

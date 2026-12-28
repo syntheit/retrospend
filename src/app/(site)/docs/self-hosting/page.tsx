@@ -25,6 +25,7 @@ const DOCKER_COMPOSE_MINIMAL = `services:
       DATABASE_URL: "postgresql://\${POSTGRES_USER}:\${POSTGRES_PASSWORD}@postgres:5432/\${POSTGRES_DB_NAME}"
       PUBLIC_URL: "https://your-domain.com"
       WORKER_API_KEY: \${WORKER_API_KEY}
+      TRUSTED_PROXIES: \${TRUSTED_PROXIES:-}
       SIDECAR_URL: "http://sidecar:8080"
     ports:
       - "1997:1997"
@@ -89,6 +90,7 @@ const DOCKER_COMPOSE_WITH_OLLAMA = `services:
       DATABASE_URL: "postgresql://\${POSTGRES_USER}:\${POSTGRES_PASSWORD}@postgres:5432/\${POSTGRES_DB_NAME}"
       PUBLIC_URL: "https://your-domain.com"
       WORKER_API_KEY: \${WORKER_API_KEY}
+      TRUSTED_PROXIES: \${TRUSTED_PROXIES:-}
       SIDECAR_URL: "http://sidecar:8080"
     ports:
       - "1997:1997"
@@ -334,7 +336,11 @@ export default function SelfHostingPage() {
 				>
 					Reverse Proxy guide
 				</Link>{" "}
-				for Nginx and Caddy configuration.
+				for Nginx and Caddy configuration. If you open the port directly, set{" "}
+				<code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
+					TRUSTED_PROXIES=none
+				</code>
+				, so nobody can fake their address to get around rate limits.
 			</p>
 
 			<h2 id="services" className="mt-10 mb-4 font-semibold text-xl scroll-mt-20">
