@@ -17,6 +17,7 @@ import {
 	isUnread as isUnreadRecord,
 	openHeld,
 } from "./held";
+import { keepInputOf } from "./keep";
 import { createLease } from "./lease";
 import { type Plan, withChanges, wordOf } from "./plan";
 import { headId, isGivenUp, type Payload, recordId } from "./records";
@@ -70,6 +71,7 @@ export async function openCore(host: Host) {
 		timesOf: knownTimes,
 		isUnknown: (id) => isUnknown(held.records.get(id)),
 		isOpenLoss: (id) => isOpenLoss(held.records.get(id)),
+		isAsked: (id) => held.records.get(id)?.p?.check === true,
 		loss: () => (!isPartial() ? "none" : isUnread() ? "unread" : "gone"),
 	});
 	const checksum = createChecksum(p, keys);
@@ -298,6 +300,7 @@ export async function openCore(host: Host) {
 					action.route,
 					undoes && log.entries.get(undoes.key)?.action.route,
 				),
+				keepInputOf(action.route, action.input).asks,
 			),
 		changed,
 		settle,

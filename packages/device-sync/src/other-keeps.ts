@@ -7,10 +7,10 @@ import type { WireRow } from "@retrospend/api-contract/protection-rows";
 import type { ActionLog, Entry } from "./action-log";
 import { findRow, isKeep, isUndoKeep, type KeepInput } from "./keep";
 import { rowIdOf } from "./records";
-import type { DeviceDb, SetAsideRow } from "./types";
+import type { DeviceDb, FullRow, SetAsideRow } from "./types";
 
 export interface OtherKeeps {
-	/** The records their choices name as lost. */
+	/** The records their choices name as lost, or need for that. */
 	wanted: ReadonlySet<string>;
 	/** The records of what they put in, also for a row of theirs. */
 	made: ReadonlySet<string>;
@@ -33,8 +33,10 @@ export function otherKeeps(
 	const [wanted, made] = [new Set<string>(), new Set<string>()];
 	for (const { action: keep, made: rows = [] } of before) {
 		if (!isKeep(keep.route) || isOver.has(keep.key)) continue;
-		for (const { record, change } of (keep.input as KeepInput).rows)
+		const { rows: lost, parents } = keep.input as KeepInput;
+		for (const { record, change } of lost)
 			if (change === "added") wanted.add(record);
+		for (const { table, id } of parents) wanted.add(idOf(table, id));
 		for (const { table, key } of rows)
 			made.add(idOf(table, rowIdOf(table as RecordModel, key as WireRow)));
 	}
@@ -51,21 +53,25 @@ export const withoutNeeded = (
 			change !== "removed" || !(wanted.has(record) || made.has(record)),
 	);
 
-/** The rows of a choice that another Keep had put in already, as what the undo takes out once that one is undone. */
+/** What a choice needs and another Keep had put in already, as what the undo takes out once that one is undone. */
 export async function putInBefore(
 	db: DeviceDb,
-	choice: readonly SetAsideRow[],
+	{ rows, parents }: KeepInput,
 	{ made }: OtherKeeps,
+	idOf: (table: string, rowId: string) => string,
 ): Promise<SetAsideRow[]> {
-	const found: SetAsideRow[] = [];
-	for (const row of choice) {
-		const { change, record, table, mine } = row;
-		if (change !== "added" || !mine) continue;
-		if (!made.has(record)) continue;
-		const was = await findRow(db, table, mine);
-		if (was) found.push({ ...row, change: "removed", mine: null, was });
-	}
-	return found;
+	const found = new Map<string, SetAsideRow>();
+	const look = async (table: string, rowId: string, key: FullRow["row"]) => {
+		const record = idOf(table, rowId);
+		if (!made.has(record)) return;
+		const was = await findRow(db, table as RecordModel, key);
+		const row = { record, table: table as RecordModel, rowId, was, madeAt: [] };
+		if (was) found.set(record, { ...row, change: "removed", mine: null });
+	};
+	for (const { table, id, row } of parents) await look(table, id, row);
+	for (const { change, table, rowId, mine } of rows)
+		if (change === "added" && mine) await look(table, rowId, mine);
+	return [...found.values()];
 }
 
 /** What a Keep put in beside its choice, the account of a transfer, as rows of the choice that its undo lists again. */

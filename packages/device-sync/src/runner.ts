@@ -104,6 +104,8 @@ export function createRunner(
 		timesOf(recordId: string): Times | undefined;
 		isUnknown(recordId: string): boolean;
 		isOpenLoss(recordId: string): boolean;
+		/** The person is asked about the balance of this account (mend.ts). */
+		isAsked(recordId: string): boolean;
 		/** Of the whole account: records nobody here can read, or none but ones that were given up. */
 		loss(): "none" | "unread" | "gone";
 	},
@@ -376,14 +378,20 @@ export function createRunner(
 		}
 		let outcome: Outcome = done;
 		if (done.ok && others && isKeep(action.route)) {
-			const also = await putInBefore(db, kept.rows, others);
+			const also = await putInBefore(db, kept, others, records.idOf);
 			const undo = turnedAround(changes, idOf, counts ?? []);
+			const asks = undo.parents.flatMap(({ table, id }) =>
+				records.isAsked(records.idOf(table, id)) ? [id] : [],
+			);
+			if (asks.length > 0) undo.asks = asks;
 			undo.rows.push(...also);
 			// Named, as two that found nothing to do would have the same one.
 			const token = JSON.stringify({ kept: action.key, ...undo });
 			outcome = { ok: true, value: { undo: token } };
 		}
-		tx.commit();
+		// What a refused one did by then is out before anybody looks at the rows.
+		if (outcome.ok) tx.commit();
+		else tx.rollback();
 		if (!outcome.ok && told && (await isTakenBack(entry))) return stopped(told);
 		const {
 			times,

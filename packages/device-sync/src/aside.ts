@@ -43,6 +43,8 @@ export interface Aside {
 	parents: FullRow[];
 	/** What there is to know of the units each account it touches counts; none from before there was a rule (counted.ts). */
 	counts?: CountedCopy[];
+	/** The accounts among them whose balance was in question (mend.ts): the question comes back with them. */
+	asks?: string[];
 }
 
 /** Rows made from other rows when a budget is read or a month closes: the phones make them again. */

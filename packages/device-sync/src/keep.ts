@@ -61,7 +61,7 @@ export const isKeep = (route: readonly string[]) =>
 export const UNDO_KEEP_ROUTE: readonly string[] = ["sync", "undo"];
 export const isUndoKeep = (route: readonly string[]) =>
 	route.join(".") === UNDO_KEEP_ROUTE.join(".");
-export type KeepInput = Pick<Aside, "rows" | "parents" | "counts"> & {
+export type KeepInput = Pick<Aside, "rows" | "parents" | "counts" | "asks"> & {
 	/** It takes a kept choice back, so nothing that was changed since is touched. */
 	isUndo?: true;
 };
@@ -103,12 +103,14 @@ export function keepInputOf(
 	route: readonly string[],
 	input: unknown,
 ): KeepInput {
-	if (!isUndoKeep(route)) return input as KeepInput;
+	if (isKeep(route)) return input as KeepInput;
+	if (!isUndoKeep(route)) return { rows: [], parents: [] };
 	try {
 		const { token } = input as { token: string };
-		const { rows, parents, counts } = JSON.parse(token) as KeepInput;
+		const { rows, parents, counts, asks } = JSON.parse(token) as KeepInput;
+		const more = { ...(counts && { counts }), ...(asks && { asks }) };
 		if (Array.isArray(rows) && Array.isArray(parents))
-			return { rows, parents, ...(counts && { counts }), isUndo: true };
+			return { rows, parents, ...more, isUndo: true };
 	} catch {
 		// No Keep gave it, and the runner refuses such an undo before it gets here.
 	}

@@ -256,13 +256,20 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			.asides()
 			.find(({ rows: lost }) => lost.some((r) => r.record === record));
 
-	const keepAction = ({ id, rows: lost, parents, counts }: Aside): Action => ({
+	const keepAction = ({
+		id,
+		rows: lost,
+		parents,
+		counts,
+		asks,
+	}: Aside): Action => ({
 		key: keepKeyOf(id),
 		route: KEEP_ROUTE,
 		input: {
 			rows: lost,
 			parents,
 			...(counts && { counts }),
+			...(asks && { asks }),
 		} satisfies KeepInput,
 		at: new Date(host.now()).toISOString(),
 		seed: toBase64Url(core.p.randomBytes(32)),
@@ -312,7 +319,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		if (!isUndoKeep(action.route) || !undoes) return null;
 		const kept = log.entries.get(undoes.key);
 		if (!kept || !isKeep(kept.action.route)) return null;
-		const { rows: mine, parents, counts } = kept.action.input as KeepInput;
+		const { rows: mine, ...more } = kept.action.input as KeepInput;
 		const { key: id, at } = action;
 		// With what it brought: a choice of its own that was dropped as back by then.
 		const taken = withoutNeeded(
@@ -320,8 +327,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			otherKeeps(log, { action, undoes }, core.idOf),
 		);
 		const lost = [...mine, ...broughtAlong(taken, mine)];
-		const known = counts && { counts };
-		return { id, at, undone: true, rows: lost, parents, ...known };
+		return { ...more, id, at, undone: true, rows: lost };
 	}
 
 	async function retryRecord(id: string, kind: Kind): Promise<Outcome> {

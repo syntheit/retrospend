@@ -132,12 +132,16 @@ export function createRestore(core: Core) {
 		}
 		for (const rows of choicesOf(lost)) {
 			const parents = parentsOf(rows, mineOf, mine.entries);
+			const asks = parents.flatMap(({ table, id }) =>
+				held.records.get(idOf(table, id))?.p?.check === true ? [id] : [],
+			);
 			const aside: Aside = {
 				id: nameOf(before, rows),
 				at,
 				rows,
 				parents,
 				counts: copiesOf(rows, parents, lost, mine, theirs),
+				...(asks.length > 0 && { asks }),
 			};
 			await log.setAside(aside);
 		}
