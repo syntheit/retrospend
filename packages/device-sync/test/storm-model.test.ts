@@ -544,6 +544,10 @@ it("the undo of a Keep may only be refused for what can be seen in the rows", ()
 		},
 	];
 	expect(reasonAgainst(one, both, { ...used, standing: has })).not.toBeNull();
+	// What was there before the Keep stays, though the choice lists it too.
+	const found = { ...one, before: [main], rows: has[0]?.rows ?? [] };
+	expect(reasonAgainst(found, both, used)).toContain("uses");
+	expect(reasonAgainst({ ...found, before: [] }, both, used)).toBeNull();
 	const rots = true;
 	expect(reasonAgainst(one, both, { ...used, standing, rots })).not.toBeNull();
 	expect(reasonAgainst(keptOf(group, [main]), both, used)).toBeNull();

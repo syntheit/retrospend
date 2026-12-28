@@ -333,8 +333,11 @@ export function reasonAgainst(
 				return !all.includes(name) || !all.includes(used);
 			});
 		const brought = new Set(putIn(kept));
+		const had = byName(kept.before);
 		for (const [name, one] of is) {
-			if (chosen.has(name)) continue;
+			// One the Keep found there is not its own, and stays: a leg that went back
+			// by itself while nobody could read its entry.
+			if (chosen.has(name) && !had.has(name)) continue;
 			// It came along, so it goes with what it uses.
 			if (brought.has(name) && !others.has(name)) continue;
 			const used = namesIn(one).find((to) => chosen.has(to) && is.has(to));

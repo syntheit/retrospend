@@ -676,7 +676,8 @@ async function act(
 		const lives = await survives(async () => {
 			out = await store().write(action);
 		});
-		if (!lives && r.inside > 0) {
+		// A task may outlive the step it was started in, and never starts the app.
+		if (!lives && (r.inside > 0 || through)) {
 			// It may be kept: nobody was told.
 			for (const one of [target, other]) if (one) one.unsure = true;
 			for (const id of going) r.watch.went(id);
