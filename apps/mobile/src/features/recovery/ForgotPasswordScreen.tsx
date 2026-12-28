@@ -20,6 +20,7 @@ import { useServerConnection } from "@/auth/server-connection";
 import { useSession } from "@/auth/session";
 import { useSendsEmail } from "@/features/settings/protection/useSendsEmail";
 import { openWebPage } from "@/features/settings/webPages";
+import { LARGE_TITLE } from "@/layout/pushedHeader";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { Note } from "@/ui/Note";
@@ -206,7 +207,9 @@ export function ForgotPasswordScreen({
 		<Screen>
 			{/* The pages after the code have titles of their own. */}
 			{step === "key" && hasKey ? null : (
-				<Stack.Screen options={{ title: t("title") }} />
+				<Stack.Screen
+					options={{ title: t("title"), headerLargeTitle: LARGE_TITLE }}
+				/>
 			)}
 			{step === "email" ? (
 				<View style={{ gap: space[4] }}>

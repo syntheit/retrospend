@@ -21,6 +21,7 @@ import { useTranslations } from "use-intl";
 import { useSecretCover } from "@/protection/useSecretCover";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
+import { Text } from "@/ui/Text";
 import { StepError } from "../settings/protection/EnableSteps";
 import { useEnableLifecycle } from "../settings/protection/useEnableLifecycle";
 import { EnterKeyStep, NewPasswordStep } from "./RecoverSteps";
@@ -118,7 +119,11 @@ export function RecoverPages(props: RecoverPagesProps) {
 			: t("protection.recover.saving");
 	return (
 		<View style={{ gap: space[4] }}>
-			<Stack.Screen options={{ title: t(view.title) }} />
+			{/* The system's large title is one line, and cuts these words. */}
+			<Stack.Screen options={{ title: "", headerLargeTitle: false }} />
+			<Text accessibilityRole="header" variant="title">
+				{t(view.title)}
+			</Text>
 			{state.step === "enter" ? (
 				<EnterKeyStep dispatch={dispatch} locked={locked} state={state} />
 			) : (
