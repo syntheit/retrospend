@@ -22,7 +22,7 @@ import {
 	type Merged,
 	onServer,
 } from "./held";
-import type { Payload } from "./records";
+import { type Payload, placeOf } from "./records";
 import type { FullRow, SetAsideRow } from "./types";
 
 type Row = FullRow["row"];
@@ -195,8 +195,35 @@ export function createRestore(core: Core) {
 		for (const [id, record] of taken) changed.set(id, record);
 	}
 
+	/**
+	 * While nobody can say what the vault is, this phone goes on with its own copy
+	 * of a row the server has another one of, and asks later. A part of such a row
+	 * that somebody deleted waits with it: an expense that was listed without its
+	 * leg would come back and move no money.
+	 */
+	function holdParts(merged: Merged): void {
+		const { changed, replaced } = merged;
+		const now = nowIn(merged);
+		for (const [id, mine] of replaced) {
+			const has = changed.get(id);
+			const place = placeOf(mine);
+			if (!mine.row || !place || !has?.p?.deleted || has.bad) continue;
+			const part = { table: place.table, mine: mine.row as Row, was: null };
+			const isWaiting = wholesOf(part).some((name) => {
+				const at = name.indexOf(":");
+				const whole = now(idOf(name.slice(0, at), name.slice(at + 1)));
+				return !!whole && isApart(whole);
+			});
+			if (!isWaiting) continue;
+			const v = held.records.get(id)?.v ?? 0;
+			const theirs = has.p;
+			changed.set(id, { v, s: has.s, p: mine, bad: "forked", theirs });
+		}
+	}
+
 	return {
 		adopt,
+		holdParts,
 		/** For a restored vault that does not add up, so nothing else of it is settled. */
 		keepLostUnder: (merged: Merged) =>
 			putAside(lostUnder(merged), nowIn(merged), merged.changed.keys()),

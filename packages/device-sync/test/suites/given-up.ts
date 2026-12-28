@@ -1271,6 +1271,46 @@ export function givenUpSuite(newWorld: NewWorld) {
 		}
 	});
 
+	it("an expense somebody deleted after a restore is listed with its leg by a phone that heard of that under a lost head (seed 13002710)", async () => {
+		// By hand: cash 1000 less 100 for the taxi is 900, also once that is kept.
+		for (const edits of [1, 2]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const id = await buy(w, a, "Taxi", "100");
+			await a.sync();
+			await b.sync();
+			const backup = await w.pulled();
+			const taxi = { id, amount: "100", currency: "ARS", date: "2026-12-24" };
+			for (const title of ["Cab", "Ride"].slice(0, edits)) {
+				ok(await b.do("expenses.update", { ...taxi, title }));
+				await b.sync();
+			}
+			await w.restore(backup);
+			await a.sync();
+			ok(await a.do("expenses.delete", { params: { id } }));
+			await a.sync();
+			const head = headId(p, w.keys);
+			await w.backend.damage(head);
+			// B has an edit A never knew of, and nobody can say what the vault is.
+			await b.sync();
+			await a.sync();
+			await a.discard(head);
+			await a.sync();
+			await b.sync();
+			const at = String(edits);
+			const listed = (await b.issues()).flatMap((i) =>
+				i.kind === "set_aside" ? [i.rows.map((r) => r.table).sort()] : [],
+			);
+			expect(listed, at).toEqual([["AccountLeg", "Expense"]]);
+			for (const { id: one } of await b.issues()) ok(await b.retry(one));
+			await b.sync();
+			const fresh = await w.fresh();
+			expect(await balanceOf(fresh, w.id.cash), at).toBe("900");
+			for (const [stored, byLegs] of Object.values(await books(fresh)))
+				expect(stored, at).toBe(byLegs);
+		}
+	});
+
 	it("a new phone that cannot read the head shows every record it could open as possibly incomplete, sends nothing, and goes on once the head is back", async () => {
 		for (const how of ["damaged", "of a newer app"]) {
 			const w = await newWorld();
