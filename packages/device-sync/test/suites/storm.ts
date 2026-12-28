@@ -7,7 +7,7 @@
  * disk of the server also damages records, the head among them, and a new phone
  * joins now and then, gives up what nobody here can read, and leaves again.
  * What must hold at the end is in `verdict`, and whenever a phone would vouch
- * for the rows in `vouch`.
+ * for the rows in `vouch`. Accounts are opened, used and deleted on the way.
  */
 import { createHash } from "node:crypto";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
@@ -43,6 +43,7 @@ import { dice } from "./random";
 import {
 	createBalances,
 	createLineage,
+	createUnits,
 	createWatch,
 	type Lineage,
 } from "./storm-model";
@@ -65,6 +66,8 @@ interface Saved {
 	by: Phone;
 	undo?: string;
 	amount: string;
+	/** The accounts its entries are in. */
+	accounts: string[];
 	/** What the person was shown it was priced at. */
 	rate?: string;
 	/** The actions that took it back, told as saved; each with the undo of that, once somebody made it. */
@@ -131,6 +134,8 @@ interface Round {
 	/** A clock went back, so the newest edit is not the last one. */
 	turnedBack: boolean;
 	moves: number;
+	/** The accounts opened in this round. One that somebody deletes may take entries along, on any phone and after any restore. */
+	opened: { id: string; isDeleted?: true }[];
 	/** The accounts that asked for their balance at some time: their legs need not explain it any more. */
 	asked: Set<string>;
 	/** Every record that was damaged. */
@@ -148,6 +153,7 @@ interface Round {
 	/** What each phone held, and what is owed for it. */
 	watch: ReturnType<typeof createWatch>;
 	balances: ReturnType<typeof createBalances>;
+	units: ReturnType<typeof createUnits>;
 	/** Restores so far, and the one each phone has synced since. */
 	restores: number;
 	since: Map<Phone, number>;
@@ -214,14 +220,28 @@ interface Draft {
 }
 /** A new row the person was told of. */
 const saves =
-	(r: Round, by: Phone, kind: Saved["kind"], key: string, amount: string) =>
+	(
+		r: Round,
+		by: Phone,
+		kind: Saved["kind"],
+		key: string,
+		amount: string,
+		accounts: string[] = [],
+	) =>
 	(value: { undo?: string }, id: string) => {
 		const { undo } = value;
 		const touched = new Set([by]);
 		const more = { undoneBy: [], edits: [], touched };
-		const one: Saved = { key, id, kind, by, amount, ...more };
+		const one: Saved = { key, id, kind, by, amount, accounts, ...more };
 		r.saved.set(id, undo ? { ...one, undo } : one);
 	};
+
+/** Cash and the bank, and those opened in this round that nobody deleted. */
+const accountsOf = ({ w, opened }: Round) => [
+	w.id.cash,
+	w.id.bank,
+	...opened.flatMap(({ id, isDeleted }) => (isDeleted ? [] : [id])),
+];
 
 const DRAFTS: Record<
 	string,
@@ -229,28 +249,37 @@ const DRAFTS: Record<
 > = {
 	expense(r, phone) {
 		const amount = String(1 + r.dice.below(40));
-		const action = r.w.action("test.priced", spend(r.w, "x", amount));
+		const [, , ...opened] = accountsOf(r);
+		const isThere = opened.length > 0 && r.dice.chance(0.5);
+		const accountId = isThere ? r.dice.pick(opened) : r.w.id.cash;
+		const input = { ...spend(r.w, "x", amount), accountId };
+		const action = r.w.action("test.priced", input);
 		return {
-			what: "expense",
+			what: `expense from ${short(accountId)}`,
 			action,
-			told: saves(r, phone, "expense", action.key, amount),
+			told: saves(r, phone, "expense", action.key, amount, [accountId]),
 		};
 	},
 	transfer(r, phone) {
 		const { w, dice: d } = r;
 		const amount = String(5 + d.below(40));
 		const units = r.counts ? { counted: String(1 + d.below(5)) } : {};
-		const [from, to] = d.chance(0.6)
+		const [, , ...opened] = accountsOf(r);
+		const pair = d.chance(0.6)
 			? [w.id.cash, w.id.bank]
 			: [w.id.bank, w.id.cash];
+		// Into one that was opened as often as not, and now and then out of it.
+		const isThere = opened.length > 0 && d.chance(0.6);
+		if (isThere) pair[d.chance(0.75) ? 1 : 0] = d.pick(opened);
+		const [from, to] = pair as [string, string];
 		// Only what cash counts already is there to be moved.
 		const counted = from === w.id.cash ? units : {};
 		const input = { from, to, amount, ...counted };
 		const action = w.action("transfers.create", input);
 		return {
-			what: "transfer",
+			what: `transfer ${short(from)} to ${short(to)}`,
 			action,
-			told: saves(r, phone, "transfer", action.key, amount),
+			told: saves(r, phone, "transfer", action.key, amount, [from, to]),
 		};
 	},
 	/** Money between two envelopes; one that is refused must never be stored. */
@@ -273,11 +302,34 @@ const DRAFTS: Record<
 			},
 		};
 	},
+	/** An account, empty or nearly, so that what is spent from it takes units along. */
+	open({ w, dice: d, opened }) {
+		if (opened.length > 2) return null;
+		const input = { name: `a${opened.length}`, balance: d.pick(["0", "15"]) };
+		return {
+			what: "open an account",
+			action: w.action("accounts.create", input),
+			told: (_, id) => void opened.push({ id }),
+		};
+	},
+	/** Deletes one with all that is in it. */
+	shut({ w, dice: d, opened }) {
+		const one = d.pick(opened.filter((x) => !x.isDeleted));
+		if (!one) return null;
+		// Also when nobody hears whether it was.
+		one.isDeleted = true;
+		return {
+			what: `delete the account ${short(one.id)}`,
+			action: w.action("accounts.delete", { id: one.id }),
+			told: () => {},
+		};
+	},
 	/** The person types what an account holds. */
-	typed({ w, dice: d, types, balances, typings }, phone) {
+	typed(r, phone) {
+		const { w, dice: d, types, balances, typings } = r;
 		if (!types) return null;
 		const input = {
-			id: d.pick([w.id.cash, w.id.bank]),
+			id: d.pick(accountsOf(r)),
 			balance: String(500 + d.below(1000)),
 		};
 		const action = w.action("accounts.updateBalance", input);
@@ -304,7 +356,7 @@ const DRAFTS: Record<
 	/** What changes an account and says nothing of its balance. */
 	account(r) {
 		const { w, dice: d } = r;
-		const id = d.pick([w.id.cash, w.id.bank]);
+		const id = d.pick(accountsOf(r));
 		const [what, more] = d.pick([
 			["update", { name: `a${r.moves++}` }],
 			["close", {}],
@@ -425,7 +477,20 @@ const KINDS = [
 	"undo",
 	"untyped",
 	"account",
+	"open",
+	"open",
+	"shut",
 ];
+
+/** The rows this action takes out, by itself or as the undo of what made them. */
+function goneBy(action: Action, about: readonly (Saved | undefined)[]) {
+	const route = action.route.join(".");
+	if (route === "accounts.delete") return [(action.input as { id: string }).id];
+	const isOut = ["delete", "bulkDelete", "undo"].some(
+		(name) => route === `expenses.${name}`,
+	);
+	return isOut ? about.flatMap((one) => (one ? [one.id] : [])) : [];
+}
 
 /** One write, asked again with the same key until it is answered, as the outbox does. */
 async function act(
@@ -439,6 +504,7 @@ async function act(
 		(await DRAFTS[kind]?.(r, phone)) ??
 		((await DRAFTS.expense?.(r, phone)) as Draft);
 	const { what, action, target, other, told } = draft;
+	for (const id of goneBy(action, [target, other])) r.watch.goes(id);
 	const store = () => through ?? phone.store;
 	for (;;) {
 		let out: Awaited<ReturnType<ProtectedStore["write"]>> | undefined;
@@ -554,6 +620,22 @@ async function isAskedBack(r: Round, one: Saved): Promise<boolean> {
 	return false;
 }
 
+/** Whether something about this row waits to be sent, on any phone: that may be a deletion. */
+async function isOnItsWay(r: Round, rowId: string): Promise<boolean> {
+	for (const phone of r.phones)
+		for (const [, text] of await phone.actions.entries("action:")) {
+			const { action, sentAt } = JSON.parse(text);
+			if (action && !sentAt && text.includes(rowId)) return true;
+		}
+	return false;
+}
+
+/** The accounts as the phone shows them, with their entries. */
+async function ledgerOn(phone: Phone): Promise<SealedRow[]> {
+	const out = await phone.store.read({ route: ["test", "ledger"], input: {} });
+	return out.ok ? (out.value as SealedRow[]) : [];
+}
+
 /** The person decides over what is listed. */
 async function decide(r: Round, phone: Phone, keeps: number) {
 	for (const issue of await phone.issues()) {
@@ -564,6 +646,7 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 		let isRefused = false;
 		if (issue.kind === "check_balance")
 			await r.balances.confirmed(phone, issue.account.id);
+		const before = isKept ? await ledgerOn(phone) : [];
 		const lives = await survives(async () => {
 			if (!isKept)
 				return void (await phone.store
@@ -581,13 +664,23 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 			isRefused = !out.ok;
 		});
 		if (isRefused && !isKept) continue;
-		if (issue.kind === "set_aside" && !isRefused)
+		if (issue.kind === "set_aside" && !isRefused) {
 			r.watch.decide(phone, issue.rows, isKept);
+			for (const { rowId, change } of issue.rows) {
+				if (change !== "removed") continue;
+				if (isKept) r.watch.goes(rowId);
+				else if (!(await isOnItsWay(r, rowId))) r.watch.stays(phone, rowId);
+			}
+		}
 		note(
 			r,
 			phone,
 			`${isKept ? "keeps" : "drops"} ${issue.kind} ${short(issue.id)} ${issue.kind === "set_aside" ? issue.rows.map((x) => `${x.change} ${x.table} ${short(x.rowId)}`) : ""}`,
 		);
+		if (lives && isKept && !isRefused) {
+			const said = r.units.kept(phone, before, await ledgerOn(phone));
+			if (said) throw new Error(`Phone ${r.phones.indexOf(phone)}: ${said}`);
+		}
 		if (!lives) await start(phone);
 		await look(
 			r,
@@ -742,6 +835,7 @@ async function restore(r: Round, { wires, server }: Backup) {
 	// A restored server has no transaction open.
 	await r.release?.();
 	r.release = null;
+	for (const phone of r.phones) await r.units.beforeLoss(phone);
 	await r.w.restore(wires);
 	r.lineage.restored(server);
 	r.restored = true;
@@ -1084,7 +1178,11 @@ async function verdict(r: Round): Promise<string | null> {
 	const isPure = !r.restored && !r.rots && r.cleared.size === 0;
 	for (const one of r.saved.values()) {
 		if (about.has(one.id)) continue;
-		const said = wrongWith(one, rows, issues, refused, legless.has(one.id));
+		const isCut = one.accounts.some((id) =>
+			r.opened.some((x) => x.id === id && x.isDeleted),
+		);
+		const isLegless = legless.has(one.id);
+		const said = wrongWith(one, rows, issues, refused, { isLegless, isCut });
 		if (said === HALF) r.tally.limits.push(said);
 		else if (said) return `${one.kind} ${one.id}: ${said}`;
 		if (said) continue;
@@ -1112,13 +1210,17 @@ async function money(
 	if (!r.counts || !isExact) return null;
 	const of = (table: string) =>
 		Object.values(rows).flatMap((x) => (x.table === table ? [x.row] : []));
-	const moved = of("Transfer").reduce(
-		(sum, t) => sum + Number(t.countedToUnits ?? 0),
-		0,
-	);
+	const moved = (side: "From" | "To", id: string) =>
+		of("Transfer").reduce(
+			(sum, t) =>
+				t[side === "From" ? "fromAccountId" : "toAccountId"] === id
+					? sum + Number(t[`counted${side}Units`] ?? 0)
+					: sum,
+			0,
+		);
 	for (const [id, units] of [
-		[w.id.cash, COUNTED - moved],
-		[w.id.bank, moved],
+		[w.id.cash, COUNTED - moved("From", w.id.cash)],
+		[w.id.bank, moved("To", w.id.bank)],
 	] as const) {
 		const stored = of("AssetAccount").find((a) => a.id === id)?.countedUnits;
 		if (Number(stored) !== units)
@@ -1205,8 +1307,15 @@ function wrongWith(
 	rows: Record<string, SealedRow>,
 	issues: readonly Issue[],
 	refused: ReadonlySet<string>,
-	/** A leg of it was damaged, and the server restored. */
-	isLegless: boolean,
+	{
+		isLegless,
+		isCut,
+	}: {
+		/** A leg of it was damaged, and the server restored. */
+		isLegless: boolean;
+		/** An account it is in was deleted, which takes its legs there along. */
+		isCut: boolean;
+	},
 ): string | null {
 	const { id, key, kind, rate } = one;
 	const there = wrote(rows, id);
@@ -1220,7 +1329,8 @@ function wrongWith(
 	if (one.goneBy && there && !isListed && !one.unsure)
 		return "its deletion was kept, and it is back without a word";
 	if (there === 1 && legs === 0 && kind === "expense" && isLegless) return HALF;
-	if (legs !== there * { transfer: 2, expense: 1, move: 0 }[kind])
+	const whole = there * { transfer: 2, expense: 1, move: 0 }[kind];
+	if (isCut ? legs > whole : legs !== whole)
 		return `stored ${there} times with ${legs} legs`;
 	const row = Object.values(rows).find((r) => r.row.id === id)?.row;
 	if (row && rate && row.exchangeRate !== rate)
@@ -1326,6 +1436,8 @@ export async function stormRound(
 		lineage,
 		watch: createWatch(w, lineage),
 		balances: createBalances(w),
+		units: createUnits(),
+		opened: [],
 		restores: 0,
 		since: new Map(),
 		calm: false,

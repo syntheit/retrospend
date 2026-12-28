@@ -2,7 +2,12 @@
 import { expect, it } from "vitest";
 import { openWire, recordId, type WireRecordDto } from "../src/records";
 import { memoryBackend } from "./memory-vault";
-import { createLineage, createWatch, type Lineage } from "./suites/storm-model";
+import {
+	createLineage,
+	createUnits,
+	createWatch,
+	type Lineage,
+} from "./suites/storm-model";
 import { Crash, newWorld, ok, type Phone, p, type World } from "./world";
 
 const choiceOn = async (phone: Phone) => {
@@ -214,4 +219,72 @@ it("a recorded balance the person kept while the phone still had it gives way to
 		if (isNewer) expect(said).toBeNull();
 		else expect(said).toContain("AssetSnapshot");
 	}
+});
+
+it("a row the person said stays is a loss when an old deletion takes it without a word, and none when somebody deleted it since", async () => {
+	const w = await newWorld(await memoryBackend());
+	const [a, b] = await w.phones(2);
+	const lineage = createLineage();
+	follow(w, lineage);
+	const watch = createWatch(w, lineage);
+	const { id } = ok<{ expense: { id: string } }>(
+		await a.do("expenses.create", {
+			title: "Taxi",
+			amount: "100",
+			currency: "ARS",
+			date: "2026-12-24",
+		}),
+	).expense;
+	await a.sync();
+	await b.sync();
+	const backup = { wires: await w.pulled(), server: lineage.backup() };
+	const restore = async () => {
+		await w.restore(backup.wires);
+		lineage.restored(backup.server);
+	};
+	ok(await a.do("expenses.delete", { params: { id } }));
+	await a.sync();
+	await b.sync();
+	await restore();
+	await b.sync();
+	const { id: name, rows } = await choiceOn(b);
+	expect(rows.map((r) => r.change)).toEqual(["removed"]);
+	await b.discard(name);
+	watch.decide(b, rows, false);
+	watch.stays(b, id);
+	await b.sync();
+	expect(await watch.look(b)).toBeNull();
+	await restore();
+	const record = recordId(p, w.keys, "Expense", id);
+	await w.backend.damage(record);
+	const c = await w.fresh();
+	await c.discard(record);
+	for (const phone of [c, a, b]) await phone.sync();
+	// The phone lists it, and then the list loses it, as a fault would.
+	expect(await watch.look(b)).toBeNull();
+	for (const [key] of await b.actions.entries("aside:"))
+		await b.actions.delete(key);
+	await b.restart();
+	expect(await watch.look(b)).toContain("lost without a word");
+	watch.goes(id);
+	expect(await watch.look(b)).toBeNull();
+});
+
+it("an account that a Keep gives back what it had is held to what it counted then, and one that holds something else is not", async () => {
+	const w = await newWorld(await memoryBackend());
+	const [a] = await w.phones(1);
+	const units = createUnits();
+	await units.beforeLoss(a);
+	const ledger = (balance: string, countedUnits: string) =>
+		Object.values(w.rows)
+			.filter(({ table }) => table === "AssetAccount")
+			.map(({ table, row }) => ({
+				table,
+				row: row.id === w.id.cash ? { ...row, balance, countedUnits } : row,
+			}));
+	const before = ledger("900", "0");
+	expect(units.kept(a, before, ledger("1000", "0"))).toBeNull();
+	expect(units.kept(a, before, ledger("1000", "5"))).toContain("counts 5");
+	expect(units.kept(a, before, ledger("950", "5"))).toBeNull();
+	expect(units.kept(a, ledger("1000", "5"), ledger("1000", "5"))).toBeNull();
 });

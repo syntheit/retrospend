@@ -193,6 +193,28 @@ export function createWatch(w: World, lineage: Lineage) {
 			(x) => x.table === "AssetSnapshot" && isNewerDay(had, rowOf(x)),
 		);
 	};
+	/** Rows the person said stay, though a deletion of them was lost, by the phone they said it on. */
+	const staying = new Map<Phone, Set<unknown>>();
+	/** Rows somebody deleted, or deleted again, since the last such word. */
+	const goingSince = new Set<unknown>();
+	/** Whatever somebody knew of it: a deletion from before that word does not take it. */
+	const isTaken = (
+		phone: Phone,
+		{ had }: Lost,
+		now: Payload | null | undefined,
+	) => {
+		const row = rowOf(had);
+		if (!row || !now?.deleted || !staying.get(phone)?.has(row.id)) return false;
+		const { id, expenseId, transferId, accountId } = row;
+		return ![id, expenseId, transferId, accountId].some((x) =>
+			goingSince.has(x),
+		);
+	};
+	const isCovered = (
+		phone: Phone,
+		lost: Lost,
+		now: Payload | null | undefined,
+	) => lineage.covers(lost.id, lost.had, now) && !isTaken(phone, lost, now);
 	/** Contents the person let go of, or wants back, whoever asked them. */
 	const decided = new Set<string>();
 	/**
@@ -252,7 +274,7 @@ export function createWatch(w: World, lineage: Lineage) {
 				// Somebody deleted it again since.
 				if (rowOf(had) && has?.deleted) wanted.delete(rowOf(had)?.id);
 				const isBackAsAsked = !rowOf(had) && isWanted(rowOf(has));
-				if (isBackAsAsked || lineage.covers(id, had, has)) continue;
+				if (isBackAsAsked || isCovered(phone, { id, had }, has)) continue;
 				const name = nameOf({ id, had });
 				if (gaveWay({ id, had }, now)) continue;
 				if (!going.get(phone)?.delete(name)) owed.set(name, { id, had });
@@ -260,8 +282,7 @@ export function createWatch(w: World, lineage: Lineage) {
 			seen.set(phone, now);
 			const listed = await asidesOf(phone);
 			for (const [name, lost] of owed) {
-				if (lineage.covers(lost.id, lost.had, now.get(lost.id)))
-					owed.delete(name);
+				if (isCovered(phone, lost, now.get(lost.id))) owed.delete(name);
 				else if (isListed(listed, lost)) continue;
 				else if (isDeciding) {
 					decided.add(name);
@@ -274,6 +295,13 @@ export function createWatch(w: World, lineage: Lineage) {
 		tookIn: (phone: Phone) => void going.delete(phone),
 		/** The person took the deletion of this row back. */
 		wantsBack: (rowId: string) => void wanted.add(rowId),
+		/** Somebody deletes this row now, or keeps a deletion of it. */
+		goes: (rowId: string) => void goingSince.add(rowId),
+		/** The person lets go of a lost deletion. Not when another one is on its way already. */
+		stays(phone: Phone, rowId: string): void {
+			goingSince.delete(rowId);
+			staying.set(phone, (staying.get(phone) ?? new Set()).add(rowId));
+		},
 		/** The person kept or dropped these rows. */
 		decide(phone: Phone, rows: Rows, isKept: boolean): void {
 			for (const { rowId, change } of rows)
@@ -366,14 +394,20 @@ function basesIn(held: ReadonlyMap<string, Stored>): Map<string, string> {
 
 export function createBalances(w: World) {
 	const known = new Map<string, Set<string>>();
+	/** Cash and the bank held this. Of one opened in the round it is what the first phone saw. */
+	const start = (account: string, seen: string) =>
+		new Set([
+			[w.id.cash, w.id.bank].includes(account)
+				? START_BALANCE.toFixed(2)
+				: seen,
+		]);
 	/** The accounts whose balance was typed on a phone, once each, until it has sent that. */
 	const typed = new Map<Phone, string[]>();
 	/** What became right only because somebody typed it. */
 	const byTyping = new Map<string, string[]>();
 	const accept = (account: string, base: string | undefined) => {
 		if (base === undefined) return;
-		const bases = known.get(account) ?? new Set([START_BALANCE.toFixed(2)]);
-		known.set(account, bases.add(base));
+		known.set(account, (known.get(account) ?? start(account, base)).add(base));
 	};
 	const isAsked = (held: ReadonlyMap<string, Stored>, account: string) =>
 		held.get(recordId(p, w.keys, "AssetAccount", account))?.p?.check === true;
@@ -421,7 +455,8 @@ export function createBalances(w: World) {
 			);
 			for (const [account, base] of basesIn(held)) {
 				if (isAsked(held, account) || isUnread(held, account)) continue;
-				const bases = known.get(account) ?? new Set([START_BALANCE.toFixed(2)]);
+				const bases = known.get(account) ?? start(account, base);
+				known.set(account, bases);
 				if (bases.has(base)) continue;
 				if (typed.get(phone)?.includes(account)) {
 					accept(account, base);
@@ -430,6 +465,70 @@ export function createBalances(w: World) {
 					return `the balance of ${account.slice(0, 4)} is off without a word: ${base} before its legs, and never ${[...bases]}`;
 			}
 			if (!isWaiting) typed.delete(phone);
+			return null;
+		},
+	};
+}
+
+// ── Units the budget counts ───────────────────────────────────────────────
+
+type Entry = { table: unknown; row: object };
+/** Each account, by what it holds and every entry in it, with what it counts. */
+function countedIn(rows: readonly Entry[]): Map<string, [string, number]> {
+	const of = (table: string) =>
+		rows.flatMap((x) => (x.table === table ? [x.row as Row] : []));
+	const [legs, transfers] = [of("AccountLeg"), of("Transfer")];
+	return new Map(
+		of("AssetAccount").map(({ id, balance, countedUnits }) => {
+			const entries = [
+				...legs.flatMap((x) => (x.accountId === id ? [`leg ${x.id}`] : [])),
+				...transfers.flatMap((x) => [
+					...(x.fromAccountId === id ? [`from ${x.id}`] : []),
+					...(x.toAccountId === id ? [`to ${x.id}`] : []),
+				]),
+			].sort();
+			const holds = [Number(balance), ...entries].join();
+			return [String(id), [holds, Number(countedUnits)]];
+		}),
+	);
+}
+
+/**
+ * An account that a Keep gives back all it had when the server lost some of it
+ * counts what it counted then, whatever was kept first.
+ */
+export function createUnits() {
+	const had = new Map<Phone, Map<string, Map<string, Set<number>>>>();
+	return {
+		/** What the phone has confirmed is about to be lost. */
+		async beforeLoss(phone: Phone): Promise<void> {
+			const held = await heldBy(phone);
+			const rows = [...(held?.values() ?? [])].flatMap(({ p: payload }) =>
+				payload?.row
+					? [{ table: payload.table, row: payload.row as object }]
+					: [],
+			);
+			const mine = had.get(phone) ?? new Map();
+			had.set(phone, mine);
+			for (const [id, [holds, counted]] of countedIn(rows)) {
+				const known = mine.get(id) ?? new Map<string, Set<number>>();
+				mine.set(id, known);
+				known.set(holds, (known.get(holds) ?? new Set()).add(counted));
+			}
+		},
+		/** What the phone shows before and after a Keep. */
+		kept(
+			phone: Phone,
+			before: readonly Entry[],
+			after: readonly Entry[],
+		): string | null {
+			const was = countedIn(before);
+			for (const [id, [holds, counted]] of countedIn(after)) {
+				const known = had.get(phone)?.get(id)?.get(holds);
+				if (!known || was.get(id)?.[0] === holds || known.has(counted))
+					continue;
+				return `the account ${id.slice(0, 4)} is as it was, and counts ${counted} instead of ${[...known]}`;
+			}
 			return null;
 		},
 	};
