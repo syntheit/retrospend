@@ -993,8 +993,11 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 			const out = await phone.store.retry(issue.id, issue.kind);
 			undo = out.ok ? (out.value as { undo: string }).undo : undefined;
 			isRefused = !out.ok;
-			if (!out.ok && issue.kind === "set_aside")
-				await mayNotKeep(r, phone, issue, out.error.code, before);
+			// As it is now: a task may have taken a row out while it was kept.
+			if (!out.ok && issue.kind === "set_aside") {
+				const now = await ledgerOn(phone);
+				await mayNotKeep(r, phone, issue, out.error.code, now);
+			}
 		});
 		if (isRefused && !isKept) continue;
 		if (issue.kind === "set_aside" && !isRefused) {
