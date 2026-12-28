@@ -33,7 +33,10 @@ import {
 	isStillChecked,
 	lockCredential,
 } from "~/server/services/protection-keys/password-writes";
-import { changeUsername } from "~/server/services/username.service";
+import {
+	changeUsername,
+	logUsernameChange,
+} from "~/server/services/username.service";
 import type { Prisma } from "~prisma";
 
 type AppDb = typeof globalDb;
@@ -95,8 +98,10 @@ export interface ProfileChanges {
 	currentPassword?: string;
 }
 
-/** The identity column a change writes besides the email. */
+/** The identity column a change writes besides the email and the username. */
 type IdentityWrite = { name?: string };
+/** Writes the new username, if there is one, in the transaction of the save. */
+type Rename = (tx: Prisma.TransactionClient) => Promise<void>;
 
 // The password hash is auth data: the app role cannot read the account table,
 // so it is read on the owner connection, for the caller's own id.
@@ -182,13 +187,15 @@ async function startEmailChange(
 	userId: string,
 	checked: string,
 	write: IdentityWrite,
+	rename: Rename,
 	newEmail: string,
 ): Promise<UpdatedIdentity> {
 	const { confirm, stop, stored } = newEmailChangeTokens();
 	const appUrl =
 		env.PUBLIC_URL || env.NEXT_PUBLIC_APP_URL || "http://localhost:1997";
-	const updated = await whilePasswordStands(userId, checked, (tx) =>
-		tx.user.update({
+	const updated = await whilePasswordStands(userId, checked, async (tx) => {
+		await rename(tx);
+		return tx.user.update({
 			select: IDENTITY_SELECT,
 			where: { id: userId },
 			data: {
@@ -197,8 +204,8 @@ async function startEmailChange(
 				pendingEmailToken: stored,
 				pendingEmailExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
 			},
-		}),
-	);
+		});
+	});
 	sendEmail(
 		newEmail,
 		emailSubject.emailChangeConfirm,
@@ -227,6 +234,7 @@ async function startEmailChange(
  * the new address to confirm it (`emailChangePending`). Otherwise it applies
  * at once, and nobody has proven the address: it is stored as not verified and
  * collects no guest data until an admin or a later mail verifies it.
+ * All of it is written in one transaction, so a save that fails changes nothing.
  */
 export async function updateProfile(
 	db: AppDb,
@@ -253,42 +261,70 @@ export async function updateProfile(
 		checked = await assertPassword(userId, sessionId, input.currentPassword);
 		await assertEmailFree(db, userId, newEmail);
 	}
-	if (username !== undefined && username !== current.username) {
-		await changeUsername(userId, username);
-	}
+	const newUsername =
+		username !== undefined && username !== current.username ? username : null;
+	let previousUsername: string | null = null;
+	const rename: Rename = async (tx) => {
+		if (newUsername !== null)
+			previousUsername = await changeUsername(tx, userId, newUsername);
+	};
+	const logRename = () => {
+		if (newUsername !== null && previousUsername !== null)
+			logUsernameChange(userId, previousUsername, newUsername);
+	};
 	if (newEmail !== null && (await isEmailDeliveryEnabled())) {
-		const user = await startEmailChange(userId, checked, write, newEmail);
+		const user = await startEmailChange(
+			userId,
+			checked,
+			write,
+			rename,
+			newEmail,
+		);
+		logRename();
 		return { emailChangePending: true, user, passwordChecked: true };
 	}
 	// The email column is not writable by the app role: an immediate change
 	// (no email delivery) goes through the owner connection, for the caller's
 	// own id only.
 	// A reset link sent to the old address goes with it, in the same transaction, under the row lock a link is issued with.
-	const user =
-		newEmail !== null
-			? await whilePasswordStands(userId, checked, async (tx) => {
-					// Redundant today: the UPDATE below takes the same row lock. Kept first so
-					// a statement added before the UPDATE stays safe against a link being made.
-					await lockUserRow(tx, userId);
-					const updated = await tx.user.update({
-						where: { id: userId },
-						data: {
-							...write,
-							email: newEmail,
-							emailVerified: false,
-							// Its stop link went to the address this one replaces.
-							...NO_PENDING_CHANGE,
-						},
-						select: IDENTITY_SELECT,
-					});
-					await deleteUserResetTokens(tx, userId);
-					return updated;
-				})
-			: await db.user.update({
-					where: { id: userId },
-					data: write,
-					select: IDENTITY_SELECT,
-				});
+	let user: UpdatedIdentity;
+	if (newEmail !== null)
+		user = await whilePasswordStands(userId, checked, async (tx) => {
+			await rename(tx);
+			// Redundant today: the UPDATE below takes the same row lock. Kept first so
+			// a statement added before the UPDATE stays safe against a link being made.
+			await lockUserRow(tx, userId);
+			const updated = await tx.user.update({
+				where: { id: userId },
+				data: {
+					...write,
+					email: newEmail,
+					emailVerified: false,
+					// Its stop link went to the address this one replaces.
+					...NO_PENDING_CHANGE,
+				},
+				select: IDENTITY_SELECT,
+			});
+			await deleteUserResetTokens(tx, userId);
+			return updated;
+		});
+	else {
+		const save = {
+			where: { id: userId },
+			data: write,
+			select: IDENTITY_SELECT,
+		};
+		// The app role cannot write a username, so a save with a new one goes
+		// through the owner connection as a whole.
+		user =
+			newUsername !== null
+				? await globalDb.$transaction(async (tx) => {
+						await rename(tx);
+						return tx.user.update(save);
+					})
+				: await db.user.update(save);
+	}
+	logRename();
 	return {
 		emailChangePending: false,
 		user,

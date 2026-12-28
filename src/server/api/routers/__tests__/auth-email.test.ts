@@ -46,6 +46,7 @@ vi.mock("~/server/services/account-security.service", () => ({
 vi.mock("~/server/storage", () => ({ getImageUrl: vi.fn(() => null) }));
 vi.mock("~/server/services/username.service", () => ({
 	changeUsername: vi.fn(),
+	logUsernameChange: vi.fn(),
 }));
 vi.mock("~/server/services/guest-migration.service", () => ({
 	migrateGuestDataForVerifiedUser: mockMigrate,
@@ -67,8 +68,8 @@ async function callAndFlush<T>(fn: () => Promise<T>): Promise<T> {
 beforeEach(() => {
 	vi.useFakeTimers();
 	vi.clearAllMocks();
-	mockDb.$transaction.mockImplementation(async (run: (tx: unknown) => unknown) =>
-		run(mockDb),
+	mockDb.$transaction.mockImplementation(
+		async (run: (tx: unknown) => unknown) => run(mockDb),
 	);
 	mockEnv.SMTP_HOST = undefined;
 	mockSettings.enableEmail = true;

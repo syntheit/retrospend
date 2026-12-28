@@ -4,6 +4,7 @@
  * old address only stops it, and a change nobody confirmed collects nothing
  * that waits for the address.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { appRouter } from "~/server/api/root";
@@ -371,16 +372,23 @@ describe("an email change whose password check meets a password write", () => {
 			const next = address();
 			mail.on = on;
 			let late: Promise<unknown> = Promise.resolve();
+			// A request of its own: it is no part of the transaction it starts in.
+			const outside = AsyncLocalStorage.snapshot();
 			// The reset holds the credential row, so the check sees the old hash
 			// and the write waits.
 			await adminDb.$transaction(async (tx) => {
 				await lockCredential(tx, a.id);
-				late = (await api(a.cookie)).profile
-					.update({ name: "Other", email: next, currentPassword: PASSWORD })
-					.then(
-						() => "done",
-						(error) => error,
-					);
+				late = outside(async () =>
+					(await api(a.cookie)).profile.update({
+						name: "Other",
+						username: `n${randomBytes(6).toString("hex")}`,
+						email: next,
+						currentPassword: PASSWORD,
+					}),
+				).then(
+					() => "done",
+					(error) => error,
+				);
 				await new Promise((r) => setTimeout(r, 1_500));
 				await tx.account.updateMany({
 					where: { userId: a.id },
@@ -393,6 +401,16 @@ describe("an email change whose password check meets a password write", () => {
 				email: a.email,
 				emailVerified: true,
 				pendingEmail: null,
+			});
+			expect(
+				await adminDb.user.findUnique({
+					where: { id: a.id },
+					select: { name: true, username: true, lastUsernameChangeAt: true },
+				}),
+			).toEqual({
+				name: "Lucía",
+				username: a.username,
+				lastUsernameChangeAt: null,
 			});
 			expect(mail.sent).toEqual([]);
 		});
