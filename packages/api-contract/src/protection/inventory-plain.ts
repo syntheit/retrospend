@@ -446,8 +446,10 @@ export const DROPPED_TABLES: Readonly<Record<string, DroppedTable>> = {
 	UndoStashCategory: {
 		table: "undo_stash_category",
 		as: "dropped",
-		why: "The category a deleted or edited shared expense had, for its undo, whoever may undo it. A turn-on deletes every row that names one of the person's categories; else it goes with the stored copy it belongs to",
-		columns: cols("stashId rowId userId categoryId categorySource"),
+		why: "The category a deleted or edited shared expense had, for its undo, whoever may undo it. A turn-on deletes every row that names a category of the person's, also one that is gone since; else it goes with the stored copy it belongs to",
+		columns: cols(
+			"stashId rowId userId categoryId categoryOwnerId categorySource",
+		),
 	},
 	ExportJob: {
 		table: "export_job",

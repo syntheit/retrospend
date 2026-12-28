@@ -121,12 +121,9 @@ async function deleteCopies(
 	tx: Tx,
 	userId: string,
 	keepKey: string,
-	categories: string[],
 ): Promise<void> {
 	// What other people's undos would put on shared rows, too.
-	await tx.undoStashCategory.deleteMany({
-		where: { categoryId: { in: categories } },
-	});
+	await tx.undoStashCategory.deleteMany({ where: { categoryOwnerId: userId } });
 	await tx.pushDelivery.deleteMany({ where: { userId } });
 	await tx.webhookDelivery.deleteMany({ where: { userId } });
 	await deleteHiddenEvents(tx, userId);
@@ -252,14 +249,7 @@ async function commitOn(
 		await recordLinks(tx, records, userId);
 		await clearLinks(tx, records);
 		await deleteRows(tx, owner);
-		await deleteCopies(
-			tx,
-			userId,
-			input.idempotencyKey,
-			records
-				.filter((r) => r.table === "Category")
-				.map((r) => String(r.row.id)),
-		);
+		await deleteCopies(tx, userId, input.idempotencyKey);
 		await askForStatistics(tx);
 		const signedOut = await endSessions(tx, userId, { keep: sessionId });
 		await tx.user.update({

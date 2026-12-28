@@ -17,7 +17,7 @@ import { asMobile } from "~/server/api/v1/core/__tests__/harness";
 import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
 import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { Base } from "./changes";
-import { COPIES, edit, herShare, send, undo } from "./copies";
+import { COPIES, edit, herShare, mergeAway, send, undo } from "./copies";
 import { closeGates, openGates, overlap } from "./overlap";
 import {
 	expectNothingPlain,
@@ -162,26 +162,50 @@ describe("what waits a day for the undo of his write", () => {
 		const s = await scene();
 		const { body } = await removal(s);
 		const [category] = s.personal;
-		const into = await fixtureDb.category.create({
-			data: { userId: s.ana, name: "Going out", color: "teal" },
-		});
-		const headers = await asMobile(s.ana);
-		const merged = await send(
+		const token = await mergeAway(s);
+		const taken = await send(
 			s,
 			"POST",
-			`/categories/${category}/merge`,
-			{ targetId: into.id },
-			headers,
+			"/categories/undo",
+			{ token },
+			await asMobile(s.ana),
 		);
-		expect(merged.status, merged.text).toBe(200);
-		expect(
-			await adminDb.category.count({ where: { id: category as string } }),
-		).toBe(0);
-		const { undo: token } = merged.body;
-		const taken = await send(s, "POST", "/categories/undo", { token }, headers);
 		expect(taken.status, taken.text).toBe(200);
 		expect((await undo(s, body.undo)).status).toBe(200);
 		expect((await herShare(s, s.dinner))?.categoryId).toBe(category);
+	});
+
+	it("names none she merged away before she turned on, and keeps another person's", async () => {
+		const s = await scene();
+		const [category] = s.personal;
+		const his = await fixtureDb.category.create({
+			data: { userId: s.beto, name: "Dinners", color: "teal" },
+		});
+		await adminDb.splitParticipant.updateMany({
+			where: { transactionId: s.dinner, participantId: s.beto },
+			data: { categoryId: his.id, categorySource: "USER" },
+		});
+		const { body } = await removal(s);
+		await mergeAway(s);
+		await adminDb.category.delete({ where: { id: his.id } });
+		const kept = async () =>
+			(
+				await adminDb.undoStashCategory.findMany({
+					where: { userId: s.beto },
+					select: { categoryId: true, categoryOwnerId: true },
+				})
+			).sort((a) => (a.categoryId === category ? -1 : 1));
+		const ofHis = { categoryId: his.id, categoryOwnerId: s.beto };
+		expect(await kept()).toEqual([
+			{ categoryId: category, categoryOwnerId: s.ana },
+			ofHis,
+		]);
+		const { phone, sealed } = await readyToTurnOn(s);
+		expect((await turnOn(phone, sealed)).status).toBe(200);
+		expect(await kept()).toEqual([ofHis]);
+		const back = await undo(s, body.undo);
+		expect(back.status, back.text).toBe(200);
+		expect((await herShare(s, s.dinner))?.categoryId).toBeNull();
 	});
 
 	it("comes back without a category that is gone for good", async () => {

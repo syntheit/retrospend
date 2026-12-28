@@ -27,6 +27,7 @@ const HARMLESS: Readonly<Record<string, readonly string[]>> = {
 		"expense.planBatchId",
 		"income_rule_run.batchId",
 		"push_delivery.userId",
+		"undo_stash_category.categoryOwnerId",
 		"wealth_transfer.actorUserId",
 		"webhook_delivery.userId",
 	],

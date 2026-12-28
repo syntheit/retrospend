@@ -1,7 +1,7 @@
 /** Writes of Beto's that bring a share of Ana's back from a copy the server kept: undos and a correction. */
 import { expect } from "vitest";
-import { call } from "~/server/api/v1/core/__tests__/harness";
-import { adminDb } from "~/test/pg-harness";
+import { asMobile, call } from "~/server/api/v1/core/__tests__/harness";
+import { adminDb, fixtureDb } from "~/test/pg-harness";
 import type { Scene } from "./scene";
 
 export const send = async (
@@ -39,6 +39,26 @@ export const edit = (
 		splitWith: people,
 		projectId: id === s.filed ? s.project : null,
 	});
+
+/** Ana merges the category she files under into another, and answers with what undoes that. */
+export async function mergeAway(s: Scene): Promise<string> {
+	const into = await fixtureDb.category.create({
+		data: { userId: s.ana, name: "Going out", color: "teal" },
+	});
+	const [category] = s.personal;
+	const merged = await send(
+		s,
+		"POST",
+		`/categories/${category}/merge`,
+		{ targetId: into.id },
+		await asMobile(s.ana),
+	);
+	expect(merged.status, merged.text).toBe(200);
+	expect(
+		await adminDb.category.count({ where: { id: category as string } }),
+	).toBe(0);
+	return merged.body.undo;
+}
 
 /** Each: what Beto did before, and the write that brings a share of hers from a copy; `where` finds it. */
 export const COPIES: Record<

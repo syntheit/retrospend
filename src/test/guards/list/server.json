@@ -258,6 +258,37 @@
 		]
 	},
 	{
+		"id": "on.takeAuditEntries",
+		"what": "A history entry is held before it is read, so two turn-ons never undo each other",
+		"file": "src/server/services/protection/audit-ids.ts",
+		"find": "\tawait takeRows(\n\t\ttx,\n\t\tPrisma.raw('\"audit_log_entry\"'),\n\t\tPrisma.sql`\"id\" = ANY(${ids}::text[])`,\n\t\t\"NO KEY UPDATE\",\n\t);\n",
+		"replace": "\tvoid takeRows;\n",
+		"tests": [
+			"src/test/attack/race-turn-on.pg.test.ts :: no id of either comes back",
+			"src/test/attack/race-halfway.pg.test.ts :: with a friend of his on a cost she paid"
+		]
+	},
+	{
+		"id": "on.takeUndoCategories",
+		"what": "A turn-on waits for an undo that is running before it holds the person's row",
+		"file": "src/server/services/protection/records.ts",
+		"find": "\tawait takeRows(\n\t\ttx,\n\t\ttableSql(\"undo_stash_category\"),\n\t\tPrisma.sql`\"categoryOwnerId\" = ${owner.userId}`,\n\t\t\"UPDATE\",\n\t);\n",
+		"replace": "",
+		"tests": [
+			"src/test/attack/race-halfway.pg.test.ts :: when her category is gone since"
+		]
+	},
+	{
+		"id": "on.copies.undoCategories",
+		"what": "What waits for somebody's undo names no category of the person's, also one that is gone",
+		"file": "src/server/services/protection/turn-on.ts",
+		"find": "\tawait tx.undoStashCategory.deleteMany({ where: { categoryOwnerId: userId } });\n",
+		"replace": "",
+		"tests": [
+			"src/test/attack/race-undo.pg.test.ts :: names none she merged away before she turned on"
+		]
+	},
+	{
 		"id": "off.digest",
 		"what": "Staged rows equal the phone's digest",
 		"file": "src/server/services/protection/turn-off.ts",

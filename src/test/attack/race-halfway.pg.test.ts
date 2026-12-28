@@ -14,7 +14,7 @@ import { cleanUpKeys } from "~/server/services/protection/switch-test-support";
 import { adminDb, fixtureDb } from "~/test/pg-harness";
 import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { Base } from "./changes";
-import { COPIES } from "./copies";
+import { COPIES, mergeAway } from "./copies";
 import { halfway, lookForDeadlocksAfter } from "./overlap";
 import {
 	type Deed,
@@ -66,6 +66,7 @@ interface Write {
 const said = async (res: Response | null) =>
 	res && { status: res.status, text: await res.text() };
 
+type Copy = (typeof COPIES)[string];
 const DELETION = DEEDS["the deletion of his account"] as Deed;
 /** All that is left between them is what he once wrote about her cost, and his friend on another. */
 async function onlyHisFriend(s: Scene): Promise<void> {
@@ -110,7 +111,17 @@ const WRITES: Record<string, Write> = {
 			return async () => said(await DELETION.run(s));
 		},
 	},
-
+	// It holds what the server kept, and no category: there is none to hold.
+	"the undo of a delete, when her category is gone since": {
+		as: (s) => s.beto,
+		ready: async (s) => {
+			const { write } = await (COPIES["the undo of a delete"] as Copy)(s);
+			await mergeAway(s);
+			// An id that nobody has stays in what he wrote himself (audit-ids.ts).
+			await adminDb.auditLogEntry.deleteMany({ where: { actorId: s.beto } });
+			return write;
+		},
+	},
 };
 
 /** People of their own, and nobody told to come back later for the requests of the last ones. */

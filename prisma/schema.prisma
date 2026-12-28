@@ -2319,19 +2319,21 @@ model IdempotencyKey {
 /// A category an undo of a shared expense puts back on a share or the expense
 /// ("rowId"), kept beside its stash and not in it, so that turning protection
 /// on finds and deletes it (20261227200000_undo_stash_category). No foreign
-/// key: a category may come back under its id. Read and written by
+/// key: a category may come back under its id. The database fills in whose
+/// category it is ("categoryOwnerId"), whatever the writer says. Read and written by
 /// services/entry/undo-stash.ts.
 model UndoStashCategory {
-  stashId        String
-  rowId          String
-  userId         String
-  categoryId     String
-  categorySource ShareCategorySource?
-  stash          IdempotencyKey       @relation(fields: [stashId], references: [id], onDelete: Cascade)
-  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stashId         String
+  rowId           String
+  userId          String
+  categoryId      String
+  categoryOwnerId String               @default(dbgenerated())
+  categorySource  ShareCategorySource?
+  stash           IdempotencyKey       @relation(fields: [stashId], references: [id], onDelete: Cascade)
+  user            User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([stashId, rowId])
-  @@index([categoryId])
+  @@index([categoryOwnerId])
   @@index([userId])
   @@map("undo_stash_category")
 }
