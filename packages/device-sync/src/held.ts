@@ -66,6 +66,16 @@ export const onServer = (held: Held | undefined) =>
 export const isApart = ({ bad, p }: Held) =>
 	p !== null && (bad === "older" || bad === "forked" || bad === "missing");
 
+/**
+ * This phone's deletion over a record that was given up since, which knows of no
+ * deletion. Nobody could be shown the row it is about, so it is not listed: it
+ * goes back, and whoever still has the row writes that on top, which lists it.
+ */
+export const isForgottenBy = (
+	theirs: Payload | null | undefined,
+	mine: Payload | null,
+): boolean => isGivenUp(theirs) && mine?.deleted === true && !isGivenUp(mine);
+
 /** `held` without what was said of the version the server had. */
 function bare(held: Held): Held {
 	const { v, s, p, theirs, fix } = held;
@@ -97,7 +107,10 @@ export function take(
 	}
 	if (version < kept.v) return { ...kept, bad: "older", theirs: payload };
 	if (version > kept.v || !kept.p) {
-		const isNewer = !isHead && standing(kept, version, payload) === "newer";
+		const isNewer =
+			!isHead &&
+			(standing(kept, version, payload) === "newer" ||
+				isForgottenBy(payload, kept.p));
 		return isNewer
 			? {
 					...kept,

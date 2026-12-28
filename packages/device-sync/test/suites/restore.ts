@@ -552,6 +552,52 @@ export function restoreSuite(newWorld: NewWorld) {
 		}
 	});
 
+	it("a lost deletion is not forgotten when its row was given up before the phone heard of the restore, and another phone brings the row back (seed 10202865)", async () => {
+		// Given up under the number the deletion had, or under a higher one, or
+		// only after the phone saw the damage and could not send its copy.
+		for (const how of ["same", "higher", "later"] as const) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const { expense } = await make(
+				a,
+				"expenses.create",
+				spend(w, "Taxi", "100"),
+			);
+			await a.sync();
+			await b.sync();
+			const backup = await w.pulled();
+			ok(await a.do("expenses.delete", { params: { id: expense.id } }));
+			await a.sync();
+			await w.restore(backup);
+			await b.sync();
+			const record = recordId(p, w.keys, "Expense", expense.id);
+			const raised = how === "higher" || undefined;
+			await w.backend.damage(record, { raised });
+			if (how === "later") {
+				a.faults.writes = async () => {
+					throw new Error("offline");
+				};
+				await a.sync();
+				a.faults.writes = undefined;
+			}
+			const c = await w.fresh();
+			await c.discard(record);
+			await c.sync();
+			for (const phone of [a, b, a]) await phone.sync();
+			expect(await titles(b), how).toContain("Taxi");
+			const removed = (await choices(a)).flatMap(({ rows }) => rows);
+			expect(removed.map((r) => `${r.change} ${r.table}`).sort(), how).toEqual([
+				"removed AccountLeg",
+				"removed Expense",
+			]);
+			// The person still wants it gone.
+			for (const { id } of await choices(a)) ok(await a.retry(id));
+			const fresh = await agree(w, {}, a, b);
+			expect(await titles(fresh)).toEqual(["Lunch"]);
+			expect(await balanceOf(fresh, w.id.cash)).toBe("1000");
+		}
+	});
+
 	it("a lost deletion that was kept is listed again when nobody can read its row by the time it is sent", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);

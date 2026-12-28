@@ -13,7 +13,7 @@
 // types the balance or says that it is right.
 import { wholesOf } from "./aside";
 import type { Core } from "./core";
-import { type Held, isUnread, type Merged } from "./held";
+import { type Held, isForgottenBy, isUnread, type Merged } from "./held";
 import { gapAfter, gapIn, originOf, standing, withGap } from "./mended";
 import { isGivenUp, type Payload, sealWrite } from "./records";
 import type { Discarding, FullRow, Issue } from "./types";
@@ -200,10 +200,12 @@ export function createMend(core: Core) {
 		for (const [id, record] of after) {
 			const { s, p, bad, theirs, fix } = record;
 			if (id === idOfHead() || !p) continue;
-			if (!bad && fix === "put_back" && theirs) {
+			const isNewer = !bad && fix === "put_back" && !!theirs;
+			if (isNewer && !isForgottenBy(theirs, p)) {
 				changed.set(id, { v: s, s, p: theirs });
 				taken.set(id, p);
-			} else if (isUnread(record)) changed.set(id, { ...record, v: 0 });
+			} else if (isNewer || isUnread(record))
+				changed.set(id, { ...record, v: 0 });
 		}
 		return taken;
 	}

@@ -13,7 +13,13 @@ import {
 } from "./aside";
 import type { Core } from "./core";
 import { ROW } from "./edits";
-import { type Held, isApart, isUnread, type Merged } from "./held";
+import {
+	type Held,
+	isApart,
+	isForgottenBy,
+	isUnread,
+	type Merged,
+} from "./held";
 import type { Payload } from "./records";
 import type { FullRow, SetAsideRow } from "./types";
 
@@ -148,6 +154,10 @@ export function createRestore(core: Core) {
 			const isMark = anyway && id === head && record?.theirs;
 			if (!record || !(isApart(record) || isMark)) continue;
 			const { s, p, theirs } = record;
+			if (theirs && isForgottenBy(theirs, p)) {
+				taken.set(id, { v: 0, s, p, theirs, fix: "put_back" });
+				continue;
+			}
 			const row = id !== head && p && lostOf(id, p, theirs ?? null, true);
 			if (row) lost.push(row);
 			taken.set(id, theirs ? { v: anyway ? 0 : s, s, p: theirs } : null);
