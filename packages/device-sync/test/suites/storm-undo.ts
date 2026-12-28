@@ -176,9 +176,11 @@ export function reasonAgainst(
 		const had = byName(kept.before).get(nameIn(row));
 		return had && row.change !== "added" ? namesIn(had) : [];
 	});
-	const isNamed = (to: string) => !/^(User|ExchangeRate):/.test(to);
-	const gone = needs.find((to) => isNamed(to) && !is.has(to));
-	if (gone && !own.includes(gone)) return `${short(gone)} is gone since`;
+	const gone = needs.find(
+		(to) =>
+			!/^(User|ExchangeRate):/.test(to) && !own.includes(to) && !is.has(to),
+	);
+	if (gone) return `${short(gone)} is gone since`;
 	// Money that was moved may have been moved on.
 	const isMove = kept.rows.some(({ table }) => table === "BudgetMovement");
 	return isMove && code !== "changed_since" ? "the budget says no" : null;

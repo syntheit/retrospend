@@ -689,7 +689,9 @@ async function takeBack(
 		if (!listed) throw new Error("A choice undone is not listed");
 		const isOthers = (rowId: string) =>
 			r.keeps.some((k) => k.by !== phone && namesIn(k, rowId)) ||
-			!!writerOf(r, rowId, rows)?.touched.has(otherThan(r, phone));
+			!!writerOf(r, rowId, rows)?.touched.has(otherThan(r, phone)) ||
+			// The person had brought it back by the undo of its deletion.
+			!!writerOf(r, rowId, rows)?.undoneBy.some((u) => u.back);
 		const isChosen = (k: Kept, id: string) =>
 			chosenIn(k).some((name) => name.endsWith(`:${id}`));
 		const mayStay = (rowId: string) =>
@@ -810,14 +812,18 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 		if (issue.kind === "check_balance")
 			await r.balances.confirmed(phone, issue.account.id);
 		const before = isKept ? await ledgerOn(phone) : [];
-		const naps = r.naps;
+		// A task that is still at it from before writes beside it too.
+		const naps = r.tasks.length > 0 ? -1 : r.naps;
 		const lives = await survives(async () => {
 			if (!isKept)
 				return void (await phone.store
 					.discard(issue.id, issue.kind)
 					.catch(async (error) => {
 						// Asleep between the list and the tap: then the list says so by now.
-						const now = (await phone.issues()).find((i) => i.id === issue.id);
+						// One id may be two issues: a damaged account, and the question on it.
+						const now = (await phone.issues()).find(
+							(i) => i.id === issue.id && i.kind === issue.kind,
+						);
 						isRefused =
 							error instanceof DiscardRefused &&
 							(!now || !("discarding" in now) || now.discarding === "refused");

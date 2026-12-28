@@ -373,6 +373,31 @@ it("the undo of a Keep may only be refused for what can be seen in the rows", ()
 		row: { id: "leg", accountId: "cash", expenseId: "taxi" },
 	};
 	expect(reasonAgainst(kept, [...now, leg], how)).toContain("uses");
+	// A kept deletion of an account took a leg: without its expense that cannot come back.
+	const gone = (table: "AssetAccount" | "AccountLeg", row: { id: string }) => ({
+		record: row.id,
+		table,
+		rowId: row.id,
+		change: "removed" as const,
+		mine: null,
+		was: row,
+		madeAt: [],
+	});
+	const jar = { id: "jar", name: "Jar" };
+	const fare = { id: "fare", accountId: "jar", expenseId: "taxi" };
+	const before = [
+		taxi,
+		{ table: "AssetAccount", row: jar },
+		{ table: "AccountLeg", row: fare },
+	];
+	const deleted = {
+		rows: [gone("AssetAccount", jar), gone("AccountLeg", fare)],
+		before,
+		after: [taxi],
+	};
+	const cannot = { ...how, code: "cannot_keep" };
+	expect(reasonAgainst(deleted, [taxi], cannot)).toBeNull();
+	expect(reasonAgainst(deleted, [], cannot)).toBe("Expense:taxi is gone since");
 	const unread = { ...how, code: "record_unreadable" };
 	expect(reasonAgainst(kept, now, unread)).toBeNull();
 	expect(reasonAgainst(kept, now, { ...unread, isPartial: true })).toBe(
