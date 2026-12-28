@@ -323,16 +323,20 @@ export function createSync(core: Core) {
 		await persist(host, async () => {
 			const { cursor, complete, fromStart } = held.feed();
 			const from = doubts.fromStart || fromStart ? undefined : cursor;
-			let isAnew = false;
-			const store = (page: Pulled) =>
-				hold(async () => {
-					// The pages of a first pull that a restore cut off are of a vault that
-					// is gone, and nobody was shown them: nothing is held against them.
-					if (page.restored && !isAnew) {
-						await held.bind(idOfHead());
-						rows.forget();
-					}
-					isAnew ||= page.restored;
+			/** Before a page is held against anything. */
+			const notice = async (page: Pulled) => {
+				await judging.noticeRestore(page, cursor);
+				// The pages of a first pull that a restore cut off are of a vault that is
+				// gone: what the phone is to be told of it, its mark of the head says.
+				if (!page.isFirst || !page.restored || held.feed().complete) return;
+				await hold(async () => {
+					await held.bind(idOfHead());
+					rows.forget();
+				});
+			};
+			const store = async (page: Pulled) => {
+				if (page.isFirst) await notice(page);
+				await hold(async () => {
 					const merged = merge(page, false);
 					count(
 						await takeIn(merged, page, false, "unknown", {
@@ -341,9 +345,10 @@ export function createSync(core: Core) {
 						}),
 					);
 				});
+			};
 			const pages = await pullPages(host, from, complete ? undefined : store);
 			doubts.fromStart = false;
-			await judging.noticeRestore(pages, cursor);
+			await notice(pages);
 			const next = await hold(() => turn(pages, doubts, count));
 			if (next === "again") {
 				await host.sleep(waitAfter(doubts.tries));

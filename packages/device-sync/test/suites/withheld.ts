@@ -243,6 +243,79 @@ export function withheldSuite(newWorld: NewWorld) {
 		}
 	});
 
+	it("pages of a first pull from before a restore are held against nothing and hide nothing: the second one in a pull, one between two looks, one that leaves a single page", async () => {
+		for (const how of ["twice", "between looks", "one page"] as const) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const [head, lunch, red] = [
+				headId(p, w.keys),
+				recordId(p, w.keys, "Expense", w.id.lunch),
+				recordId(p, w.keys, "Category", w.id.red),
+			];
+			// The feed may give the head of an upload before its rows.
+			const { writes } = w.vault;
+			w.vault.writes = (batch) =>
+				writes({ writes: [...batch.writes].reverse() });
+			const backup = await w.pulled();
+			const edit = async (phone: Phone, title: string) => {
+				const { accountId: _, ...rest } = spend(w, title);
+				ok(await phone.do("expenses.update", { ...rest, id: w.id.lunch }));
+				await phone.sync();
+			};
+			await edit(b, "Dinner");
+			// The phone remembers a higher head than the restored server will have.
+			await made(b, w, "Tea");
+			await b.sync();
+			await a.sync();
+			await a.wipeCache();
+			// Seen for the first time, it has the phone look at the whole vault again.
+			if (how === "between looks") await w.backend.damage(red);
+			w.backend.pageSize = 1;
+			// Each restore has another version of it under the same number.
+			const restores = how === "twice" ? ["Brunch", "Supper"] : ["Supper"];
+			let isDue = false;
+			let isOver = false;
+			a.faults.changes = async (q) => {
+				if (isOver) throw new Error("offline");
+				if (isDue) {
+					isDue = false;
+					const title = restores.shift() as string;
+					await w.restore(backup);
+					w.backend.pageSize = 100;
+					const other = await w.fresh();
+					await edit(other, title);
+					if (restores.length > 0) {
+						await made(other, w, "Coffee");
+						await other.sync();
+					}
+					if (how !== "one page") w.backend.pageSize = 1;
+				}
+				const page = await w.vault.changes(q);
+				const has = (id: string) => page.records.some((r) => r.id === id);
+				const isEnough = {
+					twice: has(lunch),
+					"between looks": !page.hasMore,
+					"one page": has(head),
+				};
+				if (restores.length > 0) isDue = isEnough[how];
+				// The last vault, as far as the head: Supper is on the page after it.
+				else isOver = has(head) && page.hasMore;
+				return page;
+			};
+			await a.sync();
+			expect([restores, isOver], how).toEqual([[], how !== "one page"]);
+			a.faults.changes = undefined;
+			await a.sync();
+			// Only that the server is older than it was, which is for the person.
+			expect(await kinds(a), how).toEqual(["older"]);
+			await a.discard(head);
+			expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+			expect(await a.read("expenses.get", { id: w.id.lunch })).toMatchObject({
+				title: "Supper",
+			});
+		}
+	});
+
 	it("a feed that is behind loses, refuses and accuses nothing, and says it is syncing", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
