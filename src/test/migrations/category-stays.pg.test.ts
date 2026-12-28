@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { userTransaction } from "~/server/db-tx";
-import { existingCategoryIds } from "~/server/services/category/existing";
+import { existingCategoryIds } from "~/server/services/category/existing.sql";
 import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
 import { inRolledBackTransaction } from "~/test/rolled-back-sql";
 import { REPO_ROOT } from "~/test/uiRules/paths";

@@ -27,7 +27,8 @@ import {
 import { UNDO_NOT_VALID } from "@retrospend/domain/expense-write/refusals";
 import { TRPCError } from "@trpc/server";
 import type { Prisma, ShareCategorySource } from "~prisma";
-import { existingCategoryIds } from "../category/existing";
+import { existingCategoryIds } from "../category/existing.sql";
+import { keepStashCategories, stashCategoriesOf } from "./stash-categories.sql";
 
 type Tx = Prisma.TransactionClient;
 
@@ -119,11 +120,9 @@ export async function putUndoStash(
 		).map((c) => c.id),
 	);
 	const filed = categories.flatMap(({ categoryId, ...of }) =>
-		categoryId && there.has(categoryId)
-			? [{ ...of, categoryId, stashId: row.id, userId }]
-			: [],
+		categoryId && there.has(categoryId) ? [{ ...of, categoryId }] : [],
 	);
-	if (filed.length > 0) await tx.undoStashCategory.createMany({ data: filed });
+	await keepStashCategories(tx, row, filed);
 	if (files.length > 0)
 		await tx.idempotencyKey.createMany({
 			data: files.map((path) => ({
@@ -157,15 +156,11 @@ export async function takeStashWithCategories<T>(
 }> {
 	const row = await tx.idempotencyKey.findUnique({
 		where: { userId_key: { userId, key: stashKey(stash) } },
-		include: {
-			stashCategories: {
-				select: { rowId: true, categoryId: true, categorySource: true },
-			},
-		},
 	});
 	// Only a stash this module wrote: a client key can never be taken as one.
 	if (!row || row.requestHash !== STASH_HASH || row.expiresAt <= new Date())
 		throw invalidUndo();
+	const categories = await stashCategoriesOf(tx, row.id);
 	await tx.idempotencyKey.delete({ where: { id: row.id } });
 	// The files are in use again once the rows come back.
 	await tx.idempotencyKey.deleteMany({
@@ -179,7 +174,10 @@ export async function takeStashWithCategories<T>(
 	return {
 		body: row.responseBody as T,
 		categories: new Map(
-			row.stashCategories.map(({ rowId, ...filed }) => [rowId, filed]),
+			categories.map(({ rowId, categoryId, categorySource = null }) => [
+				rowId,
+				{ categoryId, categorySource },
+			]),
 		),
 	};
 }

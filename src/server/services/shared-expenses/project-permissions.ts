@@ -5,6 +5,7 @@ import {
 } from "@retrospend/domain/project-roles";
 import { TRPCError } from "@trpc/server";
 import type { Prisma, PrismaClient, ProjectParticipant } from "~prisma";
+import { lastEditOf } from "./last-edit.sql";
 import type { ParticipantRef } from "./types";
 
 type TransactionWithParticipants = Prisma.SharedTransactionGetPayload<{
@@ -308,15 +309,7 @@ async function takesBackOwnMove(
 	to: string | null | undefined,
 ): Promise<boolean> {
 	if (!to || !isPayerOf(transaction, actor)) return false;
-	const last = await (db as PrismaClient).auditLogEntry.findFirst({
-		where: {
-			targetType: "SHARED_TRANSACTION",
-			targetId: transaction.id,
-			action: "EDITED",
-		},
-		orderBy: [{ timestamp: "desc" }, { id: "desc" }],
-		select: { actorType: true, actorId: true, changes: true },
-	});
+	const last = await lastEditOf(db, transaction.id);
 	const moved = (
 		last?.changes as {
 			projectId?: { old?: string | null; new?: string | null };
