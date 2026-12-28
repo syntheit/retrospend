@@ -1,0 +1,15 @@
+# iOS offers to save the password after a sign-in, over the app. On Android
+# nothing comes.
+appId: app.retrospend
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: Not Now
+          timeout: 20000
+          optional: true
+      - tapOn:
+          text: Not Now
+          optional: true
