@@ -28,7 +28,7 @@ jest.mock("@/features/feedback/runtime", () => ({
 }));
 jest.mock("@/crypto/native", () => ({ getPrimitives: jest.fn() }));
 jest.mock("@/auth/enable", () => ({ phoneEnableCallbacks: () => null }));
-jest.mock("@/auth/new-key", () => ({ phoneNewKeyCallbacks: () => null }));
+jest.mock("@/auth/new-key", () => ({ phoneNewKeyCallbacks: () => ({}) }));
 jest.mock("@/protection/key-holder", () => ({
 	keyHolderFor: () => ({ adopt: jest.fn(), unlock: async () => undefined }),
 }));
@@ -98,6 +98,26 @@ it("shows the state, sync, issues, export and turn off once protected", async ()
 	])
 		expect(json(tree)).toContain(words);
 });
+
+it.each([
+	["offers it", async () => ({ features: { advancedProtection: true } }), true],
+	[
+		"has it off",
+		async () => ({ features: { advancedProtection: false } }),
+		false,
+	],
+	["does not answer", async () => Promise.reject(new TypeError("x")), false],
+])(
+	"offers Make new key only while the server takes one: it %s",
+	async (_, serverInfo, isOffered) => {
+		await protectionState.learn(scope, { protection: "ON" });
+		world.api = { protection: {}, platform: { serverInfo } } as never;
+		const tree = await mount(wrap(<ProtectionScreen />));
+		await flush();
+		expect(json(tree)).toContain("Turn off");
+		expect(json(tree).includes('"Make new key"')).toBe(isOffered);
+	},
+);
 
 it("says Syncing, and no time, while the phone is not known to be up to date", async () => {
 	await protectionState.learn(scope, { protection: "ON" });

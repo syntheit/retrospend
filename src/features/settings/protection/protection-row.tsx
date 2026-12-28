@@ -18,7 +18,8 @@ import { SettingRow } from "../setting-row";
  * The Advanced protection row of Security. Not drawn until the server says it
  * offers protection (a flag that has not loaded, or is off, shows nothing), or
  * that this account has it on. Then: loading, could not load with Retry, On, or
- * where to turn it on, and Make new key beside either for an account with keys.
+ * where to turn it on, and Make new key beside either for an account with keys,
+ * while the server takes one (its route is off with the flag).
  * Turning it on is the phone app's only: whoever serves this page could read a
  * password typed here and the keys made of it (threat-model.md section 9).
  *
@@ -32,7 +33,8 @@ export function ProtectionRow() {
 	const { data: session } = useSession();
 	const flags = api.system.getFeatureFlags.useQuery();
 	const isOn = useProtectedAccount();
-	const offered = isOn || flags.data?.advancedProtection === true;
+	const takesKeys = flags.data?.advancedProtection === true;
+	const offered = isOn || takesKeys;
 	const status = useQuery({
 		queryKey: KEYS_STATUS_KEY,
 		queryFn: () => readKeysStatus(),
@@ -76,7 +78,7 @@ export function ProtectionRow() {
 			</Button>,
 		);
 	const state = t(isOn ? "row.on" : "row.inApp");
-	if (status.data === "keyed")
+	if (status.data === "keyed" && takesKeys)
 		return (
 			<>
 				{row(

@@ -150,7 +150,11 @@ describe("ProtectionRow", () => {
 
 	it("says On also where the server no longer offers it, or names no keys", () => {
 		setup({ data: { advancedProtection: false } }, { data: "keyed" });
-		expect(words(html(true))).toContain(`>${row.on}<`);
+		const off = words(html(true));
+		expect(off).toContain(`>${row.on}<`);
+		// The route that takes a new key is off with the flag.
+		expect(off).not.toContain(row.makeNewKey);
+		expect(off).not.toContain("data-new-key-sheet");
 		setup({ data: { advancedProtection: true } }, { data: "none" });
 		const out = words(html(true));
 		expect(out).toContain(`>${row.on}<`);

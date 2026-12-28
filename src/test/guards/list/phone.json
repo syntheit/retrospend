@@ -482,5 +482,15 @@
 		"tests": [
 			"apps/mobile/src/features/settings/protection/enable-sheet.test.tsx :: going back after an answer that never came says to keep the recovery key: it may be the one that counts"
 		]
+	},
+	{
+		"id": "key.offered",
+		"what": "Make new key is offered only while the server takes one",
+		"file": "apps/mobile/src/features/settings/protection/useNewKey.tsx",
+		"find": "callbacks && takesNewKey ?",
+		"replace": "callbacks ?",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/protection-screen.test.tsx :: offers Make new key only while the server takes one: it has it off"
+		]
 	}
 ]

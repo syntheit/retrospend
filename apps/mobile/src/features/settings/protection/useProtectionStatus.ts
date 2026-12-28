@@ -2,6 +2,7 @@ import type { RetrospendClient } from "@retrospend/api-client";
 import { isDateOf } from "@retrospend/crypto/client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { statusOf } from "@/auth/sign-in-secret";
+import { serverOffersProtection } from "@/lib/server-info";
 import { madeSetOf } from "@/protection/made-keys";
 
 /**
@@ -32,8 +33,8 @@ export async function readProtectionStatus(
 	onOffered: () => void,
 ): Promise<ProtectionStatus> {
 	try {
-		const info = await api.platform.serverInfo();
-		if (info.features.advancedProtection !== true) return "hidden";
+		if (!serverOffersProtection(await api.platform.serverInfo()))
+			return "hidden";
 	} catch {
 		return "hidden";
 	}
