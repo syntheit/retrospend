@@ -376,17 +376,14 @@ describe("a change of message catalogs", () => {
 	const local = ["check", "mobile"];
 	const browser = ["e2e", "e2e-sealed"];
 
-	it.each(["de", "es", "fr", "pt-BR", "ru"])(
-		"runs the words alone for texts in %s",
-		(locale) => {
-			expect(
-				change(`${locale}/mobile.json`, "common.storeError", "Otro"),
-			).toEqual([]);
-			expect(pick([at(`${locale}/mobile.json`)], nothing, []).jobs).toEqual([
-				"words",
-			]);
-		},
-	);
+	it.each(["pt-BR", "ru"])("runs the words alone for texts in %s", (locale) => {
+		expect(
+			change(`${locale}/mobile.json`, "common.storeError", "Otro"),
+		).toEqual([]);
+		expect(pick([at(`${locale}/mobile.json`)], nothing, []).jobs).toEqual([
+			"words",
+		]);
+	});
 
 	it("runs check and the phone's tests for an English text, which they hold", () => {
 		const { common } = JSON.parse(read(at("en/mobile.json")));
@@ -400,6 +397,50 @@ describe("a change of message catalogs", () => {
 		);
 	});
 
+	// The tests found when every text but the English ones was changed.
+	it.each([
+		["de", "src/server/services/push/message.test.ts", "Deine"],
+		["fr", "src/server/services/push/message.test.ts", "Ton"],
+		["es-AR", "src/server/services/push/message.test.ts", "Pago registrado"],
+		[
+			"es",
+			"src/server/api/v1/notifications/__tests__/notice-read-time.pg.test.ts",
+			"Alguien cerró un período en un proyecto en el que participas",
+		],
+	])("runs them for a text in %s, which %s holds", (locale, file, text) => {
+		expect(read(file)).toContain(text);
+		expect(
+			change(`${locale}/mobile.json`, "common.storeError", "Otro"),
+		).toEqual(expect.arrayContaining(local));
+	});
+
+	it("runs the Postgres suite for the texts the server sends, in any language", () => {
+		const sent = tracked
+			.filter(
+				(file) =>
+					/^src\/server\/.*\.ts$/.test(file) && !file.endsWith(".test.ts"),
+			)
+			.flatMap((file) => [
+				...read(file).matchAll(/serverTranslator\(\w+, "(\w+)"\)/g),
+			])
+			.map(([, name]) => name);
+		expect(sent.length).toBeGreaterThan(1);
+		for (const name of sent)
+			expect(
+				catalogChange(
+					[
+						{
+							path: at(`ru/${name}.json`),
+							before: '{"a":"A"}',
+							after: '{"a":"B"}',
+						},
+					],
+					"",
+					null,
+				),
+			).toEqual(["check", "pg", "pg-sealed"]);
+	});
+
 	it.each([
 		["taken out", { a: "A", b: "B" }, { a: "A" }],
 		["added", { a: "A" }, { a: "A", b: "B" }],
@@ -411,7 +452,7 @@ describe("a change of message catalogs", () => {
 		const text = (tree: object | null) => tree && JSON.stringify(tree);
 		expect(
 			catalogChange(
-				[{ path: at("fr/a.json"), before: text(before), after: text(after) }],
+				[{ path: at("ru/a.json"), before: text(before), after: text(after) }],
 				browserTests,
 				null,
 			),
@@ -466,7 +507,10 @@ describe("a change of message catalogs", () => {
 
 	it("runs all it could need when nobody read the catalogs", () => {
 		expect(pick([at("es/a.json")], nothing).jobs).toEqual([
-			...local,
+			"check",
+			"pg",
+			"pg-sealed",
+			...local.slice(1),
 			...browser,
 		]);
 	});

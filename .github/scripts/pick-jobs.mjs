@@ -109,12 +109,17 @@ export function nearEncryption(path) {
 const isCatalog = (/** @type {string} */ path) =>
 	path.startsWith("packages/i18n/messages/");
 /**
- * The languages whose texts tests hold word for word: English everywhere, and
- * Argentine Spanish in the browser tests, where one person uses it.
+ * The languages whose texts tests hold word for word. Beside English that is
+ * push/message.test.ts (German, French, Argentine Spanish), worker.pg.test.ts
+ * (German, Argentine Spanish), notice-read-time.pg.test.ts (Spanish) and the
+ * phone's i18n and system-surfaces tests (Argentine Spanish): what went red on
+ * 2026-12-27 with every text but the English ones changed.
  */
-const HELD = /^packages\/i18n\/messages\/(en|es-AR)(\/|\.json$)/;
-/** @param {string} path */
-export const isHeld = (path) => HELD.test(path);
+const HELD = /^packages\/i18n\/messages\/(en|es|es-AR|de|fr)(\/|\.json$)/;
+/** Those the browser tests see: one of their people uses Argentine Spanish. */
+const ON_THE_PAGE = /^packages\/i18n\/messages\/(en|es-AR)(\/|\.json$)/;
+/** The texts the server words itself; the Postgres suite reads them as sent. */
+const SENT = /^packages\/i18n\/messages\/[^/]+\/(notificationText|push)\.json$/;
 
 /** Every text of a catalog under its key. @param {unknown} tree @param {string} at @returns {[string, string][]} */
 const textsOf = (tree, at = "") =>
@@ -137,7 +142,8 @@ const literals = (nodes) =>
 /**
  * What a change of message catalogs reaches beyond the catalogs. A key that
  * came or went is looked up by code, and a text in a language that tests hold
- * is in one of them: check and the phone's tests. When such a text is gone and
+ * is in one of them: check and the phone's tests. What the server sends is in
+ * the Postgres suite. When such a text is gone and
  * a piece of it stands in the browser tests, they look for it on the page: the
  * browser jobs. The phone's flows hold no text of ours
  * (apps/mobile/test/maestro-flows.test.ts).
@@ -161,12 +167,13 @@ export function catalogChange(catalogs, browserTests, parse) {
 		const was = new Map(textsOf(JSON.parse(before ?? "{}")));
 		const is = new Map(textsOf(JSON.parse(after ?? "{}")));
 		if (
-			isHeld(path) ||
+			HELD.test(path) ||
 			was.size !== is.size ||
 			[...was.keys()].some((key) => !is.has(key))
 		)
 			jobs.add("check").add("mobile");
-		if (!isHeld(path)) continue;
+		if (SENT.test(path)) jobs.add("check").add("pg").add("pg-sealed");
+		if (!ON_THE_PAGE.test(path)) continue;
 		if ([...was].some(([key, text]) => is.get(key) !== text && stands(text)))
 			jobs.add("e2e").add("e2e-sealed");
 	}
@@ -284,7 +291,7 @@ export function pick(files, bundled = null, catalog = null) {
 		if (MAYBE_BUNDLED.test(file)) open.push(file);
 		if (isCatalog(file))
 			need(
-				catalog ?? ["check", "mobile", "e2e", "e2e-sealed"],
+				catalog ?? ["check", "pg", "pg-sealed", "mobile", "e2e", "e2e-sealed"],
 				`${file} (a key, or a text that tests hold)`,
 			);
 	}
@@ -430,7 +437,9 @@ async function runPick() {
 		? new Set(readFileSync(list, "utf8").split("\n").filter(Boolean))
 		: null;
 	const files = base ? changed(base, "HEAD") : [];
-	const parse = files.some(isHeld) ? await icuParser() : null;
+	const parse = files.some((file) => ON_THE_PAGE.test(file))
+		? await icuParser()
+		: null;
 	const picked = base
 		? pick(files, bundled, readCatalogs(files, base, parse))
 		: {
@@ -444,7 +453,9 @@ async function runPick() {
 			`- ${job}: ${picked.why[job] ? `because of ${picked.why[job]}` : "not needed"}`,
 		);
 	// The bundler and the parser can say more, and both need the install.
-	const ask = picked.askBundler || (!parse && files.some(isHeld));
+	const ask =
+		picked.askBundler ||
+		(!parse && files.some((file) => ON_THE_PAGE.test(file)));
 	const out = process.env.GITHUB_OUTPUT;
 	if (out)
 		appendFileSync(
