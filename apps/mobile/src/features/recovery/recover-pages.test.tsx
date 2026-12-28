@@ -41,6 +41,12 @@ jest.mock("expo-router", () => ({
 		},
 	},
 }));
+let mockHeld = false;
+jest.mock("expo-router/react-navigation", () => ({
+	usePreventRemove: (hold: boolean) => {
+		mockHeld = hold;
+	},
+}));
 jest.mock("@/ui/Button", () => require("../../../test/native").buttonMock);
 jest.mock("@/ui/Glyph", () => ({ Glyph: () => null }));
 
@@ -340,13 +346,17 @@ describe("Recovery, a running job is not cut off", () => {
 		fillAll(first);
 		await pressAsync(first, "Continue");
 		expect(disabled(first, "Back")).toBe(true);
+		// Nor in the header, by a swipe or with Android's Back.
+		expect(mockHeld).toBe(true);
 
 		finish.mockReturnValue(new Promise(() => {}));
 		const tree = await show();
 		await toPassword(tree);
 		fillPasswords(tree);
+		expect(mockHeld).toBe(false);
 		await pressAsync(tree, "Save and sign in");
 		expect(disabled(tree, "Back")).toBe(true);
+		expect(mockHeld).toBe(true);
 		expect(handles[0]?.wipe).not.toHaveBeenCalled();
 	});
 

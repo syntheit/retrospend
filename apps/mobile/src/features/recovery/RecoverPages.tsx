@@ -14,6 +14,7 @@ import {
 	recoveryFailureFor,
 } from "@retrospend/crypto/client";
 import { Stack } from "expo-router";
+import { usePreventRemove } from "expo-router/react-navigation";
 import { type ReactNode, useReducer } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
@@ -64,6 +65,10 @@ export function RecoverPages(props: RecoverPagesProps) {
 		open: true,
 		reset: () => dispatch({ type: "reset" }),
 	});
+
+	// Nor by the header's Back, a swipe or Android's Back: the password would be
+	// set, and the phone signed in, for somebody who left.
+	usePreventRemove(state.busy, () => undefined);
 
 	/** Not while a job runs: a proof or a commit is not cut off. */
 	function back() {

@@ -39,11 +39,21 @@ export default function SignInScreen() {
 	const [step, setStep] = useState<Step>(
 		opened === "code" ? "code" : "password",
 	);
+	const [failure, setFailure] = useState<AuthFailure | null>(null);
+	// This screen stays open under Forgot password, which only changes what it
+	// was opened with.
+	const [seen, setSeen] = useState(opened);
+	if (seen !== opened) {
+		setSeen(opened);
+		if (opened === "code") {
+			setStep("code");
+			setFailure(null);
+		}
+	}
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
 	const [code, setCode] = useState("");
 	const [busy, setBusy] = useState(false);
-	const [failure, setFailure] = useState<AuthFailure | null>(null);
 
 	const expired = state.status === "signedOut" && state.expired;
 	const host =
@@ -81,7 +91,8 @@ export default function SignInScreen() {
 			<Screen>
 				<Text accessibilityLiveRegion="polite" tone="fg2">
 					{recoveredWords
-						? p(recoveredWords)
+						? // The code comes after the sign-in with it, so that is done.
+							p(step === "code" ? "recover.changed" : recoveredWords)
 						: expired
 							? t("expired")
 							: t("intro", { host })}
