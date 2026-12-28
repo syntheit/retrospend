@@ -1,6 +1,6 @@
 import { useNetworkState } from "expo-network";
 import { useCallback, useEffect, useState } from "react";
-import { lookAgain, protectionRun, targetOf } from "./run";
+import { type Doubt, lookAgain, protectionRun, targetOf } from "./run";
 import { useProtectionRun } from "./useProtectionRun";
 
 /** A phone stays online while its server is away, so nothing says when to ask again. */
@@ -15,7 +15,8 @@ const ASK_AGAIN_MS = 10_000;
  *
  * `isUnread`: not looked at yet, so nobody may say Off. `asking` while no answer
  * came yet. `next`: what the person can do about it, `check` (look again) or
- * `password` (only another run settles it).
+ * `password` (only another run settles it). `isSilent`: the server has not
+ * answered since the doubt, so nothing that needs it is offered.
  */
 export function useDoubt() {
 	const { scope, run, doubt, deps } = useProtectionRun();
@@ -23,6 +24,7 @@ export function useDoubt() {
 	const [asking, setAsking] = useState(false);
 	const [next, setNext] = useState<"check" | "password">("check");
 	const [checks, setChecks] = useState(0);
+	const [heardIn, setHeardIn] = useState<Doubt | null>(null);
 	const [lookedAt, setLookedAt] = useState<string | null>(null);
 	const check = useCallback(() => setChecks((n) => n + 1), []);
 	const closed = run === null;
@@ -61,6 +63,7 @@ export function useDoubt() {
 			const { answer, mayLand } = await lookAgain(deps);
 			if (gone) return;
 			setAsking(false);
+			setHeardIn(answer === null ? null : doubt);
 			if (answer === null)
 				timer = setTimeout(() => void ask(true), ASK_AGAIN_MS);
 			const isLeft = direction === "on" && end !== "password";
@@ -91,5 +94,6 @@ export function useDoubt() {
 		};
 	}, [doubt, closed, deps, online, checks]);
 	const isUnread = deps !== null && !doubt && lookedAt !== scope;
-	return { doubt, asking, next, check, isUnread };
+	const isSilent = doubt !== null && heardIn !== doubt;
+	return { doubt, asking, next, check, isUnread, isSilent };
 }

@@ -75,10 +75,16 @@ function IssuesRow({ lifecycle }: { lifecycle: ProtectionLifecycle }) {
  * Whether protection is on, with the way to change it. After a run whose end
  * nobody knows it says neither until the server has answered again.
  */
-function StateRow({ known }: { known: boolean }) {
+function StateRow({
+	known,
+	inDoubt,
+}: {
+	known: boolean;
+	inDoubt: ReturnType<typeof useDoubt>;
+}) {
 	const t = useTranslations("protection");
 	const { scope } = useProtectionRun();
-	const { doubt, asking, next, check, isUnread } = useDoubt();
+	const { doubt, asking, next, check, isUnread } = inDoubt;
 	const elsewhere = useTurnedOffElsewhere() !== null;
 	const isAgain = useWayOut() === "again";
 	if (elsewhere)
@@ -169,6 +175,7 @@ export function ProtectionScreen() {
 	const lifecycle = useLifecycle();
 	const known = useProtected();
 	const newKey = useNewKey();
+	const inDoubt = useDoubt();
 	const { scope } = useProtectionRun();
 	const exporter = useProtectedExport();
 	const tp = useTranslations("protection.page");
@@ -180,8 +187,8 @@ export function ProtectionScreen() {
 			<SettingsPage>
 				<Block>
 					<ListGroup>
-						<StateRow known={known} />
-						{newKey.open ? (
+						<StateRow inDoubt={inDoubt} known={known} />
+						{newKey.open && !inDoubt.isSilent ? (
 							<ListRow
 								end={
 									<TextAction

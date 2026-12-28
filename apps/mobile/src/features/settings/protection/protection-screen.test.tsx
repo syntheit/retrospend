@@ -372,6 +372,25 @@ describe("after a run that ended with nobody knowing", () => {
 		}
 	});
 
+	it("offers no new key while the server is silent, and does once it answers, though the doubt stays", async () => {
+		const tree = await ended();
+		const serverInfo = async () => ({ features: { advancedProtection: true } });
+		world.api = {
+			protection: {},
+			platform: { me: readMe, serverInfo },
+		} as never;
+		mayLand = "on";
+		settle.mockResolvedValue("retry");
+		await act(async () => protectionRun.close());
+		await flush();
+		expect(json(tree)).not.toContain('"Make new key"');
+		readMe.mockResolvedValue({ id: me, protection: "OFF" });
+		await tap(tree, "Check again");
+		await flush();
+		expect(says(tree)).not.toMatch(NEITHER);
+		expect(json(tree)).toContain('"Make new key"');
+	});
+
 	it.each([
 		[
 			"no answer",
