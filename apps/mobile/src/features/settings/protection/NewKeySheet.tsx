@@ -10,7 +10,6 @@ import {
 	pickConfirmGroups,
 	randomBelow,
 	recoveryFailureOf,
-	recoveryKeyFileName,
 } from "@retrospend/crypto/client";
 import { useReducer, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
@@ -62,8 +61,9 @@ export function NewKeySheet(props: NewKeySheetProps) {
 	const body = useSheetBodySize();
 	const [state, dispatch] = useReducer(newKeyReducer, NEW_KEY_INITIAL_STATE);
 	const [actionError, setActionError] = useState<string | null>(null);
-	/** The day the key that counts now was made, once it is saved: the file names it. */
-	const [savedAt, setSavedAt] = useState<Date | null>(null);
+	/** Once the new key counts: the name of its file, null for a key that was not saved to one. */
+	const [end, setEnd] = useState<{ fileName: string | null } | null>(null);
+	const fileName = useRef<string | null>(null);
 	const view = newKeyView(state);
 	// Moves when the sheet closes, so a copy or save started before is stale.
 	const session = useRef(0);
@@ -73,7 +73,8 @@ export function NewKeySheet(props: NewKeySheetProps) {
 			session.current += 1;
 			dispatch({ type: "reset" });
 			setActionError(null);
-			setSavedAt(null);
+			setEnd(null);
+			fileName.current = null;
 		},
 	});
 	const keyActions = useKeyActions({
@@ -81,6 +82,9 @@ export function NewKeySheet(props: NewKeySheetProps) {
 		account: props.account,
 		setError: setActionError,
 		session,
+		onFile: (name) => {
+			fileName.current = name;
+		},
 	});
 
 	function close() {
@@ -128,7 +132,8 @@ export function NewKeySheet(props: NewKeySheetProps) {
 				if (outcome.status === "done") {
 					// Nothing here needs the key again.
 					life.drop();
-					setSavedAt(new Date());
+					setEnd({ fileName: fileName.current });
+					dispatch({ type: "reset" });
 					props.onDone?.();
 				} else if (outcome.status === "failed") fail(outcome.error);
 			}
@@ -137,7 +142,10 @@ export function NewKeySheet(props: NewKeySheetProps) {
 	function leave() {
 		if (view.left !== "back") return close();
 		// Back from the key to the password makes the key stale.
-		if (state.step === "saveKey") life.drop();
+		if (state.step === "saveKey") {
+			life.drop();
+			fileName.current = null;
+		}
 		setActionError(null);
 		dispatch({ type: "back" });
 	}
@@ -150,7 +158,7 @@ export function NewKeySheet(props: NewKeySheetProps) {
 		state.step === "password"
 			? t("protection.newKey.making")
 			: t("protection.newKey.saving");
-	const footer = savedAt ? (
+	const footer = end ? (
 		<Button label={tc("done")} onPress={close} variant="filled" />
 	) : (
 		<>
@@ -183,12 +191,12 @@ export function NewKeySheet(props: NewKeySheetProps) {
 			detents={["large"]}
 			footer={footer}
 			footerApart={false}
-			locked={state.busy && !savedAt}
+			locked={state.busy}
 			note={failure ?? actionError}
 			noteTone="danger"
 			onClose={close}
-			systemBack={view.left === "back" && !savedAt ? leave : undefined}
-			title={savedAt ? t("protection.toast.newKeySaved") : t(view.title)}
+			systemBack={view.left === "back" ? leave : undefined}
+			title={end ? t("protection.toast.newKeySaved") : t(view.title)}
 			visible={props.visible}
 		>
 			{/* The app's own toast is under this sheet, so what a step says shows in here. */}
@@ -198,7 +206,7 @@ export function NewKeySheet(props: NewKeySheetProps) {
 					keyboardShouldPersistTaps="handled"
 					style={body}
 				>
-					{savedAt ? (
+					{end ? (
 						<Points
 							points={[
 								{
@@ -206,15 +214,19 @@ export function NewKeySheet(props: NewKeySheetProps) {
 									title: t("protection.newKey.oldTitle"),
 									text: t("protection.turnOn.deleteOldKey"),
 								},
-								{
-									key: "file",
-									title: t("protection.newKey.fileTitle"),
-									text: recoveryKeyFileName(savedAt),
-								},
+								...(end.fileName
+									? [
+											{
+												key: "file",
+												title: t("protection.newKey.fileTitle"),
+												text: end.fileName,
+											},
+										]
+									: []),
 							]}
 						/>
 					) : null}
-					{state.step === "password" ? (
+					{state.step === "password" && !end ? (
 						<View style={{ gap: space[4] }}>
 							<Text tone="fg2">{t("protection.newKey.body")}</Text>
 							<TextField
@@ -236,7 +248,7 @@ export function NewKeySheet(props: NewKeySheetProps) {
 							onSave={keyActions.save}
 						/>
 					) : null}
-					{state.step === "confirmKey" && state.groups && !savedAt ? (
+					{state.step === "confirmKey" && state.groups ? (
 						<View style={{ gap: space[4] }}>
 							<ConfirmKeyStep
 								groups={state.groups}

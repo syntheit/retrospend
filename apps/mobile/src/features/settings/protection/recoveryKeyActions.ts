@@ -86,13 +86,13 @@ export async function copyRecoveryKey(text: string): Promise<void> {
  */
 export async function saveRecoveryKeyFile(
 	labels: RecoveryFileLabels,
-	file: { keyText: string; account: string },
+	/** `made`: when the key was, which names the file. */
+	file: { keyText: string; account: string; made: Date },
 ): Promise<boolean | null> {
 	// Built first: a key with a typo throws here and nothing is written.
-	const made = new Date();
-	const text = recoveryKeyFileText(labels, { ...file, made });
+	const text = recoveryKeyFileText(labels, file);
 	if (!(await canShareFiles())) throw new Error("no way to save a file");
-	const target = exportFile(recoveryKeyFileName(made));
+	const target = exportFile(recoveryKeyFileName(file.made));
 	try {
 		target.create({ overwrite: true });
 		await target.write(text);

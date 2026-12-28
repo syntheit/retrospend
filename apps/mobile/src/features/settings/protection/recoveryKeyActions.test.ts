@@ -1,3 +1,4 @@
+import { recoveryKeyFileName } from "@retrospend/crypto/client";
 import * as Clipboard from "expo-clipboard";
 import { AppState, Platform } from "react-native";
 import { disk } from "../../../../test/fileSystem";
@@ -32,8 +33,9 @@ jest.mock("../../../../modules/app-cover", () => ({
 	},
 }));
 jest.mock("expo-file-system", () => require("../../../../test/fileSystem"));
-// The day the clock of its tests shows.
-const NAME = "retrospend-recovery-key-2026-11-18.txt";
+// Midday UTC: the same calendar day in every zone the builder may use.
+const MADE = new Date("2026-11-18T12:00:00Z");
+const NAME = recoveryKeyFileName(MADE);
 const SAVED = `cache/exports/${NAME}`;
 const mockExportFile = jest.fn((name: string) => {
 	const { File } = require("../../../../test/fileSystem");
@@ -194,12 +196,14 @@ describe("saveRecoveryKeyFile", () => {
 		key: "Recovery key",
 		keepSafe: "Keep it safe.",
 	};
-	// Midday UTC: the same calendar day in every zone the builder may use.
-	beforeEach(() => jest.setSystemTime(new Date("2026-11-18T12:00:00Z")));
 
 	it("answers what the system said of the copy: iOS says nothing", async () => {
 		expect(
-			await saveRecoveryKeyFile(labels, { keyText: KEY, account: "a@b.c" }),
+			await saveRecoveryKeyFile(labels, {
+				keyText: KEY,
+				account: "a@b.c",
+				made: MADE,
+			}),
 		).toBeNull();
 	});
 
@@ -211,6 +215,7 @@ describe("saveRecoveryKeyFile", () => {
 		await saveRecoveryKeyFile(labels, {
 			keyText: KEY,
 			account: "ana@example.com",
+			made: MADE,
 		});
 		// Read when the share sheet opens: written by then, not merely asked for.
 		expect(written).toBe(
@@ -240,7 +245,11 @@ describe("saveRecoveryKeyFile", () => {
 	it("writes nothing when the phone has no share sheet", async () => {
 		mockAvailable.mockResolvedValue(false);
 		await expect(
-			saveRecoveryKeyFile(labels, { keyText: KEY, account: "a@b.c" }),
+			saveRecoveryKeyFile(labels, {
+				keyText: KEY,
+				account: "a@b.c",
+				made: MADE,
+			}),
 		).rejects.toThrow("no way to save");
 		expect(mockExportFile).not.toHaveBeenCalled();
 	});
@@ -248,7 +257,11 @@ describe("saveRecoveryKeyFile", () => {
 	it("deletes the copy when the share sheet fails", async () => {
 		mockShare.mockRejectedValue(new Error("closed"));
 		await expect(
-			saveRecoveryKeyFile(labels, { keyText: KEY, account: "a@b.c" }),
+			saveRecoveryKeyFile(labels, {
+				keyText: KEY,
+				account: "a@b.c",
+				made: MADE,
+			}),
 		).rejects.toThrow();
 		expect(mockRemove).toHaveBeenCalledWith(
 			expect.objectContaining({ uri: SAVED }),
@@ -260,6 +273,7 @@ describe("saveRecoveryKeyFile", () => {
 			saveRecoveryKeyFile(labels, {
 				keyText: KEY.replace("00011C", "00011D"),
 				account: "a@b.c",
+				made: MADE,
 			}),
 		).rejects.toThrow();
 		expect(mockShare).not.toHaveBeenCalled();

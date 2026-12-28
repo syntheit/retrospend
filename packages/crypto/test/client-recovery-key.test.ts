@@ -233,9 +233,9 @@ describe("recoveryKeyFileText", () => {
 });
 
 describe("the file name", () => {
-	it("says what the file is and the day it was made, and names no one", () => {
-		expect(recoveryKeyFileName(new Date(2026, 9, 21, 23, 30))).toBe(
-			"retrospend-recovery-key-2026-10-21.txt",
+	it("says what the file is and when the key was made, and names no one", () => {
+		expect(recoveryKeyFileName(new Date(2026, 9, 21, 9, 5))).toBe(
+			"retrospend-recovery-key-2026-10-21-0905.txt",
 		);
 	});
 });

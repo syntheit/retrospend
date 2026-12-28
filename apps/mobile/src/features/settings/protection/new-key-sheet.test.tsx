@@ -1,4 +1,8 @@
-import { type KeyDraft, KeyFlowError } from "@retrospend/crypto/client";
+import {
+	type KeyDraft,
+	KeyFlowError,
+	recoveryKeyFileName,
+} from "@retrospend/crypto/client";
 import vectors from "@retrospend/crypto/vectors/keys.vectors.json";
 import { useState } from "react";
 import {
@@ -58,9 +62,10 @@ const lastSheet = () =>
 jest.mock("@/ui/Button", () => require("../../../../test/native").buttonMock);
 jest.mock("@/ui/Glyph", () => ({ Glyph: () => null }));
 const mockCopy = jest.fn();
+const mockSaveFile = jest.fn();
 jest.mock("./recoveryKeyActions", () => ({
 	copyRecoveryKey: (...a: unknown[]) => mockCopy(...a),
-	saveRecoveryKeyFile: jest.fn(),
+	saveRecoveryKeyFile: (...a: unknown[]) => mockSaveFile(...a),
 }));
 
 const found = vectors.recoveryKeys.find((k) => {
@@ -114,7 +119,15 @@ async function toConfirm(tree: Tree) {
 }
 
 beforeEach(() => {
-	for (const fn of [makeKey, save, onClose, onDone, mockCopy, mockSheetProps])
+	for (const fn of [
+		makeKey,
+		save,
+		onClose,
+		onDone,
+		mockCopy,
+		mockSaveFile,
+		mockSheetProps,
+	])
 		fn.mockReset();
 	drafts.length = 0;
 	makeKey.mockImplementation(async () => draftOf());
@@ -177,10 +190,37 @@ describe("NewKeySheet", () => {
 		expect(drafts[0]?.wipe).toHaveBeenCalledTimes(1);
 		expect(onClose).not.toHaveBeenCalled();
 		expect(words(tree)).toContain("Your old key no longer works");
-		expect(words(tree)).toMatch(/retrospend-recovery-key-\d{4}-\d\d-\d\d\.txt/);
+		// Written down only: there is no file to name.
+		expect(words(tree)).not.toContain("The new file");
 		for (const group of GROUPS) expect(words(tree)).not.toContain(group);
 		await pressAsync(tree, "Done");
 		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		["the system took it, and iOS says no more", null, true],
+		["the person left without saving it", false, false],
+	])("names the very file at the end when %s", async (_n, saved, isNamed) => {
+		mockSaveFile.mockResolvedValue(saved);
+		jest.useFakeTimers({
+			doNotFake: ["setTimeout", "setImmediate", "queueMicrotask", "nextTick"],
+			now: new Date(2026, 11, 31, 23, 58),
+		});
+		const tree = await show();
+		await toKey(tree);
+		jest.setSystemTime(new Date(2026, 11, 31, 23, 59));
+		await pressAsync(tree, "Save to Files");
+		// The key is stored the next day.
+		jest.setSystemTime(new Date(2027, 0, 1, 0, 3));
+		await pressAsync(tree, "I saved it");
+		typeInto(tree, "Group 1", GROUPS[0] ?? "");
+		typeInto(tree, "Group 2", GROUPS[1] ?? "");
+		await pressAsync(tree, "Save key");
+		jest.useRealTimers();
+		const made: Date = mockSaveFile.mock.lastCall?.[1].made;
+		expect(made).toEqual(new Date(2026, 11, 31, 23, 58));
+		expect(words(tree).includes(recoveryKeyFileName(made))).toBe(isNamed);
+		expect(words(tree).includes("The new file")).toBe(isNamed);
 	});
 
 	it("says the key was not saved, ends there, and wipes the draft on Close", async () => {
