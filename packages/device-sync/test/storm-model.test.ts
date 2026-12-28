@@ -407,6 +407,9 @@ it("the undo of a Keep is wrong when it leaves what was chosen, changes another 
 	const back = { ...how, listed: [removed] };
 	expect(wrongUndo(deletion, [], [taxi, leg], back)).toBeNull();
 	expect(wrongUndo(deletion, [], [taxi, leg, trips], back)).toContain("puts");
+	const unseen = { ...deletion, before: [] };
+	expect(wrongUndo(unseen, [], [taxi], back)).toBeNull();
+	expect(wrongUndo(unseen, [], [taxi, leg], back)).toContain("puts");
 	const mayStay = () => true;
 	expect(alone([trips], { isAtOnce: true, mayStay })).toBeNull();
 });

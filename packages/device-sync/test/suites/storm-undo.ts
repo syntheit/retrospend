@@ -108,10 +108,14 @@ export function wrongUndo(
 		);
 		if (changed.length > 0) return `changes ${changed} of ${short(name)}`;
 	}
-	// What a kept deletion took along without naming it is back too: a leg.
-	const wasTaken = (name: string) => first.has(name) && !then.has(name);
+	// What was there before the Keep may be back: what it deleted, also when that
+	// was on no screen yet, a leg that went along without being named, and a day's
+	// balance it changed, though a restore took that since.
+	const wasThere = (name: string) =>
+		chosen.get(name)?.change === "removed" ||
+		(first.has(name) && (!then.has(name) || chosen.has(name)));
 	for (const name of has.keys())
-		if (!had.has(name) && !wasTaken(name)) return `puts ${short(name)} in`;
+		if (!had.has(name) && !wasThere(name)) return `puts ${short(name)} in`;
 	const lost = new Set(chosenIn(kept));
 	const own = kept.rows.filter((row) => !row.brought).map(nameIn);
 	for (const row of listed)

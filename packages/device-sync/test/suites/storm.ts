@@ -688,10 +688,11 @@ async function takeBack(
 	const action = { ...r.w.action("x", input), route: ["sync", "undo"] };
 	// A task may still be at it.
 	await Promise.all(r.tasks.splice(0));
+	// Nobody writes beside it, so all that changed is its doing. Nor beside the
+	// look before it, in which an app may sleep as well.
+	r.inside++;
 	const before = await ledgerOn(phone);
 	const isPartial = await phone.store.isPartial().catch(() => true);
-	// Nobody writes beside it, so all that changed is its doing.
-	r.inside++;
 	if (!r.calm && r.dice.chance(0.1)) phone.faults.crashIn = r.dice.below(4);
 	const lives = await survives(async () => {
 		const out = await phone.store.write(action);
