@@ -5,17 +5,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { statusOf } from "@/auth/sign-in-secret";
 import { serverOffersProtection } from "@/lib/server-info";
 import { madeSetOf } from "@/protection/made-keys";
-import { useAnswersAgain } from "@/protection/useAnswersAgain";
+import { ASK_AGAIN_MS, useAnswersAgain } from "@/protection/useAnswersAgain";
 
 /**
  * What the Security row shows. `hidden` is the state until the server has said
  * it offers Advanced protection (and stays when it does not, or cannot be
- * asked): the row fails closed. Then `loading` the keys status, and the answer:
+ * asked, which is `away`): the row fails closed. Then `loading` the keys status, and the answer:
  * `none`, `keyed` for keys this phone made, or `foreign` for others, which it
  * does not turn protection on with.
  */
 export type ProtectionStatus =
 	| "hidden"
+	| "away"
 	| "loading"
 	| "error"
 	| "none"
@@ -38,7 +39,7 @@ export async function readProtectionStatus(
 		if (!serverOffersProtection(await api.platform.serverInfo()))
 			return "hidden";
 	} catch {
-		return "hidden";
+		return "away";
 	}
 	onOffered();
 	try {
@@ -61,11 +62,16 @@ export function useProtectionStatus(
 ) {
 	const [status, setStatus] = useState<ProtectionStatus>("hidden");
 	const run = useRef(0);
-	const reload = useCallback(async () => {
+	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+	const reload = useCallback(async (): Promise<void> => {
+		clearTimeout(timer.current);
 		if (!api || !baseUrl || !userId) return setStatus("hidden");
 		const mine = ++run.current;
 		const settle = (next: ProtectionStatus) => {
-			if (run.current === mine) setStatus(next);
+			if (run.current !== mine) return;
+			setStatus(next);
+			if (next === "away")
+				timer.current = setTimeout(() => void reload(), ASK_AGAIN_MS);
 		};
 		settle(
 			await readProtectionStatus(api, { baseUrl, userId }, () =>
@@ -78,6 +84,7 @@ export function useProtectionStatus(
 		return () => {
 			// An answer for an account or a screen that is gone lands nowhere.
 			run.current += 1;
+			clearTimeout(timer.current);
 		};
 	}, [reload]);
 	const online = useNetworkState().isInternetReachable !== false;
@@ -87,7 +94,7 @@ export function useProtectionStatus(
 		if (seen.current === back) return;
 		seen.current = back;
 		// What was read stays: a sheet may be open over it.
-		if (online && (status === "hidden" || status === "error")) void reload();
+		if (online && (status === "away" || status === "error")) void reload();
 	}, [back, online, status, reload]);
 	return { status, reload };
 }

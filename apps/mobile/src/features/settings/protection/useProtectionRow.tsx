@@ -113,7 +113,8 @@ export function useProtectionRow() {
 			),
 			sheet: null,
 		};
-	if (!me || status === "hidden") return { row: null, sheet: null };
+	if (!me || status === "hidden" || status === "away")
+		return { row: null, sheet: null };
 
 	/** To the protection page, with the screen that says what turning on does. */
 	const turnOn = () => {

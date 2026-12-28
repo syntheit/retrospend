@@ -77,8 +77,8 @@ export type Doubt = { direction: Direction };
 
 export interface RunDeps {
 	lifecycle: ProtectionLifecycle;
-	/** Asks the server what protection is now; null without an answer. */
-	readBack: () => Promise<Protection | null>;
+	/** Asks the server what protection is now; null without an answer. `failed` hears why the call failed. */
+	readBack: (failed?: (error: unknown) => void) => Promise<Protection | null>;
 }
 
 /** What the server says now, and whether a commit may still change it. */

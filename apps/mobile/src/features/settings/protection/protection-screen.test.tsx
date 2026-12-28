@@ -350,52 +350,78 @@ describe("after a run that ended with nobody knowing", () => {
 		expect(says(tree)).toContain("Off");
 	});
 
-	it("asks again by itself while the page is open and the server stays away", async () => {
-		const tree = await ended();
-		jest.useFakeTimers();
-		try {
+	/** What a server that is away answers with: nothing, or the proxy in front of it. */
+	const AWAY: [string, () => Error][] = [
+		["nothing", () => new TypeError("No answer")],
+		["a 502", () => Object.assign(new Error("Bad gateway"), { status: 502 })],
+	];
+
+	it.each(AWAY)(
+		"asks again by itself while the page is open and the server is away: %s",
+		async (_, away) => {
+			const tree = await ended();
+			readMe.mockImplementation(async () => {
+				throw away();
+			});
+			jest.useFakeTimers();
+			try {
+				await act(async () => protectionRun.close());
+				await flush();
+				const asked = readMe.mock.calls.length;
+				await act(async () => jest.advanceTimersByTime(10_000));
+				await flush();
+				expect(readMe).toHaveBeenCalledTimes(asked + 1);
+				expect(says(tree)).toContain("Check again");
+				readMe.mockResolvedValue({ id: me, protection: "OFF" });
+				await act(async () => jest.advanceTimersByTime(10_000));
+				await flush();
+				expect(says(tree)).toContain("Off");
+				await act(async () => jest.advanceTimersByTime(60_000));
+				expect(readMe).toHaveBeenCalledTimes(asked + 2);
+			} finally {
+				jest.useRealTimers();
+			}
+		},
+	);
+
+	it.each(AWAY)(
+		"offers no new key while the server is away (%s), and does once it answers, though the doubt stays",
+		async (_, away) => {
+			const tree = await ended();
+			readMe.mockImplementation(async () => {
+				throw away();
+			});
+			const serverInfo = async () => ({
+				features: { advancedProtection: true },
+			});
+			world.api = {
+				protection: {},
+				platform: { me: readMe, serverInfo },
+			} as never;
+			mayLand = "on";
+			settle.mockResolvedValue("retry");
 			await act(async () => protectionRun.close());
 			await flush();
-			const asked = readMe.mock.calls.length;
-			await act(async () => jest.advanceTimersByTime(10_000));
-			await flush();
-			expect(readMe).toHaveBeenCalledTimes(asked + 1);
-			expect(says(tree)).toContain("Check again");
+			expect(json(tree)).not.toContain('"Make new key"');
 			readMe.mockResolvedValue({ id: me, protection: "OFF" });
-			await act(async () => jest.advanceTimersByTime(10_000));
+			await tap(tree, "Check again");
 			await flush();
-			expect(says(tree)).toContain("Off");
-			await act(async () => jest.advanceTimersByTime(60_000));
-			expect(readMe).toHaveBeenCalledTimes(asked + 2);
-		} finally {
-			jest.useRealTimers();
-		}
-	});
-
-	it("offers no new key while the server is silent, and does once it answers, though the doubt stays", async () => {
-		const tree = await ended();
-		const serverInfo = async () => ({ features: { advancedProtection: true } });
-		world.api = {
-			protection: {},
-			platform: { me: readMe, serverInfo },
-		} as never;
-		mayLand = "on";
-		settle.mockResolvedValue("retry");
-		await act(async () => protectionRun.close());
-		await flush();
-		expect(json(tree)).not.toContain('"Make new key"');
-		readMe.mockResolvedValue({ id: me, protection: "OFF" });
-		await tap(tree, "Check again");
-		await flush();
-		expect(says(tree)).not.toMatch(NEITHER);
-		expect(json(tree)).toContain('"Make new key"');
-	});
+			expect(says(tree)).not.toMatch(NEITHER);
+			expect(json(tree)).toContain('"Make new key"');
+		},
+	);
 
 	it.each([
 		[
 			"no answer",
 			"Check again",
 			async () => Promise.reject(new TypeError("x")),
+		],
+		[
+			"a 502",
+			"Check again",
+			async () =>
+				Promise.reject(Object.assign(new Error("x"), { status: 502 })),
 		],
 		[
 			"ON, while it may still land",

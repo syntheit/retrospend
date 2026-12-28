@@ -98,6 +98,7 @@ const api = () =>
 const offline = () => {
 	throw new Error("Network request failed");
 };
+const refusal = (status: number) => Response.json({}, { status });
 const ASK = "GET /api/v1/me";
 const LUNCH = {
 	title: "Secret lunch",
@@ -510,4 +511,22 @@ it("gives a lost connection the standard's name, whatever the phone's fetch call
 		.platform.me()
 		.catch((e: unknown) => e);
 	expect(gotNoAnswer(error)).toBe(true);
+});
+
+it.each([
+	["a lost connection the server counts as away", offline, false],
+	["a 502 of its proxy so too", () => refusal(502), false],
+	["a refusal it still answers", () => refusal(404), true],
+])("after %s", async (_, reply, is) => {
+	await kept("OFF");
+	const client = api();
+	await codeOf(client.platform.me());
+	expect(protectionState.isHeard(scope)).toBe(true);
+	answer = reply;
+	await codeOf(client.accounts.list({}));
+	expect(protectionState.isHeard(scope)).toBe(is);
+	// The next call asks who it is again, and that counts as an answer.
+	answer = () => Response.json({});
+	await codeOf(client.accounts.list({}));
+	expect(protectionState.isHeard(scope)).toBe(true);
 });

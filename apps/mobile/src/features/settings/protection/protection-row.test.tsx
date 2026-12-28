@@ -204,6 +204,29 @@ describe("the Advanced protection row", () => {
 		expect(words(tree)).toContain("Make new key");
 	});
 
+	it("is there once a server that was away behind its proxy is back, with nobody else asking", async () => {
+		jest.useFakeTimers();
+		try {
+			let isAway = true;
+			setApi({
+				info: async () => {
+					if (isAway)
+						throw Object.assign(new Error("Bad gateway"), { status: 502 });
+					return { features: { advancedProtection: true } };
+				},
+			});
+			const tree = await show();
+			await act(async () => jest.advanceTimersByTime(10_000));
+			expect(words(tree)).toBe("");
+			isAway = false;
+			await act(async () => jest.advanceTimersByTime(10_000));
+			await flush();
+			expect(words(tree)).toContain("Ready to turn on");
+		} finally {
+			jest.useRealTimers();
+		}
+	});
+
 	it("is there once the network is back", async () => {
 		world.reachable = false;
 		setApi({

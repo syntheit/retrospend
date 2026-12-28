@@ -1,10 +1,9 @@
 import { useNetworkState } from "expo-network";
 import { useCallback, useEffect, useState } from "react";
+import { isServerFault } from "@/auth/errors";
+import { ASK_AGAIN_MS } from "@/protection/useAnswersAgain";
 import { type Doubt, lookAgain, protectionRun, targetOf } from "./run";
 import { useProtectionRun } from "./useProtectionRun";
-
-/** A phone stays online while its server is away, so nothing says when to ask again. */
-const ASK_AGAIN_MS = 10_000;
 
 /**
  * Whether it is open what protection is, after the last run or one of an
@@ -60,14 +59,21 @@ export function useDoubt() {
 		const ask = async (isQuiet = false) => {
 			if (!isQuiet) setAsking(true);
 			const end = await deps.lifecycle.settle().catch(() => "retry" as const);
-			const { answer, mayLand } = await lookAgain(deps);
+			// A proxy answers for a server that is away: as silent as no answer, for
+			// what is offered here. What may be said of protection stays with `answer`.
+			let isAway = false;
+			const readBack = () =>
+				deps.readBack((error) => {
+					isAway = isServerFault(error);
+				});
+			const { answer, mayLand } = await lookAgain({ ...deps, readBack });
 			if (gone) return;
+			const isNoAnswer = answer === null || isAway;
 			setAsking(false);
-			setHeardIn(answer === null ? null : doubt);
-			if (answer === null)
-				timer = setTimeout(() => void ask(true), ASK_AGAIN_MS);
+			setHeardIn(isNoAnswer ? null : doubt);
+			if (isNoAnswer) timer = setTimeout(() => void ask(true), ASK_AGAIN_MS);
 			const isLeft = direction === "on" && end !== "password";
-			setNext(answer === null || isLeft ? "check" : "password");
+			setNext(isNoAnswer || isLeft ? "check" : "password");
 			wasOpen = mayLand;
 			const isSaid = answer === "protected" || answer === "unprotected";
 			if (isSaid && (!mayLand || answer === targetOf(direction)))
