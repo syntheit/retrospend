@@ -1170,12 +1170,23 @@ const isListedByUndo = async (phone: Phone, id: string) =>
  * of a new row, which would come back without it, or as what such a part belongs
  * to. Beside a change of a row the server still has it is a leg somebody took out.
  */
-async function isOfUse(r: Round, phone: Phone, rows: readonly SetAsideRow[]) {
+async function isOfUse(
+	r: Round,
+	phone: Phone,
+	rows: readonly SetAsideRow[],
+	/** The writes that waited here: one that deletes a row goes out in the same sync, after the row was listed. */
+	waiting: readonly string[],
+) {
 	// Then a deletion may say that it is older than the row, and the person is asked.
 	if (r.turnedBack) return;
 	const deleted: SetAsideRow[] = [];
+	const isGoing = ({ rowId, mine }: SetAsideRow) =>
+		[rowId, mine?.expenseId, mine?.transferId].some(
+			(id) => id && waiting.some((text) => text.includes(String(id))),
+		);
 	for (const row of rows)
-		if (await r.watch.isNeedless(phone, row)) deleted.push(row);
+		if (!isGoing(row) && (await r.watch.isNeedless(phone, row)))
+			deleted.push(row);
 	const lost = rows.filter((x) => x.change === "added" && !deleted.includes(x));
 	const isPartOf = (part: SetAsideRow, { rowId }: SetAsideRow) =>
 		[part.mine?.expenseId, part.mine?.transferId].includes(rowId);
@@ -1200,6 +1211,12 @@ async function sync(r: Round, phone: Phone) {
 	// Under a head it cannot read a phone has not dealt with a restore yet.
 	const isUnsure = await phone.store.isUnsure().catch(() => true);
 	const isInStep = !isUnsure && (r.since.get(phone) ?? 0) === r.restores;
+	const waiting = (await phone.actions.entries("action:")).flatMap(
+		([, text]) => {
+			const { action, sentAt } = JSON.parse(text);
+			return action && !sentAt ? [text] : [];
+		},
+	);
 	const isArmed = !r.calm && d.chance(0.25);
 	if (isArmed) phone.faults.crashIn = d.below(30);
 	let isWhole = false;
@@ -1212,7 +1229,7 @@ async function sync(r: Round, phone: Phone) {
 				!known.has(issue.id) &&
 				!(await isListedByUndo(phone, issue.id))
 			)
-				await isOfUse(r, phone, issue.rows);
+				await isOfUse(r, phone, issue.rows, waiting);
 		for (const issue of listed) {
 			if (!known.has(issue.id)) await mayRefuseLater(r, phone, issue);
 			for (const one of r.saved.values())
