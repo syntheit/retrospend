@@ -328,6 +328,21 @@ export function withheldSuite(newWorld: NewWorld) {
 		}
 	});
 
+	it("a first pull that a restore cut off goes over the vault once more, and no more than that", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await a.wipeCache();
+		w.backend.pageSize = 2;
+		const looks: (string | undefined)[] = [];
+		a.faults.changes = async (q) => {
+			looks.push(q.cursor);
+			if (looks.length === 3) await w.restore(await w.pulled());
+			return w.vault.changes(q);
+		};
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+		expect(looks.filter((cursor) => cursor === undefined)).toHaveLength(2);
+	});
+
 	it("a feed that is behind loses, refuses and accuses nothing, and says it is syncing", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);

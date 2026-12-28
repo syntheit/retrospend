@@ -22,8 +22,8 @@ import {
 	type LegChange,
 } from "@retrospend/domain/accounts/apply-legs";
 import { rowIdOfFrozenKey } from "@retrospend/domain/envelope/valuer";
-import { type Decimal, dec } from "@retrospend/domain/precise-decimal";
-import { type CountedCopy, type Entries, unitsIn } from "./counted";
+import { dec } from "@retrospend/domain/precise-decimal";
+import type { CountedCopy, Entries } from "./counted";
 import { follows, LEG_MOVES } from "./derived";
 import { deletedAt, ROW, type Times, timeOf } from "./edits";
 import { mendedIn } from "./mended";
@@ -212,7 +212,7 @@ export function parentsOf(
 ): FullRow[] {
 	const found = new Map<string, FullRow>();
 	const before = (account: Row, id: string) =>
-		beforeEntries(account, entries.legs.get(id) ?? [], unitsIn(id, entries));
+		balanceBefore(account, entries.legs.get(id) ?? []);
 	const visit = (table: string, row: Row) => {
 		for (const ref of namedBy(table, row)) {
 			const name = `${ref.table}:${ref.id}`;
@@ -277,18 +277,10 @@ export function balanceWith(
 	return dec(String(accounts.get(id)?.balance)).toFixed();
 }
 
-/**
- * The account before its entries: less the money of its legs, and with the part
- * of what it counts that no entry explains, which may be below zero (counted.ts).
- */
-export const beforeEntries = (
-	account: Row,
-	legs: readonly Row[],
-	units: Decimal,
-): Row => ({
+/** The account before these legs. What it counts then is not in there: counted.ts says. */
+export const balanceBefore = (account: Row, legs: readonly Row[]): Row => ({
 	...account,
 	balance: balanceWith(account, legs, "delete"),
-	countedUnits: dec(String(account.countedUnits)).minus(units).toFixed(),
 });
 
 /** What legs move in an account, as text. */

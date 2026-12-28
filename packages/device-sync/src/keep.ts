@@ -26,6 +26,7 @@ import {
 import { dec } from "@retrospend/domain/precise-decimal";
 import {
 	type Aside,
+	balanceBefore,
 	balanceWith,
 	columnsApart,
 	legAccount,
@@ -92,9 +93,7 @@ export function turnedAround(
 	const parents = changes.flatMap(({ table, before, after }): FullRow[] => {
 		if (table !== "AssetAccount" || !before || after) return [];
 		const id = String(before.id);
-		const balance = balanceWith(before, legs.get(id) ?? [], "delete");
-		const countedUnits = counts.find((c) => c.account === id)?.part ?? "0";
-		return [{ table, id, row: { ...before, balance, countedUnits } }];
+		return [{ table, id, row: balanceBefore(before, legs.get(id) ?? []) }];
 	});
 	return { rows, parents, counts };
 }

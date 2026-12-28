@@ -43,7 +43,10 @@ export function entriesOf(
 	const legs = new Map<string, Row[]>();
 	const transfers = new Map<string, Row[]>();
 	const add = (to: Map<string, Row[]>, id: unknown, row: Row) => {
-		if (typeof id === "string") to.set(id, [...(to.get(id) ?? []), row]);
+		if (typeof id !== "string") return;
+		const known = to.get(id);
+		if (known) known.push(row);
+		else to.set(id, [row]);
 	};
 	for (const { table, row } of rows) {
 		if (table === "AccountLeg") add(legs, row.accountId, row);

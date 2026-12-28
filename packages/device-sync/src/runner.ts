@@ -383,9 +383,10 @@ export function createRunner(
 			clashes: more,
 			changedSince,
 		} = compared(entry, changes, pass);
-		// The undo of a Keep finds nothing to take out and does nothing: done as well.
+		// The undo of a Keep that changes nothing finds all as it was before that:
+		// a restore took what was kept. Done as well.
 		const isNothing = outcome.ok && changes.length === 0;
-		if (isNothing && changedSince && told && (await isTakenBack(entry)))
+		if (isNothing && changedSince && told && isUndoKeep(action.route))
 			return stopped(told);
 		return {
 			outcome:

@@ -559,6 +559,96 @@ export function doubtSuite(newWorld: NewWorld) {
 			}
 	});
 
+	it("a newer copy than its own upload is not given up for it, when the head that names the upload comes late", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const c = await w.fresh();
+		const [head, record] = [
+			headId(p, w.keys),
+			recordId(p, w.keys, "Expense", w.id.lunch),
+		];
+		ok(await a.do("expenses.update", lunch(w, "Dinner")));
+		losesAnswer(w, a);
+		await a.sync();
+		await b.sync();
+		await c.sync();
+		ok(await c.do("expenses.update", lunch(w, "Supper")));
+		await c.sync();
+		// The phone takes Supper in under a head it cannot read. Then only it has that.
+		await w.backend.damage(head);
+		await a.sync();
+		expect(await titles(a)).toEqual(["Supper"]);
+		await w.backend.damage(record);
+		await b.sync();
+		await b.discard(head);
+		await b.sync();
+		await b.sync();
+		expect(await titles(b)).toEqual(["Dinner"]);
+		for (const phone of [a, b]) await phone.sync();
+		for (const phone of [a, b, await w.fresh()])
+			expect(await titles(phone)).toEqual(["Supper"]);
+	});
+
+	it("an older head is said to be older, though it names an upload of this phone that was not settled", async () => {
+		let isMet = false;
+		for (let crashIn = 0; !isMet; crashIn++) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			ok(await a.do("expenses.update", lunch(w, "Dinner")));
+			losesAnswer(w, a);
+			await a.sync();
+			await b.sync();
+			await buy(w, b, "Tea");
+			await b.sync();
+			const backup = await w.pulled();
+			await buy(w, b, "Milk");
+			await b.sync();
+			const { version } = (await w.pulled()).find(
+				({ id }) => id === headId(p, w.keys),
+			) as { version: number };
+			// The app dies once it has marked the newest head, before it settles.
+			a.faults.crashIn = crashIn;
+			await a.sync().catch(() => undefined);
+			expect(a.faults.crashIn).toBeUndefined();
+			const [[, vault] = ["", "{}"]] = await a.actions.entries("vault");
+			const isMarked = JSON.parse(vault).mark === version;
+			isMet = isMarked && (await a.actions.entries("batch:")).length > 0;
+			if (!isMet) continue;
+			await a.wipeCache();
+			await w.restore(backup);
+			await a.sync();
+			expect(await kinds(a)).toEqual(["older"]);
+		}
+	});
+
+	it("the copy a delete leaves for its undo is there wherever the app dies while it settles, also when no head names the upload", async () => {
+		for (let crashIn = 0, isOver = false; !isOver; crashIn++) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const { undo } = ok<{ undo: string }>(
+				await a.do("expenses.delete", { params: { id: w.id.lunch } }),
+			);
+			losesAnswer(w, a);
+			await a.sync();
+			// The head goes back from a copy that is older than the upload.
+			const head = headId(p, w.keys);
+			await w.backend.damage(head);
+			await b.sync();
+			await b.discard(head);
+			await b.sync();
+			a.faults.crashIn = crashIn;
+			await a.sync().catch(() => undefined);
+			isOver = a.faults.crashIn !== undefined;
+			a.faults.crashIn = undefined;
+			await a.restart();
+			await a.sync();
+			ok(await a.do("expenses.undo", { token: undo }));
+			for (const phone of [a, b, a]) await phone.sync();
+			expect(await kinds(a), String(crashIn)).toEqual([]);
+			expect(await titles(b), String(crashIn)).toEqual(["Lunch"]);
+		}
+	});
+
 	it("a delete that was stored is not listed as refused while the account waits to go back with a question on it (seed 9502327)", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);

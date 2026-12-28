@@ -822,6 +822,83 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(cash.sort()).toEqual(["AssetAccount 1285", "AssetSnapshot 1285"]);
 	});
 
+	it("the undo of a kept edit that a second restore took is no refusal, and the edit can still be kept", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await make(a, "expenses.update", lunch(w, { title: "Dinner" }));
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const { undo } = ok<{ undo: string }>(
+			await a.retry((await choices(a))[0]?.id as string),
+		);
+		await a.sync();
+		ok(await a.do("sync.undo", { token: undo }));
+		await w.restore(backup);
+		await a.sync();
+		expect(new Set((await a.issues()).map((i) => i.kind))).toEqual(
+			new Set(["set_aside"]),
+		);
+		expect(await titles(a)).toEqual(["Lunch"]);
+		ok(await a.retry((await choices(a))[0]?.id as string));
+		expect(await titles(await agree(w, {}, a, b))).toEqual(["Dinner"]);
+		expect(await a.issues()).toEqual([]);
+	});
+
+	it("the undo of a Keep is refused when another phone took a part of it, and what is left stays", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		const { expense } = await make(
+			a,
+			"expenses.create",
+			spend(w, "Taxi", "100"),
+		);
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const { undo } = ok<{ undo: string }>(
+			await a.retry((await choices(a))[0]?.id as string),
+		);
+		await a.sync();
+		await b.sync();
+		ok(await a.do("sync.undo", { token: undo }));
+		// With the account goes the leg, and the expense stays.
+		ok(await b.do("accounts.delete", { id: w.id.cash }));
+		await b.sync();
+		await a.sync();
+		expect(await a.issues()).toMatchObject([
+			{ kind: "refused", error: { code: "changed_since" } },
+		]);
+		expect(await row(a, expense.id)).toMatchObject({ title: "Taxi" });
+	});
+
+	it("a choice that is kept between a crash and the next look is not listed again while it waits", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		await make(a, "expenses.create", spend(w, "Taxi", "100"));
+		await a.sync();
+		await w.restore(backup);
+		// It dies with the choice set aside and nothing of the server's taken in.
+		a.faults.nap = async () => {
+			if ((await a.actions.entries("aside:")).length === 0) return;
+			a.faults.nap = undefined;
+			a.faults.crashIn = 0;
+		};
+		await expect(a.sync()).rejects.toThrow(Crash);
+		await a.restart();
+		ok(await a.retry((await choices(a))[0]?.id as string));
+		a.faults.writes = async () => {
+			throw new Error("offline");
+		};
+		await a.sync();
+		expect(await a.issues()).toEqual([]);
+		a.faults.writes = undefined;
+		expect(await titles(await agree(w, {}, a))).toEqual(["Lunch", "Taxi"]);
+	});
+
 	it("of two choices whose Keep had nothing to do, the undo of one lists that one again", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
@@ -1694,6 +1771,50 @@ export function restoreSuite(newWorld: NewWorld) {
 		ok(await a.retry((await withTitle(a, "Taxi")).id));
 		await a.sync();
 		expect(await units()).toBe("250");
+	});
+
+	it("the units of an entry nobody can read when the loss is found are not counted twice once it is read", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const leg = recordId(p, w.keys, "AccountLeg", "income");
+		const cash = recordId(p, w.keys, "AssetAccount", w.id.cash);
+		const { row: account } = (await a.rows())[cash] as SealedRow;
+		await w.put({
+			[leg]: {
+				table: "AccountLeg",
+				row: wholeRow("AccountLeg", {
+					id: "income",
+					userId: w.userId,
+					accountId: w.id.cash,
+					currency: "ARS",
+					amount: "0",
+					countedUnits: "300",
+					source: "INCOME",
+					date: "2026-12-20T00:00:00.000Z",
+				}).row as never,
+			},
+			[cash]: {
+				table: "AssetAccount",
+				row: { ...account, countedUnits: "300" },
+			} as never,
+		});
+		await a.sync();
+		const backup = await w.pulled();
+		for (const title of ["Taxi", "Bus"]) {
+			await make(a, "expenses.create", spend(w, title, "10"));
+			await a.sync();
+		}
+		await w.restore(backup);
+		await w.backend.damage(leg);
+		await a.sync();
+		// The phone's copy of the leg is back, and one of the two is kept.
+		await a.sync();
+		ok(await a.retry((await withTitle(a, "Taxi")).id));
+		await a.sync();
+		expect(await row(a, w.id.cash)).toMatchObject({
+			balance: "990",
+			countedUnits: "300",
+		});
 	});
 
 	it("an account counts what it did when only its own record was lost and is kept, and when its deletion was kept and that is undone", async () => {

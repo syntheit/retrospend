@@ -329,10 +329,7 @@ export function createSync(core: Core) {
 				// The pages of a first pull that a restore cut off are of a vault that is
 				// gone: what the phone is to be told of it, its mark of the head says.
 				if (!page.isFirst || !page.restored || held.feed().complete) return;
-				await hold(async () => {
-					await held.bind(idOfHead());
-					rows.forget();
-				});
+				await hold(() => held.bind(idOfHead()));
 			};
 			const store = async (page: Pulled) => {
 				if (page.isFirst) await notice(page);
