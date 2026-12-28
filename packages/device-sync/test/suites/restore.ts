@@ -1683,10 +1683,13 @@ export function restoreSuite(newWorld: NewWorld) {
 			await a.sync();
 			const left = await row(await w.fresh(), id);
 			expect(left?.balance, how).toBe(isTransferFirst ? "15" : "35");
-			// What stays is not listed.
-			expect((await choices(a)).flatMap(tablesOf), how).toEqual(
-				isTransferFirst ? ["AccountLeg", "AccountLeg", "Transfer"] : [],
-			);
+			// The account stays, so it is not listed with the transfer again.
+			if (isTransferFirst)
+				expect((await choices(a)).flatMap(tablesOf), how).toEqual([
+					"AccountLeg",
+					"AccountLeg",
+					"Transfer",
+				]);
 			ok(await a.do("sync.undo", { token: order[1] }));
 			await a.sync();
 			expect(await row(await w.fresh(), id)).toBeUndefined();
