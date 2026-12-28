@@ -1592,6 +1592,8 @@ export function givenUpSuite(newWorld: NewWorld) {
 		for (const how of [
 			"the person puts it back",
 			"the person puts it back after a restart",
+			"the person puts it back after a look at the whole vault",
+			"the person puts it back once the leg's deletion was damaged as well",
 			"another phone gave it up",
 			"by itself, once the head can be read",
 			"kept after a restore",
@@ -1602,6 +1604,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 			const id = await buy(w, a, "Taxi", "100");
 			await a.sync();
 			await b.sync();
+			const [leg] = await legOf(b, id);
 			ok(await a.do("expenses.delete", { params: { id } }));
 			await a.sync();
 			const [entry, head] = [
@@ -1615,8 +1618,14 @@ export function givenUpSuite(newWorld: NewWorld) {
 			for (let n = 0; n < 2; n++) await b.sync();
 			if (how.startsWith("the person")) {
 				if (how.endsWith("restart")) await b.restart();
+				if (how.endsWith("vault")) await b.retry(entry);
+				if (how.endsWith("well")) await w.backend.damage(leg);
+				for (let n = 0; n < 3; n++) await b.sync();
 				expect((await about(b, entry)).discarding, how).toBe("puts_back");
 				await b.discard(entry);
+				// At once, and not only when it is sent.
+				expect((await legOf(b, id))[0], how).toBe(leg);
+				expect(await kinds(b), how).toEqual(["check_balance"]);
 			} else if (how.startsWith("another")) {
 				const c = await w.fresh();
 				await c.discard(entry);
@@ -1661,6 +1670,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		const id = await buy(w, a, "Taxi", "100");
 		await a.sync();
 		await b.sync();
+		const rows = await b.rows();
 		ok(await a.do("expenses.delete", { params: { id } }));
 		await a.sync();
 		const good = await w.pulled();
@@ -1671,6 +1681,12 @@ export function givenUpSuite(newWorld: NewWorld) {
 			(await b.cache().entries("record:")).filter(([, t]) => JSON.parse(t).had)
 				.length;
 		expect(await had()).toBe(1);
+		// Nor does one that somebody wrote anew keep what it was.
+		const leg = Object.values(rows).find((r) => r.table === "AccountLeg");
+		const record = recordId(p, w.keys, "AccountLeg", `${leg?.row.id}`);
+		await w.put({ [record]: { table: "AccountLeg", row: leg?.row } } as never);
+		await b.sync();
+		expect(await had()).toBe(0);
 		await w.restore(good);
 		await b.retry(entry);
 		for (let n = 0; n < 2; n++) await b.sync();

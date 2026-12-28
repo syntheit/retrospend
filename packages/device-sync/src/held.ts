@@ -110,6 +110,8 @@ export function take(
 		const closed = closedAgain(held, version, payload);
 		if (closed) return closed;
 	}
+	// Also of a deletion that was written again.
+	const stillHad = kept.had && payload.deleted && { had: kept.had };
 	if (version < kept.v) return { ...kept, bad: "older", theirs: payload };
 	if (version > kept.v || !kept.p) {
 		const isNewer =
@@ -123,11 +125,10 @@ export function take(
 					counted: gapIn(payload)?.[1],
 					fix: "put_back",
 				}
-			: { v: version, s: version, p: payload };
+			: { v: version, s: version, p: payload, ...stillHad };
 	}
-	const { had } = kept;
 	return sameContent(kept.p, payload)
-		? { v: version, s: version, p: kept.p, ...(had && { had }) }
+		? { v: version, s: version, p: kept.p, ...stillHad }
 		: { ...kept, bad: "forked", theirs: payload };
 }
 
