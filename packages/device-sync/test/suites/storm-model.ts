@@ -290,8 +290,19 @@ export function createWatch(w: World, lineage: Lineage) {
 					if (!MADE_AGAIN.includes(payload.table)) now.set(id, payload);
 			for (const [id, had] of seen.get(phone) ?? []) {
 				const has = now.get(id);
+				const row = rowOf(has);
+				// A leg goes back with its entry, over its own deletion too, and the
+				// phone asks about the account.
+				const account = recordId(
+					p,
+					w.keys,
+					"AssetAccount",
+					String(row?.accountId),
+				);
+				const isAsked =
+					has?.table === "AccountLeg" && now.get(account)?.check === true;
 				const isBackAsAsked =
-					!rowOf(had) && (isWanted(rowOf(has)) || isStaying(phone, rowOf(has)));
+					!rowOf(had) && (isWanted(row) || isStaying(phone, row) || isAsked);
 				if (isBackAsAsked || isCovered(phone, { id, had }, has)) continue;
 				const name = nameOf({ id, had });
 				if (gaveWay({ id, had }, now)) continue;
