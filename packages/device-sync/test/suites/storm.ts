@@ -1745,6 +1745,10 @@ function wrongWith(
 		return "stored, and listed as refused";
 	if (one.letGo || one.unsure) return null;
 	const deletes = one.undoneBy.filter(({ key }) => !refused.has(key));
+	// It was taken back before it was ever stored, and that is refused as there is
+	// nothing to take back: it is as they asked.
+	const last = one.undoneBy.at(-1);
+	if (!there && last && !last.back && refused.has(last.key)) return null;
 	const isBack = ({ back }: Saved["undoneBy"][number]) =>
 		back !== undefined && !refused.has(back);
 	// One the person decided on is right either way after a restore.

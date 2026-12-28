@@ -463,6 +463,8 @@ it("the undo of a Keep may only be refused for what can be seen in the rows", ()
 	const cannot = { ...how, code: "cannot_keep" };
 	expect(reasonAgainst(deleted, [taxi], cannot)).toBeNull();
 	expect(reasonAgainst(deleted, [], cannot)).toBe("Expense:taxi is gone since");
+	const unseen = { ...deleted, before: [] };
+	expect(reasonAgainst(unseen, [], cannot)).toBe("Expense:taxi is gone since");
 	const unread = { ...how, code: "record_unreadable" };
 	expect(reasonAgainst(kept, now, unread)).toBeNull();
 	expect(reasonAgainst(kept, now, { ...unread, isPartial: true })).toBe(

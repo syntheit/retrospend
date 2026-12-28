@@ -192,7 +192,9 @@ export function reasonAgainst(
 		return "the other phone kept it too";
 	// What it deleted, or changed, names a row that is gone since.
 	const needs = kept.rows.flatMap((row) => {
-		const had = byName(kept.before).get(nameIn(row));
+		// By the choice itself when it was kept before the phone showed the row.
+		const shown = byName(kept.before).get(nameIn(row));
+		const had = shown ?? (row.was && { table: row.table, row: row.was });
 		return had && row.change !== "added" ? namesIn(had) : [];
 	});
 	const gone = needs.find(
