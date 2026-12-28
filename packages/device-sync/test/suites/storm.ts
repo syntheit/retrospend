@@ -1735,11 +1735,14 @@ async function verdict(r: Round): Promise<string | null> {
 	const isPure = !r.restored && !r.rots && r.cleared.size === 0;
 	for (const one of r.saved.values()) {
 		if (about.has(one.id)) continue;
-		// Nor can an undo put back the leg of an account that a restore took.
+		// Nor can an undo put back the leg of an account that a restore took, or that
+		// was given up by the time the undo ran again.
+		const isBack = one.undoneBy.some((u) => u.back);
 		const isCut = one.accounts.some(
 			(id) =>
 				!wrote(rows, id) ||
 				one.isCut ||
+				(isBack && legless.has(id)) ||
 				r.opened.some((x) => x.id === id && x.isDeleted),
 		);
 		const isLegless = legless.has(one.id);
