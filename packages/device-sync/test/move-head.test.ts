@@ -91,7 +91,7 @@ describe("a head made where the server showed none", () => {
 		const real = await w.pulled();
 		const version = real.find((r) => r.id === id)?.version;
 		await w.restore([]);
-		await moveHead(w.baseHost as Host, version);
+		await moveHead(w.baseHost, version);
 		const [alone] = await w.pulled();
 		return { w, id, real, alone };
 	}
