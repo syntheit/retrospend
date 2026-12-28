@@ -225,6 +225,8 @@ interface Draft {
 	told(
 		value: { undo?: string; deleted?: string[] },
 		id: string,
+		/** Where it was made: the app itself may be asleep in the middle of a step. */
+		store: ProtectedStore,
 	): void | Promise<void>;
 }
 /** A new row the person was told of. */
@@ -454,10 +456,10 @@ const DRAFTS: Record<
 				what: "undo of a delete",
 				action,
 				target: one,
-				told: async () => {
+				told: async (_, __, store) => {
 					by.back = action.key;
 					// Without the leg, when a restore took the account by then.
-					const shown = await ledgerOn(phone);
+					const shown = await ledgerOn({ store });
 					one.isCut ||= one.accounts.some(
 						(id) => !shown.some(({ row }) => row.id === id),
 					);
@@ -547,7 +549,11 @@ async function act(
 		);
 		if (!out.ok) return;
 		for (const id of going) r.watch.went(id);
-		await told((out.value ?? {}) as Parameters<Draft["told"]>[0], id ?? "");
+		await told(
+			(out.value ?? {}) as Parameters<Draft["told"]>[0],
+			id ?? "",
+			store(),
+		);
 		const one = kind === "expense" && id ? r.saved.get(id) : undefined;
 		// It did not die in the write, and nobody would notice if it did in this look.
 		phone.faults.crashIn = undefined;
@@ -668,7 +674,7 @@ async function isOnItsWay(
 }
 
 /** The accounts as the phone shows them, with their entries. */
-async function ledgerOn(phone: Phone): Promise<SealedRow[]> {
+async function ledgerOn(phone: Pick<Phone, "store">): Promise<SealedRow[]> {
 	const out = await phone.store.read({ route: ["test", "ledger"], input: {} });
 	return out.ok ? (out.value as SealedRow[]) : [];
 }
@@ -895,13 +901,13 @@ const isListedByUndo = async (phone: Phone, id: string) =>
 
 async function sync(r: Round, phone: Phone) {
 	const { dice: d } = r;
-	const isArmed = !r.calm && d.chance(0.25);
-	if (isArmed) phone.faults.crashIn = d.below(30);
-	let isWhole = false;
 	const known = new Set((await phone.issues()).map(({ id }) => id));
 	// Under a head it cannot read a phone has not dealt with a restore yet.
 	const isUnsure = await phone.store.isUnsure().catch(() => true);
 	const isInStep = !isUnsure && (r.since.get(phone) ?? 0) === r.restores;
+	const isArmed = !r.calm && d.chance(0.25);
+	if (isArmed) phone.faults.crashIn = d.below(30);
+	let isWhole = false;
 	const lives = await survives(async () => {
 		const { status, sent, issues } = await phone.sync();
 		const listed = await phone.issues();
