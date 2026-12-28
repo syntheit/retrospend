@@ -412,10 +412,29 @@ export function createBalances(w: World) {
 	const isAsked = (held: ReadonlyMap<string, Stored>, account: string) =>
 		held.get(recordId(p, w.keys, "AssetAccount", account))?.p?.check === true;
 
+	let short = false;
+	/** Whether some of these amounts are all that a base is off by. */
+	const isBy = (
+		amounts: readonly number[],
+		bases: ReadonlySet<string>,
+		base: string,
+	) => {
+		let sums = [0];
+		for (const by of amounts) sums = [...sums, ...sums.map((sum) => sum + by)];
+		return [...bases].some((known) =>
+			sums.some((sum) => (Number(known) + sum).toFixed(2) === base),
+		);
+	};
 	const isUnread = (held: ReadonlyMap<string, Stored>, account: string) =>
 		!!held.get(recordId(p, w.keys, "AssetAccount", account))?.bad;
 
 	return {
+		/** Whether an account came back with the money of a leg nobody could read, since this was asked last. */
+		isShort: () => {
+			const was = short;
+			short = false;
+			return was;
+		},
 		/** The person says on this phone that the balance is right as it is there. */
 		async confirmed(phone: Phone, account: string): Promise<void> {
 			const held = await heldBy(phone);
@@ -437,7 +456,11 @@ export function createBalances(w: World) {
 			else known.get(account)?.delete(byTyping.get(account)?.pop() ?? "");
 		},
 		/** After every sync and at every receipt, unless there is a record nobody here could read: it may be a leg. */
-		async look(phone: Phone): Promise<string | null> {
+		async look(
+			phone: Phone,
+			/** The amounts of legs that a restore may have taken unread, by account. */
+			unread: ReadonlyMap<string, readonly number[]> = new Map(),
+		): Promise<string | null> {
 			const held = await heldBy(phone);
 			if (!held) return null;
 			const isWaitingFor = (id: string, { p: payload, bad }: Stored) =>
@@ -458,6 +481,10 @@ export function createBalances(w: World) {
 				const bases = known.get(account) ?? start(account, base);
 				known.set(account, bases);
 				if (bases.has(base)) continue;
+				if (isBy(unread.get(account) ?? [], bases, base)) {
+					short = true;
+					continue;
+				}
 				if (typed.get(phone)?.includes(account)) {
 					accept(account, base);
 					byTyping.set(account, [...(byTyping.get(account) ?? []), base]);
@@ -473,8 +500,14 @@ export function createBalances(w: World) {
 // ── Units the budget counts ───────────────────────────────────────────────
 
 type Entry = { table: unknown; row: object };
-/** Each account, by what it holds and every entry in it, with what it counts. */
-function countedIn(rows: readonly Entry[]): Map<string, [string, number]> {
+/**
+ * Each account, by what it holds and every entry in it, with what it counts,
+ * and whether its entries explain that: nobody types units in a round, so
+ * otherwise a low balance took some.
+ */
+function countedIn(
+	rows: readonly Entry[],
+): Map<string, [holds: string, counted: number, isPlain: boolean]> {
 	const of = (table: string) =>
 		rows.flatMap((x) => (x.table === table ? [x.row as Row] : []));
 	const [legs, transfers] = [of("AccountLeg"), of("Transfer")];
@@ -488,7 +521,16 @@ function countedIn(rows: readonly Entry[]): Map<string, [string, number]> {
 				]),
 			].sort();
 			const holds = [Number(balance), ...entries].join();
-			return [String(id), [holds, Number(countedUnits)]];
+			let units = 0;
+			for (const x of legs)
+				if (x.accountId === id) units += Number(x.countedUnits);
+			for (const x of transfers) {
+				if (x.fromAccountId === id) units -= Number(x.countedFromUnits);
+				if (x.toAccountId === id) units += Number(x.countedToUnits);
+			}
+			const most = Math.max(0, Math.min(units, Number(balance)));
+			const counted = Number(countedUnits);
+			return [String(id), [holds, counted, counted === most]];
 		}),
 	);
 }
@@ -535,7 +577,9 @@ export function createUnits() {
 			const was = countedIn(before);
 			for (const [id, [holds, counted]] of countedIn(after)) {
 				const known = had.get(phone)?.get(id)?.get(holds);
-				if (!known || was.get(id)?.[0] === holds || known.has(counted))
+				const [held, , isPlain = true] = was.get(id) ?? [];
+				// What a low balance took since the loss does not come back.
+				if (!known || held === holds || !isPlain || known.has(counted))
 					continue;
 				return `the account ${id.slice(0, 4)} is as it was, and counts ${counted} instead of ${[...known]}`;
 			}

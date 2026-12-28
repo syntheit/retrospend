@@ -599,6 +599,8 @@ async function takeBack(
 		const said = shown && r.units.undone(shown, await ledgerOn(phone));
 		if (said) throw new Error(`The undo of a keep: ${said}`);
 		r.watch.owesAgain(phone, rows);
+		for (const { rowId, change } of rows)
+			if (change === "added") r.watch.goes(rowId);
 		for (const { rowId } of rows) delete r.saved.get(rowId)?.goneBy;
 	});
 	if (lives) return !isRefused;
@@ -801,10 +803,26 @@ const isWhole = async (phone: Phone) =>
 	);
 const opened = async (w: World) => (await w.fresh()).rows();
 
+/** A known limit: a restore took a leg that nobody could read by then, and the account comes back with its money moved. */
+const UNREAD_LEG = "an account that counts a leg nobody could read";
+/** The amounts of the damaged legs, by account. */
+function hurtLegs({ hurt, past }: Round): Map<string, number[]> {
+	const legs = new Map<string, number[]>();
+	for (const record of hurt) {
+		const { accountId, amount } = past.rows.get(record) ?? {};
+		if (!accountId) continue;
+		const id = String(accountId);
+		legs.set(id, [...(legs.get(id) ?? []), Number(amount)]);
+	}
+	return legs;
+}
+
 /** Whatever a phone held is there, listed or decided on, and no balance is off without a word. */
 async function look(r: Round, phone: Phone, isDeciding = false) {
 	const said =
-		(await r.watch.look(phone, isDeciding)) ?? (await r.balances.look(phone));
+		(await r.watch.look(phone, isDeciding)) ??
+		(await r.balances.look(phone, r.restored ? hurtLegs(r) : new Map()));
+	if (r.balances.isShort()) r.tally.limits.push(UNREAD_LEG);
 	if (!said) return;
 	const n = r.phones.indexOf(phone);
 	throw new Error(`${n < 0 ? "A new phone" : `Phone ${n}`}: ${said}`);
