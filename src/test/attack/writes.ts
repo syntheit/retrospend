@@ -174,14 +174,11 @@ type Endpoint = {
 	};
 };
 
-/** What better-auth routes over HTTP (better-call's createRouter leaves out the same two), GET too: a link writes with one. */
+/** What better-auth routes over HTTP (better-call's createRouter leaves out the same), GET too: a link writes with one. The routes we close (open-routes.ts) are walked as well: they change nothing. */
 export function authEndpoints(): Write[] {
-	const closed = new Set<string>(auth.options.disabledPaths);
 	const origin = new URL(auth.options.baseURL ?? "").origin;
 	return Object.values(auth.api as unknown as Record<string, Endpoint>)
-		.filter(
-			(e) => e.path && !e.options?.metadata?.SERVER_ONLY && !closed.has(e.path),
-		)
+		.filter((e) => e.path && !e.options?.metadata?.SERVER_ONLY)
 		.flatMap((e) =>
 			[e.options?.method ?? "GET"].flat().map((method) => ({
 				name: `${method} ${e.path}`,

@@ -273,6 +273,8 @@ const NOT_SEALED: Record<string, string> = {
 	"user.email": "sign-in identity, written on the owner connection only",
 	"user.pendingEmail": "sign-in identity, written on the owner connection only",
 	"user.pendingEmailToken": "a one-time token, not text",
+	"email_change_undo.previousEmail":
+		"sign-in identity, written on the owner connection only, for 7 days",
 	"username_history.previousUsername": "a sign-in handle, like user.username",
 	"verification.identifier": "an email or token key of a sign-in flow",
 	"verification_token.identifier": "an email or token key of a sign-in flow",

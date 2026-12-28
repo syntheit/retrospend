@@ -71,7 +71,7 @@ export const authRouter = {
 	recover: v1.auth.recover.handler(
 		serve(async ({ context, input }) => {
 			await limitRecoverySender(context);
-			return withTries(context, () => recovery.commit(input));
+			return withTries(context, () => recovery.commit(input, context.headers));
 		}),
 	),
 };

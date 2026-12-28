@@ -187,12 +187,15 @@ const mailedCode = (call = 0) => {
 /** An address that has no account at all. */
 const stranger = () => `${randomBytes(8).toString("hex")}@pg-test.invalid`;
 
-const plainReset = (token: string) =>
+const web = () =>
 	createCallerFactory(authRouter)({
 		db: adminDb,
 		headers: new Headers({ "x-forwarded-for": nextIp() }),
 		session: null,
-	} as never).resetPassword({ token, newPassword: madeCredential().text });
+	} as never);
+const plainReset = (token: string) =>
+	web().resetPassword({ token, newPassword: madeCredential().text });
+const webRequest = (email: string) => web().requestPasswordReset({ email });
 
 async function expectUnusable(res: Response) {
 	await expectProblem(res, 404, "invalid_token");
@@ -299,7 +302,7 @@ describe("POST /auth/password-reset", () => {
 		);
 		expect(await codeRows(k.id)).toHaveLength(RESET_REQUESTS_PER_ADDRESS.limit);
 		// The counter names the address by a keyed hash, never the address.
-		expect(await triesOf(resetAddressKey(k.email))).toBe(
+		expect(await triesOf(resetAddressKey("code", k.email))).toBe(
 			RESET_REQUESTS_PER_ADDRESS.limit + 1,
 		);
 		expect(
@@ -307,6 +310,32 @@ describe("POST /auth/password-reset", () => {
 				where: { key: { contains: k.email } },
 			}),
 		).toBe(0);
+	});
+
+	it("leaves the web its link, also when the codes went nowhere", async () => {
+		stayInWindow(RESET_REQUESTS_PER_ADDRESS.windowMs);
+		const plain = await passwordUser();
+		mail.sendEmail.mockClear();
+		for (let i = 0; i < RESET_REQUESTS_PER_ADDRESS.limit + 1; i++)
+			expect((await request(plain.email)).status).toBe(200);
+		expect(mail.sendEmail).not.toHaveBeenCalled();
+		await webRequest(plain.email);
+		expect(mail.sendEmail.mock.calls.map((c) => c[0])).toEqual([plain.email]);
+		expect(mail.sendEmail.mock.calls[0]?.[2]).toContain("/auth/reset-password");
+	});
+
+	it("and the web's request put 3 links and 3 codes an hour in a mailbox at most", async () => {
+		stayInWindow(RESET_REQUESTS_PER_ADDRESS.windowMs);
+		const k = await recoverable();
+		for (let i = 0; i < RESET_REQUESTS_PER_ADDRESS.limit + 2; i++) {
+			await webRequest(k.email);
+			await request(k.email);
+		}
+		const links = mail.sendEmail.mock.calls.filter(([, , html]) =>
+			html.includes("/auth/reset-password"),
+		);
+		expect(links).toHaveLength(3);
+		expect(mail.sendEmail).toHaveBeenCalledTimes(6);
 	});
 
 	it("answers 429 with Retry-After on the 6th request of a minute from one sender", async () => {

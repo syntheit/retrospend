@@ -29,6 +29,10 @@ export const KEYED_HASH_PURPOSES = {
 	resetAddress: "reset-request-address",
 	/** The per-address limit on prelogin (api/v1/auth). */
 	preloginAddress: "prelogin-address",
+	/** The count of guesses at an address from devices it does not know (services/auth/sign-in-tries). */
+	signInAddress: "sign-in-address",
+	/** The mark that makes a device known to an account (services/auth/sign-in-tries). */
+	knownDevice: "sign-in-known-device",
 	/** The made-up salt prelogin answers for an address with no account (protection-keys/prelogin). */
 	preloginSalt: "prelogin-made-up-salt",
 	/** A phone reset code at rest, bound to its row and user (services/auth/reset-tokens). */

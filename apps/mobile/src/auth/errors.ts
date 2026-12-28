@@ -7,6 +7,8 @@ export type AuthFailure =
 	| "invalidCode"
 	| "emailNotVerified"
 	| "rateLimited"
+	| "tries"
+	| "triesNewDevice"
 	| "protectionRefused"
 	| "notMoved"
 	| "serverTooOld"
@@ -30,6 +32,9 @@ export function isSessionEnded(error: unknown): boolean {
 
 export function authFailureOf(error: AuthErrorShape | null | undefined) {
 	const code = (error?.code ?? "").toUpperCase();
+	// The limits per account last an hour or a day, not a minute.
+	if (code === "SIGN_IN_TRIES") return "tries" as const;
+	if (code === "SIGN_IN_TRIES_NEW_DEVICE") return "triesNewDevice" as const;
 	if (error?.status === 429) return "rateLimited" as const;
 	if (code.includes("EMAIL_NOT_VERIFIED")) return "emailNotVerified" as const;
 	if (code.includes("INVALID_CODE") || code.includes("INVALID_TWO_FACTOR")) {

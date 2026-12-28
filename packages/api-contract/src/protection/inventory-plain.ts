@@ -68,6 +68,11 @@ export const KEPT_TABLES: Readonly<Record<string, PlainTable>> = {
 		why: "Sign-in: reset links, by hash",
 		columns: cols("token userId origin expires identifier codeHash"),
 	},
+	EmailChangeUndo: {
+		table: "email_change_undo",
+		why: "Sign-in: the address an email change replaced, for 7 days, and its link by hash",
+		columns: cols("tokenHash userId previousEmail held createdAt expiresAt"),
+	},
 	ExchangeRate: {
 		table: "exchange_rate",
 		why: "Public rates, the same for everyone",

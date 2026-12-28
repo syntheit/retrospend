@@ -1,35 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { clientBucket, getClientIp, ipBucket } from "./rate-limiter";
+import { clientBucket, ipBucket } from "./rate-limiter";
 
 const headers = (h: Record<string, string>) => new Headers(h);
-
-describe("getClientIp", () => {
-	it("prefers CF-Connecting-IP over the forwarded list", () => {
-		expect(
-			getClientIp(
-				headers({
-					"cf-connecting-ip": "198.51.100.7",
-					"x-forwarded-for": "1.1.1.1, 10.0.0.2",
-				}),
-			),
-		).toBe("198.51.100.7");
-	});
-
-	it("takes the last forwarded entry, the one the proxy added", () => {
-		expect(
-			getClientIp(headers({ "x-forwarded-for": "6.6.6.6, 203.0.113.9" })),
-		).toBe("203.0.113.9");
-	});
-
-	it("falls back to x-real-ip, then unknown", () => {
-		expect(getClientIp(headers({ "x-real-ip": "192.0.2.1" }))).toBe(
-			"192.0.2.1",
-		);
-		expect(getClientIp(headers({}))).toBe("unknown");
-	});
-});
 
 describe("ipBucket", () => {
 	it("leaves IPv4 and unknown alone", () => {
@@ -68,8 +42,13 @@ describe("clientBucket", () => {
 				return calls ? [[relative(root, join(root, f)), calls]] : [];
 			});
 		expect(Object.fromEntries(bare)).toEqual({
-			// Its declaration, clientBucket and requestOrigin.
-			"server/lib/rate-limiter.ts": 3,
+			// Its declaration, and the header the session row's address comes from.
+			"server/lib/client-address.ts": 2,
+			// clientBucket and requestOrigin.
+			"server/lib/rate-limiter.ts": 2,
+			// The addresses of audit entries.
+			"server/better-auth/config.ts": 2,
+			"app/api/import/process/route.ts": 3,
 			// auth.recordConsent writes consentIp.
 			"server/api/routers/auth.ts": 1,
 		});

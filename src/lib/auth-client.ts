@@ -1,4 +1,3 @@
-import { apiKeyClient } from "@better-auth/api-key/client";
 import {
 	deviceAuthorizationClient,
 	twoFactorClient,
@@ -11,7 +10,7 @@ export const authClient = createAuthClient({
 		typeof window !== "undefined"
 			? window.location.origin
 			: env.NEXT_PUBLIC_APP_URL,
-	plugins: [twoFactorClient(), deviceAuthorizationClient(), apiKeyClient()],
+	plugins: [twoFactorClient(), deviceAuthorizationClient()],
 });
 
 export type Session = typeof authClient.$Infer.Session;

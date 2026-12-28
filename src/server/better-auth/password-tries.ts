@@ -20,7 +20,6 @@ import {
 export const PASSWORD_CHECKING_PATHS = [
 	"/two-factor/enable",
 	"/two-factor/disable",
-	"/two-factor/get-totp-uri",
 	"/two-factor/generate-backup-codes",
 ] as const;
 

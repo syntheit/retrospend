@@ -169,6 +169,12 @@
 			"forceRls": false,
 			"policies": ["device_code_isolation:ALL"]
 		},
+		"email_change_undo": {
+			"privileges": [],
+			"rls": true,
+			"forceRls": false,
+			"policies": []
+		},
 		"envelope": {
 			"privileges": ["DELETE", "INSERT", "SELECT", "UPDATE"],
 			"rls": true,

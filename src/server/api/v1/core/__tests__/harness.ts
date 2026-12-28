@@ -12,6 +12,7 @@ import { makeSignature } from "better-auth/crypto";
 import { expect } from "vitest";
 import { env } from "~/env";
 import { auth } from "~/server/better-auth";
+import { sessionTokenOf } from "~/server/better-auth/scoped-sessions";
 import { throughNext } from "~/test/next-route";
 import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
 import { handleV1Request } from "../../handler";
@@ -55,7 +56,15 @@ export function call(path: string, init: CallInit = {}) {
 export const MOBILE_SCOPES =
 	"read write:expenses write:money write:settings admin";
 
-/** A session token, the mobile app's by default, to send as a bearer. */
+/** A session row's token as clients hold it: with the server's signature. */
+export async function signedToken(token: string) {
+	return `${token}.${await makeSignature(token, env.BETTER_AUTH_SECRET ?? "")}`;
+}
+
+/** The session row's token inside what a client holds. */
+export const rowToken = sessionTokenOf;
+
+/** A session's signed token, the mobile app's by default, to send as a bearer. */
 export async function sessionFor(
 	userId: string,
 	extra: { scopes?: string; clientId?: string } = {
@@ -73,15 +82,13 @@ export async function sessionFor(
 			...extra,
 		},
 	});
-	return token;
+	return signedToken(token);
 }
 
 /** A signed cookie for a fresh unscoped (web app) session. */
 export async function webCookieFor(userId: string) {
-	const token = await sessionFor(userId, {});
-	const signature = await makeSignature(token, env.BETTER_AUTH_SECRET ?? "");
 	return {
-		cookie: `better-auth.session_token=${encodeURIComponent(`${token}.${signature}`)}`,
+		cookie: `better-auth.session_token=${encodeURIComponent(await sessionFor(userId, {}))}`,
 	};
 }
 

@@ -13,7 +13,7 @@ import { db } from "~/server/db";
 import { generatePassword } from "~/server/lib/generate-password";
 import { resetPasswordHash } from "../account-security.service";
 import { normalizeEmail } from "../protection-keys/prelogin";
-import { oldCredential, serverMadeCredential } from "./credential";
+import { oldCredential, serverMadePassword } from "./credential";
 
 /** Returns the password. The caller shows it once; it is stored and logged nowhere. */
 export async function setOneTimePassword(input: {
@@ -27,15 +27,21 @@ export async function setOneTimePassword(input: {
 	});
 	if (!user)
 		throw new TRPCError({ code: "NOT_FOUND", message: "No such account" });
-	const password = generatePassword();
-	await resetPasswordHash({
+	const reset = {
 		userId: user.id,
-		hashed: await (input.form === "old"
-			? oldCredential(password)
-			: serverMadeCredential(password)),
 		by: { kind: "script" },
 		auditReason: "owner_script",
 		whenNoCredential: "not_found",
-	});
+	} as const;
+	if (input.form === "old") {
+		const password = generatePassword();
+		await resetPasswordHash({
+			...reset,
+			hashed: await oldCredential(password),
+		});
+		return password;
+	}
+	const { password, credential } = await serverMadePassword();
+	await resetPasswordHash({ ...reset, serverMade: credential });
 	return password;
 }

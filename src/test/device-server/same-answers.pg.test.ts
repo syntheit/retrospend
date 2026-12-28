@@ -12,6 +12,7 @@ import {
 } from "@retrospend/api-client";
 import { parseDateOnlyIn } from "@retrospend/domain/time-zone";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { signedToken } from "~/server/api/v1/core/__tests__/harness";
 import { handleV1Request } from "~/server/api/v1/handler";
 import { createUserScopedDb } from "~/server/db";
 import { userTransaction } from "~/server/db-tx";
@@ -94,10 +95,11 @@ async function apiOf(userId: string): Promise<RetrospendClient> {
 			clientId: "retrospend-mobile",
 		},
 	});
+	const signed = await signedToken(token);
 	return createRetrospendClient({
 		baseUrl: "http://localhost:1997",
 		authHeaders: () => ({
-			authorization: `Bearer ${token}`,
+			authorization: `Bearer ${signed}`,
 			"x-timezone": ZONE,
 		}),
 		fetch: (input, init) => handleV1Request(new Request(input, init)),

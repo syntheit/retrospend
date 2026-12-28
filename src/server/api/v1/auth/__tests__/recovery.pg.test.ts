@@ -18,14 +18,14 @@ import {
 	it,
 	vi,
 } from "vitest";
-import { verify } from "~/server/services/auth/credential";
-import { getClientIp, ipBucket } from "~/server/lib/rate-limiter";
-import { RECOVERY_TRIES } from "~/server/services/account-security.service";
+import { getClientIp } from "~/server/lib/client-address";
+import { ipBucket } from "~/server/lib/rate-limiter";
 import { hashToken } from "~/server/lib/tokens";
+import { RECOVERY_TRIES } from "~/server/services/account-security.service";
+import { verify } from "~/server/services/auth/credential";
 import { startedEmailChange } from "~/test/email-change";
 import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { stayInWindow } from "~/test/rate-window";
-import { issueLinkFor } from "~/test/reset-links";
 import {
 	commitBody,
 	loadPrimitives,
@@ -38,6 +38,7 @@ import {
 	triesSpent,
 	wrapBytes,
 } from "~/test/recoverable";
+import { issueLinkFor } from "~/test/reset-links";
 import {
 	adminDb,
 	call,

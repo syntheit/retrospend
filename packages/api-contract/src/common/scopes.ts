@@ -53,13 +53,14 @@ export const DEVICE_CLIENT_IDS: readonly string[] = [
  * - `account:keys`: make Advanced protection keys. A mobile app session only,
  *   never a web one: a web page comes from the server, which must not see the
  *   keys being made.
- * - `sync`: the raw row pulls under `/sync`. The web app's own cookie session
- *   and a session signed in by a client that identifies as the mobile app
- *   hold it; a device session, API key and personal token never do.
+ * - `sync`: the raw row pulls under `/sync`. A session signed in by a client
+ *   that identifies as the mobile app holds it; a web session, device session,
+ *   API key and personal token never do.
  * - `vault`: pull and push the sealed records of a protected account
- *   (`/vault`). A web session holds it; a mobile session holds it with `read`,
- *   `write:expenses` and `write:money` stored, so a narrowed phone session
- *   cannot push or pull a vault. No token, API key or device session does.
+ *   (`/vault`), and turn protection on and off. A mobile session holds it with
+ *   `read`, `write:expenses` and `write:money` stored, so a narrowed phone
+ *   session cannot push or pull a vault. No web session, token, API key or
+ *   device session does.
  */
 export const SESSION_SCOPES = [
 	"account:delete",

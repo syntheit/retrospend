@@ -17,7 +17,6 @@ import { disableUserKeepingAnAdmin } from "~/server/services/admin-guard.service
 import {
 	anonymizeAndDeleteUser,
 } from "~/server/services/user-deletion.service";
-import { generatePassword } from "~/server/lib/generate-password";
 import { sendEmailOrThrow } from "~/server/mailer";
 import { requestBackup } from "~/server/services/admin-backup";
 import { adminTestEmail, guardTestEmail } from "~/server/services/admin-test-email";
@@ -25,7 +24,7 @@ import { getAiUsageSummary } from "~/server/services/ai-access.service";
 import { migrateGuestDataForVerifiedUser } from "~/server/services/guest-migration.service";
 import { deleteFile, getStorageSize } from "~/server/storage";
 import { logEventAsync } from "~/server/services/audit.service";
-import { serverMadeCredential } from "~/server/services/auth/credential";
+import { serverMadePassword } from "~/server/services/auth/credential";
 import { makeAdminResetLink } from "~/server/services/auth/reset-request";
 import { ProtectedPasswordError } from "~/server/services/protection-keys/password-writes";
 import { resetPasswordHash } from "~/server/services/account-security.service";
@@ -195,11 +194,11 @@ export const adminRouter = createTRPCRouter({
 				where: { id: input.userId },
 				select: { email: true, username: true },
 			});
-			const newPassword = generatePassword();
+			const { password: newPassword, credential } = await serverMadePassword();
 
 			await resetPasswordHash({
 				userId: input.userId,
-				hashed: await serverMadeCredential(newPassword),
+				serverMade: credential,
 				by: { kind: "admin", adminId: session.user.id },
 				whenNoCredential: "not_found",
 			});

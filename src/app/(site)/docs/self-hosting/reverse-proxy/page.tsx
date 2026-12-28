@@ -124,7 +124,9 @@ sudo certbot --nginx -d your-domain.com`}
 			<p className="my-3 text-muted-foreground text-sm">
 				Both examples here remove the CF-Connecting-IP header, so nobody can
 				fake their address to get around rate limits; keep it only if Cloudflare
-				is in front. Then create a site config:
+				is in front. A proxy with a public address of its own goes into
+				TRUSTED_PROXIES. Publish the app&apos;s port as 127.0.0.1:1997:1997, so
+				nobody goes around the proxy. Then create a site config:
 			</p>
 			<CodeBlock
 				code={NGINX_CONFIG}

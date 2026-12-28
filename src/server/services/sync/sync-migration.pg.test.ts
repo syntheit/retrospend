@@ -51,6 +51,7 @@ const NOT_SYNCED: Record<string, string> = {
 	error_report: "support data, server only",
 	device_code: "sign-in state, never on a device",
 	password_reset_token: "sign-in state, never on a device",
+	email_change_undo: "sign-in state, never on a device",
 	idempotency_key: "server only",
 	undo_stash_category: "server only: the categories of a stored undo",
 	export_job: "server only",

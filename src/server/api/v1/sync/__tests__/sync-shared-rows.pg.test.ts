@@ -339,7 +339,7 @@ describe("GET /sync/shared-rows", () => {
 		expect((await again()).status).toBe(200);
 	});
 
-	it("is for app sessions only, a protected account's included, never a token", async () => {
+	it("is for phone sessions only, a protected account's included, never a token", async () => {
 		await expectProblem(
 			await call("/sync/shared-rows", { headers: OWN_IP }),
 			401,
@@ -356,8 +356,15 @@ describe("GET /sync/shared-rows", () => {
 			where: { id: s.ann },
 			data: { protectionState: "ON" },
 		});
-		const web = await pull(await webCookieFor(s.ann));
-		expect(idsOf(web, "SharedTransaction")).toEqual(
+		await expectProblem(
+			await call("/sync/shared-rows", {
+				headers: { ...OWN_IP, ...(await webCookieFor(s.ann)) },
+			}),
+			403,
+			"missing_scope",
+		);
+		const phone = await pull(await asMobile(s.ann));
+		expect(idsOf(phone, "SharedTransaction")).toEqual(
 			[s.bobPaid, s.annPaid].sort(),
 		);
 	});

@@ -23,7 +23,7 @@ import {
 	newCredential,
 	oldCredential,
 	refuseTypedText,
-	serverMadeCredential,
+	serverMadePassword,
 	TypedPasswordError,
 	UNUSABLE,
 	verify,
@@ -76,16 +76,16 @@ describe("the stored forms", () => {
 	});
 
 	it("a server-made password signs in the way a device derives it", async () => {
-		const row = await serverMadeCredential(PASSWORD);
+		const { password, credential: row } = await serverMadePassword();
 		const kdf = kdfOf(row);
 		if (!kdf) throw new Error("no kdf");
 		const secret = await deriveSignInSecret(
 			{ primitives: createWebPrimitives },
-			PASSWORD,
+			password,
 			kdf,
 		);
 		expect(await verify({ hash: row, password: secret })).toBe(true);
-		expect(await serverMadeCredential(PASSWORD)).not.toBe(row);
+		expect((await serverMadePassword()).password).not.toBe(password);
 	});
 });
 

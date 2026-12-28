@@ -17,6 +17,9 @@ export const env = createEnv({
 			.default("development"),
 		PUBLIC_URL: z.url().optional(),
 		TRUSTED_ORIGINS: z.string().optional(),
+		// Which connections are proxies that say whom a request is from
+		// (server/lib/client-address.ts reads and checks it).
+		TRUSTED_PROXIES: z.string().optional(),
 		OPENROUTER_API_KEY: z.string().optional(),
 		SMTP_HOST: z.string().optional(),
 		SMTP_PORT: z.coerce.number().optional(),
@@ -131,6 +134,7 @@ export const env = createEnv({
 			process.env.PUBLIC_URL ?? process.env.NEXT_PUBLIC_APP_URL,
 		PUBLIC_URL: process.env.PUBLIC_URL ?? process.env.NEXT_PUBLIC_APP_URL,
 		TRUSTED_ORIGINS: process.env.TRUSTED_ORIGINS,
+		TRUSTED_PROXIES: process.env.TRUSTED_PROXIES,
 		OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
 		SMTP_HOST: process.env.SMTP_HOST,
 		SMTP_PORT: process.env.SMTP_PORT,

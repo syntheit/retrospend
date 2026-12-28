@@ -98,6 +98,8 @@ const EXEMPT: Record<string, string> = {
 
 /** What the server loads at boot, besides the jobs above. */
 const BOOT: Record<string, string> = {
+	"src/server/lib/peer-address.ts": "notes the address of each connection",
+	"src/server/lib/client-address.ts": "checks a setting",
 	"src/server/crypto/master-key.ts": "checks a setting",
 	[`${S}/keys/master-canary.service.ts`]: "checks the master key on key rows",
 	[`${S}/keys/floor.ts`]: "checks settings and key rows",
@@ -139,6 +141,7 @@ const SIDECAR: Record<string, string> = {
  */
 const SIDECAR_TABLES = [
 	"audit_log_entry",
+	"email_change_undo",
 	"event_log",
 	"exchange_rate",
 	"exchange_rate_favorite",

@@ -413,6 +413,8 @@
 			"invalidCredentials": "That email and password don't match.",
 			"invalidCode": "That code isn't right. Try again.",
 			"emailNotVerified": "Verify your email first, then sign in.",
+			"tries": "Too many tries. Try again later, or reset your password.",
+			"triesNewDevice": "Too many tries from new devices. Sign in where you did before, or reset your password.",
 			"rateLimited": "Too many tries. Wait a minute and try again.",
 			"protectionRefused": "The server's answer about this account looks wrong. Nothing was sent. Contact the person who runs this server.",
 			"serverTooOld": "This server is too old for this app. Ask the person who runs it to update.",

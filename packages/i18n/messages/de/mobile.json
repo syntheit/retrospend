@@ -413,6 +413,8 @@
 			"invalidCredentials": "E-Mail und Passwort passen nicht zusammen.",
 			"invalidCode": "Dieser Code stimmt nicht. Versuch es noch einmal.",
 			"emailNotVerified": "Bestätige zuerst deine E-Mail und melde dich dann an.",
+			"tries": "Zu viele Versuche. Versuche es später noch einmal oder setze dein Passwort zurück.",
+			"triesNewDevice": "Zu viele Versuche von neuen Geräten. Melde dich dort an, wo du es schon getan hast, oder setze dein Passwort zurück.",
 			"rateLimited": "Zu viele Versuche. Warte eine Minute und versuch es erneut.",
 			"protectionRefused": "Die Antwort des Servers zu diesem Konto wirkt falsch. Nichts wurde gesendet. Wende dich an die Person, die diesen Server betreibt.",
 			"serverTooOld": "Dieser Server ist zu alt für diese App. Bitte die Person, die ihn betreibt, ihn zu aktualisieren.",

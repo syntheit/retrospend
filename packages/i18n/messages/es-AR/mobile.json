@@ -413,6 +413,8 @@
 			"invalidCredentials": "El correo y la contraseña no coinciden.",
 			"invalidCode": "Ese código no es correcto. Probá de nuevo.",
 			"emailNotVerified": "Verificá primero tu correo y después iniciá sesión.",
+			"tries": "Demasiados intentos. Probá más tarde o restablecé tu contraseña.",
+			"triesNewDevice": "Demasiados intentos desde dispositivos nuevos. Iniciá sesión donde ya lo hiciste antes o restablecé tu contraseña.",
 			"rateLimited": "Demasiados intentos. Esperá un minuto y probá de nuevo.",
 			"protectionRefused": "La respuesta del servidor sobre esta cuenta parece incorrecta. No se envió nada. Contactá a la persona que administra este servidor.",
 			"serverTooOld": "Este servidor es demasiado viejo para esta app. Pedile a la persona que lo administra que lo actualice.",

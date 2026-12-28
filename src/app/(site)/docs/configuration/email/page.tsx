@@ -105,7 +105,8 @@ export default function EmailPage() {
 			<p className="text-muted-foreground leading-relaxed">
 				Retrospend uses Nodemailer to send transactional emails via SMTP.
 				Without SMTP configuration, emails are skipped and logged to the console
-				instead.
+				instead. A new account then works, but its address is not verified
+				until an admin marks it so in the admin panel, under Users.
 			</p>
 
 			<h2
@@ -134,14 +135,14 @@ export default function EmailPage() {
 				Email Templates
 			</h2>
 			<p className="mb-3 text-muted-foreground leading-relaxed">
-				Retrospend sends 8 types of emails:
+				Retrospend sends these emails:
 			</p>
 			<ul className="list-disc space-y-1.5 pl-6 text-muted-foreground text-sm leading-relaxed">
 				<li><strong>Verification</strong>: sent on signup to confirm the email address.</li>
 				<li><strong>Password reset</strong>: one-time link to set a new password.</li>
 				<li><strong>Password changed</strong>: confirmation after a password update.</li>
 				<li><strong>Email change verification</strong>: confirm the new address before switching.</li>
-				<li><strong>Email change alert</strong>: notifies the old address that a change was requested.</li>
+				<li><strong>Email change alert</strong>: notifies the old address that a change was requested. Its button cancels the change, or undoes it for 7 days, which the new address then hears about.</li>
 				<li><strong>Notifications</strong>: shared expense updates, settlements, project invites.</li>
 				<li><strong>Feedback to admin</strong>: user feedback forwarded to the admin email.</li>
 				<li><strong>SMTP test</strong>: sent from the admin panel to verify the configuration.</li>

@@ -70,7 +70,8 @@ const TRPC_TO_PROBLEM: Partial<Record<TRPCError["code"], ProblemCode>> = {
 
 const ENABLE_DETAIL: Record<EnableProtectionError["code"], string> = {
 	session_not_fresh: "Sign in again to turn on Advanced protection",
-	email_not_verified: "Verify your email first",
+	email_not_verified:
+		"Your email is not verified. On a server without email, ask an admin.",
 	no_password: "Advanced protection needs an account with a password",
 	account_not_moved: "Sign in once on the web first",
 	wrong_password: "Current password is incorrect",
