@@ -729,6 +729,8 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 			const whole = r.saved.get(String(mine?.expenseId ?? mine?.transferId));
 			if (whole && isKept && change === "added") {
 				whole.kept = true;
+				// As it was with that leg, whatever was edited before it was deleted.
+				if (whole.undoneBy.length > 0) whole.judged = true;
 				delete whole.goneBy;
 			}
 			const one = r.saved.get(rowId);
@@ -1448,7 +1450,12 @@ function wrongWith(
 		return there || isListed ? null : "gone without a word";
 	// Deleted on both phones and put back on one: whoever came last is right.
 	if (deletes.some(isBack)) return null;
-	return there && !isListed && !one.kept ? "undone, and back" : null;
+	// An undo that was stored and ran again is listed as refused when the account
+	// of its leg is gone by then, and the row is there all the same.
+	const isAgain = isCut && deletes.some(({ back }) => refused.has(back ?? ""));
+	return there && !isListed && !one.kept && !isAgain
+		? "undone, and back"
+		: null;
 }
 
 /** What the budget counts of the money in cash before a round. */
