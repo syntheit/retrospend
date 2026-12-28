@@ -162,7 +162,7 @@
 		"find": "WHERE \"id\" = ${userId} FOR ${Prisma.raw(strength)}`;",
 		"replace": "WHERE \"id\" = ${userId} AND ${strength}::text IS NOT NULL`;",
 		"tests": [
-			"src/server/api/v1/protection/__tests__/turn-on.pg.test.ts :: P38: runs again when it loses a deadlock to a writer"
+			"src/test/attack/race-turn-off.pg.test.ts :: that sends rows back while she turns off is seen: nothing is written from rows nobody checked"
 		]
 	},
 	{
