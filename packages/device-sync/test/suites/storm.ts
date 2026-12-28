@@ -599,8 +599,15 @@ async function takeBack(
 		const said = shown && r.units.undone(shown, await ledgerOn(phone));
 		if (said) throw new Error(`The undo of a keep: ${said}`);
 		r.watch.owesAgain(phone, rows);
-		for (const { rowId, change } of rows)
-			if (change === "added") r.watch.goes(rowId);
+		for (const { rowId, change, mine } of rows) {
+			if (change !== "added") continue;
+			r.watch.goes(rowId);
+			// With the accounts it may have brought.
+			const { accountId, fromAccountId, toAccountId } = mine ?? {};
+			for (const { id } of r.opened)
+				if ([accountId, fromAccountId, toAccountId].includes(id))
+					r.watch.goes(id);
+		}
 		for (const { rowId } of rows) delete r.saved.get(rowId)?.goneBy;
 	});
 	if (lives) return !isRefused;
@@ -1259,8 +1266,10 @@ async function verdict(r: Round): Promise<string | null> {
 	const isPure = !r.restored && !r.rots && r.cleared.size === 0;
 	for (const one of r.saved.values()) {
 		if (about.has(one.id)) continue;
-		const isCut = one.accounts.some((id) =>
-			r.opened.some((x) => x.id === id && x.isDeleted),
+		// Nor can an undo put back the leg of an account that a restore took.
+		const isCut = one.accounts.some(
+			(id) =>
+				!wrote(rows, id) || r.opened.some((x) => x.id === id && x.isDeleted),
 		);
 		const isLegless = legless.has(one.id);
 		const said = wrongWith(one, rows, issues, refused, { isLegless, isCut });
@@ -1401,7 +1410,7 @@ function wrongWith(
 	}: {
 		/** A leg of it was damaged. */
 		isLegless: boolean;
-		/** An account it is in was deleted, which takes its legs there along. */
+		/** An account it is in was deleted or is gone, which takes its legs there along. */
 		isCut: boolean;
 	},
 ): string | null {
