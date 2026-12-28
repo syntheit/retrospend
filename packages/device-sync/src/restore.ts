@@ -161,6 +161,13 @@ export function createRestore(core: Core) {
 		});
 	}
 
+	/** What this phone had of the records that waited for a word on a restore, and that somebody wrote anew before there was one: nobody asked about them yet. */
+	const waitedUnder = ({ replaced }: Merged): [string, Payload][] =>
+		[...replaced].filter(([id]) => {
+			const was = held.records.get(id);
+			return !!was && isApart(was);
+		});
+
 	/**
 	 * Takes the server's copy of every record it went back on, into `merged`.
 	 * `anyway`: at the person's word, of a vault that does not add up. What the
@@ -251,6 +258,7 @@ export function createRestore(core: Core) {
 	return {
 		adopt,
 		holdParts,
+		waitedUnder,
 		/** For a restored vault that does not add up, so nothing else of it is settled. */
 		keepLostUnder: (merged: Merged) =>
 			putAside(lostUnder(merged), nowIn(merged), merged.changed.keys()),

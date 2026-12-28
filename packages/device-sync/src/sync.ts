@@ -71,7 +71,7 @@ export function createSync(core: Core) {
 		});
 
 	const { prepare } = createPrepare(core);
-	const { adopt, holdParts, keepLostUnder } = createRestore(core);
+	const { adopt, holdParts, keepLostUnder, waitedUnder } = createRestore(core);
 	const { settleKnown, storedIn } = createSettling(core);
 	const naming = createNaming(core);
 	const pullPlain = createPlain(core, hold);
@@ -232,7 +232,11 @@ export function createSync(core: Core) {
 			await keepLostUnder({ ...merged, replaced });
 			// Told of the restore just now or, under a head nobody could read, before.
 			await (verdict === "whole" ? adopt(merged) : keepLostUnder(merged));
-		} else await keepLostUnder({ ...merged, replaced: mend.closeGaps(merged) });
+		} else {
+			const covered = mend.closeGaps(merged);
+			const replaced = new Map([...waitedUnder(merged), ...covered]);
+			await keepLostUnder({ ...merged, replaced });
+		}
 		if (verdict !== "whole") holdParts(merged);
 		if (verdict === "whole" && merged.given) {
 			const after = new Map(judging.after(merged));

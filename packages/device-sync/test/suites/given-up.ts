@@ -1434,6 +1434,41 @@ export function givenUpSuite(newWorld: NewWorld) {
 		}
 	});
 
+	it("an edit that a restore took is listed also when others had written the row anew before the head could be read again (seed 13400976)", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const id = await buy(w, a, "Taxi", "100");
+		await a.sync();
+		await b.sync();
+		const backup = await w.pulled();
+		const taxi = { id, title: "Taxi", currency: "ARS", date: "2026-12-24" };
+		ok(await b.do("expenses.update", { ...taxi, amount: "150" }));
+		await b.sync();
+		await w.restore(backup);
+		await a.sync();
+		await buy(w, a, "Tea", "1");
+		await a.sync();
+		const head = headId(p, w.keys);
+		await w.backend.damage(head);
+		// B hears of the restore, and can't say yet what the vault is.
+		await b.sync();
+		await a.sync();
+		await a.discard(head);
+		for (const title of ["Cab", "Ride"]) {
+			ok(await a.do("expenses.update", { ...taxi, amount: "100", title }));
+			await a.sync();
+		}
+		await b.sync();
+		expect(await titleOf(b, id)).toBe("Ride");
+		expect(await listedIn(b)).toEqual([["edited Expense"]]);
+		for (const { id: one } of await b.issues()) ok(await b.retry(one));
+		await b.sync();
+		const row = (await (await w.fresh()).rows())[
+			recordId(p, w.keys, "Expense", id)
+		]?.row;
+		expect([row?.title, row?.amount]).toEqual(["Ride", "150"]);
+	});
+
 	it("a leg that went by itself stays away when its entry goes back over a damaged version", async () => {
 		for (const how of ["its account is gone", "the entry has another"]) {
 			const w = await newWorld();

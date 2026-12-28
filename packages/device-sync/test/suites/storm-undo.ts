@@ -224,6 +224,14 @@ export function reasonAgainstKeep(
 				!(edited.has(name) || days.includes(name) ? is : has).has(name),
 		);
 		if (gone) return `${short(gone)} is nowhere`;
+		// What it deletes is still in use, by a row the person did not let go.
+		for (const [name, one] of is) {
+			const used = namesIn(one).find((to) =>
+				rows.some((x) => x.change === "removed" && nameIn(x) === to),
+			);
+			if (used && !own.includes(name))
+				return `${short(name)} uses ${short(used)}`;
+		}
 		// Both sides of a transfer, or its money goes nowhere.
 		for (const [name, { table, row }] of has) {
 			if (
@@ -317,6 +325,13 @@ export function reasonAgainst(
 			return "the keep did not go through";
 	if (code === "still_used") {
 		const others = new Set(standing.flatMap(chosenIn));
+		// One that has both is taken back first, and then neither is in the way.
+		const isStuck = (name: string, used: string) =>
+			reaches(is, used, name) &&
+			standing.every((k) => {
+				const all = chosenIn(k);
+				return !all.includes(name) || !all.includes(used);
+			});
 		const brought = new Set(putIn(kept));
 		for (const [name, one] of is) {
 			if (chosen.has(name)) continue;
@@ -324,7 +339,7 @@ export function reasonAgainst(
 			if (brought.has(name) && !others.has(name)) continue;
 			const used = namesIn(one).find((to) => chosen.has(to) && is.has(to));
 			// Two that use each other would keep each other for good.
-			const isRing = used && others.has(name) && reaches(is, used, name);
+			const isRing = used && others.has(name) && isStuck(name, used);
 			if (used && (!isRing || rots))
 				return `${short(name)} uses ${short(used)}`;
 		}

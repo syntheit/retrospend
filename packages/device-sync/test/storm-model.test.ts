@@ -492,6 +492,11 @@ it("a Keep may only be refused for what can be seen in the rows, and the model f
 		row: { id: "side", transferId: "move", accountId: "cash" },
 	};
 	expect(why([of(move), of(side)], [cash], "cannot_keep")).toBeNull();
+	// A deletion of what a row that stays uses.
+	const goes = of(cash, { change: "removed", mine: null, was: cash.row });
+	expect(why([goes], [cash, taxi, leg], "cannot_keep")).toContain("uses");
+	const both = [goes, of(leg, { change: "removed", mine: null, was: leg.row })];
+	expect(why(both, [cash, taxi, leg], "cannot_keep")).toBeNull();
 	const budget = { table: "BudgetMovement", row: { id: "move" } };
 	expect(why([of(budget)], [], "not_enough_left")).toContain("budget");
 	expect(why([of(taxi)], [trips], "not_enough_left")).toBeNull();
@@ -531,6 +536,14 @@ it("the undo of a Keep may only be refused for what can be seen in the rows", ()
 	expect(reasonAgainst(one, both, used)).toContain("uses");
 	const standing = [keptOf(main, [group])];
 	expect(reasonAgainst(one, both, { ...used, standing })).toBeNull();
+	// Another Keep that has both can be taken back first.
+	const has = [
+		{
+			...keptOf(main, [group]),
+			rows: [...keptOf(main, []).rows, ...keptOf(group, []).rows],
+		},
+	];
+	expect(reasonAgainst(one, both, { ...used, standing: has })).not.toBeNull();
 	const rots = true;
 	expect(reasonAgainst(one, both, { ...used, standing, rots })).not.toBeNull();
 	expect(reasonAgainst(keptOf(group, [main]), both, used)).toBeNull();

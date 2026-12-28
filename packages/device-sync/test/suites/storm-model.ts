@@ -223,6 +223,12 @@ export function createWatch(w: World, lineage: Lineage) {
 			goingSince.has(x),
 		);
 	};
+	/** The person said that this row stays, or what it is part of. */
+	const isStaying = (phone: Phone, row: Row | null) =>
+		!!row &&
+		[row.id, row.expenseId, row.transferId].some(
+			(id) => !!staying.get(phone)?.has(id) && !goingSince.has(id),
+		);
 	const isCovered = (
 		phone: Phone,
 		lost: Lost,
@@ -284,7 +290,8 @@ export function createWatch(w: World, lineage: Lineage) {
 					if (!MADE_AGAIN.includes(payload.table)) now.set(id, payload);
 			for (const [id, had] of seen.get(phone) ?? []) {
 				const has = now.get(id);
-				const isBackAsAsked = !rowOf(had) && isWanted(rowOf(has));
+				const isBackAsAsked =
+					!rowOf(had) && (isWanted(rowOf(has)) || isStaying(phone, rowOf(has)));
 				if (isBackAsAsked || isCovered(phone, { id, had }, has)) continue;
 				const name = nameOf({ id, had });
 				if (gaveWay({ id, had }, now)) continue;
