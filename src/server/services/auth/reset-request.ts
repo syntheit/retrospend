@@ -121,8 +121,8 @@ export async function sendResetCode(user: {
 
 /**
  * The whole phone request for one address, shared by every transport. It is
- * counted before the lookup, for every address (the same per-address limit as
- * the web request), and runs one dummy password hash on every path, so a
+ * counted before the lookup, for every address (on a count of its own, not the
+ * web link's), and runs one dummy password hash on every path, so a
  * known address, an unknown one, an account without a recovery key and a
  * used-up limit take about the same work and give the same answer: this
  * returns nothing in all of them. Only a disabled mailer is told apart, and
@@ -135,7 +135,7 @@ export async function requestResetCode(email: string): Promise<void> {
 			message: "Email functionality is disabled",
 		});
 	const address = normalizeEmail(email);
-	const allowed = await allowResetRequest(address);
+	const allowed = await allowResetRequest("code", address);
 	const user = allowed
 		? await db.user.findUnique({
 				where: { email: address },

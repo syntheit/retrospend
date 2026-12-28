@@ -434,15 +434,15 @@ describe("a new request", () => {
 		const hour = Math.floor(Date.now() / HOUR) * HOUR;
 		const at = (minutes: number) => new Date(hour + minutes * 60_000);
 		// The person's link, asked in the first window.
-		expect(await allowResetRequest(email, at(40))).toBe(true);
+		expect(await allowResetRequest("link", email, at(40))).toBe(true);
 		const mine = await issueLinkFor(user.id, "email", at(40));
 		// The next window opens at 11:00: three more requests fit, and a fourth does not.
 		const stranger: string[] = [];
 		for (let i = 0; i < RESET_REQUESTS_PER_ADDRESS.limit; i++) {
-			expect(await allowResetRequest(email, at(60 + i))).toBe(true);
+			expect(await allowResetRequest("link", email, at(60 + i))).toBe(true);
 			stranger.push(await issueLinkFor(user.id, "email", at(60 + i)));
 		}
-		expect(await allowResetRequest(email, at(63))).toBe(false);
+		expect(await allowResetRequest("link", email, at(63))).toBe(false);
 		// 11:03 is inside the person's link (it ends at 11:40): it still opens.
 		expect(await lookupResetToken(mine, PLAIN_RESET_ORIGINS, at(63))).toEqual({
 			userId: user.id,
@@ -485,15 +485,15 @@ describe("the per-address limit", () => {
 		const spelled = [email, ` ${email.toLowerCase()} `, email.toUpperCase()];
 		const answers = [];
 		for (const s of [...spelled, email])
-			answers.push(await allowResetRequest(s, stamp));
+			answers.push(await allowResetRequest("link", s, stamp));
 		expect(answers).toEqual([true, true, true, false]);
-		expect(await allowResetRequest(`other-${email}`, stamp)).toBe(true);
+		expect(await allowResetRequest("link", `other-${email}`, stamp)).toBe(true);
 	});
 
 	it("keys the counter with a keyed hash, so a backup of the table does not say who asked", async () => {
 		const email = `${randomUUID()}@pg-test.invalid`;
-		await allowResetRequest(email);
-		const key = resetAddressKey(email);
+		await allowResetRequest("link", email);
+		const key = resetAddressKey("link", email);
 		expect(key).toMatch(/^reset:address:[0-9a-f]{64}$/);
 		// Not the unkeyed hash of the address, which anyone could compute from a list.
 		expect(key).not.toBe(`reset:address:${sha256(email.toLowerCase())}`);
@@ -502,8 +502,8 @@ describe("the per-address limit", () => {
 			`reset:address:${keyedHash("preloginAddress", email.toLowerCase())}`,
 		);
 		expect(key).not.toContain(email);
-		expect(key).toBe(resetAddressKey(` ${email.toUpperCase()} `));
-		expect(key).not.toBe(resetAddressKey(`other-${email}`));
+		expect(key).toBe(resetAddressKey("link", ` ${email.toUpperCase()} `));
+		expect(key).not.toBe(resetAddressKey("link", `other-${email}`));
 		const stored = await adminDb.apiRateLimit.findMany({
 			where: { key: { startsWith: "reset:address:" } },
 			select: { key: true },
@@ -556,7 +556,7 @@ describe("the request answers alike", () => {
 		});
 		const limited = await passwordUser();
 		for (let i = 0; i < RESET_REQUESTS_PER_ADDRESS.limit; i++)
-			await allowResetRequest(limited.email);
+			await allowResetRequest("link", limited.email);
 		const unknown = `nobody-${randomUUID()}@pg-test.invalid`;
 		for (const [kind, email] of [
 			["known", known.email],

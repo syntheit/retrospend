@@ -137,7 +137,7 @@ export const authRouter = createTRPCRouter({
 			// Counted before the lookup, for every address, so the limit and the
 			// answer say nothing about whether an account exists. A refused
 			// request answers like any other and sends nothing.
-			const allowed = await allowResetRequest(input.email);
+			const allowed = await allowResetRequest("link", input.email);
 			const user = allowed
 				? await db.user.findUnique({ where: { email: input.email } })
 				: null;
