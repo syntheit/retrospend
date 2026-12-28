@@ -54,7 +54,7 @@ const byKey = onPhone.flatMap((table): Case[] =>
 	),
 );
 const byPath = Object.entries(ROW_IDS).flatMap(
-	([name, { paths, history, preference }]): Case[] => {
+	([name, { paths, history, preference, undoCopy }]): Case[] => {
 		const [table, column] = name.split(".") as [RecordModel, string];
 		return Object.entries(paths).flatMap(([path, target]) =>
 			[target].flat().map((to) => ({
@@ -62,7 +62,7 @@ const byPath = Object.entries(ROW_IDS).flatMap(
 				column,
 				to,
 				value: at(path),
-				isUse: !history && !preference,
+				isUse: !history && !preference && !undoCopy,
 			})),
 		);
 	},
@@ -70,7 +70,7 @@ const byPath = Object.entries(ROW_IDS).flatMap(
 
 it("covers both kinds", () => {
 	expect(byKey.length).toBeGreaterThan(50);
-	expect(byPath.filter(({ isUse }) => isUse).length).toBeGreaterThan(20);
+	expect(byPath.filter(({ isUse }) => isUse).length).toBeGreaterThan(15);
 	expect(byPath.filter(({ isUse }) => !isUse).length).toBeGreaterThan(20);
 });
 

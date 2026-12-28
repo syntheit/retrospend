@@ -225,9 +225,23 @@ describe("the ids a sealed row names", () => {
 		]);
 		expect(
 			idsOfRow("PayoffPlan", { customOrder: ["a1"], undo: null } as never),
-		).toMatchObject([{ id: "a1", preference: true }]);
+		).toMatchObject([{ id: "a1", isNoUse: true }]);
 		const [used] = idsIn("IncomeRule.matchValue", "c1");
-		expect(used).not.toHaveProperty("preference");
+		expect(used).not.toHaveProperty("isNoUse");
+	});
+
+	it("says which are copies for the app's own undo, and those still refuse a switch", () => {
+		// By the readers: each is only read when that one step is taken back.
+		const copies = Object.entries(ROW_IDS).filter(([, v]) => v.undoCopy);
+		expect(copies.map(([column]) => column).sort()).toEqual([
+			"BudgetBook.styleUndo",
+			"Envelope.limitUndo",
+			"EnvelopeChange.envelopeId",
+			"PayoffPlan.undo",
+		]);
+		expect(
+			idsOfRow("Envelope", { limitUndo: { movementId: "m1" } } as never),
+		).toMatchObject([{ id: "m1", isNoUse: true }]);
 	});
 
 	it("reads keys, values, lists and nested ones, and nothing from another shape", () => {

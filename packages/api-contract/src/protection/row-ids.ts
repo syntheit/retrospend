@@ -41,6 +41,13 @@ export interface RowIds {
 	 * use because one of these names it.
 	 */
 	readonly preference?: true;
+	/**
+	 * What the app's own undo of one step writes back or takes out. It holds on to
+	 * no row: when one it names is gone, that undo refuses cleanly or passes over
+	 * it (envelope/undo-copies-gone.pg.test.ts), and never writes a figure. The
+	 * ids are written again, so they refuse a switch like any other.
+	 */
+	readonly undoCopy?: true;
 }
 
 const TARGET: Paths = {
@@ -61,6 +68,7 @@ export const ROW_IDS: Readonly<Record<string, RowIds>> = {
 			"accounts/defaults.ts: a prefill; the entry's own write checks the account",
 	},
 	"BudgetBook.styleUndo": {
+		undoCopy: true,
 		paths: {
 			"previous.rules[].envelopeId": "Envelope",
 			adjustmentId: "Expense",
@@ -109,6 +117,7 @@ export const ROW_IDS: Readonly<Record<string, RowIds>> = {
 			"envelope/draft.service.ts: the draft it brings back is found under the person's row-level security",
 	},
 	"Envelope.limitUndo": {
+		undoCopy: true,
 		paths: {
 			"previousTarget.targetTemplateId": "RecurringTemplate",
 			"previousTarget.targetLiabilityId": "AssetAccount",
@@ -119,6 +128,7 @@ export const ROW_IDS: Readonly<Record<string, RowIds>> = {
 			"envelope/limits.service.ts revertLimit: assertOwnTarget; the row and the sweep envelope are looked up in the person's own book",
 	},
 	"EnvelopeChange.envelopeId": {
+		undoCopy: true,
 		paths: { "": "Envelope" },
 		reader: "envelope/change-undo.service.ts undoChange: requireOwnBefore",
 	},
@@ -201,6 +211,7 @@ export const ROW_IDS: Readonly<Record<string, RowIds>> = {
 		reader: "envelope/debt.service.ts: the order of the person's own debts",
 	},
 	"PayoffPlan.undo": {
+		undoCopy: true,
 		paths: {
 			"plan.customOrder[]": "AssetAccount",
 			"plan.envelopeId": "Envelope",
@@ -302,8 +313,15 @@ export interface NamedId {
 	/** Where in the column it is, as `Paths` spells it. */
 	readonly path: string;
 	readonly targets: readonly IdTarget[];
-	readonly preference?: true;
+	/** The row it names is not in use by it: a preference or an undo copy. */
+	readonly isNoUse?: true;
 }
+
+/** Whether a row is not in use by what names it here. */
+export const isNoUse = (column: string): boolean => {
+	const { history, preference, undoCopy } = ROW_IDS[column] ?? {};
+	return !!(history || preference || undoCopy);
+};
 
 /** The ids one stored value names. */
 export function idsIn(column: string, value: unknown): NamedId[] {
@@ -315,7 +333,7 @@ export function idsIn(column: string, value: unknown): NamedId[] {
 					id,
 					path,
 					targets: [target].flat(),
-					...(ROW_IDS[column]?.preference && { preference: true as const }),
+					...(isNoUse(column) && { isNoUse: true as const }),
 				})),
 	);
 }

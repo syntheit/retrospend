@@ -7,7 +7,11 @@ import {
 	SEALED_COLUMNS_MODELS,
 	SEALED_MODELS,
 } from "@retrospend/api-contract/protection-inventory";
-import { idsOfRow, ROW_IDS } from "@retrospend/api-contract/protection-row-ids";
+import {
+	idsOfRow,
+	isNoUse,
+	ROW_IDS,
+} from "@retrospend/api-contract/protection-row-ids";
 import type { WireRow } from "@retrospend/api-contract/protection-rows";
 import { MADE_AGAIN, namedBy } from "./aside";
 import type { Row, Table, Tables } from "./keep-tables";
@@ -28,15 +32,15 @@ const USERS: readonly Table[] = [
 
 /** The tables that name one of these without a foreign key, by the table they name. */
 const LOOSE = new Map<string, Set<string>>();
-for (const [column, { paths, history, preference }] of Object.entries(ROW_IDS))
-	for (const to of history || preference ? [] : Object.values(paths).flat())
+for (const [column, { paths }] of Object.entries(ROW_IDS))
+	for (const to of isNoUse(column) ? [] : Object.values(paths).flat())
 		LOOSE.set(to, (LOOSE.get(to) ?? new Set()).add(column.split(".")[0] ?? ""));
 
 /** The rows this one uses. */
 export const usedBy = (table: Table, row: Row): string[] => [
 	...namedBy(table, row).map((ref) => nameOf(ref.table, String(ref.id))),
-	...idsOfRow(table, row as WireRow).flatMap(({ id, targets, preference }) =>
-		preference ? [] : targets.map((to) => nameOf(to, id)),
+	...idsOfRow(table, row as WireRow).flatMap((named) =>
+		named.isNoUse ? [] : named.targets.map((to) => nameOf(to, named.id)),
 	),
 ];
 
