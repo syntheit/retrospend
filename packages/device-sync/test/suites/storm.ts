@@ -968,9 +968,13 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 		const isKept = issue.kind === "set_aside" && r.dice.chance(keeps);
 		let undo: string | undefined;
 		let isRefused = false;
-		if (issue.kind === "check_balance") {
-			r.asked.add(issue.account.id);
-			await r.balances.confirmed(phone, issue.account.id);
+		const asked = issue.kind === "check_balance" ? issue.account.id : null;
+		const figure = async () =>
+			(await ledgerOn(phone)).find(({ row }) => row.id === asked)?.row.balance;
+		const seen = asked && (await figure());
+		if (asked) {
+			r.asked.add(asked);
+			await r.balances.confirmed(phone, asked);
 		}
 		const before = isKept ? await ledgerOn(phone) : [];
 		// A task that is still at it from before writes beside it too.
@@ -1000,6 +1004,9 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 			}
 		});
 		if (isRefused && !isKept) continue;
+		// Its task may have heard of a restore meanwhile: the word is on the figure.
+		if (lives && asked && seen === (await figure()))
+			await r.balances.confirmed(phone, asked);
 		if (issue.kind === "set_aside" && !isRefused) {
 			r.watch.decide(phone, issue.rows, isKept);
 			// An expense that is deleted takes its leg along without naming it.
