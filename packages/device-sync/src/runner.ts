@@ -30,7 +30,7 @@ import {
 import { areThere, isAnyThere } from "./keep-tables";
 import { runOnWhatIsLeft } from "./left";
 import { nameOf as nameOfRow } from "./namers";
-import { chosenIn, foundThere, standingKeeps } from "./other-keeps";
+import { chosenIn, rowsOfToken, standingKeeps } from "./other-keeps";
 import { type Payload, rowIdOf } from "./records";
 import type { Rows } from "./rows";
 import type { Action, Clash, FullRow, Host, Outcome, RowChange } from "./types";
@@ -405,7 +405,7 @@ export function createRunner(
 		let outcome: Outcome = done;
 		if (done.ok && isKeep(action.route)) {
 			const undo = turnedAround(changes, idOf, counts ?? [], chosenIn(kept));
-			const found = await foundThere(db, kept, undo.rows, keeps, {
+			undo.rows = await rowsOfToken(db, kept, undo.rows, keeps, {
 				idOf: records.idOf,
 				timesOf: (id) => timesOf(id, pass),
 			});
@@ -414,7 +414,6 @@ export function createRunner(
 			);
 			if (asks.length > 0) undo.asks = asks;
 			if (over.length > 0) undo.over = over;
-			undo.rows.push(...found);
 			// Named, as two that found nothing to do would have the same one.
 			const token = JSON.stringify({ kept: action.key, ...undo });
 			outcome = { ok: true, value: { undo: token } };

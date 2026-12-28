@@ -536,6 +536,39 @@ export function undoKeepSuite(newWorld: NewWorld) {
 		}
 	});
 
+	it("an expense that an earlier Keep put in goes whole with the undo of the next one, also when that had to change it (seed 13001308)", async () => {
+		// By hand: cash 1000, less 10 for the taxi, and 1000 again without it.
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const before = await w.pulled();
+		const { id } = await make(a, "categories.create", { name: "Trips" });
+		await a.sync();
+		await buy(w, a, "Taxi", { categoryId: id });
+		await a.sync();
+		await w.restore(before);
+		await a.sync();
+		await keep(a, "Taxi");
+		await a.sync();
+		const there = await w.pulled();
+		// The same is lost once more, and is back but for the category.
+		await w.restore(before);
+		await a.sync();
+		await w.restore(there);
+		await b.sync();
+		await make(b, "categories.delete", { params: { id } });
+		await b.sync();
+		await a.sync();
+		expect(await filed(a)).toEqual(["Taxi in none"]);
+		const token = await keep(a, "Taxi");
+		await a.sync();
+		expect(await filed(a)).toEqual(["Taxi in Trips", "Trips"]);
+		expect(await money(a, w.id.cash)).toEqual(["990/0"]);
+		expect(await undo(a, token)).toBe("ok");
+		const fresh = await agree(w, {}, a, b);
+		expect(await filed(fresh)).toEqual([]);
+		expect(await money(fresh, w.id.cash)).toEqual(["1000/0"]);
+	});
+
 	it("a category that another phone's Keep brought is not taken out by the undo of this one's", async () => {
 		const { w, a, b, id } = await tripsLost();
 		// The other phone never had them, and gets the category by itself.

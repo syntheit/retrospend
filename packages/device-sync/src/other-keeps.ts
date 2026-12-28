@@ -71,8 +71,13 @@ export function standingKeeps(
 	});
 }
 
-/** The rows a Keep needs and found there from an earlier one, as rows of its token. `own`: the ones it wrote itself, which are in there. */
-export async function foundThere(
+/**
+ * The rows of a Keep's token. `own`: what its run changed. To that come the rows
+ * it needs and found there from an earlier Keep, which go out with its undo as if
+ * it had put them in: whole, also when it changed one of them. Its leg would go
+ * alone otherwise.
+ */
+export async function rowsOfToken(
 	db: DeviceDb,
 	input: KeepInput,
 	own: KeepInput["rows"],
@@ -83,7 +88,6 @@ export async function foundThere(
 	},
 ): Promise<KeepInput["rows"]> {
 	const chosen = new Set(chosenIn(input));
-	const written = new Set(own.map((r) => nameOf(r.table, r.rowId)));
 	const needed = new Map<string, FullRow>();
 	for (const row of input.parents) needed.set(nameOf(row.table, row.id), row);
 	for (const { table, rowId, mine } of input.rows)
@@ -94,7 +98,7 @@ export async function foundThere(
 		const record = records.idOf(to, rowId);
 		const gone = deletedAt(records.timesOf(record));
 		const isOurs = keeps.some(({ put, at }) => put.has(name) && gone <= at);
-		if (written.has(name) || !isOurs) continue;
+		if (!isOurs) continue;
 		const table = to as RecordModel;
 		const was = await findRow(db, table, row);
 		if (!was) continue;
@@ -102,7 +106,8 @@ export async function foundThere(
 		const base = { record, table, rowId, mine: null, was, madeAt: [] };
 		found.push({ ...base, change: "removed", ...more });
 	}
-	return found;
+	const names = new Set(found.map((r) => nameOf(r.table, r.rowId)));
+	return [...own.filter((r) => !names.has(nameOf(r.table, r.rowId))), ...found];
 }
 
 /**
