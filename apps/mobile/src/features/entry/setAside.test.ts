@@ -27,6 +27,23 @@ it("a deletion is told by the row the server has again", () => {
 	});
 });
 
+it("a budget or a group tells a choice, whatever comes before it, and what is in it is counted", () => {
+	const of = (table: string, name: string) =>
+		({ table, change: "added", mine: { name }, was: null }) as never;
+	const jar = of("Envelope", "Food");
+	const group = of("EnvelopeGroup", "Needs");
+	expect(wordsOf({ rows: [jar, group] })).toMatchObject({
+		name: "Needs",
+		more: 1,
+	});
+	const trip = of("BudgetBook", "Trip");
+	expect(wordsOf({ rows: [jar, group, trip] })).toMatchObject({
+		name: "Trip",
+		more: 2,
+	});
+	expect(wordsOf({ rows: [jar, of("Envelope", "Rent")] }).name).toBe("Food");
+});
+
 it("says nothing it does not know", () => {
 	expect(wordsOf({ rows: [row("edited", { month: 202610 })] })).toEqual({
 		name: null,

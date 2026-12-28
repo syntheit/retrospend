@@ -25,13 +25,19 @@ const nameOf = (row: Row) => {
 	return text(title) ?? text(name);
 };
 
+/** Rows that hold others: a choice with one is told by it, a budget before its group. */
+const HOLDERS: readonly string[] = ["EnvelopeGroup", "BudgetBook"];
+const rankOf = ({ table }: Row) => HOLDERS.indexOf(table);
+
 /**
  * A set-aside choice in the person's words. It is told by the row that has a
- * name, then by one that has an amount; rows that only follow from it (the legs
+ * name, a budget or a group before what is in it, then by one that has an amount; rows that only follow from it (the legs
  * of an expense) are not counted.
  */
 export function wordsOf({ rows }: Pick<SetAside, "rows">): SetAsideWords {
-	const named = rows.filter((row) => nameOf(row) !== null);
+	const named = rows
+		.filter((row) => nameOf(row) !== null)
+		.sort((a, b) => rankOf(b) - rankOf(a));
 	const main =
 		named[0] ?? rows.find((row) => text(valuesOf(row).currency)) ?? rows[0];
 	if (!main)
