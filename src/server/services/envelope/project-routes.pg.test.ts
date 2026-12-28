@@ -540,20 +540,18 @@ describe("a change of the setting", () => {
 					...out,
 				})
 			).value.closedMonths;
-		const paidByYou = async (
+		/** November 3, with your share of it as `yours` leaves it. */
+		const inNovember = async (
 			w: World,
 			p: string,
-			status: "REJECTED" | null,
+			yours: (mine: {
+				transactionId: string;
+				participantId: string;
+			}) => Promise<unknown>,
 		) => {
 			const id = await cost(w, p, 10_000, "2026-11-03");
-			await adminDb.sharedTransaction.update({
-				where: { id },
-				data: status ? {} : { paidById: w.userId },
-			});
-			await adminDb.splitParticipant.updateMany({
-				where: { transactionId: id, participantId: w.userId },
-				data: { verificationStatus: "REJECTED" },
-			});
+			await yours({ transactionId: id, participantId: w.userId });
+			return id;
 		};
 
 		it.each([
@@ -571,12 +569,26 @@ describe("a change of the setting", () => {
 			[
 				"a share there that you rejected",
 				"kept",
-				(w: World, p: string) => paidByYou(w, p, "REJECTED"),
+				(w: World, p: string) =>
+					inNovember(w, p, (where) =>
+						adminDb.splitParticipant.updateMany({
+							where,
+							data: { verificationStatus: "REJECTED" },
+						}),
+					),
 			],
 			[
 				"only Sam's share there, of a cost you paid",
 				"changed",
-				(w: World, p: string) => paidByYou(w, p, null),
+				async (w: World, p: string) => {
+					const id = await inNovember(w, p, (where) =>
+						adminDb.splitParticipant.deleteMany({ where }),
+					);
+					await adminDb.sharedTransaction.update({
+						where: { id },
+						data: { paidById: w.userId },
+					});
+				},
 			],
 			[
 				"only a payment there",
