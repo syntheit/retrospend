@@ -486,10 +486,11 @@ export function createBalances(w: World) {
 			short = false;
 			return was;
 		},
-		/** The person says on this phone that the balance is right as it is there. */
-		async confirmed(phone: Phone, account: string): Promise<void> {
+		/** The person is about to say on this phone that the balance is right as it is there. Answers what takes the word, once the phone did. */
+		async wordOn(phone: Phone, account: string): Promise<() => void> {
 			const held = await heldBy(phone);
-			if (held) accept(account, basesIn(held).get(account));
+			const base = held ? basesIn(held).get(account) : undefined;
+			return () => accept(account, base);
 		},
 		/** The person types a balance: it is right on whatever the rows are when it is sent. */
 		typed(phone: Phone, account: string): void {

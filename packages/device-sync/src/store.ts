@@ -5,18 +5,25 @@
 import { toBase64Url } from "@retrospend/crypto";
 import { type Entry, keepKeyOf } from "./action-log";
 import type { Aside } from "./aside";
-import { canConfirm } from "./check";
+import { balancesToCheck } from "./check";
 import { Locked, openCore } from "./core";
 import { editOf, fieldsNow } from "./edits";
 import { type Held, isApart } from "./held";
 import { isKeep, isUndoKeep, KEEP_ROUTE, type KeepInput } from "./keep";
-import { DiscardRefused, isAsking } from "./mend";
+import { DiscardRefused } from "./mend";
 import { listedAgain } from "./other-keeps";
 import { EMPTY_PLAN, fits, planned } from "./plan";
 import { TOO_LARGE } from "./prepare";
 import { BrokenRun, type Ran, refuse } from "./runner";
 import { createSync } from "./sync";
-import type { Action, Host, Issue, Outcome, ProtectedStore } from "./types";
+import type {
+	Action,
+	Discarded,
+	Host,
+	Issue,
+	Outcome,
+	ProtectedStore,
+} from "./types";
 import { namesTakenBy, sayingUnread } from "./unread";
 
 const NOT_READY = refuse("not_ready", 503);
@@ -372,17 +379,20 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		return isThere;
 	}
 
-	/** The person says that the balance of an account is right. One whose record has a problem of its own waits for that. */
-	async function confirm(id: string): Promise<boolean> {
-		let [isThere, isRefused] = [false, false];
+	/** The person says that the balance of an account is right: the one they saw, which a task that heard of a restore may have replaced since. One whose record has a problem of its own waits for that. */
+	async function confirm(id: string, seen?: string): Promise<Discarded> {
+		let [answer, isRefused]: [Discarded, boolean] = ["not_listed", false];
 		await between(async () => {
 			const record = held.records.get(id);
-			isThere = !!record && isAsking(record);
-			isRefused = !canConfirm(core, id);
-			if (record && isThere && !isRefused) await mend.confirm(id, record);
+			const asked = balancesToCheck(core).find((issue) => issue.id === id);
+			[answer, isRefused] = ["not_listed", false];
+			if (!record || !asked) return;
+			isRefused = asked.discarding === "refused";
+			answer = asked.seen === seen ? "done" : "changed_since";
+			if (answer === "done" && !isRefused) await mend.confirm(id, record);
 		});
-		if (isThere && isRefused) throw new DiscardRefused("check_balance");
-		return isThere;
+		if (isRefused) throw new DiscardRefused("check_balance");
+		return answer;
 	}
 
 	/** Lets go of something of the list, when it is still there. In turn, so other openers hear of it. */
@@ -400,16 +410,20 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	}
 
 	async function letGoOf(id: string, kind: Kind): Promise<boolean> {
-		if (kind === "check_balance") return confirm(id);
 		if (held.problems.get(id)?.kind === kind) return discardRecord(id, kind);
 		if (kind === "held") return drop(id, kind, () => core.dropPending(id));
 		if (kind === "set_aside") return drop(id, kind, () => log.dropAside(id));
 		return drop(id, kind, () => log.dropIssue(id));
 	}
-	const discard: ProtectedStore["discard"] = async (id, kind) => {
-		const isDone = await letGoOf(id, kind);
+	const discard: ProtectedStore["discard"] = async (id, kind, seen) => {
+		const answer =
+			kind === "check_balance"
+				? await confirm(id, seen)
+				: (await letGoOf(id, kind))
+					? "done"
+					: "not_listed";
 		core.changed();
-		return isDone ? "done" : "not_listed";
+		return answer;
 	};
 
 	return {

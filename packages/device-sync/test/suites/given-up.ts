@@ -1040,7 +1040,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await other.sync();
 		a.faults.writes = offline;
 		await a.sync();
-		await a.store.discard(cashIn(w), "check_balance");
+		await a.discard(cashIn(w));
 		// The vault is looked over again before the copy has left.
 		await w.backend.damage(cashIn(w));
 		a.faults.writes = undefined;
@@ -1472,6 +1472,82 @@ export function givenUpSuite(newWorld: NewWorld) {
 			expect(await balanceOf(fresh, card)).toBe("1");
 			expect((await books(fresh, { [card]: 15 }))[card]).toEqual([1, 1]);
 		}
+	});
+
+	it("the word that a balance is right counts for the one the person saw only, also when a task heard of a restore meanwhile (seed 14101605)", async () => {
+		// By hand: cash 1000 is asked about, and holds 1018 with the 18 moved in.
+		// The restore takes the move and leaves 1018, which nobody said is right.
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		await w.backend.damage(cashIn(w), { raised: true });
+		const backup = await w.pulled();
+		const other = await w.fresh();
+		await other.discard(cashIn(w));
+		await other.sync();
+		for (const phone of [b, b, a]) await phone.sync();
+		const some = { from: w.id.bank, to: w.id.cash, amount: "18" };
+		ok(await a.do("transfers.create", some));
+		for (const phone of [a, b]) await phone.sync();
+		const listed = async () =>
+			(await b.issues()).flatMap((i) =>
+				i.kind === "check_balance" ? [i] : [],
+			);
+		const [seen] = await listed();
+		expect(await balanceOf(b, w.id.cash)).toBe("1018");
+		await w.restore(backup);
+		await (await b.second()).sync();
+		const say = (of?: string) =>
+			b.store.discard(cashIn(w), "check_balance", of);
+		// None at all is no word either.
+		expect(await say()).toBe("changed_since");
+		expect(await say(seen?.seen)).toBe("changed_since");
+		const [now, ...more] = await listed();
+		expect(more).toEqual([]);
+		expect(now?.seen).not.toBe(seen?.seen);
+		// The move is back, and so is the question.
+		for (const i of await b.issues())
+			if (i.kind === "set_aside") ok(await b.retry(i.id));
+		await b.sync();
+		expect(await balanceOf(b, w.id.cash)).toBe("1036");
+		expect(await asked(await w.fresh())).toEqual([w.id.cash]);
+		// A word on what is listed now is taken.
+		const [last] = await listed();
+		expect(await say(last?.seen)).toBe("done");
+		await b.sync();
+		expect(await asked(await w.fresh())).toEqual([]);
+	});
+
+	it("what is listed of a balance changes with what the account holds, counts or has in it, and with nothing else", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await buy(w, a, "Taxi", "100");
+		await a.sync();
+		await w.backend.damage(cashIn(w));
+		await a.sync();
+		const row = Object.values(await a.rows());
+		const cash = row.find((r) => r.row.id === w.id.cash)?.row as object;
+		const leg = row.find((r) => r.table === "AccountLeg")?.row as object;
+		const seen = async (table: string, id: string, now: object) => {
+			const record = recordId(p, w.keys, table, id);
+			const more = table === "AssetAccount" && { check: true };
+			await w.put({ [record]: { table, row: now, ...more } } as never);
+			await a.sync();
+			const all = await a.issues();
+			return all.flatMap((i) =>
+				i.kind === "check_balance" ? [i.seen] : [],
+			)[0];
+		};
+		const cashOf = (now: object) =>
+			seen("AssetAccount", w.id.cash, { ...cash, ...now });
+		const legOf = (now: object) =>
+			seen("AccountLeg", `${(leg as { id: string }).id}`, { ...leg, ...now });
+		const first = await cashOf({});
+		expect(await cashOf({ name: "Wallet" })).toBe(first);
+		expect(await cashOf({ balance: "901" })).not.toBe(first);
+		expect(await cashOf({ countedUnits: "5" })).not.toBe(first);
+		expect(await cashOf({})).toBe(first);
+		expect(await legOf({ amount: "-99" })).not.toBe(first);
+		expect(await legOf({})).toBe(first);
 	});
 
 	it("an edit that a restore took is listed also when others had written the row anew before the head could be read again (seed 13400976)", async () => {
@@ -2404,7 +2480,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 			error: { code: "not_listed" },
 		});
 		expect(await asked(b)).toEqual([w.id.cash]);
-		expect(await b.store.discard(cash, "check_balance")).toBe("done");
+		expect(await b.discard(cash)).toBe("done");
 		await b.sync();
 		expect(await asked(b)).toEqual([]);
 	});

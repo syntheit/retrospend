@@ -6,6 +6,7 @@ import type { Money } from "@retrospend/domain/money-minor";
 export type {
 	Action,
 	DeviceDb,
+	Discarded,
 	Discarding,
 	FullRow,
 	Handlers,

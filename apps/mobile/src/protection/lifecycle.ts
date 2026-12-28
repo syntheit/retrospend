@@ -168,11 +168,11 @@ function createIssues(
 				await recount();
 			}
 		},
-		async discard(id, kind) {
+		async discard(id, kind, seen) {
 			if (current()?.confirming) throw new Error("locked");
 			const list = theStore() ?? (await elsewhere.list());
 			try {
-				return (await list?.discard(id, kind)) ?? "not_listed";
+				return (await list?.discard(id, kind, seen)) ?? "not_listed";
 			} finally {
 				await recount();
 			}

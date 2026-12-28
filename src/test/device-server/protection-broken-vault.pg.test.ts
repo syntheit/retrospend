@@ -60,7 +60,8 @@ describe("turning off, and the export", () => {
 			const issues = await phone.store.issues();
 			for (const issue of issues) {
 				if ("discarding" in issue && issue.discarding === "refused") continue;
-				await phone.store.discard(issue.id, issue.kind);
+				const seen = issue.kind === "check_balance" ? issue.seen : undefined;
+				await phone.store.discard(issue.id, issue.kind, seen);
 			}
 			const { status } = await phone.store.sync();
 			if (status === "ok" && issues.length === 0) return;

@@ -9,7 +9,7 @@ import type {
 	TurnResult,
 	WithoutPreview,
 } from "@retrospend/device-account/turn";
-import type { Issue } from "@retrospend/device-server";
+import type { Discarded, Issue } from "@retrospend/device-server";
 import type { Accepted } from "@retrospend/device-sync/types";
 import { createContext, useContext } from "react";
 
@@ -114,8 +114,8 @@ export interface ProtectionLifecycle {
 	>;
 	/** Takes a kept choice out again and lists it once more. */
 	undoKeep(token: string): Promise<TurnResult>;
-	/** `kind` as for `retry`. */
-	discard(id: string, kind: Issue["kind"]): Promise<"done" | "not_listed">;
+	/** `kind` as for `retry`. `seen`: of a `check_balance`, what the list carried of it; `changed_since` when the balance is another one by now. */
+	discard(id: string, kind: Issue["kind"], seen?: string): Promise<Discarded>;
 	subscribe(listener: () => void): () => void;
 }
 

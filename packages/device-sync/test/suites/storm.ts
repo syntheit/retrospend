@@ -960,6 +960,10 @@ async function ledgerOn(phone: Pick<Phone, "store">): Promise<SealedRow[]> {
 	return out.ok ? (out.value as SealedRow[]) : [];
 }
 
+/** What the list carried of a balance in question. */
+const seenIn = (issue: Issue) =>
+	issue.kind === "check_balance" ? issue.seen : undefined;
+
 /** The person decides over what is listed. */
 async function decide(r: Round, phone: Phone, keeps: number) {
 	for (const issue of await phone.issues()) {
@@ -969,20 +973,19 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 		let undo: string | undefined;
 		let isRefused = false;
 		const asked = issue.kind === "check_balance" ? issue.account.id : null;
-		const figure = async () =>
-			(await ledgerOn(phone)).find(({ row }) => row.id === asked)?.row.balance;
-		const seen = asked && (await figure());
-		if (asked) {
-			r.asked.add(asked);
-			await r.balances.confirmed(phone, asked);
-		}
+		if (asked) r.asked.add(asked);
+		const accept = asked && (await r.balances.wordOn(phone, asked));
 		const before = isKept ? await ledgerOn(phone) : [];
 		// A task that is still at it from before writes beside it too.
 		const naps = r.tasks.length > 0 ? -1 : r.naps;
 		const lives = await survives(async () => {
 			if (!isKept)
 				return void (await phone.store
-					.discard(issue.id, issue.kind)
+					.discard(issue.id, issue.kind, seenIn(issue))
+					.then((answer) => {
+						// Its task heard of a restore since the list was read: asked again.
+						if (answer === "changed_since") isRefused = true;
+					})
 					.catch(async (error) => {
 						// Asleep between the list and the tap: then the list says so by now.
 						// One id may be two issues: a damaged account, and the question on it.
@@ -1004,9 +1007,8 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 			}
 		});
 		if (isRefused && !isKept) continue;
-		// Its task may have heard of a restore meanwhile: the word is on the figure.
-		if (lives && asked && seen === (await figure()))
-			await r.balances.confirmed(phone, asked);
+		// Also when the app died in it: the word may have been taken.
+		if (accept) accept();
 		if (issue.kind === "set_aside" && !isRefused) {
 			r.watch.decide(phone, issue.rows, isKept);
 			// An expense that is deleted takes its leg along without naming it.
@@ -1686,9 +1688,15 @@ async function visit(r: Round, isLast = false) {
 			if (issue.kind === "check_balance") r.asked.add(issue.account.id);
 			if ("discarding" in issue && issue.discarding !== "refused") {
 				note(r, null, `the visitor ${issue.discarding} ${short(issue.id)}`);
-				if (issue.kind === "check_balance")
-					await r.balances.confirmed(guest, issue.account.id);
-				await guest.store.discard(issue.id, issue.kind);
+				const accept =
+					issue.kind === "check_balance" &&
+					(await r.balances.wordOn(guest, issue.account.id));
+				const answer = await guest.store.discard(
+					issue.id,
+					issue.kind,
+					seenIn(issue),
+				);
+				if (accept && answer === "done") accept();
 			}
 		}
 		await guest.sync();

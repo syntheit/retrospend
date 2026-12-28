@@ -13,12 +13,30 @@ type Row = FullRow["row"];
  * the vault does not add up: a restore may still take legs that are in it. Nor
  * without the keys, which it takes to tell.
  */
-export const canConfirm = (
-	{ host, held, isSound }: Core,
-	id: string,
-): boolean => !held.problems.has(id) && host.keys() !== null && isSound();
+const canConfirm = ({ host, held, isSound }: Core, id: string): boolean =>
+	!held.problems.has(id) && host.keys() !== null && isSound();
 
-export function balancesToCheck(core: Core): Issue[] {
+/** What a word on a balance is about: what each of these accounts holds and counts, and every leg in it. */
+function printsOf(
+	{ held: { records }, print }: Core,
+	accounts: readonly Row[],
+): Map<unknown, string> {
+	const legs = new Map(accounts.map(({ id }) => [id, [] as string[]]));
+	for (const { p } of records.values()) {
+		const leg = p?.table === "AccountLeg" && (p.row as Row | undefined);
+		if (leg) legs.get(leg.accountId as string)?.push(`${leg.id} ${leg.amount}`);
+	}
+	return new Map(
+		accounts.map(({ id, balance, countedUnits }) => {
+			const all = (legs.get(id) ?? []).sort();
+			const held = { balance: `${balance}`, counted: `${countedUnits}` };
+			return [id, print({ ...held, legs: all })];
+		}),
+	);
+}
+
+type BalanceToCheck = Extract<Issue, { kind: "check_balance" }>;
+export function balancesToCheck(core: Core): BalanceToCheck[] {
 	const { held, rows } = core;
 	const asked = [...held.records].flatMap(([id, record]) => {
 		const row = isAsking(record) ? toCheck(record) : null;
@@ -31,6 +49,10 @@ export function balancesToCheck(core: Core): Issue[] {
 			: [],
 	)[0];
 	const home = rows.homeCurrency();
+	const prints = printsOf(
+		core,
+		asked.map(({ row }) => row),
+	);
 	return asked.map(({ id, row }) => {
 		const account = {
 			type: String(row.type) as AssetType,
@@ -48,6 +70,7 @@ export function balancesToCheck(core: Core): Issue[] {
 					? { id: String(book.id), name: String(book.name) }
 					: null,
 			discarding: canConfirm(core, id) ? "confirms" : "refused",
+			seen: prints.get(row.id) ?? "",
 		};
 	});
 }

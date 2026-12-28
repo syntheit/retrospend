@@ -330,8 +330,11 @@ export async function newWorld(
 				const found = (await self.store.issues()).find((i) => i.id === id);
 				return found?.kind ?? "refused";
 			},
-			discard: async (id: string) =>
-				self.store.discard(id, await self.kindOf(id)),
+			discard: async (id: string) => {
+				const found = (await self.store.issues()).find((i) => i.id === id);
+				const seen = found?.kind === "check_balance" ? found.seen : undefined;
+				return self.store.discard(id, found?.kind ?? "refused", seen);
+			},
 			retry: async (id: string) => self.store.retry(id, await self.kindOf(id)),
 			do: (route: string, input: unknown, over: Partial<Action> = {}) =>
 				self.store.write(action(route, input, over)),
