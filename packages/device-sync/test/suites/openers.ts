@@ -40,6 +40,29 @@ export function openersSuite(newWorld: NewWorld) {
 		expect(await cash(w, await w.fresh())).toBe("843");
 	});
 
+	it("a loss that the task let go of is listed again when it comes again, and the app goes on (seed 13400012)", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		ok(await a.store.write(spend(w, "Taxi", "100")));
+		await a.sync();
+		const whole = await w.pulled();
+		await w.restore(backup);
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 1 });
+		const [first] = await a.issues();
+		const task = await a.second();
+		expect(await task.discard(`${first?.id}`, "set_aside")).toBe("done");
+		await w.restore(whole);
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+		await w.restore(backup);
+		w.wait(60_000);
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 1 });
+		// The same loss from the same head has the same name.
+		expect((await a.issues()).map((i) => i.id)).toEqual([first?.id]);
+		await a.discard(`${first?.id}`);
+		expect(await a.issues()).toEqual([]);
+	});
+
 	it("an action decided on rows another opener changed meanwhile is decided again", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
