@@ -843,8 +843,10 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 		const isKept = issue.kind === "set_aside" && r.dice.chance(keeps);
 		let undo: string | undefined;
 		let isRefused = false;
-		if (issue.kind === "check_balance")
+		if (issue.kind === "check_balance") {
+			r.asked.add(issue.account.id);
 			await r.balances.confirmed(phone, issue.account.id);
+		}
 		const before = isKept ? await ledgerOn(phone) : [];
 		// A task that is still at it from before writes beside it too.
 		const naps = r.tasks.length > 0 ? -1 : r.naps;
