@@ -4,7 +4,7 @@ import {
 	type RecoveryCallbacks,
 	type RecoveryLink,
 } from "@retrospend/crypto/client";
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import { Platform, View } from "react-native";
 import { useTranslations } from "use-intl";
@@ -22,7 +22,6 @@ import { useSendsEmail } from "@/features/settings/protection/useSendsEmail";
 import { openWebPage } from "@/features/settings/webPages";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
-import { ListGroup, ListRow } from "@/ui/List";
 import { Note } from "@/ui/Note";
 import { Screen } from "@/ui/Screen";
 import { Text } from "@/ui/Text";
@@ -30,17 +29,17 @@ import { TextAction } from "@/ui/TextAction";
 import { TextField } from "@/ui/TextField";
 import { useToast } from "@/ui/Toast";
 import { StepError } from "../settings/protection/EnableSteps";
-import { PASSWORD_WORDS } from "./passwordWords";
-import { RecoverSheet } from "./RecoverSheet";
+import { RecoverPages } from "./RecoverPages";
 
-type Step = "email" | "code" | "choices";
+type Step = "email" | "code" | "key";
 
 /** The words of a failure to ask for or swap a code, from the catalog. */
 type Failure = CodeFailure | "expired";
 
 /**
  * Forgot password on the phone: ask for the code the reset email carries, type
- * it, then choose how to get back in (X1) and use the recovery key (R3, R4).
+ * it, then the recovery key and a new password (RecoverPages), and in. The
+ * sign-in at the end is the ordinary one, with two-factor where it is on.
  * Every answer to the request is alike, so nothing on the screen says whether
  * an account exists. The code only swaps for a recovery token: it never
  * resets a password, so the plain reset (protection off) is the web's page.
@@ -54,11 +53,11 @@ export function ForgotPasswordScreen({
 	const tc = useTranslations("mobile.common");
 	const ts = useTranslations("mobile.signIn");
 	const p = useTranslations("protection");
-	const { size, space } = useTheme();
+	const { space } = useTheme();
 	const router = useRouter();
 	const toast = useToast();
 	const { connection } = useServerConnection();
-	const { state, endSession } = useSession();
+	const { state, endSession, signIn } = useSession();
 	const baseUrl = connection.status === "connected" ? connection.baseUrl : null;
 	const api = useMemo(
 		() => (baseUrl ? publicAuthApi(baseUrl) : null),
@@ -80,7 +79,7 @@ export function ForgotPasswordScreen({
 	const [failure, setFailure] = useState<Failure | null>(null);
 	const [token, setToken] = useState<string | null>(null);
 	const [link, setLink] = useState<RecoveryLink | null>(null);
-	const [sheet, setSheet] = useState(false);
+	const [isEntering, setEntering] = useState(false);
 
 	// One set of callbacks for the sheet's life: it remembers the handles it made.
 	const callbacks = useMemo<RecoveryCallbacks | null>(
@@ -144,7 +143,7 @@ export function ForgotPasswordScreen({
 			}
 			setLink(found);
 			setCode("");
-			setStep("choices");
+			setStep("key");
 		} catch (error) {
 			setBusy(false);
 			const reason = error instanceof KeyFlowError ? error.code : "failed";
@@ -158,24 +157,57 @@ export function ForgotPasswordScreen({
 		}
 	}
 
-	function done(result: "set" | "linkSpent") {
+	/** The new password opens the account like any other time. Whatever comes of it, the person is told where they are. */
+	async function enter(result: "set" | "linkSpent", password: string) {
+		setEntering(true);
 		// Opened from the unlock screen: the new password ended this phone's
-		// session on the server, so the phone's own goes and sign-in shows.
-		if (state.status === "signedIn") {
-			toast.show({ message: p(PASSWORD_WORDS[result]) });
-			return void endSession();
-		}
+		// session on the server, so the phone's own goes first.
+		if (state.status === "signedIn") await endSession().catch(() => undefined);
+		const entered = await signIn(email.trim(), password).catch(() => null);
+		if (entered?.status === "signedIn")
+			return toast.show({ message: p("recover.changed") });
 		// Said on the sign-in screen itself, for as long as it is needed there.
-		router.dismissTo({ pathname: "/sign-in", params: { password: result } });
+		const step = entered?.status === "twoFactor" ? { step: "code" } : {};
+		router.dismissTo({
+			pathname: "/sign-in",
+			params: { password: result, ...step },
+		});
 	}
 
-	// A link that leads to no recovery key (made before the proof existed)
-	// offers none: the control stays, disabled, with its reason.
+	// A link may lead to no recovery key (keys made before the proof existed).
 	const hasKey = link?.keys === "recovery";
-	const protectionOn = link?.protectionOn ?? false;
+	const toEmail = () => {
+		setFailure(null);
+		setToken(null);
+		setStep("email");
+	};
+	// Only where nothing is sealed yet: the web's page, which removes the keys.
+	const plainReset =
+		link && !link.protectionOn ? (
+			<View style={{ alignItems: "flex-start", marginStart: -space[2] }}>
+				<TextAction
+					label={p("recover.choose.reset")}
+					link
+					onPress={() =>
+						baseUrl
+							? void openWebPage(baseUrl, "/auth/forgot-password")
+							: undefined
+					}
+				/>
+				<View style={{ marginStart: space[2] }}>
+					<Text tone="fg3" variant="small">
+						{p("recover.choose.resetMeta")}
+					</Text>
+				</View>
+			</View>
+		) : null;
 
 	return (
 		<Screen>
+			{/* The pages after the code have titles of their own. */}
+			{step === "key" && hasKey ? null : (
+				<Stack.Screen options={{ title: t("title") }} />
+			)}
 			{step === "email" ? (
 				<View style={{ gap: space[4] }}>
 					{noEmail ? (
@@ -242,93 +274,31 @@ export function ForgotPasswordScreen({
 					<Button
 						disabled={busy}
 						label={tc("back")}
-						onPress={() => {
-							setFailure(null);
-							setToken(null);
-							setStep("email");
-						}}
+						onPress={toEmail}
 						variant="text"
 					/>
 				</View>
 			) : null}
-			{step === "choices" ? (
-				<View style={{ gap: space[4] }}>
-					<Text variant="section">
-						{p(`recover.choose.${protectionOn ? "titleOn" : "titleOff"}`)}
-					</Text>
-					<Text tone="fg2">
-						{p(`recover.choose.${protectionOn ? "bodyOn" : "bodyOff"}`)}
-					</Text>
-					{/* The page keeps the gutter already, so the group gives its own up. */}
-					<View style={{ marginHorizontal: -size.gutter.phone }}>
-						<ListGroup>
-							<ListRow
-								end={
-									<Button
-										disabled={!hasKey}
-										label={p("recover.choose.useKey")}
-										onPress={() => setSheet(true)}
-										size="small"
-										variant="outlined"
-									/>
-								}
-								sub={hasKey ? undefined : p("recover.errors.unavailable")}
-								title={p("methods.key")}
-							/>
-							<ListRow
-								end={
-									<Text tone="fg3" variant="small">
-										{p("methods.reason")}
-									</Text>
-								}
-								title={p("methods.device")}
-							/>
-							{protectionOn ? (
-								<ListRow
-									end={
-										<TextAction
-											disabled
-											label={p("recover.choose.resetAccount")}
-											onPress={() => undefined}
-											tone="danger"
-										/>
-									}
-									sub={p("methods.reason")}
-									title={p("recover.choose.nothingWorks")}
-								/>
-							) : (
-								<ListRow
-									end={
-										<TextAction
-											label={p("recover.choose.reset")}
-											link
-											onPress={() =>
-												baseUrl
-													? void openWebPage(baseUrl, "/auth/forgot-password")
-													: undefined
-											}
-											tone="danger"
-										/>
-									}
-									sub={p("recover.choose.resetMeta")}
-									title={p("recover.choose.nothingWorks")}
-								/>
-							)}
-						</ListGroup>
-					</View>
-				</View>
+			{step === "key" && isEntering ? (
+				<Text accessibilityLiveRegion="polite" tone="fg2">
+					{ts("signingIn")}
+				</Text>
 			) : null}
-			{callbacks ? (
-				<RecoverSheet
+			{step === "key" && !isEntering && callbacks && hasKey ? (
+				<RecoverPages
 					begin={callbacks.begin}
 					finish={callbacks.finish}
-					onClose={() => setSheet(false)}
-					onDone={(result) => {
-						setSheet(false);
-						done(result);
-					}}
-					visible={sheet}
+					onBack={toEmail}
+					onDone={(result, password) => void enter(result, password)}
+					otherWay={plainReset}
 				/>
+			) : null}
+			{step === "key" && !hasKey ? (
+				<View style={{ gap: space[4] }}>
+					<Text>{p("recover.errors.unavailable")}</Text>
+					{plainReset}
+					<Button label={tc("back")} onPress={toEmail} variant="text" />
+				</View>
 			) : null}
 		</Screen>
 	);

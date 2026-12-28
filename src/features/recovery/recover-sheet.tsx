@@ -38,7 +38,7 @@ export type RecoverSheetProps = RecoveryCallbacks & {
 };
 
 /**
- * Use your recovery key and Set a new password (the mockup's R3 and R4), one
+ * Use your recovery key and Choose a new password (the mockup's R3 and R4), one
  * Sheet with two steps. It knows nothing of the server: the caller proves the
  * key and commits the password. The key is proven before the new password is
  * asked for; closing wipes what the proof opened.

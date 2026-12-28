@@ -71,7 +71,6 @@ it("an error stays in danger where it was, a save nobody can tell of is attentio
 	expect(danger.map(({ path }) => path).sort()).toEqual([
 		"features/feedback/FeedbackSheet.tsx",
 		"features/people/AddPersonSheet.tsx",
-		"features/recovery/RecoverSheet.tsx",
 		"features/settings/DeleteAccountSheet.tsx",
 		"features/settings/protection/NewKeySheet.tsx",
 		"features/settings/protection/RunSheet.tsx",

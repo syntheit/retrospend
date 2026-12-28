@@ -88,7 +88,7 @@
 	"recover": {
 		"enterTitle": "Use sua chave de recuperação",
 		"enterBody": "Digite os 9 grupos ou cole a chave inteira.",
-		"newPasswordTitle": "Defina uma nova senha",
+		"newPasswordTitle": "Escolha uma nova senha",
 		"newPasswordBody": "Sua chave de recuperação abriu seus dados. Escolha uma nova senha.",
 		"unlock": "Entrar",
 		"apiKeysRemoved": "Suas chaves de API foram removidas.",

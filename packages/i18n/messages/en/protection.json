@@ -88,7 +88,7 @@
 	"recover": {
 		"enterTitle": "Use your recovery key",
 		"enterBody": "Enter the 9 groups, or paste the whole key.",
-		"newPasswordTitle": "Set a new password",
+		"newPasswordTitle": "Choose a new password",
 		"newPasswordBody": "Your recovery key opened your data. Choose a new password.",
 		"unlock": "Sign in",
 		"apiKeysRemoved": "Your API keys were removed.",

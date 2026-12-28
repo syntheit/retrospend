@@ -6,7 +6,7 @@ import { mount, words } from "./harness";
 
 // After a recovery the person lands on an empty sign-in screen: it says that
 // the password is the new one now, for as long as they are there.
-let mockParams: { password?: string } = {};
+let mockParams: { password?: string; step?: string } = {};
 jest.mock("expo-router", () => ({
 	Stack: { Screen: () => null },
 	useLocalSearchParams: () => mockParams,
@@ -32,4 +32,13 @@ it.each([
 ])("password=%s says: %s", async (password, said) => {
 	mockParams = { password };
 	expect(words(await mount(<SignInScreen />))).toContain(said);
+});
+
+it("opens at the code when the recovery signed in and two-factor is on", async () => {
+	mockParams = { password: "set", step: "code" };
+	const tree = await mount(<SignInScreen />);
+	const said = words(tree);
+	expect(said).toContain("Enter the 6 digits from your authenticator app");
+	mockParams = { password: "set" };
+	expect(words(await mount(<SignInScreen />))).not.toContain("6 digits");
 });

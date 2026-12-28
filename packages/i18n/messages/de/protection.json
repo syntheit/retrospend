@@ -88,7 +88,7 @@
 	"recover": {
 		"enterTitle": "Wiederherstellungsschlüssel verwenden",
 		"enterBody": "Gib die 9 Gruppen ein oder füge den ganzen Schlüssel ein.",
-		"newPasswordTitle": "Neues Passwort festlegen",
+		"newPasswordTitle": "Neues Passwort wählen",
 		"newPasswordBody": "Dein Wiederherstellungsschlüssel hat deine Daten geöffnet. Wähle ein neues Passwort.",
 		"unlock": "Anmelden",
 		"apiKeysRemoved": "Deine API-Schlüssel wurden entfernt.",

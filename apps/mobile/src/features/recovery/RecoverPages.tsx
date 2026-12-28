@@ -13,43 +13,46 @@ import {
 	recoverView,
 	recoveryFailureFor,
 } from "@retrospend/crypto/client";
-import { useReducer } from "react";
-import { ScrollView } from "react-native";
+import { Stack } from "expo-router";
+import { type ReactNode, useReducer } from "react";
+import { View } from "react-native";
 import { useTranslations } from "use-intl";
+import { useSecretCover } from "@/protection/useSecretCover";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
-import { Sheet, useSheetBodySize } from "@/ui/Sheet";
+import { StepError } from "../settings/protection/EnableSteps";
 import { useEnableLifecycle } from "../settings/protection/useEnableLifecycle";
 import { EnterKeyStep, NewPasswordStep } from "./RecoverSteps";
 
-export type RecoverSheetProps = RecoveryCallbacks & {
-	visible: boolean;
-	onClose: () => void;
+export type RecoverPagesProps = RecoveryCallbacks & {
+	/** Back from the key. */
+	onBack: () => void;
 	/**
 	 * The new password is set (`set`), or the link was found spent after a
-	 * commit that got no answer (`linkSpent`): the caller sends the person to
-	 * sign in and says so. It is also called for one that finished after the
-	 * sheet was closed, because the password is set either way.
+	 * commit that got no answer (`linkSpent`): the caller signs in with it, and
+	 * nothing of it stays here. It is also called for one that finished after
+	 * the pages were left, because the password is set either way.
 	 */
-	onDone: (result: "set" | "linkSpent") => void;
+	onDone: (result: "set" | "linkSpent", password: string) => void;
+	/** Under the key: another way, where there is one. */
+	otherWay?: ReactNode;
 };
 
 /**
- * Use your recovery key and Set a new password (R3 and R4), one sheet with two
- * steps. It knows nothing of the server: the caller proves the key and
+ * Use your recovery key and Choose a new password (R3 and R4), two pages after
+ * the code. They know nothing of the server: the caller proves the key and
  * commits the password. The key is proven before the new password is asked
- * for; every exit (close, Cancel, a failure that ends the proof) wipes what the
- * proof opened.
+ * for; every exit (Back, leaving the screen, a failure that ends the proof)
+ * wipes what the proof opened.
  */
-export function RecoverSheet(props: RecoverSheetProps) {
+export function RecoverPages(props: RecoverPagesProps) {
 	// The shared views name their words as catalog keys from the root.
 	const t = useTranslations() as (
 		key: string,
 		values?: Record<string, string | number>,
 	) => string;
-	const tc = useTranslations("mobile.common");
 	const { space } = useTheme();
-	const body = useSheetBodySize();
+	useSecretCover(true);
 	const [state, dispatch] = useReducer(
 		recoverReducer,
 		null,
@@ -58,16 +61,17 @@ export function RecoverSheet(props: RecoverSheetProps) {
 	const rulesMet = protectedPasswordMeetsRules(state.password);
 	const view = recoverView(state, { rulesMet });
 	const life = useEnableLifecycle<RecoveryHandle>({
-		open: props.visible,
+		open: true,
 		reset: () => dispatch({ type: "reset" }),
 	});
 
-	function close() {
-		// Not while a job runs: a proof or a commit is not cut off by a swipe or
-		// Android's back (the sheet is locked too, and the web does the same).
+	/** Not while a job runs: a proof or a commit is not cut off. */
+	function back() {
 		if (!life.canClose()) return;
+		const { step } = state;
+		// What the proof opened goes, and all that was typed.
 		life.closed();
-		props.onClose();
+		if (step === "enter") props.onBack();
 	}
 	function fail(error: unknown) {
 		const flow = asKeyFlowError(error).code;
@@ -90,13 +94,12 @@ export function RecoverSheet(props: RecoverSheetProps) {
 		if (!(rulesMet && passwordsAlike(state))) return;
 		if (!handle) return dispatch({ type: "failed", code: "failed" });
 		dispatch({ type: "busy" });
-		const outcome = await life.run(() =>
-			props.finish(handle, { password: state.password }),
-		);
-		if (outcome.status === "done") props.onDone(outcome.value);
-		// The sheet was closed while the commit ran: the password is set all the same.
+		const { password } = state;
+		const outcome = await life.run(() => props.finish(handle, { password }));
+		if (outcome.status === "done") props.onDone(outcome.value, password);
+		// The pages were left while the commit ran: the password is set all the same.
 		else if (outcome.status === "late" && outcome.value)
-			props.onDone(outcome.value);
+			props.onDone(outcome.value, password);
 		else if (outcome.status === "failed") fail(outcome.error);
 	}
 
@@ -108,49 +111,36 @@ export function RecoverSheet(props: RecoverSheetProps) {
 		state.step === "enter"
 			? t("protection.recover.checking")
 			: t("protection.recover.saving");
-	const footer = (
-		<>
-			<Button
-				disabled={state.busy}
-				label={view.left === "close" ? tc("close") : tc("cancel")}
-				onPress={close}
-				variant="text"
-			/>
+	return (
+		<View style={{ gap: space[4] }}>
+			<Stack.Screen options={{ title: t(view.title) }} />
+			{state.step === "enter" ? (
+				<EnterKeyStep dispatch={dispatch} locked={locked} state={state} />
+			) : (
+				<NewPasswordStep dispatch={dispatch} locked={locked} state={state} />
+			)}
+			<StepError text={error} />
 			{view.primary ? (
 				<Button
 					busy={state.busy}
 					disabled={state.busy || view.primaryDisabled}
-					label={state.busy ? working : t(view.primary)}
+					label={
+						state.busy
+							? working
+							: state.step === "password"
+								? t("protection.recover.saveAndSignIn")
+								: t(view.primary)
+					}
 					onPress={() => void advance()}
-					variant="filled"
 				/>
 			) : null}
-		</>
-	);
-
-	return (
-		<Sheet
-			detents={["large"]}
-			footer={footer}
-			footerApart={false}
-			locked={state.busy}
-			note={error}
-			noteTone="danger"
-			onClose={close}
-			title={t(view.title)}
-			visible={props.visible}
-		>
-			<ScrollView
-				contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
-				keyboardShouldPersistTaps="handled"
-				style={body}
-			>
-				{state.step === "enter" ? (
-					<EnterKeyStep dispatch={dispatch} locked={locked} state={state} />
-				) : (
-					<NewPasswordStep dispatch={dispatch} locked={locked} state={state} />
-				)}
-			</ScrollView>
-		</Sheet>
+			{state.step === "enter" ? props.otherWay : null}
+			<Button
+				disabled={state.busy}
+				label={t("mobile.common.back")}
+				onPress={back}
+				variant="text"
+			/>
+		</View>
 	);
 }

@@ -672,5 +672,15 @@
 		"tests": [
 			"apps/mobile/src/protection/made-keys.test.ts :: calls only the very set not finished"
 		]
+	},
+	{
+		"id": "rc.sign-in",
+		"what": "A recovery ends in the ordinary sign-in, with all its checks",
+		"file": "apps/mobile/src/features/recovery/ForgotPasswordScreen.tsx",
+		"find": "const step = entered?.status === \"twoFactor\" ? { step: \"code\" } : {};",
+		"replace": "const step = {};",
+		"tests": [
+			"apps/mobile/src/features/recovery/forgot-password.test.tsx :: goes to the sign-in screen when two-factor is on"
+		]
 	}
 ]

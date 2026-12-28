@@ -28,13 +28,17 @@ export default function SignInScreen() {
 	const p = useTranslations("protection");
 	const { space } = useTheme();
 	const router = useRouter();
-	const { password: recovered } = useLocalSearchParams<{
+	const { password: recovered, step: opened } = useLocalSearchParams<{
 		password?: string;
+		/** `code`: a recovery signed in with the new password, and two-factor is on. */
+		step?: string;
 	}>();
 	const recoveredWords = passwordWordsOf(recovered);
 	const { connection, disconnect } = useServerConnection();
 	const { state, signIn, verifyCode } = useSession();
-	const [step, setStep] = useState<Step>("password");
+	const [step, setStep] = useState<Step>(
+		opened === "code" ? "code" : "password",
+	);
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
 	const [code, setCode] = useState("");

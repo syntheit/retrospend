@@ -67,7 +67,6 @@ it("no field hides what is typed but through TextField, which asks for the cover
 
 it("every component that has the recovery key, or a group of it, covers the app", () => {
 	const PASSES_ON: Readonly<Record<string, string>> = {
-		"src/features/recovery/RecoverSheet.tsx": "The fields of both steps ask",
 		"src/features/settings/protection/TurnOnConfirm.tsx":
 			"Picks the screen; the screen and the sheet around it ask",
 	};
@@ -76,7 +75,7 @@ it("every component that has the recovery key, or a group of it, covers the app"
 	);
 	expect(found).toEqual(
 		expect.arrayContaining([
-			"src/features/recovery/RecoverSheet.tsx",
+			"src/features/recovery/RecoverPages.tsx",
 			"src/features/recovery/RecoverSteps.tsx",
 			"src/features/settings/protection/TurnOnConfirm.tsx",
 			"src/features/settings/protection/NewKeySheet.tsx",

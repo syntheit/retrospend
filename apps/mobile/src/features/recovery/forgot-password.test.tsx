@@ -12,10 +12,11 @@ import {
 } from "../../../test/harness";
 import { ForgotPasswordScreen } from "./ForgotPasswordScreen";
 
-// Forgot password on the phone: the email, the code, then the choices. What
+// Forgot password on the phone: the email, the code, then the key. What
 // matters here: the screen says the same thing for every address, a code that
 // cannot be a code spends no try, the plain reset is the web's page and only
-// when protection is off, and the recovery sheet gets the token's callbacks.
+// when protection is off, the pages of the key get the token's callbacks, and it
+// ends signed in, or on the sign-in screen that says why not.
 jest.mock("@retrospend/api-contract", () =>
 	jest.requireActual(
 		"../../../../../packages/api-contract/src/account/password-rules",
@@ -26,7 +27,10 @@ jest.mock("@/ui/Screen", () => ({
 	Screen: ({ children }: { children: unknown }) => children,
 }));
 const mockRouter = { dismissTo: jest.fn() };
-jest.mock("expo-router", () => ({ useRouter: () => mockRouter }));
+jest.mock("expo-router", () => ({
+	useRouter: () => mockRouter,
+	Stack: { Screen: () => null },
+}));
 jest.mock("@/auth/server-connection", () => ({
 	useServerConnection: () => ({
 		connection: { status: "connected", baseUrl: "https://example.test" },
@@ -57,23 +61,23 @@ const mockOpenWeb = jest.fn();
 jest.mock("@/features/settings/webPages", () => ({
 	openWebPage: (...a: unknown[]) => mockOpenWeb(...a),
 }));
-const mockSheet = jest.fn();
-jest.mock("./RecoverSheet", () => ({
-	RecoverSheet: (props: Record<string, unknown>) => {
-		mockSheet(props);
-		return null;
+const mockPages = jest.fn();
+jest.mock("./RecoverPages", () => ({
+	RecoverPages: (props: { otherWay?: unknown }) => {
+		mockPages(props);
+		return props.otherWay ?? null;
 	},
 }));
 
 const callbacks = { begin: jest.fn(), finish: jest.fn() };
-const lastSheet = () =>
-	mockSheet.mock.calls.at(-1)?.[0] as {
-		visible: boolean;
+const pages = () =>
+	mockPages.mock.calls.at(-1)?.[0] as {
 		begin: unknown;
 		finish: unknown;
-		onClose: () => void;
-		onDone: (r: "set" | "linkSpent") => void;
+		onBack: () => void;
+		onDone: (r: "set" | "linkSpent", password: string) => void;
 	};
+const NEW = "Battery staple 2b";
 
 const field = (tree: Tree, label: string): TestNode | undefined =>
 	tree.root.findAll(
@@ -89,10 +93,10 @@ const show = (email = "ana@example.com") =>
 async function toCode(tree: Tree) {
 	await pressAsync(tree, "Send code");
 }
-async function toChoices(tree: Tree, protectionOn: boolean) {
+async function toKey(tree: Tree, protectionOn: boolean, keys = "recovery") {
 	mockAsk.redeemResetCode.mockResolvedValue({ ok: true, value: "token-1" });
 	mockAsk.checkRecoveryLink.mockResolvedValue({
-		keys: "recovery",
+		keys,
 		protectionOn,
 	});
 	await toCode(tree);
@@ -104,10 +108,11 @@ beforeEach(() => {
 	for (const fn of [
 		...Object.values(mockAsk),
 		mockOpenWeb,
-		mockSheet,
+		mockPages,
 		mockRouter.dismissTo,
 	])
 		fn.mockReset();
+	world.signIn.mockReset().mockResolvedValue({ status: "signedIn" });
 	mockServerInfo.mockReset().mockResolvedValue({ features: {} });
 	world.status = "signedOut";
 	mockAsk.requestResetCode.mockResolvedValue({ ok: true, value: null });
@@ -157,7 +162,7 @@ describe("Forgot password, the email", () => {
 describe("Forgot password, the code", () => {
 	it("swaps what is typed and goes on only with a link that leads to recovery", async () => {
 		const tree = await show();
-		await toChoices(tree, true);
+		await toKey(tree, true);
 		expect(mockAsk.redeemResetCode).toHaveBeenCalledWith(
 			expect.anything(),
 			"ana@example.com",
@@ -198,7 +203,7 @@ describe("Forgot password, the code", () => {
 		expect(words(tree)).not.toContain("That code didn't work.");
 	});
 
-	it("says expired for a token the check does not know, and never opens the choices", async () => {
+	it("says expired for a token the check does not know, and never opens the pages of the key", async () => {
 		mockAsk.redeemResetCode.mockResolvedValue({ ok: true, value: "t" });
 		mockAsk.checkRecoveryLink.mockResolvedValue("invalid");
 		const tree = await show();
@@ -254,7 +259,7 @@ describe("Forgot password, a check that failed after the swap", () => {
 			expect.anything(),
 			"token-1",
 		);
-		expect(words(tree)).toContain("Open your protected data");
+		expect(pages().begin).toBe(callbacks.begin);
 	});
 
 	it("a changed code is a new attempt: the kept token is dropped and the edit is swapped", async () => {
@@ -326,95 +331,107 @@ describe("Forgot password, the code field", () => {
 	});
 });
 
-describe("Forgot password, the choices", () => {
-	it("with protection on: the key leads, another device says why not, and Reset account is disabled", async () => {
+describe("Forgot password, the key", () => {
+	it("comes right after the code, with the token's callbacks and nothing that does not work yet", async () => {
 		const tree = await show();
-		await toChoices(tree, true);
-		expect(words(tree)).toContain("Open your protected data");
-		expect(words(tree)).toContain(
-			"Your password cannot be reset by email. Use one of these.",
-		);
-		expect(words(tree)).toContain("Another device");
-		expect(words(tree)).toContain("Not available yet");
-		const reset = tree.root.findAll(
-			(n) =>
-				n.props.accessibilityRole === "button" &&
-				(n.props.accessibilityState as { disabled?: boolean } | undefined)
-					?.disabled === true &&
-				words({ root: n } as Tree).includes("Reset account"),
-		);
-		expect(reset.length).toBeGreaterThan(0);
-		expect(words(tree)).not.toContain("Reset password");
-		expect(mockOpenWeb).not.toHaveBeenCalled();
+		await toKey(tree, true);
+		expect(pages().begin).toBe(callbacks.begin);
+		expect(pages().finish).toBe(callbacks.finish);
+		for (const gone of ["Another device", "Not available", "Reset"])
+			expect(words(tree)).not.toContain(gone);
+		act(() => pages().onBack());
+		expect(present(tree, "Send code")).toBe(true);
 	});
 
-	it("with protection off: Reset password is the web's page, which removes the keys", async () => {
-		const tree = await show();
-		await toChoices(tree, false);
-		expect(words(tree)).toContain("Reset your password");
-		expect(words(tree)).toContain("Removes your keys and recovery key.");
-		const reset = tree.root.findAll(
-			(n) =>
-				n.props.accessibilityRole === "link" &&
-				typeof n.props.onPress === "function",
-		)[0];
-		expect(reset).toBeDefined();
-		if (!reset) throw new Error("no Reset password link");
-		act(() => (reset.props.onPress as () => void)());
-		expect(mockOpenWeb).toHaveBeenCalledWith(
-			"https://example.test",
-			"/auth/forgot-password",
-		);
-	});
-
-	it("Use key opens the recovery sheet with the token's callbacks", async () => {
-		const tree = await show();
-		await toChoices(tree, true);
-		expect(lastSheet().visible).toBe(false);
-		await pressAsync(tree, "Use key");
-		expect(lastSheet().visible).toBe(true);
-		expect(lastSheet().begin).toBe(callbacks.begin);
-		expect(lastSheet().finish).toBe(callbacks.finish);
-	});
-
-	it("a link that leads to no recovery key keeps Use key, disabled, with its reason and no sheet", async () => {
-		mockAsk.redeemResetCode.mockResolvedValue({ ok: true, value: "t" });
-		mockAsk.checkRecoveryLink.mockResolvedValue({
-			keys: "noRecovery",
-			protectionOn: true,
-		});
-		const tree = await show();
-		await toCode(tree);
-		typeInto(tree, "Code", "7K2M9PQ4");
-		await pressAsync(tree, "Continue");
-		expect(words(tree)).toContain("This account has no recovery key.");
-		expect(disabled(tree, "Use key")).toBe(true);
-		expect(lastSheet().visible).toBe(false);
-	});
-
-	it.each(["set", "linkSpent"] as const)(
-		"goes back to sign-in, which is told how it ended (%s)",
-		async (result) => {
+	it.each(["recovery", "noRecovery"])(
+		"with protection off, keys %s: Reset password is the web's page, which removes the keys",
+		async (keys) => {
 			const tree = await show();
-			await toChoices(tree, true);
-			act(() => lastSheet().onDone(result));
-			expect(mockRouter.dismissTo.mock.calls).toEqual([
-				[{ pathname: "/sign-in", params: { password: result } }],
-			]);
+			await toKey(tree, false, keys);
+			expect(words(tree)).toContain("Removes your keys and recovery key.");
+			const reset = tree.root.findAll(
+				(n) =>
+					n.props.accessibilityRole === "link" &&
+					typeof n.props.onPress === "function",
+			)[0];
+			if (!reset) throw new Error("no Reset password link");
+			act(() => (reset.props.onPress as () => void)());
+			expect(mockOpenWeb).toHaveBeenCalledWith(
+				"https://example.test",
+				"/auth/forgot-password",
+			);
 		},
 	);
 
-	it("opened from the unlock screen, a finished recovery ends this phone's session, and discards nothing", async () => {
-		world.status = "signedIn";
+	it("a link that leads to no recovery key says so, with no field to type one in", async () => {
 		const tree = await show();
-		await toChoices(tree, true);
-		act(() => lastSheet().onDone("set"));
-		expect(world.endSession).toHaveBeenCalledTimes(1);
-		expect(world.signOut).not.toHaveBeenCalled();
-		expect(mockRouter.dismissTo).not.toHaveBeenCalled();
-		expect(world.toast.show).toHaveBeenCalledWith({
-			message: "Password changed. Sign in with the new one.",
+		await toKey(tree, true, "noRecovery");
+		expect(words(tree)).toContain("This account has no recovery key.");
+		expect(mockPages).not.toHaveBeenCalled();
+		await pressAsync(tree, "Back");
+		expect(present(tree, "Send code")).toBe(true);
+	});
+});
+
+describe("Forgot password, the end", () => {
+	const end = async (result: "set" | "linkSpent" = "set") => {
+		const tree = await show();
+		await toKey(tree, true);
+		await act(async () => pages().onDone(result, NEW));
+		return tree;
+	};
+
+	it.each(["set", "linkSpent"] as const)(
+		"signs in with the new password, the ordinary way (%s)",
+		async (result) => {
+			await end(result);
+			expect(world.signIn.mock.calls).toEqual([["ana@example.com", NEW]]);
+			expect(world.toast.show).toHaveBeenCalledWith({
+				message: "Password changed",
+			});
+			expect(mockRouter.dismissTo).not.toHaveBeenCalled();
+			expect(world.endSession).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each([
+		["two-factor is on", { status: "twoFactor" }, { step: "code" }],
+		["it is refused", { status: "error", reason: "network" }, {}],
+	])(
+		"goes to the sign-in screen when %s, which is told how it ended",
+		async (_, step, more) => {
+			for (const result of ["set", "linkSpent"] as const) {
+				world.signIn.mockResolvedValue(step);
+				mockRouter.dismissTo.mockClear();
+				await end(result);
+				expect(mockRouter.dismissTo.mock.calls).toEqual([
+					[{ pathname: "/sign-in", params: { password: result, ...more } }],
+				]);
+			}
+			expect(world.toast.show).not.toHaveBeenCalled();
+		},
+	);
+
+	it("goes there too when signing in throws", async () => {
+		world.signIn.mockRejectedValue(new Error("x"));
+		await end();
+		expect(mockRouter.dismissTo).toHaveBeenCalledTimes(1);
+	});
+
+	it("opened from the unlock screen, ends this phone's session first, and discards nothing", async () => {
+		world.status = "signedIn";
+		const order: string[] = [];
+		world.endSession.mockImplementation(async () => {
+			order.push("end");
+			return undefined;
 		});
+		world.signIn.mockImplementation(async () => {
+			order.push("signIn");
+			return { status: "signedIn" };
+		});
+		await end();
+		expect(order).toEqual(["end", "signIn"]);
+		expect(world.signOut).not.toHaveBeenCalled();
 	});
 });
 
