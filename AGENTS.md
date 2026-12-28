@@ -192,6 +192,7 @@ Run from the repo root. On NixOS, run inside `nix develop` (it provides Node, pn
 | `pnpm check` | Typecheck, lint, unit tests (includes the UI ratchet and i18n catalog checks). **Required before every merge.** |
 | `pnpm test:pg` | Real-Postgres tests (`*.pg.test.ts`). Needs `TEST_DATABASE_URL`; `docker-compose.test.yml` provides one on port 5436. Required for server and money changes. |
 | `pnpm test:pg:sealed` | The same suite with sealing on, failing any file that leaves plaintext in a mapped column (`src/test/sealed-sweep.ts`). Run it for changes that write user text. |
+| `pnpm test:guards` | Takes each guard of `src/test/guards/list` out and runs the test that must miss it. Runs every night; `--only <id>` for one. |
 | `pnpm build` | Production build. Run for routing, config or dependency changes. |
 | `pnpm test:e2e` | Playwright flows on a seeded database (refuses a non-e2e database). `docker-compose.test.yml` provides its own Postgres on port 5437. |
 | `bash e2e/visual/run.sh` | Visual regression in the pinned Playwright image (`--update-snapshots` to rewrite) |
@@ -202,7 +203,7 @@ Run from the repo root. On NixOS, run inside `nix develop` (it provides Node, pn
 | `pnpm exec tsx packages/api-contract/scripts/write-openapi.ts` | Regenerate `openapi.json` after a contract change |
 | `pnpm vitest run <file>` | One test file, while iterating |
 
-CI (`.github/workflows/ci.yml`) runs check, pg, build, mobile, the sidecar, e2e (three shards), visual and the Docker image builds. `.github/workflows/mobile.yml` builds and smoke-tests the iOS and Android apps (with the Google-free tree check) when mobile code changes. Branch pushes run nothing until there is a pull request; `main` and `segment/**` always run.
+CI (`.github/workflows/ci.yml`) is the one full run, on GitHub, before merging: once the owner OKs the push, push a `segment/**` branch or open a pull request, and look at the job `ci`, which is green only when every job the change needs has passed. `.github/scripts/pick-jobs.mjs` picks them: only words or docs take 2 to 3 minutes (`pnpm test:words`); phone code, or server code its bundler takes in, also builds both apps (`mobile.yml`); anything near the encryption, or a path no rule names, runs everything. A new top-level folder needs a rule there (`src/test/ci` fails without one). A push is compared with the last green commit it stands on, so nothing hides behind a red run. All of it also runs every night on `main`, and `nightly.yml` adds the release builds of both apps, the Advanced protection walk on an emulator and a simulator, and `pnpm test:guards`. Other branch pushes run nothing until there is a pull request.
 
 ---
 

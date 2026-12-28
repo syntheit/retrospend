@@ -13,11 +13,7 @@ How a Retrospend version goes out. The maintainer runs every step that publishes
 
 1. **Freeze.** Merge the segment branches that ship into `main`. Nothing else merges until the tag.
 2. **Bump** `version` in `package.json`.
-3. **Gate.** On the release commit:
-   - `pnpm check`, `pnpm test:pg`, `pnpm build`
-   - `pnpm test:e2e` and `bash e2e/visual/run.sh`
-   - `pnpm --filter @retrospend/mobile test`
-   - `cd sidecar && go test ./...`
+3. **Gate.** The release commit is green on GitHub: the job `ci` of a full run (Actions, CI, Run workflow, on the release branch; a run by hand leaves nothing out), and the last night's `Nightly`, which builds both apps for release. No second full run on another machine.
 4. **Rehearse migrations** on a restored copy of a production backup, never on production itself. Note how long they take: that is the downtime.
 5. **Tag and push** `main` and `v<version>`.
 6. **Images.** Build and push `synzeit/retrospend:<version>` and `synzeit/retrospend-sidecar:<version>`, then move `:latest` to them.
