@@ -78,6 +78,8 @@ function freshWorld() {
 		/** `isInternetReachable` of the network state. */
 		reachable: true as boolean | null,
 		toast: { show: jest.fn(), dismiss: jest.fn() },
+		/** The toast of a sheet that has its own (a ToastProvider in it): it covers the app's. */
+		sheetToast: { show: jest.fn(), dismiss: jest.fn() },
 		/** `useSession().state.status`. */
 		status: "signedIn" as "signedIn" | "signedOut",
 		signOut: jest.fn(async (): Promise<"done" | "left" | "unsent"> => "done"),
@@ -122,10 +124,17 @@ jest.mock("@/auth/session", () => ({
 		},
 	}),
 }));
-jest.mock("@/ui/Toast", () => ({
-	useToast: () => mockWorld().toast,
-	ToastProvider: ({ children }: { children: unknown }) => children,
-}));
+jest.mock("@/ui/Toast", () => {
+	const { createContext, useContext } = require("react");
+	const InSheet = createContext(false);
+	return {
+		useToast: () =>
+			useContext(InSheet) ? mockWorld().sheetToast : mockWorld().toast,
+		ToastProvider: ({ children }: { children: unknown }) => (
+			<InSheet.Provider value={true}>{children}</InSheet.Provider>
+		),
+	};
+});
 jest.mock("@/data/ids", () => ({ newClientId: () => mockWorld().nextId() }));
 jest.mock("@/lib/intl", () => ({ useFormatLocale: () => mockWorld().locale }));
 jest.mock("expo-network", () => ({

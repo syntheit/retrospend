@@ -6,6 +6,7 @@ import { useLifecycle } from "@/protection/lifecycle-context";
 import { useProtected } from "@/protection/useProtected";
 import { useToast } from "@/ui/Toast";
 import { shareThenDelete } from "../security/exportFiles";
+import type { SheetSay } from "./SheetToast";
 import { useReadableQuestion } from "./useReadableQuestion";
 
 /**
@@ -13,13 +14,16 @@ import { useReadableQuestion } from "./useReadableQuestion";
  * made once the person has read what it is, and deleted when it was saved
  * or shared, however that ended. Null for any other account. `records`:
  * for an account that lost some. `onTried` runs once one was shared or could not
- * be made.
+ * be made. `sheet`: the sheet it is started from, which says how it ended for
+ * as long as it is up; the app's toast is under it.
  */
 export function useProtectedExport({
 	records,
+	sheet,
 	onTried,
 }: {
 	records?: true;
+	sheet?: SheetSay;
 	onTried?: () => void;
 } = {}) {
 	const t = useTranslations("protection.page");
@@ -30,6 +34,8 @@ export function useProtectedExport({
 	const [busy, setBusy] = useState(false);
 	const making = useRef(false);
 	if (!lifecycle || !protectedNow) return null;
+	const say = (message: string) =>
+		sheet?.current ? sheet.current(message) : toast.show({ message });
 	async function exportCopy() {
 		if (making.current || !lifecycle) return;
 		making.current = true;
@@ -44,9 +50,9 @@ export function useProtectedExport({
 					UTI: isZip ? "public.zip-archive" : "public.json",
 				}),
 			);
-			if (saved) toast.show({ message: t("exported") });
+			if (saved) say(t("exported"));
 		} catch {
-			toast.show({ message: t("exportFailed") });
+			say(t("exportFailed"));
 		} finally {
 			making.current = false;
 			setBusy(false);
