@@ -1,6 +1,7 @@
 /**
- * The ids a sealed row names outside its foreign keys (row-ids.ts), held to the
- * inventory and to the schemas the readers parse with. What must be listed is
+ * The ids a sealed row names outside its foreign keys (api-contract,
+ * protection/row-ids.ts), held to the inventory and to the schemas the readers
+ * parse with. What must be listed is
  * read from those, never from the list: a new JSON column fails until somebody
  * says what ids it holds, and so does a new text key inside one.
  */
@@ -14,6 +15,12 @@ import {
 	SEALED_COLUMNS_MODELS,
 	SEALED_MODELS,
 } from "@retrospend/api-contract/protection-inventory";
+import {
+	idsIn,
+	idsOfRow,
+	OPAQUE,
+	ROW_IDS,
+} from "@retrospend/api-contract/protection-row-ids";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { monthCloseSummarySchema } from "~/lib/schemas/envelope";
@@ -30,7 +37,6 @@ import { limitUndoSchema } from "../envelope/limits.service";
 import { recordSchema } from "../envelope/rule-store";
 import { styleUndoSchema } from "../envelope/style.service";
 import { PageSettingsSchema } from "../user-settings";
-import { idsIn, idsOfRow, OPAQUE, ROW_IDS } from "./row-ids";
 
 /** What each JSON column's reader parses it with. */
 const READ_WITH: Record<string, readonly z.ZodType[]> = {
@@ -203,6 +209,21 @@ describe("the ids a sealed row names", () => {
 		expect(named("MonthClose", { summary: { links: { c1: "e1" } } })).toEqual(
 			[],
 		);
+	});
+
+	it("says which only show, sort or prefill, and those still refuse a switch", () => {
+		const loose = Object.entries(ROW_IDS).filter(([, v]) => v.preference);
+		expect(loose.map(([column]) => column).sort()).toEqual([
+			"BudgetBook.legacyHiddenIds",
+			"PayoffPlan.customOrder",
+			"User.defaultAccounts",
+			"UserPageSetting.settings",
+		]);
+		expect(
+			idsOfRow("PayoffPlan", { customOrder: ["a1"], undo: null } as never),
+		).toMatchObject([{ id: "a1", preference: true }]);
+		const [used] = idsIn("IncomeRule.matchValue", "c1");
+		expect(used).not.toHaveProperty("preference");
 	});
 
 	it("reads keys, values, lists and nested ones, and nothing from another shape", () => {

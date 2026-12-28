@@ -5,16 +5,15 @@
  * trusts these ids as it trusts the row, so turning protection off refuses one
  * that is another person's (own-rows.ts), unless it is `history`, and each
  * reader that writes by one asks again whose it is (`reader` says which, and how).
+ * A phone asks the same list which rows still use one it is about to take out
+ * (device-sync, namers.ts).
  *
- * row-ids.test.ts walks the inventory and the readers' own schemas: a new JSON
+ * src/server/services/protection/row-ids.test.ts walks the inventory and the readers' own schemas: a new JSON
  * column, a new key inside one, or a new id column fails until it is listed
  * here, or in OPAQUE with a reason.
  */
-import type {
-	RecordModel,
-	SealedModel,
-} from "@retrospend/api-contract/protection-inventory";
-import type { WireRow } from "@retrospend/api-contract/protection-rows";
+import type { RecordModel, SealedModel } from "./inventory";
+import type { WireRow } from "./row-wire";
 
 export type IdTarget = SealedModel | "ProjectParticipant";
 
@@ -36,6 +35,12 @@ export interface RowIds {
 	 * never turn protection on. Its reader has to be safe with any id.
 	 */
 	readonly history?: true;
+	/**
+	 * How the rows it names are shown, sorted or filled in first. It says nothing
+	 * of a row that is gone and holds again once that is back, so a row is not in
+	 * use because one of these names it.
+	 */
+	readonly preference?: true;
 }
 
 const TARGET: Paths = {
@@ -50,6 +55,7 @@ const CLOSE =
 /** By `Model.column`. */
 export const ROW_IDS: Readonly<Record<string, RowIds>> = {
 	"User.defaultAccounts": {
+		preference: true,
 		paths: { "*": "AssetAccount" },
 		reader:
 			"accounts/defaults.ts: a prefill; the entry's own write checks the account",
@@ -63,6 +69,7 @@ export const ROW_IDS: Readonly<Record<string, RowIds>> = {
 			"envelope/style.service.ts revertStyle: the book's own envelopes, and removeAdjustment asks for the person's own row",
 	},
 	"BudgetBook.legacyHiddenIds": {
+		preference: true,
 		paths: { "[]": "Expense" },
 		reader:
 			"envelope/hidden-rows.ts and legacy-migrate.batch.ts: an update under the person's row-level security",
@@ -184,6 +191,7 @@ export const ROW_IDS: Readonly<Record<string, RowIds>> = {
 		reader: CLOSE,
 	},
 	"PayoffPlan.customOrder": {
+		preference: true,
 		paths: { "[]": "AssetAccount" },
 		reader: "envelope/debt.service.ts: the order of the person's own debts",
 	},
@@ -197,6 +205,7 @@ export const ROW_IDS: Readonly<Record<string, RowIds>> = {
 			"envelope/debt.service.ts revertPayoffPlan: row-level security, and the plan's foreign key names the book",
 	},
 	"UserPageSetting.settings": {
+		preference: true,
 		paths: { "order[]": "AssetAccount", "categoryPreferences.{}": "Category" },
 		reader:
 			"accounts/order.ts and user-settings.ts: a sort order and flags of the person's own list",
@@ -279,6 +288,7 @@ export interface NamedId {
 	/** Where in the column it is, as `Paths` spells it. */
 	readonly path: string;
 	readonly targets: readonly IdTarget[];
+	readonly preference?: true;
 }
 
 /** The ids one stored value names. */
@@ -287,7 +297,12 @@ export function idsIn(column: string, value: unknown): NamedId[] {
 		([path, target]) =>
 			at(value, path)
 				.filter((id): id is string => typeof id === "string" && id !== "")
-				.map((id) => ({ id, path, targets: [target].flat() })),
+				.map((id) => ({
+					id,
+					path,
+					targets: [target].flat(),
+					...(ROW_IDS[column]?.preference && { preference: true as const }),
+				})),
 	);
 }
 

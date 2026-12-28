@@ -14,6 +14,7 @@ import {
 	SEALED_TABLES,
 	type SealedModel,
 } from "@retrospend/api-contract/protection-inventory";
+import { idsOfRow } from "@retrospend/api-contract/protection-row-ids";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import type { db as globalDb } from "~/server/db";
 import { Prisma } from "~prisma";
@@ -25,7 +26,6 @@ import {
 	keyOf,
 	type Owner,
 } from "./records";
-import { idsOfRow } from "./row-ids";
 
 /** The ids of the set, by model. */
 function idsByModel(records: readonly WireRecord[]) {
@@ -70,9 +70,10 @@ async function heldByOthers(
 }
 
 /**
- * Rows that name another person's row outside their foreign keys (row-ids.ts).
- * An id no row has is history of something deleted since, and is accepted: only
- * one that is in a table and not in the set is someone else's.
+ * Rows that name another person's row outside their foreign keys
+ * (api-contract, protection/row-ids.ts). An id no row has is history of
+ * something deleted since, and is accepted: only one that is in a table and not
+ * in the set is someone else's.
  */
 async function foreignIds(
 	db: Pick<typeof globalDb, "$queryRaw">,

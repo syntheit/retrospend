@@ -24,6 +24,7 @@
 		"./protection-inventory": "./src/protection/inventory.ts",
 		"./protection-server-fields": "./src/protection/server-fields.ts",
 		"./protection-inventory-plain": "./src/protection/inventory-plain.ts",
+		"./protection-row-ids": "./src/protection/row-ids.ts",
 		"./protection-rows": "./src/protection/row-wire.ts",
 		"./protection-shared-links": "./src/protection/shared-links.ts",
 		"./protection-shared-rows": "./src/protection/shared-rows.ts",

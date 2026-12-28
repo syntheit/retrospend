@@ -1,6 +1,6 @@
 /**
  * What a row sent back may name outside its foreign keys. The cases are the
- * list itself (services/protection/row-ids.ts, held to the inventory by
+ * list itself (api-contract, protection/row-ids.ts, held to the inventory by
  * row-ids.test.ts): another person's id at every path of every column, each
  * refused, with protection still on. An id nobody has anymore is history and
  * comes back.
@@ -12,12 +12,15 @@ import {
 	SEALED_TABLES,
 	type SealedTable,
 } from "@retrospend/api-contract/protection-inventory";
+import {
+	type IdTarget,
+	ROW_IDS,
+} from "@retrospend/api-contract/protection-row-ids";
 import type {
 	WireRecord,
 	WireValue,
 } from "@retrospend/api-contract/protection-rows";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { type IdTarget, ROW_IDS } from "~/server/services/protection/row-ids";
 import {
 	addKeys,
 	cleanUpKeys,
