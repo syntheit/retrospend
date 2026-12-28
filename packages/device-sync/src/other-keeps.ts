@@ -2,6 +2,10 @@
 // transfer when that is gone, and the account may be a choice of its own; or a
 // second restore lists a row again that an older choice has too. Such a row goes
 // out with the undo of the last Keep that needs it, not of the first.
+//
+// The rule: a Keep needs a row while it waits to be sent, and from then on for as
+// long as the row was never gone from the vault. Once a restore or a deletion
+// took it, whoever brings it back does so for a reason of their own.
 import type { RecordModel } from "@retrospend/api-contract/protection-inventory";
 import type { WireRow } from "@retrospend/api-contract/protection-rows";
 import type { ActionLog, Entry } from "./action-log";
@@ -18,6 +22,35 @@ export interface OtherKeeps {
 }
 const nameOf = (table: string, rowId: string) => `${table}:${rowId}`;
 
+/** The rows a Keep names as lost, or needs for that. */
+const needsOf = ({ action }: Pick<Entry, "action">): [string, string][] => {
+	const { rows, parents } = action.input as KeepInput;
+	return [
+		...rows.flatMap(({ table, rowId, change }): [string, string][] =>
+			change === "added" ? [[table, rowId]] : [],
+		),
+		...parents.map(({ table, id }): [string, string] => [table, id]),
+	];
+};
+
+/** After every pull: notes of each sent Keep what it needs no more, as the vault has no such row. */
+export async function noteLapsed(
+	log: Pick<ActionLog, "entries" | "noteLapsed">,
+	isThere: (table: string, rowId: string) => boolean,
+): Promise<void> {
+	for (const entry of [...log.entries.values()]) {
+		if (!entry.sentAt || !isKeep(entry.action.route)) continue;
+		const lapsed = new Set(entry.lapsed);
+		const known = lapsed.size;
+		for (const [table, rowId] of needsOf(entry)) {
+			const name = nameOf(table, rowId);
+			if (!lapsed.has(name) && !isThere(table, rowId)) lapsed.add(name);
+		}
+		if (lapsed.size > known)
+			await log.noteLapsed(entry.action.key, [...lapsed]);
+	}
+}
+
 /** The Keeps that ran before this action and stand, but for the one it takes back. */
 export function otherKeeps(
 	log: Pick<ActionLog, "entries">,
@@ -32,14 +65,16 @@ export function otherKeeps(
 		),
 	]);
 	const [wanted, made] = [new Set<string>(), new Set<string>()];
-	for (const { action: keep, made: rows = [] } of before) {
+	for (const entry of before) {
+		const { action: keep, made: rows = [], lapsed = [] } = entry;
 		if (!isKeep(keep.route) || isOver.has(keep.key)) continue;
-		const { rows: lost, parents } = keep.input as KeepInput;
-		for (const { table, rowId, change } of lost)
-			if (change === "added") wanted.add(nameOf(table, rowId));
-		for (const { table, id } of parents) wanted.add(nameOf(table, id));
-		for (const { table, key } of rows)
-			made.add(nameOf(table, rowIdOf(table as RecordModel, key as WireRow)));
+		const names = needsOf(entry).map(([table, id]) => nameOf(table, id));
+		const needed = new Set(names.filter((name) => !lapsed.includes(name)));
+		for (const name of needed) wanted.add(name);
+		for (const { table, key } of rows) {
+			const name = nameOf(table, rowIdOf(table as RecordModel, key as WireRow));
+			if (needed.has(name)) made.add(name);
+		}
 	}
 	return { wanted, made };
 }

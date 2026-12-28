@@ -155,9 +155,8 @@ export function createRestore(core: Core) {
 	function lostUnder({ changed, replaced }: Merged): SetAsideRow[] {
 		return [...replaced].flatMap(([id, mine]) => {
 			const now = changed.get(id);
-			const row =
-				id !== idOfHead() && now && !now.bad && lostOf(id, mine, now.p, false);
-			return row || [];
+			if (id === idOfHead() || !now || now.bad) return [];
+			return lostOf(id, mine, now.p, false, now.s) ?? [];
 		});
 	}
 
@@ -184,7 +183,7 @@ export function createRestore(core: Core) {
 				taken.set(id, { v: 0, s, p, theirs, fix: "put_back" });
 				continue;
 			}
-			const row = id !== head && p && lostOf(id, p, theirs ?? null, true);
+			const row = id !== head && p && lostOf(id, p, theirs ?? null, true, s);
 			if (row) lost.push(row);
 			taken.set(id, theirs ? { v: anyway ? 0 : s, s, p: theirs } : null);
 		}

@@ -86,15 +86,17 @@ function madeAt(table: string, row: Row, times: Times | undefined): string {
 }
 
 /**
- * A deletion some phone put back as a copy of no known age (mended.ts), after a
+ * This version is a deletion some phone put back as a copy of no known age
+ * (mended.ts; later ones carry the mark on, and are somebody's own), after a
  * restore: it may be older than somebody's word that the row stays, which left
  * no trace in the row, so whoever has the row is asked. Not of a leg that only
  * went with its expense or transfer (mend.ts), which says of itself when it went.
  */
-const mayBeOld = (theirs: Payload | null): boolean =>
-	theirs?.deleted === true &&
-	theirs.check !== true &&
-	mendedIn(theirs)?.from === 0;
+function mayBeOld(theirs: Payload | null, version: number): boolean {
+	const { from, at } = mendedIn(theirs) ?? {};
+	const isPutBack = from === 0 && at === version;
+	return theirs?.deleted === true && theirs.check !== true && isPutBack;
+}
 
 /**
  * What the server lost of `mine`, a record's content on this phone, given what
@@ -109,6 +111,8 @@ export function lostOf(
 	mine: Payload,
 	theirs: Payload | null,
 	sure: boolean,
+	/** The version of `theirs`. */
+	version = 0,
 ): SetAsideRow | null {
 	const place = placeOf(mine);
 	if (!place || place.table === "MonthClose") return null;
@@ -118,7 +122,7 @@ export function lostOf(
 	const [myTimes, theirTimes] = [timesOf(mine), timesOf(theirs)];
 	const myTime = myTimes?.[ROW] ?? "";
 	const base = { record, table, rowId };
-	const isAll = isGivenUp(theirs) || mayBeOld(theirs);
+	const isAll = isGivenUp(theirs) || mayBeOld(theirs, version);
 	if (has && was) {
 		// A column nobody changed on this phone's side is only what it was before.
 		const columns = columnsApart(table, has, was).filter((c) => {

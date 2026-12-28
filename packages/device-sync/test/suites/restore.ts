@@ -1926,6 +1926,52 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await balanceOf(a, w.id.bank)).toBe("1020");
 	});
 
+	it("the undo of the second Keep of a row takes it out, when a restore took what the first one did", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await make(a, "expenses.create", spend(w, "Taxi", "100"));
+		await a.sync();
+		const tokens: string[] = [];
+		for (let n = 0; n < 2; n++) {
+			await w.restore(backup);
+			await a.sync();
+			tokens.push(...(await keepAll(a)));
+			await a.sync();
+			expect(await titles(a)).toEqual(["Lunch", "Taxi"]);
+		}
+		expect(tokens).toHaveLength(2);
+		await a.restart();
+		ok(await a.do("sync.undo", { token: tokens[1] }));
+		expect(await balanceOf(a, w.id.cash)).toBe("1000");
+		const fresh = await agree(w, {}, a, b);
+		expect(await titles(fresh)).toEqual(["Lunch"]);
+		expect(await choices(a)).toHaveLength(1);
+	});
+
+	it("an ordinary deletion of a row that was put back after a restore once is no loss for anybody", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const { expense } = await make(
+			a,
+			"expenses.create",
+			spend(w, "Taxi", "100"),
+		);
+		await a.sync();
+		await b.sync();
+		await w.restore(await w.pulled());
+		const record = recordId(p, w.keys, "Expense", expense.id);
+		await w.backend.damage(record);
+		for (const phone of [b, a, b]) await phone.sync();
+		// The mark of a copy of no known age, which the deletion carries on.
+		expect((await b.rows())[record]).toMatchObject({ mended: { from: 0 } });
+		ok(await a.do("expenses.delete", { params: { id: expense.id } }));
+		await a.sync();
+		const fresh = await agree(w, {}, a, b);
+		expect(await titles(fresh)).toEqual(["Lunch"]);
+		for (const phone of [a, b]) expect(await phone.issues()).toEqual([]);
+	});
+
 	it("a choice that is kept after the undo of the one that brought its account can be undone too", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);

@@ -58,6 +58,8 @@ export interface Entry {
 	/** What it came to when it was sent: its undo token is the one that works. */
 	sentOutcome?: Outcome;
 	sentAt?: number;
+	/** Of a sent Keep: the rows it needed that were gone from the vault at some time since (other-keeps.ts). */
+	lapsed?: string[];
 }
 /** An action that was refused or undone: its number, its key and what that key answers. */
 interface Gone {
@@ -443,6 +445,14 @@ export async function openActionLog(
 				else await store.delete("undo", id);
 			if (batches.has(batch.id)) await forget(batch.id);
 			return sent;
+		},
+		/** Says of a sent Keep which of its rows went since. */
+		async noteLapsed(key: string, lapsed: string[]): Promise<void> {
+			const entry = entries.get(key);
+			if (!entry) return;
+			const next: Entry = { ...entry, lapsed };
+			await store.put("action", numbered(entry.n), next);
+			entries.set(key, next);
 		},
 		async list(issue: KeptIssue): Promise<void> {
 			// Listed without the lease: over whatever another opener said of it.
