@@ -65,6 +65,8 @@ const readMe = jest.fn();
 const says = (protection: "ON" | "OFF") =>
 	readMe.mockResolvedValue({ id: world.me.id, protection });
 
+/** How a call fails when the connection is gone. */
+const NO_ANSWER = new TypeError("No answer");
 const UNKNOWN = "We couldn't confirm whether protection is on.";
 let accounts = 0;
 let scope: string;
@@ -222,7 +224,10 @@ it("says each step's state in words, and announces the step and not the constant
 			"Checking your figures",
 		]),
 	);
-	expect(said.mock.calls).toEqual([["Reading your data"], ["Locking your data"]]);
+	expect(said.mock.calls).toEqual([
+		["Reading your data"],
+		["Locking your data"],
+	]);
 	// iOS draws no indicator, so the running step is marked in words.
 	expect(
 		JSON.stringify((tree as never as { toJSON(): unknown }).toJSON()),
@@ -338,7 +343,7 @@ it.each([
 		"Some changes have not reached the server yet.",
 		"Try again",
 	],
-	["offline", "You're offline.", "Try again"],
+	["offline", "The server didn't answer in time.", "Try again"],
 	["changed", "Your data changed while this ran.", "Try again"],
 	["figures_differ", "Your figures did not match.", "Try again"],
 	["no_recovery_key", "Save a recovery key first.", "Make new key"],
@@ -385,7 +390,7 @@ it("does not call an unconfirmed last step offline while the server answers", as
 	await act(async () => run.finish({ ok: false, reason: "offline" }));
 	await flush();
 	expect(words(tree)).toContain(`Couldn't finish. ${UNKNOWN}`);
-	expect(words(tree)).not.toContain("offline");
+	expect(words(tree)).not.toContain("Can't reach");
 	expect(button(tree, "Try again")).toBeDefined();
 	expect(mockKeep.mock.calls.at(-1)?.[0]).toMatchObject({ code: "failed" });
 	const send = tree.root.findAll((n) => n.props.label === "Send feedback")[0];
@@ -394,15 +399,68 @@ it("does not call an unconfirmed last step offline while the server answers", as
 	expect(mockFeedback).toHaveBeenCalledWith({ afterSheet: true });
 });
 
-it("calls it offline when the server does not answer either", async () => {
-	readMe.mockRejectedValue(new Error("offline"));
+it("says it can't reach the server when that does not answer either", async () => {
+	readMe.mockRejectedValue(NO_ANSWER);
 	const run = held(turnOn);
 	const tree = await open("on");
 	await turnOnWith(tree);
 	await act(async () => run.report(step("finishing")));
 	await act(async () => run.finish({ ok: false, reason: "offline" }));
 	await flush();
-	expect(words(tree)).toContain(`You're offline. ${UNKNOWN}`);
+	expect(words(tree)).toContain(`Can't reach the server. ${UNKNOWN}`);
+});
+
+// "Not turned on" is said only when it is certain that no commit was sent.
+describe("a run that ends without the server", () => {
+	type Failure = Extract<TurnResult, { ok: false }>;
+	async function ends(direction: "on" | "off", result: Failure) {
+		(direction === "on" ? turnOn : turnOff).mockResolvedValue(result);
+		const tree = await open(direction);
+		type(tree, "Password", "right horse");
+		await press(tree, direction === "on" ? "Turn on" : "Turn off");
+		await flush();
+		return tree;
+	}
+	const cut: Failure = { ok: false, reason: "failed", nothingSent: true };
+
+	it.each([
+		["on", "Protection was not turned on."],
+		["off", "Protection was not turned off."],
+	] as const)(
+		"turning %s says nothing changed when no commit was sent, and leaves no doubt",
+		async (direction, says) => {
+			readMe.mockRejectedValue(NO_ANSWER);
+			for (const reason of ["failed", "offline"] as const) {
+				const tree = await ends(direction, { ...cut, reason });
+				expect(words(tree)).toContain(`Can't reach the server. ${says}`);
+				expect(button(tree, "Try again")).toBeDefined();
+				expect(protectionRun.getDoubt(scope)).toBeNull();
+				act(() => protectionRun.close());
+			}
+		},
+	);
+
+	it("does not know when the run does not say that nothing was sent", async () => {
+		readMe.mockRejectedValue(NO_ANSWER);
+		const tree = await ends("on", { ok: false, reason: "failed" });
+		expect(words(tree)).toContain(`Can't reach the server. ${UNKNOWN}`);
+		expect(protectionRun.getDoubt(scope)).toEqual({ direction: "on" });
+	});
+
+	it("keeps the doubt an earlier run left, though this one sent nothing", async () => {
+		readMe.mockRejectedValue(NO_ANSWER);
+		await ends("on", { ok: false, reason: "offline" });
+		const tree = await ends("on", cut);
+		expect(words(tree)).toContain(UNKNOWN);
+		expect(protectionRun.getDoubt(scope)).toEqual({ direction: "on" });
+	});
+
+	it("does not know when the server's answer is about someone else", async () => {
+		readMe.mockResolvedValue({ id: "someone", protection: "OFF" });
+		const tree = await ends("on", cut);
+		expect(words(tree)).toContain(`Couldn't finish. ${UNKNOWN}`);
+		expect(protectionRun.getDoubt(scope)).toEqual({ direction: "on" });
+	});
 });
 
 it("offers Send feedback where the password step fails, and keeps that it did", async () => {

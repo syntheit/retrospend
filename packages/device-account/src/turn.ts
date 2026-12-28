@@ -74,6 +74,16 @@ export const NO_ANSWER: ReadonlySet<string> = new Set([
 	"unavailable",
 ]);
 
+/** Whether a call failed because no answer came: the one rule for it, here and on the screens. */
+export function gotNoAnswer(error: unknown): boolean {
+	const { status, code, name } = (error ?? {}) as {
+		status?: number;
+		code?: string;
+		name?: string;
+	};
+	return status === undefined && NO_ANSWER.has(code ?? name ?? "");
+}
+
 /**
  * Why an issue keeps protection on; null for news. The phone alone can tell that
  * the rows it gives back are the vault's: a record it has no good copy of, or
@@ -104,6 +114,12 @@ export type TurnResult =
 			detail?: string;
 			/** What stopped a turn-off can't be settled any more: all that is left is turning it off without those records. */
 			without?: true;
+			/**
+			 * It is certain that protection is as it was: no commit left the phone, in
+			 * this run or in one before it that nobody knows the end of, and the
+			 * server did not say it was switched already. Left out: nobody can say.
+			 */
+			nothingSent?: true;
 			/** With `rows_invalid`: the person's own rows it is about, as the server named them. */
 			rows?: { table: string; id: string }[];
 	  };

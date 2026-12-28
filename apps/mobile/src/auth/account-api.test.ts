@@ -2,6 +2,7 @@ import { callOn } from "@retrospend/api-client";
 import { contract } from "@retrospend/api-contract";
 import { listContractRoutes } from "@retrospend/api-contract/common";
 import { placeOf } from "@retrospend/api-contract/protection-places";
+import { gotNoAnswer } from "@retrospend/device-account/turn";
 import type { Action, PersonalStore } from "@retrospend/device-server";
 import { createOutbox } from "@/data/outbox";
 import { accountScope } from "@/data/scope";
@@ -497,4 +498,16 @@ it("a call of the account that was signed in fails for what it is, not for what 
 		Object.assign(mockSignedIn, anas);
 		delete mockNoted.token;
 	}
+});
+
+it("gives a lost connection the standard's name, whatever the phone's fetch calls it", async () => {
+	await kept("OFF");
+	// Expo's fetch fails with a plain Error, which reads as a mistake of ours.
+	me = () => {
+		throw new Error("fetch failed: Software caused connection abort");
+	};
+	const error = await api()
+		.platform.me()
+		.catch((e: unknown) => e);
+	expect(gotNoAnswer(error)).toBe(true);
 });

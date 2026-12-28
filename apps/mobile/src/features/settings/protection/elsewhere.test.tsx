@@ -747,7 +747,7 @@ describe("the run", () => {
 	});
 
 	it.each([
-		["offline", "You're offline.", "Try again"],
+		["offline", "Can't reach the server.", "Try again"],
 		[
 			"changed",
 			"The server now says protection is on, so nothing more was sent.",

@@ -488,7 +488,11 @@ describe("the password's proof", () => {
 		await attached(app);
 		server.requests.length = 0;
 		// No key set, so no password can be proved either.
-		expect(await turnOn(app)).toEqual({ ok: false, reason: "password" });
+		expect(await turnOn(app)).toEqual({
+			ok: false,
+			nothingSent: true,
+			reason: "password",
+		});
 		// A key that is made and shown, and never confirmed, is none.
 		const { prepareEnable } = require("@retrospend/crypto/client");
 		const { ARGON2_FLOOR } = require("@retrospend/crypto");
@@ -498,11 +502,19 @@ describe("the password's proof", () => {
 			{ userId: ME, password: PASSWORD },
 			{ params: ARGON2_FLOOR },
 		);
-		expect(await turnOn(app)).toEqual({ ok: false, reason: "password" });
+		expect(await turnOn(app)).toEqual({
+			ok: false,
+			nothingSent: true,
+			reason: "password",
+		});
 		app = await startApp(server);
 		await attached(app);
 		expect(app.keySlot.current(app.slot)).toBeNull();
-		expect(await turnOn(app)).toEqual({ ok: false, reason: "password" });
+		expect(await turnOn(app)).toEqual({
+			ok: false,
+			nothingSent: true,
+			reason: "password",
+		});
 		jest.spyOn(app.keySlot, "takeProof").mockReturnValue("typed");
 		expect(await turnOn(app)).toMatchObject({ ok: false, detail: "locked" });
 		expect(server.requests.filter((r) => r !== "GET /me")).toEqual([]);
@@ -511,7 +523,11 @@ describe("the password's proof", () => {
 	it("is asked for again without one, and a sign-out stops the run that holds it", async () => {
 		const { app, detach } = await typed();
 		app.keySlot.takeProof(app.slot);
-		expect(await turnOn(app)).toEqual({ ok: false, reason: "password" });
+		expect(await turnOn(app)).toEqual({
+			ok: false,
+			nothingSent: true,
+			reason: "password",
+		});
 
 		let stopped = false;
 		mockApp.switchOn = async (_account, { signal }) => {
@@ -622,7 +638,11 @@ describe("turning on with keys that somebody else may have made", () => {
 		],
 	])("reads and seals nothing with %s", async (_, over) => {
 		const app = await ready(() => over);
-		expect(await turnOn(app)).toEqual({ ok: false, reason: "foreign_keys" });
+		expect(await turnOn(app)).toEqual({
+			ok: false,
+			nothingSent: true,
+			reason: "foreign_keys",
+		});
 		expect(uploads()).toBe(0);
 		expect(server.requests).not.toContain("GET /me/protection/rows");
 		expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
@@ -640,7 +660,11 @@ describe("turning on with keys that somebody else may have made", () => {
 			if (path === "/me/protection/rows")
 				await app.keySlot.adopt(app.account, others);
 		};
-		expect(await turnOn(app)).toEqual({ ok: false, reason: "foreign_keys" });
+		expect(await turnOn(app)).toEqual({
+			ok: false,
+			nothingSent: true,
+			reason: "foreign_keys",
+		});
 		expect(uploads()).toBe(0);
 	});
 

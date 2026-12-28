@@ -404,5 +404,53 @@
 		"tests": [
 			"apps/mobile/src/protection/lifecycle-no-keys.test.ts :: they may be the last copy"
 		]
+	},
+	{
+		"id": "run.unchanged-flag",
+		"what": "\"Was not turned on\" is said only when the run knows that no commit was sent",
+		"file": "apps/mobile/src/features/settings/protection/run.ts",
+		"find": "nothingSent && !inDoubt ?",
+		"replace": "!inDoubt ?",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/run-sheet.test.tsx :: does not know when the run does not say that nothing was sent"
+		]
+	},
+	{
+		"id": "run.unchanged-doubt",
+		"what": "And not while an earlier run is in doubt",
+		"file": "apps/mobile/src/features/settings/protection/run.ts",
+		"find": "nothingSent && !inDoubt ?",
+		"replace": "nothingSent ?",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/run-sheet.test.tsx :: keeps the doubt an earlier run left, though this one sent nothing"
+		]
+	},
+	{
+		"id": "run.unchanged-answer",
+		"what": "And not when the server answered something nobody can read",
+		"file": "apps/mobile/src/features/settings/protection/run.ts",
+		"find": "if (answer === null) return",
+		"replace": "if (answer === null || answer === \"unknown\") return",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/run-sheet.test.tsx :: does not know when the server's answer is about someone else"
+		]
+	},
+	{
+		"id": "st.readback-refused",
+		"what": "Only a missing answer is none: a refusal or a mistake is unknown",
+		"file": "apps/mobile/src/protection/state.ts",
+		"find": "gotNoAnswer(error) ? null : \"unknown\"",
+		"replace": "null",
+		"tests": ["apps/mobile/src/protection/state.test.ts"]
+	},
+	{
+		"id": "doubt.no-answer",
+		"what": "No answer settles no doubt",
+		"file": "apps/mobile/src/features/settings/protection/useDoubt.ts",
+		"find": "if (answer === \"protected\" || answer === \"unprotected\")",
+		"replace": "if (answer !== \"unknown\")",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/protection-screen.test.tsx :: says it could not confirm when that read has no answer, and Try again asks for the password"
+		]
 	}
 ]

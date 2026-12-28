@@ -209,12 +209,15 @@
 		"stopped": "Stopped.",
 		"protected": "Protection is on.",
 		"unprotected": "Protection is off.",
+		"notTurnedOn": "Protection was not turned on.",
+		"notTurnedOff": "Protection was not turned off.",
 		"unknown": "We couldn't confirm whether protection is on.",
 		"sending": "Sending changes"
 	},
 	"reason": {
 		"unsent_changes": "Some changes have not reached the server yet.",
-		"offline": "You're offline.",
+		"offline": "Can't reach the server.",
+		"no_answer": "The server didn't answer in time.",
 		"changed": "Your data changed while this ran.",
 		"figures_differ": "Your figures did not match.",
 		"no_recovery_key": "Save a recovery key first.",

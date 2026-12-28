@@ -209,12 +209,15 @@
 		"stopped": "Detenido.",
 		"protected": "La protección está activada.",
 		"unprotected": "La protección está desactivada.",
+		"notTurnedOn": "La protección no se activó.",
+		"notTurnedOff": "La protección no se desactivó.",
 		"unknown": "No pudimos confirmar si la protección está activada.",
 		"sending": "Enviando cambios"
 	},
 	"reason": {
 		"unsent_changes": "Algunos cambios aún no llegaron al servidor.",
-		"offline": "No tienes conexión.",
+		"offline": "No se puede conectar con el servidor.",
+		"no_answer": "El servidor no respondió a tiempo.",
 		"changed": "Tus datos cambiaron durante el proceso.",
 		"figures_differ": "Tus totales no coincidieron.",
 		"no_recovery_key": "Primero guarda una clave de recuperación.",

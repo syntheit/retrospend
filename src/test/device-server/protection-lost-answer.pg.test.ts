@@ -240,7 +240,11 @@ describe("turning off, and the export", () => {
 			// What was left before is asked away first, then one page gets there.
 			if (pages > 2) throw new TypeError("Network request failed");
 		};
-		expect(await w.off()).toEqual({ ok: false, reason: "offline" });
+		expect(await w.off()).toEqual({
+			ok: false,
+			nothingSent: true,
+			reason: "offline",
+		});
 		expect(await staged(w.userId)).toBeGreaterThan(0);
 		await w.clean();
 		expect(await staged(w.userId)).toBeGreaterThan(0);
@@ -290,7 +294,12 @@ describe("turning off, and the export", () => {
 			if (request.method === "POST" && request.url.endsWith("/off/rows"))
 				throw new TypeError("Network request failed");
 		};
-		expect(await w.off()).toEqual({ ok: false, reason: "offline" });
+		// It settled the first one before it began, so it can say that nothing was sent.
+		expect(await w.off()).toEqual({
+			ok: false,
+			nothingSent: true,
+			reason: "offline",
+		});
 		w.net.before = undefined;
 		expect(w.marker()).toBeNull();
 		expect((await write(w.phone, "In between")).ok).toBe(true);

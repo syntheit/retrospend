@@ -116,10 +116,18 @@ it("is not used again once a commit was sent: it may have ended since", async ()
 it("nothing is uploaded with keys this phone did not make, also when they came in after the start", async () => {
 	onUpload = async () => COPY;
 	isForeign = () => true;
-	expect(await run()).toEqual({ ok: false, reason: "foreign_keys" });
+	expect(await run()).toEqual({
+		ok: false,
+		nothingSent: true,
+		reason: "foreign_keys",
+	});
 	let asked = 0;
 	isForeign = () => asked++ > 0;
-	expect(await run()).toEqual({ ok: false, reason: "foreign_keys" });
+	expect(await run()).toEqual({
+		ok: false,
+		nothingSent: true,
+		reason: "foreign_keys",
+	});
 	expect(uploads).toEqual([]);
 });
 

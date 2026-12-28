@@ -209,12 +209,15 @@
 		"stopped": "Arrêté.",
 		"protected": "La protection est activée.",
 		"unprotected": "La protection est désactivée.",
+		"notTurnedOn": "La protection n'a pas été activée.",
+		"notTurnedOff": "La protection n'a pas été désactivée.",
 		"unknown": "Nous n'avons pas pu confirmer si la protection est activée.",
 		"sending": "Envoi des modifications"
 	},
 	"reason": {
 		"unsent_changes": "Certaines modifications n'ont pas encore atteint le serveur.",
-		"offline": "Tu es hors ligne.",
+		"offline": "Impossible de joindre le serveur.",
+		"no_answer": "Le serveur n'a pas répondu à temps.",
 		"changed": "Tes données ont changé pendant l'opération.",
 		"figures_differ": "Tes chiffres ne correspondaient pas.",
 		"no_recovery_key": "Enregistre d'abord une clé de récupération.",

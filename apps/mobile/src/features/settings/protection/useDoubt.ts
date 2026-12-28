@@ -18,7 +18,8 @@ export function useDoubt() {
 		void deps.readBack().then((answer) => {
 			if (gone) return;
 			setAsking(false);
-			if (answer !== "unknown") protectionRun.settle();
+			if (answer === "protected" || answer === "unprotected")
+				protectionRun.settle();
 		});
 		return () => {
 			gone = true;

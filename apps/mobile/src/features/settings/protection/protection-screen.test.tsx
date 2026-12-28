@@ -169,7 +169,7 @@ describe("after a run that ended with nobody knowing", () => {
 		protectionRun.keepOnly(null);
 		protectionRun.keepOnly(doubted);
 		turnOn.mockReset().mockImplementation(turn);
-		readMe.mockReset().mockRejectedValue(new Error("offline"));
+		readMe.mockReset().mockRejectedValue(new TypeError("No answer"));
 		protectionRun.show(doubted, "on");
 		const tree = await mount(under(<ProtectionScreen />));
 		const typed = tree.root.findAll(

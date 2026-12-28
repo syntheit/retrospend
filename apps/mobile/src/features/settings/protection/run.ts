@@ -28,7 +28,10 @@ export interface Seen {
 /** Where the question shows: over the tabs, where it opens by itself, or on the protection page. */
 export type ChoiceHost = "app" | "page";
 
-export type Reason = Extract<TurnResult, { ok: false }>["reason"];
+export type Reason =
+	| Extract<TurnResult, { ok: false }>["reason"]
+	/** One call got no answer, and the server answers again. */
+	| "no_answer";
 
 export type Run =
 	| {
@@ -62,8 +65,11 @@ export type Run =
 			rows?: { table: string; id: string }[];
 			/** The run before this one was stopped by rows too: these are what was left. */
 			more?: true;
-			/** What the server said protection is, asked after the run ended; `send` does not ask. */
-			protection: Protection;
+			/**
+			 * What the server said protection is, asked after the run ended; `send`
+			 * does not ask. `unchanged`: it said nothing, and no commit was ever sent.
+			 */
+			protection: Protection | "unchanged";
 	  };
 
 /** A run whose end nobody knows; until a later answer, no screen says what protection is. */
@@ -71,8 +77,8 @@ export type Doubt = { direction: Direction };
 
 export interface RunDeps {
 	lifecycle: ProtectionLifecycle;
-	/** Asks the server what protection is now; `unknown` without an answer. */
-	readBack: () => Promise<Protection>;
+	/** Asks the server what protection is now; null without an answer. */
+	readBack: () => Promise<Protection | null>;
 }
 
 /** What protection is once a run in this direction went through. */
@@ -82,16 +88,35 @@ export const targetOf = (direction: Direction): Protection =>
 /**
  * What may be said about protection after a run that did not finish. A lost
  * answer to the switch itself may still arrive at the server after it was
- * asked, so the state from before the switch proves nothing then.
+ * asked, so the state from before the switch proves nothing then. With no
+ * answer at all, only a run that is certain to have sent no commit, after none
+ * that is in doubt, has left things as they were.
  */
 function sayable(
 	direction: Direction,
-	reason: Reason,
+	{ reason, nothingSent }: Extract<TurnResult, { ok: false }>,
 	switching: boolean,
-	answer: Protection,
-): Protection {
+	answer: Protection | null,
+	inDoubt: boolean,
+): Protection | "unchanged" {
+	if (answer === null) return nothingSent && !inDoubt ? "unchanged" : "unknown";
 	const lost = switching && (reason === "failed" || reason === "offline");
 	return lost && answer !== targetOf(direction) ? "unknown" : answer;
+}
+
+/**
+ * The reason the person reads, now that the server was asked again. One that
+ * answers can be reached: a call before got no answer in time, or its last step
+ * failed. One that does not is why the run failed, whatever the run called it.
+ */
+function readable(
+	reason: Reason,
+	switching: boolean,
+	isAnswering: boolean,
+): Reason {
+	if (reason === "offline" && isAnswering)
+		return switching ? "failed" : "no_answer";
+	return reason === "failed" && !isAnswering ? "offline" : reason;
 }
 
 export function createRunStore() {
@@ -198,13 +223,12 @@ export function createRunStore() {
 		const answer = await deps.readBack().catch((): Protection => "unknown");
 		if (abort !== mine) return;
 		abort = null;
-		const protection = sayable(direction, reason, switching, answer);
-		// A server error on the last step reads as no answer. The server answering
-		// right after shows the phone is connected, so it is not called offline.
-		const isAnswering =
-			switching && reason === "offline" && answer !== "unknown";
-		const said = isAnswering ? "failed" : reason;
-		if (isAnswering) noteEnd(direction, { ok: false, reason: said }, aborted);
+		const inDoubt = doubt !== null;
+		const protection = sayable(direction, result, switching, answer, inDoubt);
+		const said = readable(reason, switching, answer !== null);
+		// A server error on the last step reads as no answer; the report names it.
+		if (said === "failed" && reason !== said)
+			noteEnd(direction, { ok: false, reason: said }, aborted);
 		doubt = protection === "unknown" ? { direction } : null;
 		set({
 			phase: "done",

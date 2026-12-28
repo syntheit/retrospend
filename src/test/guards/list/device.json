@@ -354,5 +354,45 @@
 		"find": "\t\t\tif (value && (JSON.parse(value) as KeptIssue).kind === \"refused\")\n\t\t\t\tcontinue;\n",
 		"replace": "\t\t\tvoid value;\n",
 		"tests": ["packages/device-account/src/send-on.test.ts"]
+	},
+	{
+		"id": "sw.nothing-sent-own",
+		"what": "A run that sent its commit never says that nothing was sent",
+		"file": "packages/device-account/src/switch.ts",
+		"find": "return sent || mayBeThere ?",
+		"replace": "return mayBeThere ?",
+		"tests": [
+			"packages/device-account/src/switch.test.ts :: says nothing of it once one was sent, answered or not"
+		]
+	},
+	{
+		"id": "sw.nothing-sent-earlier",
+		"what": "Nor does one after a run that may have sent one",
+		"file": "packages/device-account/src/switch.ts",
+		"find": "mayBeThere = (await marker.get())?.sent !== undefined;",
+		"replace": "await marker.get();\n\t\tmayBeThere = false;",
+		"tests": [
+			"packages/device-account/src/switch.test.ts :: nor when the marker of an earlier run says one was"
+		]
+	},
+	{
+		"id": "sw.nothing-sent-unread",
+		"what": "Nor one whose marker could not be read",
+		"file": "packages/device-account/src/switch.ts",
+		"find": "let mayBeThere = true;",
+		"replace": "let mayBeThere = false;",
+		"tests": [
+			"packages/device-account/src/switch.test.ts :: nor when the marker of an earlier run could not be read"
+		]
+	},
+	{
+		"id": "sw.nothing-sent-there",
+		"what": "Nor one that was told that the account is there already",
+		"file": "packages/device-account/src/switch.ts",
+		"find": "\t\t\tmayBeThere = true;\n",
+		"replace": "",
+		"tests": [
+			"packages/device-account/src/switch.test.ts :: nor when the server said it is off already and was lost before it proved that"
+		]
 	}
 ]

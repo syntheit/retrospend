@@ -28,7 +28,7 @@ import type { AccountHost, Timed } from "./host";
 import { namedZone } from "./named-zone";
 import { personalReads, type Read } from "./reads";
 import {
-	NO_ANSWER,
+	gotNoAnswer,
 	type Progress,
 	type Reason,
 	type Refused,
@@ -101,8 +101,7 @@ const CODES: Readonly<Record<string, Reason>> = {
 /** What a failure means to the person. */
 export function resultOf(error: unknown): Refused {
 	if (error instanceof Stop) return error.result;
-	const { status, code, name, data } = (error ?? {}) as {
-		status?: number;
+	const { code, name, data } = (error ?? {}) as {
 		code?: string;
 		name?: string;
 		data?: unknown;
@@ -115,7 +114,7 @@ export function resultOf(error: unknown): Refused {
 	if (reason)
 		return new Stop(reason, reason === "changed" ? { said: why } : undefined)
 			.result;
-	return status === undefined && NO_ANSWER.has(code ?? name ?? "")
+	return gotNoAnswer(error)
 		? new Stop("offline").result
 		: new Stop("failed", { said: why }).result;
 }
@@ -254,7 +253,9 @@ class Conflict extends Error {}
  * Runs a flow, unless the account is where it leads: an earlier commit whose
  * answer was lost, or another phone's. The marker stays when the commit
  * happened, for the caller to clear once the phone has followed, and when it
- * may have happened unseen.
+ * may have happened unseen. A failure says `nothingSent` only when no commit was
+ * sent, by this run or by one that left its marker, and the server never said
+ * that the account is there already.
  */
 export async function run(
 	parts: SwitchParts,
@@ -276,14 +277,20 @@ export async function run(
 ): Promise<TurnResult> {
 	const goal = flow === "on" ? "ON" : "OFF";
 	const { marker } = parts;
+	/** An earlier commit may have done it, or the server said so. Until the marker is read nobody knows. */
+	let mayBeThere = true;
 	/** Whether the server says the account got there; throws with no answer. */
 	const isThere = async () => {
 		const now = await stateOnServer(parts);
 		if (now === null) throw new Stop("offline");
-		if (now === goal) await already();
+		if (now === goal) {
+			mayBeThere = true;
+			await already();
+		}
 		return now === goal;
 	};
 	try {
+		mayBeThere = (await marker.get())?.sent !== undefined;
 		if (await isThere()) return { ok: true };
 		await marker.set(await started());
 		try {
@@ -313,7 +320,7 @@ export async function run(
 				`Turning protection ${flow} stopped: ${result.reason}`,
 				(error as Error | null)?.name,
 			);
-		return result;
+		return sent || mayBeThere ? result : { ...result, nothingSent: true };
 	}
 }
 

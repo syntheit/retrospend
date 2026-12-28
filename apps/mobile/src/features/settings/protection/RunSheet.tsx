@@ -39,6 +39,7 @@ import {
 export const REASON_ACTIONS: Record<Reason, "retry" | "key" | "close"> = {
 	unsent_changes: "retry",
 	offline: "retry",
+	no_answer: "retry",
 	changed: "retry",
 	figures_differ: "retry",
 	no_recovery_key: "key",
@@ -176,7 +177,13 @@ export function RunSheet({
 		const why = end.stopped
 			? t("run.stopped")
 			: t(isNamed ? "turnOn.named" : `reason.${end.reason}`);
-		return `${why} ${t(`run.${end.protection}`)}`;
+		const now =
+			end.protection === "unchanged"
+				? end.direction === "on"
+					? "notTurnedOn"
+					: "notTurnedOff"
+				: end.protection;
+		return `${why} ${t(`run.${now}`)}`;
 	}
 
 	function title(current: Run) {

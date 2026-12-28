@@ -84,6 +84,7 @@ it("an unsent change holds up the turn-off of a full account until something is 
 	expect(await unsent()).toBe(1);
 	expect(await w.off({ unsent })).toEqual({
 		ok: false,
+		nothingSent: true,
 		reason: "unsent_changes",
 	});
 	expect(await stateOf(w.userId)).toBe("ON");

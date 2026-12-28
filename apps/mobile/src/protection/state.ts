@@ -12,6 +12,7 @@
 // session, an account switch and the key sweep all leave alone, because the
 // outbox outlives a session too. Only `turnedOff` clears it.
 import { isProtected } from "@retrospend/api-contract/protection-state";
+import { gotNoAnswer } from "@retrospend/device-account/turn";
 import { isSessionEnded } from "@/auth/errors";
 import { isAbout } from "@/data/scope";
 import { sha256Hex } from "@/lib/origin-key";
@@ -235,21 +236,22 @@ export async function askProtection(
 /**
  * What the server answers now, for a screen that is about to say whether
  * protection is on. Unlike `askProtection` it never falls back to the answer
- * the phone kept: `unknown` when none came, when it is not a plain ON or OFF,
- * or when it differs from what the phone knows (an OFF after ON). Never throws.
+ * the phone kept: null when none came, and `unknown` when it is a refusal, not
+ * a plain ON or OFF, about someone else, or not what the phone knows (an OFF
+ * after ON). Never throws.
  */
 export async function readBackProtection(
 	scope: string,
 	readMe: () => Promise<Profile>,
 	state: ProtectionState = protectionState,
-): Promise<Protection> {
+): Promise<Protection | null> {
 	try {
 		const me = await readMe();
 		if (!isAbout(me, scope)) return "unknown";
 		const known = await state.learn(scope, me);
 		if (me.protection !== "ON" && me.protection !== "OFF") return "unknown";
 		return known === readingOf(me.protection) ? known : "unknown";
-	} catch {
-		return "unknown";
+	} catch (error) {
+		return gotNoAnswer(error) ? null : "unknown";
 	}
 }

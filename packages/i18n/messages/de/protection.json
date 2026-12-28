@@ -209,12 +209,15 @@
 		"stopped": "Angehalten.",
 		"protected": "Der Schutz ist an.",
 		"unprotected": "Der Schutz ist aus.",
+		"notTurnedOn": "Der Schutz wurde nicht eingeschaltet.",
+		"notTurnedOff": "Der Schutz wurde nicht ausgeschaltet.",
 		"unknown": "Wir konnten nicht bestätigen, ob der Schutz an ist.",
 		"sending": "Änderungen werden gesendet"
 	},
 	"reason": {
 		"unsent_changes": "Einige Änderungen sind noch nicht beim Server angekommen.",
-		"offline": "Du bist offline.",
+		"offline": "Der Server ist nicht erreichbar.",
+		"no_answer": "Der Server hat nicht rechtzeitig geantwortet.",
 		"changed": "Deine Daten haben sich währenddessen geändert.",
 		"figures_differ": "Deine Zahlen stimmten nicht überein.",
 		"no_recovery_key": "Speichere zuerst einen Wiederherstellungsschlüssel.",

@@ -209,12 +209,15 @@
 		"stopped": "Parado.",
 		"protected": "A proteção está ativada.",
 		"unprotected": "A proteção está desativada.",
+		"notTurnedOn": "A proteção não foi ativada.",
+		"notTurnedOff": "A proteção não foi desativada.",
 		"unknown": "Não foi possível confirmar se a proteção está ativada.",
 		"sending": "Enviando alterações"
 	},
 	"reason": {
 		"unsent_changes": "Algumas alterações ainda não chegaram ao servidor.",
-		"offline": "Você está sem conexão.",
+		"offline": "Não foi possível conectar ao servidor.",
+		"no_answer": "O servidor não respondeu a tempo.",
 		"changed": "Seus dados mudaram durante o processo.",
 		"figures_differ": "Seus valores não bateram.",
 		"no_recovery_key": "Salve uma chave de recuperação primeiro.",

@@ -267,11 +267,14 @@ describe("turning off, and the export", () => {
 				onProgress: ({ step, done }) =>
 					step === "reading" && done > 0 && stop.abort(),
 			},
-			{ reason: "failed", detail: "stopped" },
+			{ nothingSent: true, reason: "failed", detail: "stopped" },
 		);
 		await refused({ authKey: "A".repeat(43) }, { reason: "password" });
 		await refused({ authKey: null }, { reason: "password" });
-		await refused({ unsent: async () => 1 }, { reason: "unsent_changes" });
+		await refused(
+			{ unsent: async () => 1 },
+			{ nothingSent: true, reason: "unsent_changes" },
+		);
 	}, 240_000);
 
 	/**
