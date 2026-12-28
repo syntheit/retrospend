@@ -278,8 +278,8 @@
 			"plan": "Plan"
 		},
 		"summary": {
-			"you": "you",
 			"split": "Split {count} ways, {name} paid",
+			"splitYou": "Split {count} ways, you paid",
 			"justYou": "Just you",
 			"excluded": "Excluded"
 		},
@@ -425,7 +425,7 @@
 		"emailBody": "Enter your email and we will send you a code.",
 		"sendCode": "Send code",
 		"sending": "Sending",
-		"codeBody": "If this email can use a recovery key, we sent it a code.",
+		"codeBody": "If your account has a recovery key, we sent you a code.",
 		"code": "Code",
 		"checking": "Checking",
 		"expired": "That code has expired. Ask for a new one.",

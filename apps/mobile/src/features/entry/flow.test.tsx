@@ -401,6 +401,7 @@ describe("Add expense: coffee split with Lucía", () => {
 		// The split rows are on screen before Save.
 		expect(words(tree)).toContain("Each pays");
 		expect(words(tree)).toContain("ARS 6,250");
+		expect(words(tree)).toContain("Split 2 ways, you paid");
 		press(tree, taps[2] as string);
 		await flush();
 

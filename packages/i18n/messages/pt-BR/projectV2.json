@@ -41,7 +41,6 @@
 	},
 	"summary": {
 		"you": "Você",
-		"youObject": "você",
 		"empty": "Ainda não há nada para resumir",
 		"emptyHint": "Os gastos por pessoa e por categoria aparecem depois da primeira despesa.",
 		"whoPaidWhat": "Quem pagou o quê",
@@ -55,6 +54,7 @@
 		"betweenYou": "entre vocês",
 		"betweenThem": "entre eles",
 		"pays": "{from} paga a {to}",
+		"paysYou": "{from} paga a você",
 		"youPay": "Você paga a {to}",
 		"youAndEach": "Você e cada pessoa",
 		"settleAll": "Acertar tudo",
@@ -71,7 +71,9 @@
 		"uncategorized": "Outros",
 		"payments": "Pagamentos neste projeto",
 		"noPayments": "Ainda não há pagamentos.",
-		"paidTo": "{from} pagou a {to}"
+		"paidTo": "{from} pagou a {to}",
+		"youPaid": "Você pagou a {to}",
+		"paidYou": "{from} pagou a você"
 	},
 	"people": {
 		"title": "Pessoas",

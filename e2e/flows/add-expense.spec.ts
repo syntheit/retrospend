@@ -151,7 +151,7 @@ test("Add expense: split evenly with Martín, then Undo", async ({ page }) => {
 	).toBeVisible();
 	// The summary line carries the answers and opens their panels.
 	await expect(
-		sheet.getByRole("button", { name: "Split 2 ways, You paid" }),
+		sheet.getByRole("button", { name: "Split 2 ways, you paid" }),
 	).toBeVisible();
 	await expect(sheet.getByTestId("entry-changes")).toContainText("+$3,000");
 

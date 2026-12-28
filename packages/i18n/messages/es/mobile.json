@@ -278,8 +278,8 @@
 			"plan": "Plan"
 		},
 		"summary": {
-			"you": "tú",
 			"split": "Dividido entre {count}, pagó {name}",
+			"splitYou": "Dividido entre {count}, pagaste tú",
 			"justYou": "Solo tú",
 			"excluded": "Excluido"
 		},
@@ -377,7 +377,7 @@
 		"waiting": "Esperando para sincronizar"
 	},
 	"connect": {
-		"title": "Conéctate a un servidor",
+		"title": "Conectar servidor",
 		"intro": "Usa retrospend.app o la dirección de un servidor propio.",
 		"urlLabel": "Dirección del servidor",
 		"submit": "Conectar",
@@ -425,7 +425,7 @@
 		"emailBody": "Escribe tu correo electrónico y te enviaremos un código.",
 		"sendCode": "Enviar código",
 		"sending": "Enviando",
-		"codeBody": "Si este correo puede usar una clave de recuperación, le enviamos un código.",
+		"codeBody": "Si tu cuenta tiene clave de recuperación, te enviamos un código.",
 		"code": "Código",
 		"checking": "Comprobando",
 		"expired": "Ese código caducó. Pide uno nuevo.",

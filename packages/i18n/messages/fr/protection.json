@@ -2,7 +2,7 @@
 	"row": {
 		"title": "Protection avancée",
 		"off": "Désactivée",
-		"keysReady": "Clés prêtes",
+		"keysReady": "Prête à activer",
 		"foreignKeys": "Crée de nouvelles clés sur ce téléphone",
 		"turnOn": "Activer",
 		"inApp": "Active-la dans l'app du téléphone",
@@ -17,7 +17,7 @@
 		"making": "Création de tes clés",
 		"what": {
 			"title": "Activer la protection avancée",
-			"body": "Tes budgets, ton patrimoine et tes dépenses qui ne sont ni partagées ni dans un projet sont scellés par une clé que seuls tes appareils détiennent.",
+			"body": "Tes budgets, ton patrimoine et tes dépenses qui ne sont ni partagées ni dans un projet sont verrouillés par une clé que seuls tes appareils détiennent.",
 			"continue": "Continuer",
 			"shared": "Les projets, même ceux où il n'y a que toi, et les dépenses partagées restent visibles pour le serveur et les personnes concernées.",
 			"backups": "Les anciennes sauvegardes du serveur gardent une copie jusqu'à leur expiration, 30 jours par défaut.",
@@ -28,7 +28,7 @@
 		},
 		"newPassword": {
 			"title": "Choisis un nouveau mot de passe",
-			"body": "Ce mot de passe ouvre tes données et nous ne pouvons pas le réinitialiser. Utilises-en un que tu n'as jamais utilisé ici.",
+			"body": "Ce mot de passe ouvre tes données et ne peut pas être réinitialisé par e-mail. Utilises-en un que tu n'as jamais utilisé dans Retrospend.",
 			"continue": "Continuer"
 		},
 		"methods": {
@@ -37,14 +37,14 @@
 		},
 		"confirmYou": {
 			"title": "Confirme que c’est toi",
-			"body": "Saisis ton mot de passe actuel, pas le nouveau.",
-			"continue": "Enregistrer les clés"
+			"body": "Saisis ton ancien mot de passe, pas le nouveau.",
+			"continue": "Enregistrer"
 		},
-		"notice": "Tes clés sont prêtes. L'activation scelle tes données hors projets et dépenses partagées."
+		"notice": "La protection n'est pas encore activée. L'activer verrouille tes données hors projets et dépenses partagées."
 	},
 	"recoveryKey": {
 		"saveTitle": "Enregistre ta clé de récupération",
-		"saveBody": "Sans cette clé ni ton mot de passe, personne ne peut ouvrir tes données scellées, nous non plus.",
+		"saveBody": "Sans cette clé ni ton mot de passe, personne ne peut ouvrir tes données protégées, pas même le serveur.",
 		"copy": "Copier",
 		"copied": "Copié",
 		"fileSaved": "Clé enregistrée",
@@ -136,7 +136,7 @@
 		"deviceRecordNotSaved": "Ton nouveau mot de passe est défini, reconnecte-toi sur cet appareil."
 	},
 	"toast": {
-		"keysSaved": "Clés enregistrées",
+		"keysSaved": "Mot de passe et clé enregistrés",
 		"newKeySaved": "Nouvelle clé de récupération enregistrée"
 	},
 	"unlock": {
@@ -158,8 +158,8 @@
 	},
 	"turnOn": {
 		"title": "Avant de l'activer",
-		"deleted": "À la fin, la copie lisible du serveur est supprimée, sauf pour les projets et les dépenses partagées.",
-		"web": "L'application web affiche seulement un avis.",
+		"deleted": "À la fin, le serveur supprime ce qu'il peut lire aujourd'hui, sauf les projets et les dépenses partagées.",
+		"web": "Tes données n'apparaissent plus sur le web.",
 		"key": "Sans ton mot de passe, la clé de récupération est le seul moyen de revenir.",
 		"confirm": "Activer",
 		"running": "Protection de tes données",
@@ -196,8 +196,8 @@
 	},
 	"run": {
 		"reading": "Lecture de tes données",
-		"sealing": "Scellement des données",
-		"unsealing": "Ouverture des données",
+		"sealing": "Verrouillage de tes données",
+		"unsealing": "Déverrouillage de tes données",
 		"verifying": "Vérification de tes chiffres",
 		"switchingOn": "Activation",
 		"switchingOff": "Désactivation",

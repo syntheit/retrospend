@@ -2,7 +2,7 @@
 	"row": {
 		"title": "Proteção avançada",
 		"off": "Desativada",
-		"keysReady": "Chaves prontas",
+		"keysReady": "Pronta para ativar",
 		"foreignKeys": "Crie novas chaves neste celular",
 		"turnOn": "Ativar",
 		"inApp": "Ative no app do celular",
@@ -17,7 +17,7 @@
 		"making": "Criando suas chaves",
 		"what": {
 			"title": "Ativar a proteção avançada",
-			"body": "Seus orçamentos, seu patrimônio e suas despesas que não são compartilhadas nem estão em um projeto são selados com uma chave que só seus dispositivos têm.",
+			"body": "Seus orçamentos, seu patrimônio e suas despesas que não são compartilhadas nem estão em um projeto são bloqueados com uma chave que só seus dispositivos têm.",
 			"continue": "Continuar",
 			"shared": "Projetos, mesmo aqueles em que só você está, e despesas compartilhadas continuam visíveis para o servidor e para as pessoas neles.",
 			"backups": "Backups antigos do servidor mantêm uma cópia até expirarem, 30 dias por padrão.",
@@ -28,7 +28,7 @@
 		},
 		"newPassword": {
 			"title": "Defina uma nova senha",
-			"body": "Esta senha abre seus dados e não conseguimos redefini-la. Use uma que você nunca usou aqui.",
+			"body": "Esta senha abre seus dados e não pode ser redefinida por e-mail. Use uma que você nunca usou no Retrospend.",
 			"continue": "Continuar"
 		},
 		"methods": {
@@ -37,14 +37,14 @@
 		},
 		"confirmYou": {
 			"title": "Confirme que é você",
-			"body": "Digite sua senha atual, não a nova.",
-			"continue": "Salvar chaves"
+			"body": "Digite sua senha antiga, não a nova.",
+			"continue": "Salvar"
 		},
-		"notice": "Suas chaves estão prontas. Ao ativar, seus dados fora de projetos e despesas compartilhadas são selados."
+		"notice": "A proteção ainda não está ativada. Ao ativar, seus dados fora de projetos e despesas compartilhadas são bloqueados."
 	},
 	"recoveryKey": {
 		"saveTitle": "Salve sua chave de recuperação",
-		"saveBody": "Sem esta chave ou sua senha, ninguém consegue abrir seus dados selados, nem nós.",
+		"saveBody": "Sem esta chave ou sua senha, ninguém consegue abrir seus dados protegidos, nem o servidor.",
 		"copy": "Copiar",
 		"copied": "Copiado",
 		"fileSaved": "Chave salva",
@@ -136,7 +136,7 @@
 		"deviceRecordNotSaved": "Sua nova senha foi definida, então entre de novo neste dispositivo."
 	},
 	"toast": {
-		"keysSaved": "Chaves salvas",
+		"keysSaved": "Senha e chave salvas",
 		"newKeySaved": "Nova chave de recuperação salva"
 	},
 	"unlock": {
@@ -158,8 +158,8 @@
 	},
 	"turnOn": {
 		"title": "Antes de ativar",
-		"deleted": "No final, a cópia legível do servidor é apagada, exceto a de projetos e despesas compartilhadas.",
-		"web": "O app web mostra apenas um aviso.",
+		"deleted": "No final, o servidor apaga o que hoje consegue ler, exceto projetos e despesas compartilhadas.",
+		"web": "Seus dados não aparecem mais na web.",
 		"key": "Sem sua senha, a chave de recuperação é o único caminho de volta.",
 		"confirm": "Ativar",
 		"running": "Protegendo seus dados",
@@ -196,8 +196,8 @@
 	},
 	"run": {
 		"reading": "Lendo seus dados",
-		"sealing": "Selando registros",
-		"unsealing": "Removendo o selo",
+		"sealing": "Bloqueando seus dados",
+		"unsealing": "Desbloqueando seus dados",
 		"verifying": "Conferindo seus valores",
 		"switchingOn": "Ativando",
 		"switchingOff": "Desativando",

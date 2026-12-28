@@ -139,10 +139,10 @@ it("P42: the deletion and backup wording is shown, and nothing starts before the
 	turnOn.mockResolvedValue({ ok: true });
 	const tree = await open("on");
 	for (const line of [
-		"At the end, the server's readable copy is deleted, except for projects and shared expenses.",
+		"At the end, the server deletes what it can read now, except projects and shared expenses.",
 		"Older server backups keep a copy until they expire, 30 days by default.",
 		"Projects, even ones only you are in, and shared expenses stay visible to the server and the people in them.",
-		"The web app shows only a notice.",
+		"Your data no longer shows on the web.",
 		"Without your password, your recovery key is the only way back.",
 	])
 		expect(words(tree)).toContain(line);
@@ -218,11 +218,11 @@ it("says each step's state in words, and announces the step and not the constant
 	expect(labels).toEqual(
 		expect.arrayContaining([
 			"Reading your data, Done",
-			"Sealing records, In progress, 2 of 2",
+			"Locking your data, In progress, 2 of 2",
 			"Checking your figures",
 		]),
 	);
-	expect(said.mock.calls).toEqual([["Reading your data"], ["Sealing records"]]);
+	expect(said.mock.calls).toEqual([["Reading your data"], ["Locking your data"]]);
 	// iOS draws no indicator, so the running step is marked in words.
 	expect(
 		JSON.stringify((tree as never as { toJSON(): unknown }).toJSON()),

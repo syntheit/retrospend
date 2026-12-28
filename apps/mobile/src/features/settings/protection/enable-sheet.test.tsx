@@ -303,7 +303,7 @@ describe("EnableSheet, what changes", () => {
 		expect(s.texts()).toEqual(
 			expect.arrayContaining([
 				"What this changes",
-				"Your budgets, Wealth and expenses that are not shared or in a project are sealed with a key only your devices hold.",
+				"Your budgets, Wealth and expenses that are not shared or in a project are locked with a key only your devices hold.",
 				"Projects, even ones only you are in, and shared expenses stay visible to the server and the people in them.",
 				"Older server backups keep a copy until they expire, 30 days by default.",
 				"Some features turn off.",
@@ -336,11 +336,11 @@ describe("EnableSheet, what changes", () => {
 });
 
 describe("EnableSheet, new password", () => {
-	it("asks for a password that was never used here", async () => {
+	it("asks for a password that was never used in Retrospend", async () => {
 		const s = render();
 		await s.press("Continue");
 		expect(s.texts()).toContain(
-			"This password unlocks your data, and we cannot reset it. Use one you have never used here.",
+			"This password unlocks your data and can't be reset by email. Use one you have never used in Retrospend.",
 		);
 	});
 
@@ -467,7 +467,7 @@ describe("EnableSheet, save the key", () => {
 			made: "Made",
 			key: "Recovery key",
 			keepSafe:
-				"Without this key or your password, nobody can open your sealed data, including us.",
+				"Without this key or your password, nobody can open your protected data, not even the server.",
 		});
 	});
 
@@ -570,7 +570,7 @@ describe("P36: no key that was not confirmed", () => {
 		s.type("Group 2", GROUPS[3] as string);
 		await s.press("Continue");
 		expect(s.title()).toBe("Confirm your key");
-		expect(s.find("button:Save keys")).toBeUndefined();
+		expect(s.find("button:Save")).toBeUndefined();
 		s.setVisible(false);
 		expect(drafts[0]?.wipe).toHaveBeenCalled();
 		expect(saveKeys).not.toHaveBeenCalled();
@@ -581,7 +581,7 @@ describe("P36: no key that was not confirmed", () => {
 		await toConfirmYou(again);
 		expect(saveKeys).not.toHaveBeenCalled();
 		again.type("Password", "old password");
-		await again.press("Save keys");
+		await again.press("Save");
 		expect(saveKeys).toHaveBeenCalledTimes(1);
 		expect(saveKeys.mock.calls[0]?.[0]).toBe(drafts[1]);
 	});
@@ -592,13 +592,11 @@ describe("EnableSheet, confirm it is you", () => {
 		const s = render();
 		await toConfirmYou(s);
 		expect(s.title()).toBe("Confirm it's you");
-		expect(s.texts()).toContain(
-			"Enter your current password, not the new one.",
-		);
+		expect(s.texts()).toContain("Enter your old password, not the new one.");
 		expect(s.find("field:Authentication code")).toBeUndefined();
-		expect(s.disabled("Save keys")).toBe(true);
+		expect(s.disabled("Save")).toBe(true);
 		s.type("Password", "old password");
-		await s.press("Save keys");
+		await s.press("Save");
 		expect(saveKeys).toHaveBeenCalledWith(drafts[0], {
 			password: "old password",
 			code: null,
@@ -609,10 +607,10 @@ describe("EnableSheet, confirm it is you", () => {
 		const s = render({ twoFactor: true });
 		await toConfirmYou(s);
 		s.type("Password", "old password");
-		expect(s.disabled("Save keys")).toBe(true);
+		expect(s.disabled("Save")).toBe(true);
 		s.type("Authentication code", "123456");
-		expect(s.disabled("Save keys")).toBe(false);
-		await s.press("Save keys");
+		expect(s.disabled("Save")).toBe(false);
+		await s.press("Save");
 		expect(saveKeys).toHaveBeenCalledWith(drafts[0], {
 			password: "old password",
 			code: "123456",
@@ -625,12 +623,12 @@ describe("EnableSheet, confirm it is you", () => {
 		s.type("Password", "old password");
 		for (const short of ["1", "12345"]) {
 			s.type("Authentication code", short);
-			expect(s.disabled("Save keys")).toBe(true);
-			await s.press("Save keys");
+			expect(s.disabled("Save")).toBe(true);
+			await s.press("Save");
 		}
 		expect(saveKeys).not.toHaveBeenCalled();
 		s.type("Authentication code", "123456");
-		expect(s.disabled("Save keys")).toBe(false);
+		expect(s.disabled("Save")).toBe(false);
 	});
 
 	it("shows the busy state and ignores a second press", async () => {
@@ -639,12 +637,12 @@ describe("EnableSheet, confirm it is you", () => {
 		const s = render();
 		await toConfirmYou(s);
 		s.type("Password", "old password");
-		await s.press("Save keys");
+		await s.press("Save");
 		expect(s.disabled("Saving")).toBe(true);
 		await s.press("Saving");
 		expect(saveKeys).toHaveBeenCalledTimes(1);
 		await act(async () => release({ ok: true }));
-		expect(s.title()).toBe("Keys saved");
+		expect(s.title()).toBe("Password and key saved");
 	});
 
 	it.each([
@@ -659,10 +657,10 @@ describe("EnableSheet, confirm it is you", () => {
 			const s = render();
 			await toConfirmYou(s);
 			s.type("Password", "old password");
-			await s.press("Save keys");
+			await s.press("Save");
 			expect(s.texts()).toContain(words);
 			expect(s.title()).toBe("Confirm it's you");
-			expect(s.disabled("Save keys")).toBe(false);
+			expect(s.disabled("Save")).toBe(false);
 		},
 	);
 
@@ -675,7 +673,7 @@ describe("EnableSheet, confirm it is you", () => {
 		await toConfirmYou(s);
 		s.type("Password", PASSWORD);
 		s.type("Authentication code", "123456");
-		await s.press("Save keys");
+		await s.press("Save");
 		expect(s.title()).toBe("Confirm it's you");
 		expect(s.texts()).toContain(SAME);
 		expect(s.texts().join(" ")).not.toContain("no longer counts");
@@ -683,10 +681,10 @@ describe("EnableSheet, confirm it is you", () => {
 		expect(drafts[0]?.wipe).not.toHaveBeenCalled();
 		// The old one saves the very keys the person has the recovery key of.
 		s.type("Password", "old password");
-		await s.press("Save keys");
+		await s.press("Save");
 		expect(makeKeys).toHaveBeenCalledTimes(1);
 		expect(saveKeys.mock.calls[1]?.[0]).toBe(drafts[0]);
-		expect(s.title()).toBe("Keys saved");
+		expect(s.title()).toBe("Password and key saved");
 	});
 
 	it("choosing another new password voids the recovery key, says so, and makes one of its own", async () => {
@@ -694,7 +692,7 @@ describe("EnableSheet, confirm it is you", () => {
 		const s = render();
 		await toConfirmYou(s);
 		s.type("Password", PASSWORD);
-		await s.press("Save keys");
+		await s.press("Save");
 		await s.press("Back");
 		expect(drafts[0]?.wipe).not.toHaveBeenCalled();
 		await s.press("Back");
@@ -713,9 +711,9 @@ describe("EnableSheet, confirm it is you", () => {
 		await s.press("Continue");
 		await s.press("Continue");
 		s.type("Password", PASSWORD);
-		await s.press("Save keys");
+		await s.press("Save");
 		expect(saveKeys.mock.calls[1]?.[0]).toBe(drafts[1]);
-		expect(s.title()).toBe("Keys saved");
+		expect(s.title()).toBe("Password and key saved");
 	});
 
 	it("shows the notice, and no way to the web, for an account that has not moved; trying again clears it", async () => {
@@ -723,14 +721,14 @@ describe("EnableSheet, confirm it is you", () => {
 		const s = render();
 		await toConfirmYou(s);
 		s.type("Password", "old password");
-		await s.press("Save keys");
+		await s.press("Save");
 		expect(s.texts()).toContain("Not ready for the app");
 		expect(s.texts().join(" ")).toContain(
 			"Don't enter your password on the web",
 		);
 		expect(s.texts()).not.toContain("Sign in once on the web, then try again.");
 		saveKeys.mockRejectedValueOnce(new EnableFailure("serverTooOld"));
-		await s.press("Save keys");
+		await s.press("Save");
 		expect(s.texts()).not.toContain("Not ready for the app");
 		expect(s.texts()).toContain(
 			"This server is too old for this app. Ask the person who runs it to update.",
@@ -742,9 +740,9 @@ describe("EnableSheet, confirm it is you", () => {
 		const s = render();
 		await toConfirmYou(s);
 		s.type("Password", "old password");
-		await s.press("Save keys");
+		await s.press("Save");
 		expect(s.texts()).toContain("Couldn't finish. Try again.");
-		expect(s.disabled("Save keys")).toBe(false);
+		expect(s.disabled("Save")).toBe(false);
 	});
 
 	it.each([
@@ -764,9 +762,9 @@ describe("EnableSheet, confirm it is you", () => {
 			const s = render();
 			await toConfirmYou(s);
 			s.type("Password", "old password");
-			await s.press("Save keys");
+			await s.press("Save");
 			expect(s.texts()).toContain(words);
-			expect(s.find("button:Save keys")).toBeUndefined();
+			expect(s.find("button:Save")).toBeUndefined();
 			await s.press("Close");
 			expect(onClose).toHaveBeenCalledTimes(1);
 			expect(drafts[0]?.wipe).toHaveBeenCalledTimes(1);
@@ -779,27 +777,29 @@ describe("EnableSheet, the end", () => {
 		const s = render();
 		await toConfirmYou(s);
 		s.type("Password", "old password");
-		await s.press("Save keys");
+		await s.press("Save");
 		return s;
 	}
 
-	it("shows the notice that the keys are ready and nothing is sealed yet", async () => {
+	it("says that protection is not on yet", async () => {
 		const s = await toDone();
-		expect(s.title()).toBe("Keys saved");
+		expect(s.title()).toBe("Password and key saved");
 		expect(s.texts()).toContain(
-			"Your keys are ready. Turning on seals your data outside projects and shared expenses.",
+			"Protection isn't on yet. Turning it on locks your data outside projects and shared expenses.",
 		);
 		// Keys are set and protection stays off: nothing here says it is on.
 		expect(s.texts().join(" ")).not.toMatch(/is on\b(?!\.)|turned on/i);
 	});
 
-	it("says Keys saved once, closes and drops the draft on Done", async () => {
+	it("says Password and key saved once, closes and drops the draft on Done", async () => {
 		const s = await toDone();
 		expect(mockToast.show).not.toHaveBeenCalled();
 		// Saving never wipes: the keys are wiped when the sheet closes.
 		expect(drafts[0]?.wipe).not.toHaveBeenCalled();
 		await s.press("Done");
-		expect(mockToast.show).toHaveBeenCalledWith({ message: "Keys saved" });
+		expect(mockToast.show).toHaveBeenCalledWith({
+			message: "Password and key saved",
+		});
 		expect(onClose).toHaveBeenCalledTimes(1);
 		expect(drafts[0]?.wipe).toHaveBeenCalledTimes(1);
 	});
@@ -887,7 +887,7 @@ describe("EnableSheet, nothing stays in a closed sheet", () => {
 		await s.press("Continue");
 		await s.press("Continue");
 		s.type("Password", "old password");
-		await s.press("Save keys");
+		await s.press("Save");
 		expect(saveKeys.mock.calls[0]?.[0]).toBe(drafts[0]);
 	});
 
@@ -950,7 +950,7 @@ describe("EnableSheet, nothing stays in a closed sheet", () => {
 		const s = render();
 		await toConfirmYou(s);
 		s.type("Password", "old password");
-		await s.press("Save keys");
+		await s.press("Save");
 		s.setVisible(false);
 		const first = drafts[0];
 		expect(first?.wipe).toHaveBeenCalledTimes(1);

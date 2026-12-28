@@ -174,7 +174,7 @@ describe("the Advanced protection row", () => {
 		const text = words(await show());
 		expect(text).toContain("Advanced protection");
 		expect(text).not.toContain("Turn on");
-		expect(text).not.toContain("Keys ready");
+		expect(text).not.toContain("Ready to turn on");
 	});
 
 	it("says it could not load and offers Try again, which asks again", async () => {
@@ -239,7 +239,7 @@ describe("the Advanced protection row", () => {
 	it("says keys are ready, with nothing to turn on", async () => {
 		setApi({});
 		const text = words(await show());
-		expect(text).toContain("Keys ready");
+		expect(text).toContain("Ready to turn on");
 		expect(text).not.toContain("Turn on");
 	});
 
@@ -295,7 +295,7 @@ describe("keys that this phone did not make", () => {
 			setApi({});
 			const tree = await show();
 			const text = words(tree);
-			expect(text).not.toContain("Keys ready");
+			expect(text).not.toContain("Ready to turn on");
 			expect(text).toContain("Make new keys on this phone");
 			expect(text).toContain("Turn on");
 			expect((made().replaces as () => boolean)()).toBe(true);
@@ -313,7 +313,7 @@ describe("keys that this phone did not make", () => {
 		setApi({});
 		const text = words(await show());
 		expect(text).toContain("Couldn't load");
-		expect(text).not.toContain("Keys ready");
+		expect(text).not.toContain("Ready to turn on");
 	});
 
 	it("are not what a first set or this phone's own replaces, and the record is the account's", async () => {
@@ -349,7 +349,7 @@ describe("the row with the wiring in place", () => {
 	it("opens the protection page on keys ready, and starts to turn nothing on", async () => {
 		setApi({});
 		const tree = await shown();
-		expect(words(tree)).toContain("Keys ready");
+		expect(words(tree)).toContain("Ready to turn on");
 		expect(words(tree)).not.toContain("Turn on");
 		act(() => tap(button(tree, "Advanced protection")));
 		expect(mockOpenRoute).toHaveBeenCalledWith("protection");
@@ -370,7 +370,7 @@ describe("the row with the wiring in place", () => {
 		const sheet = mockSheet.mock.lastCall as [{ onContinue: () => void }];
 		await act(async () => sheet[0].onContinue());
 		await flush();
-		expect(words(tree)).toContain("Keys ready");
+		expect(words(tree)).toContain("Ready to turn on");
 		await wait(SHEET_LEAVES_MS + 20);
 		expect(mockOpenRoute).toHaveBeenCalledWith("protection");
 		expect(protectionRun.get(scope)).toEqual({

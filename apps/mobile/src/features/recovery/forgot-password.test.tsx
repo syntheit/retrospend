@@ -132,7 +132,7 @@ describe("Forgot password, the email", () => {
 		const tree = await show();
 		await toCode(tree);
 		expect(words(tree)).toContain(
-			"If this email can use a recovery key, we sent it a code.",
+			"If your account has a recovery key, we sent you a code.",
 		);
 		expect(present(tree, "Send code")).toBe(false);
 	});

@@ -278,8 +278,8 @@
 			"plan": "Plan"
 		},
 		"summary": {
-			"you": "du",
 			"split": "Auf {count} aufgeteilt, {name} hat gezahlt",
+			"splitYou": "Auf {count} aufgeteilt, du hast gezahlt",
 			"justYou": "Nur du",
 			"excluded": "Ausgenommen"
 		},
@@ -377,7 +377,7 @@
 		"waiting": "Wartet auf Synchronisierung"
 	},
 	"connect": {
-		"title": "Mit einem Server verbinden",
+		"title": "Server verbinden",
 		"intro": "Nutze retrospend.app oder die Adresse eines eigenen Servers.",
 		"urlLabel": "Serveradresse",
 		"submit": "Verbinden",
@@ -425,7 +425,7 @@
 		"emailBody": "Gib deine E-Mail-Adresse ein, dann senden wir dir einen Code.",
 		"sendCode": "Code senden",
 		"sending": "Wird gesendet",
-		"codeBody": "Wenn diese E-Mail-Adresse einen Wiederherstellungsschlüssel nutzen kann, haben wir ihr einen Code geschickt.",
+		"codeBody": "Wenn dein Konto einen Wiederherstellungsschlüssel hat, haben wir dir einen Code geschickt.",
 		"code": "Code",
 		"checking": "Wird geprüft",
 		"expired": "Dieser Code ist abgelaufen. Fordere einen neuen an.",

@@ -2,7 +2,7 @@
 	"row": {
 		"title": "Erweiterter Schutz",
 		"off": "Aus",
-		"keysReady": "Schlüssel bereit",
+		"keysReady": "Bereit zum Einschalten",
 		"foreignKeys": "Hier neue Schlüssel erstellen",
 		"turnOn": "Einschalten",
 		"inApp": "In der Telefon-App einschalten",
@@ -17,7 +17,7 @@
 		"making": "Deine Schlüssel werden erstellt",
 		"what": {
 			"title": "Erweiterten Schutz einschalten",
-			"body": "Deine Budgets, dein Vermögen und deine Ausgaben, die weder geteilt noch in einem Projekt sind, werden mit einem Schlüssel versiegelt, den nur deine Geräte besitzen.",
+			"body": "Deine Budgets, dein Vermögen und deine Ausgaben, die weder geteilt noch in einem Projekt sind, werden mit einem Schlüssel verschlossen, den nur deine Geräte besitzen.",
 			"continue": "Weiter",
 			"shared": "Projekte, auch solche nur mit dir, und geteilte Ausgaben bleiben für den Server und die Beteiligten sichtbar.",
 			"backups": "Ältere Server-Backups behalten eine Kopie, bis sie ablaufen, standardmäßig 30 Tage.",
@@ -28,7 +28,7 @@
 		},
 		"newPassword": {
 			"title": "Neues Passwort festlegen",
-			"body": "Dieses Passwort öffnet deine Daten, und wir können es nicht zurücksetzen. Nimm eines, das du hier noch nie benutzt hast.",
+			"body": "Dieses Passwort öffnet deine Daten und lässt sich nicht per E-Mail zurücksetzen. Nimm eines, das du in Retrospend noch nie benutzt hast.",
 			"continue": "Weiter"
 		},
 		"methods": {
@@ -37,14 +37,14 @@
 		},
 		"confirmYou": {
 			"title": "Bestätige, dass du es bist",
-			"body": "Gib dein aktuelles Passwort ein, nicht das neue.",
-			"continue": "Schlüssel speichern"
+			"body": "Gib dein altes Passwort ein, nicht das neue.",
+			"continue": "Speichern"
 		},
-		"notice": "Deine Schlüssel sind bereit. Beim Einschalten werden deine Daten außerhalb von Projekten und geteilten Ausgaben versiegelt."
+		"notice": "Der Schutz ist noch nicht an. Beim Einschalten werden deine Daten außerhalb von Projekten und geteilten Ausgaben verschlossen."
 	},
 	"recoveryKey": {
 		"saveTitle": "Wiederherstellungsschlüssel speichern",
-		"saveBody": "Ohne diesen Schlüssel oder dein Passwort kann niemand deine versiegelten Daten öffnen, auch wir nicht.",
+		"saveBody": "Ohne diesen Schlüssel oder dein Passwort kann niemand deine geschützten Daten öffnen, auch der Server nicht.",
 		"copy": "Kopieren",
 		"copied": "Kopiert",
 		"fileSaved": "Schlüssel gespeichert",
@@ -136,7 +136,7 @@
 		"deviceRecordNotSaved": "Dein neues Passwort ist gesetzt, melde dich auf diesem Gerät noch einmal an."
 	},
 	"toast": {
-		"keysSaved": "Schlüssel gespeichert",
+		"keysSaved": "Passwort und Schlüssel gespeichert",
 		"newKeySaved": "Neuer Wiederherstellungsschlüssel gespeichert"
 	},
 	"unlock": {
@@ -158,8 +158,8 @@
 	},
 	"turnOn": {
 		"title": "Bevor du ihn einschaltest",
-		"deleted": "Am Ende wird die lesbare Kopie auf dem Server gelöscht, außer bei Projekten und geteilten Ausgaben.",
-		"web": "Die Web-App zeigt nur einen Hinweis.",
+		"deleted": "Am Ende löscht der Server, was er jetzt lesen kann, außer Projekten und geteilten Ausgaben.",
+		"web": "Im Web siehst du deine Daten dann nicht mehr.",
 		"key": "Ohne dein Passwort ist der Wiederherstellungsschlüssel der einzige Weg zurück.",
 		"confirm": "Einschalten",
 		"running": "Deine Daten werden geschützt",
@@ -196,8 +196,8 @@
 	},
 	"run": {
 		"reading": "Deine Daten werden gelesen",
-		"sealing": "Einträge werden versiegelt",
-		"unsealing": "Einträge werden entsiegelt",
+		"sealing": "Deine Daten werden verschlossen",
+		"unsealing": "Deine Daten werden aufgeschlossen",
 		"verifying": "Deine Zahlen werden geprüft",
 		"switchingOn": "Wird eingeschaltet",
 		"switchingOff": "Wird ausgeschaltet",

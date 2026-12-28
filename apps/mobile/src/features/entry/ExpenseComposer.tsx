@@ -160,11 +160,7 @@ export function useExpenseFrame({
 			: null);
 	const project = catalog.projects.find((p) => p.id === draft.projectId);
 	const members = split ? split.rows.length : 1;
-	const payer = split
-		? split.paidBy.key === split.rows.find((r) => r.you)?.key
-			? t("summary.you")
-			: split.paidBy.name
-		: "";
+	const youPaid = split?.paidBy.key === split?.rows.find((r) => r.you)?.key;
 	const extras: string[] = [];
 	if (draft.note.trim()) extras.push(t("note"));
 	if (personal && draft.spread)
@@ -181,9 +177,11 @@ export function useExpenseFrame({
 		{ key: "when", text: day.short(draft.date), page: 1 },
 		{
 			key: "who",
-			text: split
-				? t("summary.split", { count: members, name: payer })
-				: t("summary.justYou"),
+			text: !split
+				? t("summary.justYou")
+				: youPaid
+					? t("summary.splitYou", { count: members })
+					: t("summary.split", { count: members, name: split.paidBy.name }),
 			page: 2,
 		},
 		{
