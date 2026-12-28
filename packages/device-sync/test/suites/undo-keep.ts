@@ -95,7 +95,10 @@ export function undoKeepSuite(newWorld: NewWorld) {
 	const buy = (w: World, phone: Phone, title: string, more: object = {}) =>
 		make(phone, "expenses.create", { ...spend(w, title, "10"), ...more });
 	/** Rows somebody else's app wrote, as far as this phone knows. */
-	const put = (w: World, ...rows: [table: string, row: { id: string }][]) =>
+	const put = (
+		w: World,
+		...rows: [table: string, row: { id: string; [column: string]: unknown }][]
+	) =>
 		w.put(
 			Object.fromEntries(
 				rows.map(([table, row]) => [
@@ -537,7 +540,7 @@ export function undoKeepSuite(newWorld: NewWorld) {
 		await b.sync();
 		await put(w, [
 			"Category",
-			{ id, userId: w.userId, name: "Trips", color: "blue" } as never,
+			{ id, userId: w.userId, name: "Trips", color: "blue" },
 		]);
 		await a.sync();
 		const token = await keep(a, "Taxi");
@@ -685,7 +688,7 @@ export function undoKeepSuite(newWorld: NewWorld) {
 					name: "Group",
 					mainEnvelopeId: "jar",
 					...stamps,
-				} as never,
+				},
 			],
 			[
 				"Envelope",
@@ -695,7 +698,7 @@ export function undoKeepSuite(newWorld: NewWorld) {
 					groupId: "group",
 					name: "Jar",
 					...stamps,
-				} as never,
+				},
 			],
 			[
 				"BudgetMovement",
@@ -708,7 +711,7 @@ export function undoKeepSuite(newWorld: NewWorld) {
 					kind: "ASSIGN",
 					actorUserId: w.userId,
 					createdAt: at,
-				} as never,
+				},
 			],
 		);
 		await a.sync();

@@ -36,11 +36,12 @@ async function opened() {
 		return keepRows(db, input, "2026-12-26T00:00:00.000Z", {
 			isUnknown: () => false,
 			move: async () => ({ ok: true, value: null }),
+			undoing: { isChosen: () => false, isIncomplete: false },
 		}).then(({ outcome }) => outcome);
 	};
 	return { w, client, out };
 }
-const CHANGED = { ok: false, error: { code: "changed_since" } };
+const USED = { ok: false, error: { code: "still_used" } };
 
 describe("taking rows out", () => {
 	it.each([
@@ -65,7 +66,7 @@ describe("taking rows out", () => {
 
 	it("an undo takes nothing along that somebody made: a link, or an envelope", async () => {
 		const { w, client, out } = await opened();
-		expect(await out(["BudgetBook"], { isUndo: true })).toMatchObject(CHANGED);
+		expect(await out(["BudgetBook"], { isUndo: true })).toMatchObject(USED);
 		await client.envelopeCategory.create({
 			data: {
 				bookId: w.id.book as string,
@@ -73,7 +74,7 @@ describe("taking rows out", () => {
 				categoryId: w.id.red as string,
 			},
 		});
-		expect(await out(["Category"], { isUndo: true })).toMatchObject(CHANGED);
+		expect(await out(["Category"], { isUndo: true })).toMatchObject(USED);
 		expect(await client.envelope.count()).toBe(2);
 		expect(await client.category.count()).toBe(2);
 	});
