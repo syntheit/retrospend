@@ -159,10 +159,13 @@ export function reasonAgainst(
 	{
 		code,
 		isPartial,
+		isOthers = false,
 	}: {
 		code: string;
 		/** The phone says that rows may be missing. */
 		isPartial: boolean;
+		/** The other phone kept some of these rows too, which writes them anew. */
+		isOthers?: boolean;
 	},
 ): string | null {
 	const is = byName(now);
@@ -185,6 +188,8 @@ export function reasonAgainst(
 		if (now && then && apart(row.table, then, now).length > 0)
 			return `${short(nameIn(row))} was changed since`;
 	}
+	if (isOthers && code === "changed_since")
+		return "the other phone kept it too";
 	// What it deleted, or changed, names a row that is gone since.
 	const needs = kept.rows.flatMap((row) => {
 		const had = byName(kept.before).get(nameIn(row));

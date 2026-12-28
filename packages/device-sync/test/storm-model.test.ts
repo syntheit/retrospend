@@ -430,6 +430,7 @@ it("the undo of a Keep may only be refused for what can be seen in the rows", ()
 	const now = [trips, taxi, hotel("trips")];
 	// Hotel uses what came along, which is no reason to keep Taxi.
 	expect(reasonAgainst(kept, now, how)).toBeNull();
+	expect(reasonAgainst(kept, now, { ...how, isOthers: true })).toContain("too");
 	const edited = { ...taxi, row: { ...taxi.row, title: "Cab" } };
 	expect(reasonAgainst(kept, [trips, edited], how)).toContain("changed");
 	const leg = {

@@ -595,6 +595,12 @@ function goneBy(action: Action, about: readonly (Saved | undefined)[]) {
 	if (route === "accounts.delete") return [(action.input as { id: string }).id];
 	if (route === "categories.delete")
 		return [(action.input as { params: { id: string } }).params.id];
+	// The leg that booked a typed balance goes when that is taken back.
+	if (route === "accounts.undoBalance") {
+		const { token } = action.input as { token: string };
+		const { legId } = JSON.parse(token).value as { legId: string | null };
+		return legId ? [legId] : [];
+	}
 	const isOut = ["delete", "bulkDelete", "undo"].some(
 		(name) => route === `expenses.${name}`,
 	);
@@ -761,13 +767,25 @@ async function mayRefuse(
 	if (kept.isOver && code === "undo_not_valid") return;
 	// Its cache was cleared, and it is not all here yet.
 	if (code === "not_ready" && !(await isReady(kept.by))) return;
-	const isPartial = await kept.by.store.isPartial();
-	const why = reasonAgainst(kept, now, { code, isPartial });
+	const how = {
+		code,
+		// Also while its own good copy is on its way back.
+		isPartial: (await kept.by.store.isPartial()) || (await isHurt(kept.by)),
+		isOthers: r.keeps.some(
+			(k) => k.by !== kept.by && kept.rows.some((x) => namesIn(k, x.rowId)),
+		),
+	};
+	const why = reasonAgainst(kept, now, how);
 	const what = kept.rows.map((x) => `${x.change} ${x.table} ${short(x.rowId)}`);
 	if (!why)
 		throw new Error(`The undo of a keep is refused: ${code} of ${what}`);
 	note(r, kept.by, `  as ${why}`);
 }
+/** Whether it holds a record it could not read. */
+const isHurt = async (phone: Phone) =>
+	(await phone.cache().entries("record:")).some(
+		([, text]) => JSON.parse(text).bad === "altered",
+	);
 const isReady = async (phone: Phone) =>
 	(await isWhole(phone)) && !(await phone.store.isUnsure());
 /** The same of one that was told as done, and refused when it was sent. */
@@ -1043,6 +1061,8 @@ const isListedByUndo = async (phone: Phone, id: string) =>
 
 /** A row that somebody deleted is only listed as a part of one that is in question. */
 async function isOfUse(r: Round, phone: Phone, rows: readonly SetAsideRow[]) {
+	// Then a deletion may say that it is older than the row, and the person is asked.
+	if (r.turnedBack) return;
 	for (const row of rows) if (!(await r.watch.isNeedless(phone, row))) return;
 	const what = rows.map((x) => `${x.table} ${short(x.rowId)}`);
 	throw new Error(`Listed, though it was deleted: ${what}`);
