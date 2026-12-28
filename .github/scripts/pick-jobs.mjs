@@ -109,16 +109,15 @@ export function nearEncryption(path) {
 const isCatalog = (/** @type {string} */ path) =>
 	path.startsWith("packages/i18n/messages/");
 /**
- * The languages whose texts tests hold word for word. Beside English that is
- * push/message.test.ts (German, French, Argentine Spanish), worker.pg.test.ts
- * (German, Argentine Spanish), notice-read-time.pg.test.ts (Spanish) and the
- * phone's i18n and system-surfaces tests (Argentine Spanish): what went red on
- * 2026-12-27 with every text but the English ones changed.
+ * The languages whose texts tests hold word for word: English, and Argentine
+ * Spanish, which one person of the browser tests uses and two phone tests read.
  */
-const HELD = /^packages\/i18n\/messages\/(en|es|es-AR|de|fr)(\/|\.json$)/;
-/** Those the browser tests see: one of their people uses Argentine Spanish. */
-const ON_THE_PAGE = /^packages\/i18n\/messages\/(en|es-AR)(\/|\.json$)/;
-/** The texts the server words itself; the Postgres suite reads them as sent. */
+const HELD = /^packages\/i18n\/messages\/(en|es-AR)(\/|\.json$)/;
+/**
+ * The texts the server words itself. Tests hold these in German, French and
+ * Spanish too, as they are sent (push and notifications). Nothing else went red
+ * on 2026-12-27 with every text but the English ones changed.
+ */
 const SENT = /^packages\/i18n\/messages\/[^/]+\/(notificationText|push)\.json$/;
 
 /** Every text of a catalog under its key. @param {unknown} tree @param {string} at @returns {[string, string][]} */
@@ -173,7 +172,7 @@ export function catalogChange(catalogs, browserTests, parse) {
 		)
 			jobs.add("check").add("mobile");
 		if (SENT.test(path)) jobs.add("check").add("pg").add("pg-sealed");
-		if (!ON_THE_PAGE.test(path)) continue;
+		if (!HELD.test(path)) continue;
 		if ([...was].some(([key, text]) => is.get(key) !== text && stands(text)))
 			jobs.add("e2e").add("e2e-sealed");
 	}
@@ -437,7 +436,7 @@ async function runPick() {
 		? new Set(readFileSync(list, "utf8").split("\n").filter(Boolean))
 		: null;
 	const files = base ? changed(base, "HEAD") : [];
-	const parse = files.some((file) => ON_THE_PAGE.test(file))
+	const parse = files.some((file) => HELD.test(file))
 		? await icuParser()
 		: null;
 	const picked = base
@@ -454,8 +453,7 @@ async function runPick() {
 		);
 	// The bundler and the parser can say more, and both need the install.
 	const ask =
-		picked.askBundler ||
-		(!parse && files.some((file) => ON_THE_PAGE.test(file)));
+		picked.askBundler || (!parse && files.some((file) => HELD.test(file)));
 	const out = process.env.GITHUB_OUTPUT;
 	if (out)
 		appendFileSync(

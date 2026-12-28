@@ -376,14 +376,17 @@ describe("a change of message catalogs", () => {
 	const local = ["check", "mobile"];
 	const browser = ["e2e", "e2e-sealed"];
 
-	it.each(["pt-BR", "ru"])("runs the words alone for texts in %s", (locale) => {
-		expect(
-			change(`${locale}/mobile.json`, "common.storeError", "Otro"),
-		).toEqual([]);
-		expect(pick([at(`${locale}/mobile.json`)], nothing, []).jobs).toEqual([
-			"words",
-		]);
-	});
+	it.each(["de", "es", "fr", "pt-BR", "ru"])(
+		"runs the words alone for texts in %s",
+		(locale) => {
+			expect(
+				change(`${locale}/mobile.json`, "common.storeError", "Otro"),
+			).toEqual([]);
+			expect(pick([at(`${locale}/mobile.json`)], nothing, []).jobs).toEqual([
+				"words",
+			]);
+		},
+	);
 
 	it("runs check and the phone's tests for an English text, which they hold", () => {
 		const { common } = JSON.parse(read(at("en/mobile.json")));
@@ -399,19 +402,29 @@ describe("a change of message catalogs", () => {
 
 	// The tests found when every text but the English ones was changed.
 	it.each([
-		["de", "src/server/services/push/message.test.ts", "Deine"],
-		["fr", "src/server/services/push/message.test.ts", "Ton"],
-		["es-AR", "src/server/services/push/message.test.ts", "Pago registrado"],
+		["de", "push", "src/server/services/push/message.test.ts", "Deine"],
+		["fr", "push", "src/server/services/push/message.test.ts", "Ton"],
 		[
 			"es",
+			"notificationText",
 			"src/server/api/v1/notifications/__tests__/notice-read-time.pg.test.ts",
 			"Alguien cerró un período en un proyecto en el que participas",
 		],
-	])("runs them for a text in %s, which %s holds", (locale, file, text) => {
+	])("runs them for %s/%s.json, which %s holds", (locale, name, file, text) => {
 		expect(read(file)).toContain(text);
-		expect(
-			change(`${locale}/mobile.json`, "common.storeError", "Otro"),
-		).toEqual(expect.arrayContaining(local));
+		const [key = ""] = Object.keys(textsAt(`${locale}/${name}.json`));
+		expect(change(`${locale}/${name}.json`, key, "Otro")).toEqual([
+			"check",
+			"pg",
+			"pg-sealed",
+		]);
+	});
+
+	it("runs check and the phone's tests for Argentine Spanish, which they hold", () => {
+		expect(read("apps/mobile/src/lib/i18n.test.ts")).toContain('"Inicio"');
+		expect(change("es-AR/mobile.json", "tabs.home", "Otro")).toEqual(
+			expect.arrayContaining(local),
+		);
 	});
 
 	it("runs the Postgres suite for the texts the server sends, in any language", () => {
