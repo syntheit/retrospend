@@ -111,8 +111,7 @@ export function createRestore(core: Core) {
 		};
 		const theirsOf = (record: string) => {
 			const has = now(record);
-			// What nobody can read is there, and most likely what this phone had.
-			return isGone(has) ? undefined : (onServer(has ?? undefined) ?? has?.p);
+			return isGone(has) ? undefined : onServer(has ?? undefined);
 		};
 		const theirs = {
 			account: (id: string) =>
