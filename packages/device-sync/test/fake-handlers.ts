@@ -164,6 +164,10 @@ async function removeCategory(call: Call) {
 	const { id } = input.params as { id: string };
 	const category = await db.category.findUnique({ where: { id } });
 	if (!category) throw new Refused("not_found", 404);
+	// A rule that matches it would send money elsewhere (holders-loose.ts).
+	const rule = { matchKind: "CATEGORY", matchValue: id } as const;
+	if (await db.incomeRule.findFirst({ where: rule }))
+		throw new Refused("category_income_rule", 409);
 	const [where, data] = [
 		{ categoryId: id },
 		{ categoryId: null, updatedAt: at },
@@ -178,7 +182,7 @@ async function removeCategory(call: Call) {
 	await db.category.delete({ where: { id } });
 	return { id, undo: token("category", { stash }) };
 }
-/** Takes that back: only the rows that are still as it left them are filed again. */
+/** Takes that back, and files every row again; refused as a whole when one is not as it left them (holder.ts, swapAll). */
 async function restoreCategory(call: Call) {
 	const { db, input, at } = call;
 	const { value } = JSON.parse(text(input.token)) as { value: Input };
@@ -196,11 +200,15 @@ async function restoreCategory(call: Call) {
 		categoryId: null,
 		updatedAt: new Date(held.at),
 	});
-	await db.expense.updateMany({ where: asLeft(held.expenses), data });
-	await db.recurringTemplate.updateMany({
-		where: asLeft(held.templates),
-		data,
-	});
+	const [{ count: expenses }, { count: templates }] = [
+		await db.expense.updateMany({ where: asLeft(held.expenses), data }),
+		await db.recurringTemplate.updateMany({
+			where: asLeft(held.templates),
+			data,
+		}),
+	];
+	if (expenses !== held.expenses.length || templates !== held.templates.length)
+		throw new Refused("undo_not_valid", 409);
 	return { id };
 }
 

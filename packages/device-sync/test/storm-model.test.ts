@@ -1,6 +1,7 @@
 /** What the random rounds take for a loss, on days written out by hand. */
 import { expect, it } from "vitest";
 import { openWire, recordId, type WireRecordDto } from "../src/records";
+import type { SetAsideRow } from "../src/types";
 import { wholeRow } from "./fake-db";
 import { memoryBackend } from "./memory-vault";
 import {
@@ -9,7 +10,11 @@ import {
 	createWatch,
 	type Lineage,
 } from "./suites/storm-model";
-import { reasonAgainst, wrongUndo } from "./suites/storm-undo";
+import {
+	reasonAgainst,
+	reasonAgainstKeep,
+	wrongUndo,
+} from "./suites/storm-undo";
 import {
 	Crash,
 	newWorld,
@@ -422,6 +427,74 @@ it("the undo of a Keep is wrong when it leaves what was chosen, changes another 
 	expect(wrongUndo(unseen, [], [taxi, leg], back)).toContain("puts");
 	const mayStay = () => true;
 	expect(alone([trips], { isAtOnce: true, mayStay })).toBeNull();
+});
+
+it("a Keep may only be refused for what can be seen in the rows, and the model finds it itself", () => {
+	const { trips, taxi, own } = keptTaxi();
+	const isUnread = () => false;
+	const how = { copies: [] as SealedRow[], isUnread };
+	const why = (
+		rows: SetAsideRow[],
+		now: SealedRow[],
+		code: string,
+		more: Partial<typeof how> = {},
+	) => reasonAgainstKeep(rows, now, { ...how, code, ...more });
+	const leg = {
+		table: "AccountLeg",
+		row: { id: "leg", expenseId: "taxi", accountId: "cash", amount: "-1" },
+	};
+	const cash = { table: "AssetAccount", row: { id: "cash" } };
+	const of = (
+		one: SealedRow,
+		more: Partial<SetAsideRow> = {},
+	): SetAsideRow => ({
+		...own,
+		table: one.table as "Expense",
+		rowId: `${one.row.id}`,
+		change: "added",
+		mine: one.row,
+		was: null,
+		...more,
+	});
+	// No reason at all, whatever the code says.
+	for (const code of [
+		"cannot_keep",
+		"not_found",
+		"record_unreadable",
+		"changed_since",
+		"internal",
+	])
+		expect(why([of(taxi), of(leg)], [trips, cash], code), code).toBeNull();
+	expect(why([of(leg)], [cash], "cannot_keep")).toContain("nowhere");
+	expect(
+		why([of(leg)], [cash], "cannot_keep", { copies: [taxi, trips] }),
+	).toBeNull();
+	expect(why([of(taxi, { change: "edited" })], [trips], "not_found")).toContain(
+		"nowhere",
+	);
+	const all = { isUnread: () => true };
+	expect(why([of(leg)], [cash, taxi], "record_unreadable", all)).toContain(
+		"nobody",
+	);
+	// The entry has another leg by now, which is no reason for any other code.
+	const other = { table: "AccountLeg", row: { ...leg.row, id: "other" } };
+	const now = [cash, taxi, trips, other];
+	expect(why([of(leg)], now, "changed_since")).toContain("another leg");
+	expect(why([of(leg)], now, "cannot_keep")).toBeNull();
+	// A transfer without one of its legs.
+	const move = {
+		table: "Transfer",
+		row: { id: "move", fromAccountId: "cash", toAccountId: "cash" },
+	};
+	expect(why([of(move)], [cash], "cannot_keep")).toContain("no leg");
+	const side = {
+		table: "AccountLeg",
+		row: { id: "side", transferId: "move", accountId: "cash" },
+	};
+	expect(why([of(move), of(side)], [cash], "cannot_keep")).toBeNull();
+	const budget = { table: "BudgetMovement", row: { id: "move" } };
+	expect(why([of(budget)], [], "not_enough_left")).toContain("budget");
+	expect(why([of(taxi)], [trips], "not_enough_left")).toBeNull();
 });
 
 it("the undo of a Keep may only be refused for what can be seen in the rows", () => {

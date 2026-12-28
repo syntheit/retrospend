@@ -53,6 +53,7 @@ import {
 	chosenIn,
 	type KeptChoice,
 	reasonAgainst,
+	reasonAgainstKeep,
 	wrongUndo,
 } from "./storm-undo";
 
@@ -172,6 +173,8 @@ interface Round {
 	envelopes: string[];
 	/** The accounts that asked for their balance at some time: their legs need not explain it any more. */
 	asked: Set<string>;
+	/** What the next edit, deletion or undo of one is about, when that is not left to chance. */
+	about?: Saved;
 	/** Every record that was damaged. */
 	hurt: Set<string>;
 	/** A budget movement was damaged. */
@@ -497,7 +500,7 @@ const DRAFTS: Record<
 	},
 	async edit(r, phone) {
 		const { w, dice: d } = r;
-		const one = d.pick([...r.saved.values()].filter(isLive));
+		const one = r.about ?? d.pick([...r.saved.values()].filter(isLive));
 		const n = r.moves++;
 		// The category as the person sees it, which they leave as it is.
 		const rows = Object.values(await phone.rows());
@@ -526,7 +529,7 @@ const DRAFTS: Record<
 		};
 	},
 	delete(r, phone) {
-		const one = r.dice.pick([...r.saved.values()].filter(isLive));
+		const one = r.about ?? r.dice.pick([...r.saved.values()].filter(isLive));
 		if (!one) return null;
 		const action = r.w.action("expenses.delete", { params: { id: one.id } });
 		one.touched.add(phone);
@@ -569,11 +572,11 @@ const DRAFTS: Record<
 			(s) => s.by === phone && s.undo && s.undoneBy.length === 0,
 		);
 		const deleted = all.flatMap((s) =>
-			s.undoneBy
+			(r.about && s !== r.about ? [] : s.undoneBy)
 				.filter((u) => u.by === phone && u.undo && !u.back)
 				.map((u) => ({ one: s, by: u })),
 		);
-		if (d.chance(0.5) && deleted.length > 0) {
+		if ((r.about || d.chance(0.5)) && deleted.length > 0) {
 			const { one, by } = d.pick(deleted);
 			const action = w.action("expenses.undo", { token: by.undo });
 			return {
@@ -805,6 +808,7 @@ async function mayRefuse(
 	kept: Kept,
 	code: string,
 	now: readonly SealedRow[],
+	isLater = false,
 ): Promise<void> {
 	if (kept.isOver && code === "undo_not_valid") return;
 	// Its cache was cleared, and it is not all here yet.
@@ -820,12 +824,50 @@ async function mayRefuse(
 			(k) => k !== kept && k.by === kept.by && !k.isOver,
 		),
 		rots: r.rots,
+		isLater,
 	};
 	const why = reasonAgainst(kept, now, how);
 	const what = kept.rows.map((x) => `${x.change} ${x.table} ${short(x.rowId)}`);
 	if (!why)
 		throw new Error(`The undo of a keep is refused: ${code} of ${what}`);
 	note(r, kept.by, `  as ${why}`);
+}
+/** A Keep that is refused leaves the choice listed for good, unless the person can see what is in its way. */
+async function mayNotKeep(
+	r: Round,
+	phone: Phone,
+	{ id, rows }: Pick<Aside, "id" | "rows">,
+	code: string,
+	now: readonly SealedRow[],
+): Promise<void> {
+	if (code === "not_ready" && !(await isReady(phone))) return;
+	// Another choice that was kept since the list was read had all of it.
+	if (code === "not_listed" && !(await phone.issues()).some((i) => i.id === id))
+		return;
+	const held = new Map(await phone.cache().entries("record:"));
+	const said = reasonAgainstKeep(rows, now, {
+		code,
+		copies: await copiesFor(phone, id),
+		isUnread(name, isShown) {
+			const [table = "", rowId = ""] = name.split(/:(.*)/);
+			const text = held.get(`record:${recordId(p, r.w.keys, table, rowId)}`);
+			const { bad, fix, p: payload } = text ? JSON.parse(text) : {};
+			return (!!bad && !fix) || (!isShown && payload?.givenUp === true);
+		},
+	});
+	if (said) return note(r, phone, `  as ${said}`);
+	const what = rows.map((x) => `${x.change} ${x.table} ${short(x.rowId)}`);
+	throw new Error(`A keep is refused: ${code} of ${what}`);
+}
+/** The rows this choice has copies of. */
+async function copiesFor(phone: Phone, id: string): Promise<SealedRow[]> {
+	const entries = await phone.actions.entries("aside:");
+	const all = entries.map(([, text]) => JSON.parse(text) as Aside);
+	return all
+		.filter((one) => one.id === id)
+		.flatMap(({ parents }) =>
+			parents.map(({ table, row }) => ({ table, row })),
+		);
 }
 /** Whether it holds a record it could not read. */
 const isHurt = async (phone: Phone) =>
@@ -838,11 +880,16 @@ const isReady = async (phone: Phone) =>
 async function mayRefuseLater(r: Round, phone: Phone, issue: Issue) {
 	if (issue.kind !== "refused") return;
 	const { action, error } = issue;
+	if (action.route.join(".") === "sync.keep") {
+		const choice = { ...(action.input as Aside), id: issue.id };
+		const now = await ledgerOn(phone);
+		return mayNotKeep(r, phone, choice, error.code, now);
+	}
 	const { token } = action.input as { token?: string };
 	const kept = r.keeps.find((k) => k.undo === token);
 	if (action.route.join(".") !== "sync.undo" || !kept) return;
 	delete kept.isOver;
-	await mayRefuse(r, kept, error.code, await ledgerOn(phone));
+	await mayRefuse(r, kept, error.code, await ledgerOn(phone), true);
 }
 
 /** Whether they asked for a deleted row elsewhere, by an undo or a Keep: that may be sent after its deletion is kept here. */
@@ -914,6 +961,8 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 			const out = await phone.store.retry(issue.id, issue.kind);
 			undo = out.ok ? (out.value as { undo: string }).undo : undefined;
 			isRefused = !out.ok;
+			if (!out.ok && issue.kind === "set_aside")
+				await mayNotKeep(r, phone, issue, out.error.code, before);
 		});
 		if (isRefused && !isKept) continue;
 		if (issue.kind === "set_aside" && !isRefused) {
@@ -1107,12 +1156,27 @@ const isListedByUndo = async (phone: Phone, id: string) =>
 		([, text]) => JSON.parse(text).undone,
 	);
 
-/** A row that somebody deleted is only listed as a part of one that is in question. */
+/**
+ * A row that somebody deleted is only listed beside one that is lost: as a part
+ * of a new row, which would come back without it, or as what such a part belongs
+ * to. Beside a change of a row the server still has it is a leg somebody took out.
+ */
 async function isOfUse(r: Round, phone: Phone, rows: readonly SetAsideRow[]) {
 	// Then a deletion may say that it is older than the row, and the person is asked.
 	if (r.turnedBack) return;
-	for (const row of rows) if (!(await r.watch.isNeedless(phone, row))) return;
-	const what = rows.map((x) => `${x.table} ${short(x.rowId)}`);
+	const deleted: SetAsideRow[] = [];
+	for (const row of rows)
+		if (await r.watch.isNeedless(phone, row)) deleted.push(row);
+	const lost = rows.filter((x) => x.change === "added" && !deleted.includes(x));
+	const isPartOf = (part: SetAsideRow, { rowId }: SetAsideRow) =>
+		[part.mine?.expenseId, part.mine?.transferId].includes(rowId);
+	// With what is allowed by one the next may be: a leg brings its expense, and that its fee.
+	for (const row of lost)
+		for (const other of [...deleted])
+			if (isPartOf(other, row) || isPartOf(row, other))
+				lost.push(...deleted.splice(deleted.indexOf(other), 1));
+	if (deleted.length === 0) return;
+	const what = deleted.map((x) => `${x.table} ${short(x.rowId)}`);
 	throw new Error(`Listed, though it was deleted: ${what}`);
 }
 
@@ -1293,6 +1357,48 @@ async function comeAndGo(r: Round, phone: Phone, goes: "shut" | "unfile") {
 	await sync(r, phone);
 }
 
+/**
+ * One phone changed an entry, and a restore took that. The other one deletes the
+ * entry, and may take that back, or the account it is in, and the head is
+ * damaged before the first one hears of any of it.
+ */
+async function loseEdit(r: Round, phone: Phone) {
+	const { dice: d } = r;
+	const other = otherThan(r, phone);
+	if (d.chance(0.5)) await act(r, other, undefined, "open");
+	await act(r, other, undefined, "expense");
+	for (const one of [other, phone, other]) await sync(r, one);
+	if (r.release) return;
+	const one = [...r.saved.values()].filter(isLive).at(-1);
+	const backup = await backUp(r);
+	if (!one) return;
+	const about = async (by: Phone, what: string) => {
+		r.about = one;
+		await act(r, by, undefined, what);
+		r.about = undefined;
+	};
+	await about(phone, "edit");
+	await sync(r, phone);
+	await restore(r, backup);
+	await sync(r, other);
+	if (d.chance(0.6) && isLive(one)) {
+		await about(other, "delete");
+		if (d.chance(0.6)) await about(other, "undo");
+	} else await act(r, other, undefined, "shut");
+	await sync(r, other);
+	const head = headId(p, r.w.keys);
+	if (d.chance(0.7)) {
+		await r.w.backend.damage(head);
+		r.hurt.add(head);
+		note(r, null, "damaged the head");
+	}
+	await sync(r, phone);
+	await sync(r, other);
+	await decide(r, other, 0.5);
+	for (const x of [other, phone]) await sync(r, x);
+	await decide(r, phone, 0.9);
+}
+
 /** A copy of no known age goes back over a damaged expense, which somebody deletes later. */
 async function healAndDelete(r: Round, phone: Phone) {
 	for (const one of [...r.phones, phone]) await sync(r, one);
@@ -1380,6 +1486,7 @@ async function happen(r: Round, keepsUpTo: { backup: Backup }) {
 	if (r.rots && d.chance(0.06)) return visit(r);
 	if (r.rots && d.chance(0.05)) return loseDeletion(r, phone);
 	if (r.rots && d.chance(0.03)) return healAndDelete(r, phone);
+	if (r.rots && d.chance(0.04)) return loseEdit(r, phone);
 	if (d.chance(0.04)) return loseWhatIsUsed(r, phone);
 	const keeps = r.keeps.filter((k) => !k.isOver || d.chance(0.1));
 	if (keeps.length > 0 && d.chance(0.12))

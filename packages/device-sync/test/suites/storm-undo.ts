@@ -7,6 +7,8 @@
  *   category. It leaves no half of an expense or a transfer. Right after the Keep all is as it was before it.
  * - One that is refused has a reason that can be seen in the rows: something
  *   else uses what the choice put in, somebody changed it, or nobody can read it.
+ * - Nor may a Keep be refused without such a reason: its choice stays listed, and
+ *   the person can do nothing but let go of it.
  */
 import { recordSpec } from "@retrospend/api-contract/protection-inventory";
 import type { WireRow } from "@retrospend/api-contract/protection-rows";
@@ -162,6 +164,121 @@ export function wrongUndo(
 	return null;
 }
 
+/** Why a Keep may be refused, by the rows the phone shows and the ones it has copies of; null when nothing in them says so. */
+export function reasonAgainstKeep(
+	rows: readonly SetAsideRow[],
+	now: Shown,
+	{
+		code,
+		copies,
+		isUnread,
+	}: {
+		code: string;
+		/** The rows the choice carries along. */
+		copies: Shown;
+		/** Nothing goes over the record of this row, as it could not be read or is not the one the phone had, or nobody can say what became of the row. */
+		isUnread(name: string, isShown: boolean): boolean;
+	},
+): string | null {
+	const is = byName(now);
+	const has = new Map([...byName(copies), ...is]);
+	for (const { table, change, mine } of rows)
+		if (change === "added" && mine) {
+			const row = { table, row: mine };
+			if (!has.has(nameOf(row))) has.set(nameOf(row), row);
+		}
+	// All it needs: an edited row itself, and whatever each names, by the copies.
+	const needs = new Set(
+		rows.flatMap(({ table, change, mine }) =>
+			mine
+				? namesIn({ table, row: mine }).concat(
+						change === "edited" ? [nameOf({ table, row: mine })] : [],
+					)
+				: [],
+		),
+	);
+	for (const name of needs) {
+		const one = has.get(name);
+		for (const next of one && !is.has(name) ? namesIn(one) : [])
+			needs.add(next);
+	}
+	const isApart = (name: string) => !/^(User|ExchangeRate):/.test(name);
+	const own = rows.map(nameIn);
+	if (code === "record_unreadable") {
+		const unread = [...own, ...needs].find((x) => isUnread(x, is.has(x)));
+		return unread ? `nobody can read ${short(unread)}` : null;
+	}
+	const edited = new Set(
+		rows.flatMap((x) => (x.change === "edited" ? [nameIn(x)] : [])),
+	);
+	const days = rows.flatMap(({ table, change, mine }) =>
+		table === "AssetSnapshot" && change !== "removed"
+			? [`AssetAccount:${mine?.accountId}`]
+			: [],
+	);
+	if (["not_found", "cannot_keep"].includes(code)) {
+		const gone = [...needs].find(
+			(name) =>
+				isApart(name) &&
+				// A change goes on the row, and a day's balance on the account, as it is.
+				!(edited.has(name) || days.includes(name) ? is : has).has(name),
+		);
+		if (gone) return `${short(gone)} is nowhere`;
+		// Both sides of a transfer, or its money goes nowhere.
+		for (const [name, { table, row }] of has) {
+			if (
+				table !== "Transfer" ||
+				is.has(name) ||
+				(!needs.has(name) && !own.includes(name))
+			)
+				continue;
+			for (const id of [row.fromAccountId, row.toAccountId])
+				if (
+					id &&
+					![...has.values()].some(
+						(x) =>
+							x.table === "AccountLeg" &&
+							x.row.transferId === row.id &&
+							x.row.accountId === id,
+					)
+				)
+					return `${short(name)} has no leg in ${String(id).slice(0, 4)}`;
+		}
+		return null;
+	}
+	if (code === "changed_since") {
+		for (const { table, rowId, change, was, mine } of rows) {
+			const row = is.get(`${table}:${rowId}`)?.row;
+			if (
+				change === "removed" &&
+				row &&
+				was &&
+				apart(table, was, row).length > 0
+			)
+				return `${short(`${table}:${rowId}`)} was changed since`;
+			const legs = [...is.values()].filter(
+				(x) => x.table === "AccountLeg" && x.row.id !== rowId,
+			);
+			if (change === "removed" && legs.some((x) => x.row.accountId === rowId))
+				return "the account has a leg made since";
+			if (
+				change === "added" &&
+				table === "AccountLeg" &&
+				!row &&
+				legs.some(
+					(x) =>
+						x.row.expenseId === mine?.expenseId &&
+						x.row.transferId === mine?.transferId,
+				)
+			)
+				return "the entry has another leg by now";
+		}
+		return null;
+	}
+	const isMove = rows.some(({ table }) => table === "BudgetMovement");
+	return isMove ? "the budget says no" : null;
+}
+
 /** Why an undo may be refused, by the rows the phone shows; null when nothing in them says so. */
 export function reasonAgainst(
 	kept: KeptChoice,
@@ -172,6 +289,7 @@ export function reasonAgainst(
 		isOthers = false,
 		standing = [],
 		rots = false,
+		isLater = false,
 	}: {
 		code: string;
 		/** The phone says that rows may be missing. */
@@ -182,11 +300,15 @@ export function reasonAgainst(
 		standing?: readonly KeptChoice[];
 		/** The disk of the server is failing, so two halves may be lost apart. */
 		rots?: boolean;
+		/** It was refused when it was sent, and what was done after it has run by now. */
+		isLater?: boolean;
 	},
 ): string | null {
 	const is = byName(now);
 	const was = byName(kept.after);
 	const chosen = new Set(chosenIn(kept));
+	if (isLater && [...chosen].some((name) => !is.has(name) && was.has(name)))
+		return "a later write took it out";
 	if (code === "record_unreadable") return isPartial ? "unreadable" : null;
 	const own = kept.rows.map(nameIn);
 	// A Keep that came to nothing when it ran again has no undo.
