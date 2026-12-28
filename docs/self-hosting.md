@@ -283,7 +283,7 @@ An admin can reset anyone's password in Settings, and the reset page works when 
 docker exec retrospend node_modules/.bin/tsx scripts/one-time-password.ts person@example.com
 ```
 
-It prints a new password once, signs the account out everywhere, deletes its API tokens and drops its pending reset links. An account with Advanced protection keys is refused: only its password or its recovery key opens it.
+It prints a new password once, signs the account out everywhere, deletes its API tokens and drops its pending reset links. For 7 days its first use gets the person in even while strangers keep guessing at the account; so does the password of an admin reset. An account with Advanced protection keys is refused: only its password or its recovery key opens it.
 
 A server can have accounts and no admin, for example when two people signed up on it at the same moment with an older release. New accounts never become its admin. Name one yourself, then sign out and in again:
 
