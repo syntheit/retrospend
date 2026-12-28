@@ -321,6 +321,7 @@ export const SEALED_TABLES = {
 			reconciledAt: "DateTime?",
 			planFundFrom: "Int?",
 			styleUndo: "Json?",
+			leftProjects: "Json?",
 			payFrequency: "String?",
 			payAnchor: "Date?",
 			createdById: "String",

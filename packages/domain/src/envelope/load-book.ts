@@ -277,7 +277,11 @@ async function loadSplits<R extends BookRowCore, C extends CloseRowCore>(
 		await src.splits(s.row),
 		s.valuer,
 		s.row.startMonth,
-		{ closes, envelopeIds: new Set(s.row.envelopes.map((e) => e.id)) },
+		{
+			closes,
+			left: s.row.leftProjects,
+			envelopeIds: new Set(s.row.envelopes.map((e) => e.id)),
+		},
 	);
 	const shares = activityEntries(
 		{

@@ -9,9 +9,11 @@ import type {
 	CloseRowCore,
 	DirtyMark,
 } from "@retrospend/domain/envelope/book-source";
+import type { LeftProjects } from "@retrospend/domain/envelope/closed-projects";
 import type { MonthKey } from "@retrospend/domain/envelope/types";
 import type { z } from "zod";
 import {
+	leftProjectsSchema,
 	type MonthCloseSummary,
 	monthCloseSummarySchema,
 } from "~/lib/schemas/envelope";
@@ -61,6 +63,10 @@ export async function loadCloseRows(
 		};
 	});
 }
+
+/** `budget_book.leftProjects` as the loader reads it. A book an older phone sealed has no such column. */
+export const leftProjectsOf = (stored: unknown): LeftProjects | null =>
+	leftProjectsSchema.nullish().parse(stored) ?? null;
 
 export function loadDirtyMarks(tx: Tx, bookId: string): Promise<DirtyMark[]> {
 	return tx.budgetDirty.findMany({

@@ -25,6 +25,16 @@ export const monthCloseEnvelopeSchema = z.object({
 	overspent: minorSchema,
 });
 
+/** Where your shares of each project counted: an envelope, or null for by category (D31). */
+const closeProjectsSchema = z.record(z.string(), z.string().nullable());
+
+/**
+ * What `budget_book.leftProjects` stores: the same for projects somebody took
+ * you off, in finished months that had no close yet, by month (YYYYMM). Those
+ * months close with it. Never sent.
+ */
+export const leftProjectsSchema = z.record(z.string(), closeProjectsSchema);
+
 /** What `month_close.summary` stores (book-currency minor units). */
 export const monthCloseSummarySchema = z.object({
 	month: monthKeySchema,
@@ -54,7 +64,7 @@ export const monthCloseSummarySchema = z.object({
 	 * envelope, or null for by category (D31). A project that is not named, or
 	 * a close made before this was kept, takes today's setting.
 	 */
-	projects: z.record(z.string(), z.string().nullable()).optional(),
+	projects: closeProjectsSchema.optional(),
 });
 
 /**

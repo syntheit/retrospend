@@ -14,6 +14,7 @@
 import type { AssetType } from "../accounts/places";
 import type { Decimal } from "../precise-decimal";
 import type { StoredCheckpoint } from "./checkpoint";
+import type { LeftProjects } from "./closed-projects";
 import type { EngineInput, LeftoverRule } from "./engine";
 import type { BudgetInputsPort } from "./inputs-port";
 import type { ViewBook } from "./month-view";
@@ -72,6 +73,8 @@ export interface BookRowCore {
 	startingBalanceExpenseId: string | null;
 	/** The first month plan funding ran after a switch to Limits; null when the book began as one, or runs on income. */
 	planFundFrom: MonthKey | null;
+	/** Where projects the person was taken off counted in finished months that are not closed yet. A device has its shares routed already. */
+	leftProjects?: LeftProjects | null;
 	periods: ReadonlyArray<{
 		fromMonth: MonthKey;
 		startDay: number;

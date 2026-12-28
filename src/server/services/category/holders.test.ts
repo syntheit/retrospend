@@ -41,6 +41,7 @@ const NO_CATEGORY_IDS: Readonly<Record<string, string>> = {
 	"PushDelivery.payload": "built from an event",
 	"AuditLogEntry.context": "an action code and tags",
 	"BudgetBook.styleUndo": "envelope ids and amounts",
+	"BudgetBook.leftProjects": "months, project and envelope ids",
 	"Envelope.limitUndo": "envelope ids and amounts",
 	"BudgetDraft.lines": "envelope ids and amounts",
 	"BudgetDraft.moves": "envelope ids and amounts",

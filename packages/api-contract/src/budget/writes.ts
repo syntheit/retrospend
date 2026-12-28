@@ -106,8 +106,8 @@ export const setProjectRoutingInputSchema = z
 /**
  * What a change of where projects count did to months that are closed. "kept":
  * they stay as they are, only open months change. "changed": they are computed
- * again (a project taken out of the budget or back in, or the undo of a change
- * from before 1.29.0). Absent from a server older than 1.29.0.
+ * again (a project taken out of the budget or back in that has something in one
+ * of them, or the undo of a change from before 1.29.0). Absent from a server older than 1.29.0.
  */
 export const closedMonthsSchema = z.enum(["kept", "changed"]);
 
