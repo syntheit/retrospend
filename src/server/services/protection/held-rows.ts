@@ -70,7 +70,7 @@ export async function waitForRow(
 					SELECT 1 AS "one" FROM ${table} WHERE ctid = ${at}::tid
 					FOR ${Prisma.raw(strength)}`;
 			},
-			{ timeout: WAIT_FOR_ROWS_MS + 5_000 },
+			{ timeout: ROW_WAIT_TIMEOUT_MS },
 		);
 	} catch (error) {
 		if (sqlstateOf(error) !== "55P03") throw error;
@@ -80,3 +80,5 @@ export async function waitForRow(
 
 /** How long a switch waits for other people's writes in all: longer than one of them may take. */
 export const WAIT_FOR_ROWS_MS = 30_000;
+/** The transaction that waits outlives its wait, so that the wait is what ends. */
+export const ROW_WAIT_TIMEOUT_MS = WAIT_FOR_ROWS_MS + 5_000;
