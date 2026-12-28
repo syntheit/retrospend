@@ -20,7 +20,7 @@ import { Button } from "@/ui/Button";
 import { Sheet, useSheetBodySize } from "@/ui/Sheet";
 import { Text } from "@/ui/Text";
 import { TextField } from "@/ui/TextField";
-import { useToast } from "@/ui/Toast";
+import { ToastProvider, useToast } from "@/ui/Toast";
 import { ConfirmKeyStep, SaveKeyStep } from "./KeySteps";
 import { useEnableLifecycle } from "./useEnableLifecycle";
 import { useKeyActions } from "./useKeyActions";
@@ -183,46 +183,49 @@ export function NewKeySheet(props: NewKeySheetProps) {
 			title={t(view.title)}
 			visible={props.visible}
 		>
-			<ScrollView
-				contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
-				keyboardShouldPersistTaps="handled"
-				style={body}
-			>
-				{state.step === "password" ? (
-					<View style={{ gap: space[4] }}>
-						<Text tone="fg2">{t("protection.newKey.body")}</Text>
-						<TextField
-							autoComplete="current-password"
-							disabled={locked}
-							label={ts("password")}
-							onChangeText={(value) => dispatch({ type: "password", value })}
-							onSubmitEditing={() => void advance()}
-							returnKeyType="go"
-							secure
-							value={state.current}
+			{/* The app's own toast is under this sheet, so what a step says shows in here. */}
+			<ToastProvider>
+				<ScrollView
+					contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
+					keyboardShouldPersistTaps="handled"
+					style={body}
+				>
+					{state.step === "password" ? (
+						<View style={{ gap: space[4] }}>
+							<Text tone="fg2">{t("protection.newKey.body")}</Text>
+							<TextField
+								autoComplete="current-password"
+								disabled={locked}
+								label={ts("password")}
+								onChangeText={(value) => dispatch({ type: "password", value })}
+								onSubmitEditing={() => void advance()}
+								returnKeyType="go"
+								secure
+								value={state.current}
+							/>
+						</View>
+					) : null}
+					{state.step === "saveKey" ? (
+						<SaveKeyStep
+							keyText={state.keyText}
+							onCopy={keyActions.copy}
+							onSave={keyActions.save}
 						/>
-					</View>
-				) : null}
-				{state.step === "saveKey" ? (
-					<SaveKeyStep
-						keyText={state.keyText}
-						onCopy={keyActions.copy}
-						onSave={keyActions.save}
-					/>
-				) : null}
-				{state.step === "confirmKey" && state.groups ? (
-					<View style={{ gap: space[4] }}>
-						<ConfirmKeyStep
-							groups={state.groups}
-							onType={(index, value) =>
-								dispatch({ type: "group", index, value })
-							}
-							typed={state.typed}
-							wrong={[groupMismatch(state, 0), groupMismatch(state, 1)]}
-						/>
-					</View>
-				) : null}
-			</ScrollView>
+					) : null}
+					{state.step === "confirmKey" && state.groups ? (
+						<View style={{ gap: space[4] }}>
+							<ConfirmKeyStep
+								groups={state.groups}
+								onType={(index, value) =>
+									dispatch({ type: "group", index, value })
+								}
+								typed={state.typed}
+								wrong={[groupMismatch(state, 0), groupMismatch(state, 1)]}
+							/>
+						</View>
+					) : null}
+				</ScrollView>
+			</ToastProvider>
 		</Sheet>
 	);
 }

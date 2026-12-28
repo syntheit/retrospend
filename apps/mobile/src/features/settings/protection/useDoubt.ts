@@ -1,29 +1,87 @@
-import { useEffect, useState } from "react";
-import { protectionRun } from "./run";
+import { useNetworkState } from "expo-network";
+import { useCallback, useEffect, useState } from "react";
+import { lookAgain, protectionRun, targetOf } from "./run";
 import { useProtectionRun } from "./useProtectionRun";
 
 /**
- * Whether the last run left it open what protection is. Asks the server again
- * once its sheet is closed: what was asked before that is not newer than the
- * run. `asking` while no answer came yet.
+ * Whether it is open what protection is, after the last run or one of an
+ * earlier start of the app. While no run's sheet is open the phone tries to
+ * settle that by itself, and then asks the server: that a turn-on or turn-off
+ * has happened settles it; that it has not does so only once it can no longer
+ * happen.
+ *
+ * `isUnread`: not looked at yet, so nobody may say Off. `asking` while no answer
+ * came yet. `next`: what the person can do about it, `check` (look again) or
+ * `password` (only another run settles it).
  */
 export function useDoubt() {
-	const { run, doubt, deps } = useProtectionRun();
+	const { scope, run, doubt, deps } = useProtectionRun();
+	const online = useNetworkState().isInternetReachable !== false;
 	const [asking, setAsking] = useState(false);
+	const [next, setNext] = useState<"check" | "password">("check");
+	const [checks, setChecks] = useState(0);
+	const [lookedAt, setLookedAt] = useState<string | null>(null);
+	const check = useCallback(() => setChecks((n) => n + 1), []);
 	const closed = run === null;
 	useEffect(() => {
-		if (!doubt || !closed || !deps) return;
+		if (doubt || !closed || !deps) return;
 		let gone = false;
-		setAsking(true);
-		void deps.readBack().then((answer) => {
+		const look = () =>
+			void deps.lifecycle
+				.unsettled()
+				.then((direction) => {
+					if (gone) return;
+					// A turn-off in doubt has its own words on the page (`confirming`), and
+					// this phone goes on as protected. Of a turn-on it would say Off.
+					if (direction === "on") protectionRun.recall(scope, "on");
+					setLookedAt(scope);
+				})
+				// Nobody can tell yet: looked at again when the lifecycle has news.
+				.catch(() => undefined);
+		look();
+		const stop = deps.lifecycle.subscribe(look);
+		return () => {
+			gone = true;
+			stop();
+		};
+	}, [scope, doubt, closed, deps]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a connection that is back and Check again both ask anew
+	useEffect(() => {
+		if (!doubt || !closed || !deps) return;
+		const { direction } = doubt;
+		let gone = false;
+		let wasOpen = false;
+		const ask = async () => {
+			setAsking(true);
+			const end = await deps.lifecycle.settle().catch(() => "retry" as const);
+			const { answer, mayLand } = await lookAgain(deps);
 			if (gone) return;
 			setAsking(false);
-			if (answer !== "unknown") protectionRun.settle();
+			setNext(direction === "on" && end !== "password" ? "check" : "password");
+			wasOpen = mayLand;
+			const isSaid = answer === "protected" || answer === "unprotected";
+			if (isSaid && (!mayLand || answer === targetOf(direction)))
+				protectionRun.settle();
+		};
+		void ask();
+		// A lost turn-off is settled behind the screen (account-session.ts).
+		const stop = deps.lifecycle.subscribe(() => {
+			if (!wasOpen) return;
+			deps.lifecycle
+				.unsettled()
+				.then((still) => {
+					if (gone || !wasOpen || still !== null) return;
+					wasOpen = false;
+					void ask();
+				})
+				.catch(() => undefined);
 		});
 		return () => {
 			gone = true;
+			stop();
 			setAsking(false);
 		};
-	}, [doubt, closed, deps]);
-	return { doubt, asking };
+	}, [doubt, closed, deps, online, checks]);
+	const isUnread = deps !== null && !doubt && lookedAt !== scope;
+	return { doubt, asking, next, check, isUnread };
 }

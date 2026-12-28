@@ -23,6 +23,7 @@ jest.mock("expo-web-browser", () => ({
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({
 	Stack: { Screen: () => null },
+	useLocalSearchParams: () => ({}),
 	useRouter: () => ({ push: (...a: unknown[]) => mockPush(...a) }),
 }));
 jest.mock("use-intl", () => ({

@@ -25,8 +25,13 @@ export {
 	type SendOn,
 } from "./send-on";
 export { serverClock } from "./server-clock";
-export { resultOf, type SwitchParts, turnOn } from "./switch";
-export type { Progress, TurnOnStep, TurnResult } from "./turn";
+export {
+	resultOf,
+	type SwitchParts,
+	settleOn,
+	turnOn,
+} from "./switch";
+export type { Progress, Settled, TurnOnStep, TurnResult } from "./turn";
 export {
 	dropLeftStaged,
 	type OffParts,

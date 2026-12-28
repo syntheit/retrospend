@@ -106,7 +106,8 @@
 			"label": "Angaben",
 			"solo": "Nur du",
 			"split": "Geteilt durch {count}",
-			"splitPaid": "Geteilt durch {count}, {name} hat bezahlt"
+			"splitPaid": "Geteilt durch {count}, {name} hat bezahlt",
+			"splitYou": "Geteilt durch {count}, du hast bezahlt"
 		},
 		"projectPeople": "{count} Personen",
 		"projectSolo": "Allein",

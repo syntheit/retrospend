@@ -66,6 +66,13 @@ describe("FaceStack", () => {
 		);
 	});
 
+	it("says you paid in words of its own, not with the name You", () => {
+		const html = render(
+			h(FaceStack, { people: people.slice(0, 2), payerId: "me" }),
+		);
+		expect(html).toContain('aria-label="You and Lucía Fernández. Paid by you"');
+	});
+
 	it("rings the payer in accent when someone else paid", () => {
 		const html = render(
 			h(FaceStack, { people: people.slice(0, 3), payerId: "lucia" }),

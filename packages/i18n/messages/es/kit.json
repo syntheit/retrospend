@@ -39,7 +39,8 @@
 		"you": "Tú",
 		"paid": "Pagó",
 		"someAndMore": "{first}, {second} y {count} más",
-		"paidBy": "{names}. Pagó {payer}"
+		"paidBy": "{names}. Pagó {payer}",
+		"paidByYou": "{names}. Pagaste tú"
 	},
 	"tabs": {
 		"pages": "Páginas de esta sección"

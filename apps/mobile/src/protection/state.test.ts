@@ -216,14 +216,22 @@ describe("reading back what protection is", () => {
 		expect(state.peek(SCOPE)).toBe("protected");
 	});
 
-	it("is unknown without an answer, whatever the phone kept", async () => {
+	it.each([
+		["null without an answer", new TypeError("No answer"), null],
+		[
+			"unknown when the server refuses",
+			Object.assign(new TypeError(), { status: 500 }),
+			"unknown",
+		],
+		["unknown for a mistake of ours", new Error("no token"), "unknown"],
+	])("is %s, whatever the phone kept", async (_, error, says) => {
 		for (const kept of ["ON", "OFF"]) {
 			const state = phone().start();
 			await state.learn(SCOPE, { protection: kept });
 			const lost = async () => {
-				throw new Error("offline");
+				throw error;
 			};
-			expect(await readBackProtection(SCOPE, lost, state)).toBe("unknown");
+			expect(await readBackProtection(SCOPE, lost, state)).toBe(says);
 		}
 	});
 

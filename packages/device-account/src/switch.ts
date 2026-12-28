@@ -19,6 +19,7 @@ import { canonicalJson } from "@retrospend/crypto";
 import {
 	beginPeriod,
 	type DurableStore,
+	moveHead,
 	newPeriod,
 	type ProtectedStore,
 	uploadAll,
@@ -28,10 +29,11 @@ import type { AccountHost, Timed } from "./host";
 import { namedZone } from "./named-zone";
 import { personalReads, type Read } from "./reads";
 import {
-	NO_ANSWER,
+	gotNoAnswer,
 	type Progress,
 	type Reason,
 	type Refused,
+	type Settled,
 	type StopWord,
 	type TurnOnStep,
 	type TurnResult,
@@ -101,8 +103,7 @@ const CODES: Readonly<Record<string, Reason>> = {
 /** What a failure means to the person. */
 export function resultOf(error: unknown): Refused {
 	if (error instanceof Stop) return error.result;
-	const { status, code, name, data } = (error ?? {}) as {
-		status?: number;
+	const { code, name, data } = (error ?? {}) as {
 		code?: string;
 		name?: string;
 		data?: unknown;
@@ -115,7 +116,7 @@ export function resultOf(error: unknown): Refused {
 	if (reason)
 		return new Stop(reason, reason === "changed" ? { said: why } : undefined)
 			.result;
-	return status === undefined && NO_ANSWER.has(code ?? name ?? "")
+	return gotNoAnswer(error)
 		? new Stop("offline").result
 		: new Stop("failed", { said: why }).result;
 }
@@ -192,15 +193,18 @@ const RUNNING_TRIES = 200;
 /** Sends a commit until it is answered, always under one key. False: it may or may not have happened. */
 export async function commit(
 	parts: SwitchParts,
-	flow: Marker["flow"],
+	of: Pick<Marker, "flow" | "salt"> & { head: number },
 	send: (options: {
 		signal?: AbortSignal;
 		context: { idempotencyKey: string };
 	}) => Promise<unknown>,
+	/** A try got no answer: it may land later, whatever the next one is told. */
+	onLost: (left: Marker) => void = () => undefined,
 ): Promise<boolean> {
 	report(parts, "finishing", 0, 1);
 	const idempotencyKey = parts.newKey();
-	await parts.marker.set({ flow, sent: idempotencyKey });
+	const left: Marker = { ...of, sent: idempotencyKey };
+	await parts.marker.set(left);
 	let running = 0;
 	for (let tries = 1; ; tries++) {
 		try {
@@ -222,6 +226,7 @@ export async function commit(
 			}
 			if (reasonOf(code ?? "", data) === "wrong_state") throw new Conflict();
 			if (status !== undefined && status < 500) throw error;
+			onLost(left);
 			if (tries >= TRIES) return false;
 			await parts.host.sleep(WAIT_MS * tries);
 		}
@@ -238,12 +243,82 @@ export function secretOf({ authKey }: SwitchParts): string {
 export async function stateOnServer({
 	api,
 	timed,
-}: SwitchParts): Promise<unknown> {
+}: Pick<SwitchParts, "api" | "timed">): Promise<unknown> {
 	try {
 		const me = await timed.short((o) => api.platform.me(undefined, o));
 		return (me as { protection?: unknown }).protection;
 	} catch {
 		return null;
+	}
+}
+
+/** What a marker says of the commit that was sent. */
+const commitIn = ({ sent, head, salt }: Marker) =>
+	sent !== undefined && { sent, head, ...(salt !== undefined && { salt }) };
+
+/** The salt of the account's key set now; null when it has none, undefined when the server names none. Throws without an answer. */
+async function saltNow({
+	api,
+	timed,
+}: Pick<SwitchParts, "api" | "timed">): Promise<string | null | undefined> {
+	try {
+		const set = await timed.short((o) => api.protection.keys(undefined, o));
+		return (set as Partial<typeof set>).kdf?.salt;
+	} catch (error) {
+		const { status, code } = (error ?? {}) as {
+			status?: number;
+			code?: string;
+		};
+		if (status === 404 && code === "not_found") return null;
+		throw error;
+	}
+}
+
+/**
+ * Whether the key set a turn-on proved itself to is gone or was replaced. Then
+ * it can never land: the server compares its sign-in secret under the lock of
+ * the credential (`requireSameSecret`), and whoever removes or replaces a set
+ * takes that lock first, writes another hash and is refused while protection is
+ * on. A password changed elsewhere does the same.
+ */
+async function isSetGone(
+	parts: Pick<SwitchParts, "api" | "timed">,
+	{ salt }: Marker,
+): Promise<boolean> {
+	const now = await saltNow(parts);
+	return now === null || (!!now && salt !== undefined && now !== salt);
+}
+
+/**
+ * Settles a turn-on that was left without an answer, and turns nothing on: once
+ * nothing of it can land any more, and the server says OFF after that, the marker
+ * goes. Also `settled` when the server says it happened: the marker stays then,
+ * for the phone to follow. No run may be under way.
+ */
+export async function settleOn(
+	parts: Pick<SwitchParts, "api" | "timed" | "marker"> & {
+		host: Pick<AccountHost, "crypto" | "keys" | "sleep" | "vault">;
+	},
+): Promise<Settled> {
+	const { host, marker } = parts;
+	try {
+		const left = await marker.get();
+		if (left?.flow !== "on" || left.sent === undefined) return "settled";
+		const before = await stateOnServer(parts);
+		if (before === "ON") return "settled";
+		if (before !== "OFF") return "retry";
+		if (!(await isSetGone(parts, left))) {
+			if (!host.keys()) return "password";
+			await moveHead(host, left.head);
+		}
+		const after = await stateOnServer(parts);
+		if (after !== "OFF" && after !== "ON") return "retry";
+		if (after === "OFF") await marker.set(null);
+		return "settled";
+	} catch (error) {
+		const { status = 0 } = (error ?? {}) as { status?: number };
+		const isPassing = gotNoAnswer(error) || status === 429 || status >= 500;
+		return isPassing ? "retry" : "password";
 	}
 }
 
@@ -255,6 +330,18 @@ class Conflict extends Error {}
  * answer was lost, or another phone's. The marker stays when the commit
  * happened, for the caller to clear once the phone has followed, and when it
  * may have happened unseen.
+ *
+ * A commit an earlier run left without an answer stays in the marker too. That
+ * the account is not there yet proves nothing: the commit may still be on its
+ * way or at work. The proof that it never lands is the vault's head: the server
+ * takes a commit only for the very version it names (`lockVault`), so once the
+ * head is another and the server says after that where the account is, it is
+ * settled. Turning on gets there with its upload, turning off with `raiseHead`,
+ * and `settleOn` without either. The other proof is `isSetGone`.
+ *
+ * A failure says `nothingSent` only when no commit was
+ * sent, by this run or by one that left its marker, and the server never said
+ * that the account is there already.
  */
 export async function run(
 	parts: SwitchParts,
@@ -263,29 +350,42 @@ export async function run(
 		started = async () => ({ flow }),
 		work,
 		already = async () => undefined,
-		undone = async () => undefined,
+		undone,
 	}: {
 		/** The marker of this run, kept before anything leaves the phone. */
 		started?: () => Promise<Marker>;
 		work: () => Promise<boolean>;
 		/** What still has to hold when this run did not see it happen. */
 		already?: () => Promise<void>;
-		/** After a commit was sent and did not happen. */
-		undone?: () => Promise<void>;
+		/**
+		 * After a commit was sent and did not happen, by this run or an earlier one.
+		 * Rejects unless it is proven that it never lands.
+		 */
+		undone: () => Promise<void>;
 	},
 ): Promise<TurnResult> {
 	const goal = flow === "on" ? "ON" : "OFF";
 	const { marker } = parts;
+	/** An earlier commit may have done it, or the server said so. Until the marker is read nobody knows. */
+	let mayBeThere = true;
 	/** Whether the server says the account got there; throws with no answer. */
 	const isThere = async () => {
 		const now = await stateOnServer(parts);
 		if (now === null) throw new Stop("offline");
-		if (now === goal) await already();
+		if (now === goal) {
+			mayBeThere = true;
+			await already();
+		}
 		return now === goal;
 	};
+	/** The marker an earlier run left, and its commit in this direction. */
+	let found: Marker | null = null;
+	const earlierOf = (m: Marker | null) => m?.flow === flow && commitIn(m);
 	try {
+		found = await marker.get();
+		mayBeThere = found?.sent !== undefined;
 		if (await isThere()) return { ok: true };
-		await marker.set(await started());
+		await marker.set({ ...(await started()), ...earlierOf(found) });
 		try {
 			if (await work()) return { ok: true };
 			// Sent and never answered.
@@ -299,6 +399,7 @@ export async function run(
 		// With no answer nobody can say whether a commit that was sent happened.
 		const result = resultOf(error);
 		const sent = (await marker.get())?.sent;
+		const isEarlier = sent !== undefined && sent === found?.sent;
 		const settled =
 			!sent ||
 			(result.reason !== "offline" &&
@@ -307,13 +408,16 @@ export async function run(
 					() => false,
 				)));
 		if (settled) await marker.set(null);
+		// The run is over, and its period with it.
+		else if (found && isEarlier)
+			await marker.set({ flow: found.flow, ...commitIn(found) });
 		// A TypeError may also be a mistake of ours: the log tells which step it was.
 		if (!(error instanceof Stop))
 			parts.host.warn(
 				`Turning protection ${flow} stopped: ${result.reason}`,
 				(error as Error | null)?.name,
 			);
-		return result;
+		return sent || mayBeThere ? result : { ...result, nothingSent: true };
 	}
 }
 
@@ -465,11 +569,29 @@ export function turnOn(given: OnParts): Promise<TurnResult> {
 	const parts = patient(given);
 	const { api, host } = parts;
 	let period = "";
+	/** The commit that was left without an answer, by an earlier run or a try of this one, until it is settled. */
+	let earlier: Marker | null = null;
 
 	/** One period for the whole run, and for the one that goes on with it after the app stopped. */
 	async function started(): Promise<Marker> {
-		period = (await parts.marker.get())?.period ?? newPeriod(host.crypto);
+		const found = await parts.marker.get();
+		if (found?.flow === "on" && found.sent) earlier = found;
+		period = found?.period ?? newPeriod(host.crypto);
 		return { flow: "on", period };
+	}
+
+	/** After an upload that ends at `head`: an earlier commit has landed by now, or never will (`run`). */
+	async function settleEarlier(head: number): Promise<void> {
+		if (!earlier) return;
+		// A lower one is of a vault made since: that took a switch, which ends every
+		// other session, the one that commit was sent with too.
+		if (head === earlier.head && !(await isSetGone(parts, earlier)))
+			throw new Stop("changed");
+		const now = await stateOnServer(parts);
+		// `run` asks once more, and says so when there is no answer.
+		if (now !== "OFF") throw new Conflict();
+		await parts.marker.set({ flow: "on", period });
+		earlier = null;
 	}
 
 	function requireOwnKeys() {
@@ -482,6 +604,9 @@ export function turnOn(given: OnParts): Promise<TurnResult> {
 		requireOwnKeys();
 		if ((await parts.unsent()) > 0) throw new Stop("unsent_changes");
 		if (!host.keys()) throw new Stop("failed", "locked");
+		// After the password was proved: a set that replaced that one since only
+		// leaves more in doubt.
+		const salt = (await saltNow(parts)) ?? undefined;
 		await haveZone(parts);
 
 		// Reading writes on the server: months close and values freeze. It
@@ -514,14 +639,22 @@ export function turnOn(given: OnParts): Promise<TurnResult> {
 			{ period },
 		);
 
+		await settleEarlier(copy.head.version);
+
 		const reads = personalReads(rows, host.now(), host.timeZone());
 		const wrong = await differing(parts, copy.store, reads);
 		if (wrong.length > 0)
 			throw new Stop("figures_differ", { said: wrong.join(" ") });
 
 		const { head, digest } = copy;
-		const isDone = await commit(parts, "on", (options) =>
-			api.protection.turnOn({ authKey, head, digest }, options),
+		const of = { flow: "on", head: head.version, salt } as const;
+		const isDone = await commit(
+			parts,
+			of,
+			(options) => api.protection.turnOn({ authKey, head, digest }, options),
+			(left) => {
+				earlier = left;
+			},
 		);
 		// It is on either way: a phone that could not write this down is in the
 		// period from the first head on.
@@ -543,5 +676,12 @@ export function turnOn(given: OnParts): Promise<TurnResult> {
 					throw error;
 			}
 	}
-	return run(parts, "on", { started, work });
+	return run(parts, "on", {
+		started,
+		work,
+		// A refusal settles the try it answers, not one that got no answer.
+		async undone() {
+			if (earlier) throw new Error("not_settled");
+		},
+	});
 }

@@ -61,6 +61,10 @@ test("a protected account sees one notice, opens Security settings and signs out
 	await expect(
 		page.getByRole("button", { name: "Change password" }),
 	).toBeVisible();
+	const row = page
+		.getByRole("listitem")
+		.filter({ hasText: "Advanced protection" });
+	await expect(row.getByText("On", { exact: true })).toBeVisible();
 	await expect(page.getByRole("button", { name: "New webhook" })).toBeDisabled();
 	await expect(page.getByRole("button", { name: "Open import" })).toBeDisabled();
 	await page.waitForLoadState("networkidle");

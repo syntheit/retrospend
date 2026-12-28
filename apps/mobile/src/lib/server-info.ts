@@ -28,6 +28,16 @@ export function serverAutoPost(info: {
 }
 
 /**
+ * Whether the server offers Advanced protection. One that does not refuses new
+ * keys too, also for an account that has it on.
+ */
+export function serverOffersProtection(info: {
+	features: Record<string, boolean | undefined>;
+}): boolean {
+	return info.features.advancedProtection === true;
+}
+
+/**
  * Whether the server says it cannot send email (features.sendsEmail false,
  * contract 1.28.0): a forgotten password then cannot be recovered on a
  * protected account. A server that does not say gets nothing said about it.

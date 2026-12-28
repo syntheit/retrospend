@@ -2,7 +2,7 @@
 	"row": {
 		"title": "Erweiterter Schutz",
 		"off": "Aus",
-		"keysReady": "Schlüssel bereit",
+		"keysReady": "Bereit zum Einschalten",
 		"foreignKeys": "Hier neue Schlüssel erstellen",
 		"turnOn": "Einschalten",
 		"inApp": "In der Telefon-App einschalten",
@@ -11,6 +11,7 @@
 		"askAdminToVerify": "Bitte einen Admin, deine E-Mail zu bestätigen",
 		"loadFailed": "Konnte nicht geladen werden",
 		"retry": "Erneut versuchen",
+		"checkAgain": "Erneut prüfen",
 		"on": "Ein"
 	},
 	"enable": {
@@ -18,7 +19,7 @@
 		"making": "Deine Schlüssel werden erstellt",
 		"what": {
 			"title": "Erweiterten Schutz einschalten",
-			"body": "Deine Budgets, dein Vermögen und deine Ausgaben, die weder geteilt noch in einem Projekt sind, werden mit einem Schlüssel versiegelt, den nur deine Geräte besitzen.",
+			"body": "Deine Budgets, dein Vermögen und deine Ausgaben, die weder geteilt noch in einem Projekt sind, werden mit einem Schlüssel verschlossen, den nur deine Geräte besitzen.",
 			"continue": "Weiter",
 			"shared": "Projekte, auch solche nur mit dir, und geteilte Ausgaben bleiben für den Server und die Beteiligten sichtbar.",
 			"backups": "Ältere Server-Backups behalten eine Kopie, bis sie ablaufen, standardmäßig 30 Tage.",
@@ -29,7 +30,7 @@
 		},
 		"newPassword": {
 			"title": "Neues Passwort festlegen",
-			"body": "Dieses Passwort öffnet deine Daten, und wir können es nicht zurücksetzen. Nimm eines, das du hier noch nie benutzt hast.",
+			"body": "Dieses Passwort öffnet deine Daten und lässt sich nicht per E-Mail zurücksetzen. Nimm eines, das du in Retrospend noch nie benutzt hast.",
 			"continue": "Weiter"
 		},
 		"methods": {
@@ -38,16 +39,17 @@
 		},
 		"confirmYou": {
 			"title": "Bestätige, dass du es bist",
-			"body": "Gib dein aktuelles Passwort ein, nicht das neue.",
-			"continue": "Schlüssel speichern"
+			"body": "Gib dein altes Passwort ein, nicht das neue.",
+			"continue": "Speichern"
 		},
-		"notice": "Deine Schlüssel sind bereit. Beim Einschalten werden deine Daten außerhalb von Projekten und geteilten Ausgaben versiegelt."
+		"notice": "Der Schutz ist noch nicht an. Beim Einschalten werden deine Daten außerhalb von Projekten und geteilten Ausgaben verschlossen."
 	},
 	"recoveryKey": {
 		"saveTitle": "Wiederherstellungsschlüssel speichern",
-		"saveBody": "Ohne diesen Schlüssel oder dein Passwort kann niemand deine versiegelten Daten öffnen, auch wir nicht.",
+		"saveBody": "Ohne diesen Schlüssel oder dein Passwort kann niemand deine geschützten Daten öffnen, auch der Server nicht.",
 		"copy": "Kopieren",
 		"copied": "Kopiert",
+		"fileSaved": "Schlüssel gespeichert",
 		"download": "Herunterladen",
 		"print": "Drucken",
 		"saveFiles": "In Dateien sichern",
@@ -98,7 +100,8 @@
 			"unconfirmed": "Das konnte nicht bestätigt werden. Versuch es erneut."
 		},
 		"checking": "Dein Schlüssel wird geprüft",
-		"signInNew": "Melde dich mit deinem neuen Passwort an."
+		"signInNew": "Melde dich mit deinem neuen Passwort an.",
+		"passwordChanged": "Passwort geändert. Melde dich mit dem neuen an."
 	},
 	"newKey": {
 		"title": "Neuen Schlüssel erstellen",
@@ -122,9 +125,11 @@
 	},
 	"errors": {
 		"wrongPassword": "Falsches Passwort",
-		"samePassword": "Dein neues Passwort muss sich vom aktuellen unterscheiden.",
+		"samePassword": "Das ist dein neues Passwort. Gib das alte ein. Sind beide gleich, geh zurück und wähle ein anderes.",
 		"recoveryKeyVoid": "Der gespeicherte Wiederherstellungsschlüssel gilt nicht mehr.",
+		"recoveryKeyKeep": "Behalte den gespeicherten Wiederherstellungsschlüssel, er gilt vielleicht noch.",
 		"notMoved": "Melde dich einmal im Web an und versuche es dann erneut.",
+		"noKeys": "Deine Schlüssel sind weg. Richte den Schutz unter Sicherheit neu ein.",
 		"serverTooOld": "Dieser Server ist zu alt für diese App. Bitte die Person, die ihn betreibt, ihn zu aktualisieren.",
 		"answerRefused": "Die Antwort des Servers zu diesem Konto wirkt falsch. Nichts wurde gesendet. Wende dich an die Person, die diesen Server betreibt.",
 		"wrongCode": "Dieser Code hat nicht funktioniert",
@@ -135,7 +140,7 @@
 		"deviceRecordNotSaved": "Dein neues Passwort ist gesetzt, melde dich auf diesem Gerät noch einmal an."
 	},
 	"toast": {
-		"keysSaved": "Schlüssel gespeichert",
+		"keysSaved": "Passwort und Schlüssel gespeichert",
 		"newKeySaved": "Neuer Wiederherstellungsschlüssel gespeichert"
 	},
 	"unlock": {
@@ -157,8 +162,8 @@
 	},
 	"turnOn": {
 		"title": "Bevor du ihn einschaltest",
-		"deleted": "Am Ende wird die lesbare Kopie auf dem Server gelöscht, außer bei Projekten und geteilten Ausgaben.",
-		"web": "Die Web-App zeigt nur einen Hinweis.",
+		"deleted": "Am Ende löscht der Server seine lesbare Kopie der verschlossenen Daten.",
+		"web": "Im Web siehst du deine Daten dann nicht mehr.",
 		"key": "Ohne dein Passwort ist der Wiederherstellungsschlüssel der einzige Weg zurück.",
 		"confirm": "Einschalten",
 		"running": "Deine Daten werden geschützt",
@@ -195,8 +200,8 @@
 	},
 	"run": {
 		"reading": "Deine Daten werden gelesen",
-		"sealing": "Einträge werden versiegelt",
-		"unsealing": "Einträge werden entsiegelt",
+		"sealing": "Deine Daten werden verschlossen",
+		"unsealing": "Deine Daten werden aufgeschlossen",
 		"verifying": "Deine Zahlen werden geprüft",
 		"switchingOn": "Wird eingeschaltet",
 		"switchingOff": "Wird ausgeschaltet",
@@ -208,12 +213,15 @@
 		"stopped": "Angehalten.",
 		"protected": "Der Schutz ist an.",
 		"unprotected": "Der Schutz ist aus.",
+		"notTurnedOn": "Der Schutz wurde nicht eingeschaltet.",
+		"notTurnedOff": "Der Schutz wurde nicht ausgeschaltet.",
 		"unknown": "Wir konnten nicht bestätigen, ob der Schutz an ist.",
 		"sending": "Änderungen werden gesendet"
 	},
 	"reason": {
 		"unsent_changes": "Einige Änderungen sind noch nicht beim Server angekommen.",
-		"offline": "Du bist offline.",
+		"offline": "Der Server ist nicht erreichbar.",
+		"no_answer": "Der Server hat nicht rechtzeitig geantwortet.",
 		"changed": "Deine Daten haben sich währenddessen geändert.",
 		"figures_differ": "Deine Zahlen stimmten nicht überein.",
 		"no_recovery_key": "Speichere zuerst einen Wiederherstellungsschlüssel.",
@@ -253,6 +261,7 @@
 		"full": "Dein Konto ist voll, neue Änderungen bleiben daher auf diesem Telefon.",
 		"issues": "Synchronisierungsprobleme",
 		"export": "Daten exportieren",
+		"exported": "Daten exportiert",
 		"exportFailed": "Export fehlgeschlagen.",
 		"exportTitle": "Lesbare Kopie exportieren?",
 		"exportBody": "Wer die Datei hat, kann sie lesen.",

@@ -4,7 +4,13 @@ import type { ProtectedStore } from "@retrospend/device-sync/types";
 import { describe, expect, it } from "vitest";
 import type { Marker } from "./durable-part";
 import type { Progress } from "./turn";
-import { dropLeftStaged, type OffParts, settleOff, turnOff } from "./turn-off";
+import {
+	dropLeftStaged,
+	handBack,
+	type OffParts,
+	settleOff,
+	turnOff,
+} from "./turn-off";
 
 // The whole flows are tested over the real routes
 // (src/test/device-server/protection-*.pg.test.ts). Here: a server that
@@ -37,6 +43,8 @@ function world(refuse: (call: number) => number = () => 0) {
 		onDrop: undefined as undefined | (() => Promise<void>),
 		/** Whether the connection is gone, asked at each call about staged rows. */
 		isCut: undefined as undefined | (() => boolean),
+		/** Runs before the server shows its receipts. */
+		onState: undefined as undefined | (() => void),
 		/** Answers a commit; without it, it happens. */
 		onCommit: undefined as undefined | ((tries: number) => void),
 	};
@@ -92,6 +100,7 @@ function world(refuse: (call: number) => number = () => 0) {
 					);
 				},
 				state: async () => {
+					server.onState?.();
 					if (server.state === null) throw LOST;
 					return { state: server.state, receipts: [] };
 				},
@@ -180,6 +189,18 @@ function world(refuse: (call: number) => number = () => 0) {
 		settle: () => settleOff(parts()),
 		mayBeStaged: () => mayBeStaged !== null,
 		clean: () => dropLeftStaged(parts()),
+		/** The turn-off without the lost records, whose rows are not looked at here. */
+		without: () =>
+			handBack(parts(), {
+				take: async () => ({
+					rows,
+					digest: "d",
+					head: { id: "h", version: HEAD },
+				}),
+				receipt: async (head) =>
+					phone.noReceipt ? null : ({ head, tag: "t" } as never),
+				how: { without: true },
+			}),
 		off: (over: Partial<OffParts> = {}) =>
 			turnOff({
 				...parts(),
@@ -221,6 +242,7 @@ it.each([
 		const w = world(refuse);
 		expect(await w.off()).toEqual({
 			ok: false,
+			nothingSent: true,
 			reason: "failed",
 			detail: "rate_limited",
 		});
@@ -347,7 +369,7 @@ it("names the rows a commit was refused for, as the server did", async () => {
 
 describe("the tag says that this phone gave back every row of that head", () => {
 	const refused = async (w: ReturnType<typeof world>, result: object) => {
-		expect(await w.off()).toEqual({ ok: false, ...result });
+		expect(await w.off()).toEqual({ ok: false, nothingSent: true, ...result });
 		expect(w.calls).not.toContain("tag");
 		expect(w.calls).not.toContain("commit");
 	};
@@ -423,7 +445,11 @@ describe("the tag says that this phone gave back every row of that head", () => 
 	it("no commit when the store makes no receipt", async () => {
 		const w = world();
 		w.phone.noReceipt = true;
-		expect(await w.off()).toEqual({ ok: false, reason: "changed" });
+		expect(await w.off()).toEqual({
+			ok: false,
+			nothingSent: true,
+			reason: "changed",
+		});
 		expect(w.calls).not.toContain("commit");
 		expect(w.server.staged).toEqual([]);
 	});
@@ -514,7 +540,11 @@ describe("rows that were staged", () => {
 			if (w.server.staged.length > 0) isCut = true;
 			return isCut;
 		};
-		expect(await w.off()).toEqual({ ok: false, reason: "offline" });
+		expect(await w.off()).toEqual({
+			ok: false,
+			nothingSent: true,
+			reason: "offline",
+		});
 		expect(w.server.staged.length).toBeGreaterThan(0);
 		// The run is over: nothing is offered again, but the rows are not forgotten.
 		expect(w.marker()).toBeNull();
@@ -686,4 +716,97 @@ it("sends large rows back in smaller pages, and one that is larger than a page a
 	large.phone.filling = "x".repeat(8_000_001);
 	expect(await large.off()).toEqual({ ok: true });
 	expect(large.server.staged).toHaveLength(1);
+});
+
+describe("whether a commit may have left the phone", () => {
+	const lost = { ok: false, reason: "offline" };
+	const nothingSent = { ...lost, nothingSent: true };
+
+	it("none has when the server never answered, or was lost before the commit", async () => {
+		const w = world();
+		w.server.state = null;
+		expect(await w.off()).toEqual(nothingSent);
+
+		const later = world();
+		later.server.isCut = () => true;
+		expect(await later.off()).toEqual(nothingSent);
+		expect(later.calls).not.toContain("commit");
+	});
+
+	it("says nothing of it once one was sent, answered or not", async () => {
+		const w = world();
+		w.server.onCommit = () => {
+			w.server.state = null;
+			throw LOST;
+		};
+		expect(await w.off()).toEqual(lost);
+
+		const refused = world();
+		refused.server.onCommit = () => {
+			throw refusal(409, "conflict");
+		};
+		expect(await refused.off()).toEqual({
+			ok: false,
+			reason: "changed",
+			detail: "conflict",
+		});
+	});
+
+	it("nor when the marker of an earlier run says one was, at every run until that is settled", async () => {
+		const w = world();
+		const sent = { flow: "off", sent: "key", head: HEAD } as const;
+		w.leave(sent);
+		// Without the lost records nothing settles it first (handBack).
+		const off = () => w.without();
+		w.phone.raise = async () => false;
+		w.server.isCut = () => true;
+		expect(await off()).toEqual(lost);
+		expect(w.marker()).toEqual(sent);
+		// Stopped for another reason, with a head that could not be raised.
+		w.server.isCut = undefined;
+		w.phone.noReceipt = true;
+		expect(await off()).toEqual({ ok: false, reason: "changed" });
+		expect(w.marker()).toEqual(sent);
+		w.server.state = null;
+		expect(await off()).toEqual(lost);
+
+		// The raised head is the proof: from here on nothing is in doubt.
+		w.server.state = "ON";
+		w.phone.raise = async () => true;
+		expect(await off()).toEqual({ ok: false, reason: "changed" });
+		expect(w.marker()).toBeNull();
+		w.server.state = null;
+		expect(await off()).toEqual(nothingSent);
+	});
+
+	it("nor after a turn-on whose marker is still there", async () => {
+		const w = world();
+		w.leave({ flow: "on", sent: "key" });
+		w.server.isCut = () => true;
+		expect(await w.off()).toEqual(lost);
+	});
+
+	it("nor when the marker of an earlier run could not be read", async () => {
+		const w = world();
+		w.server.isCut = () => true;
+		let reads = 0;
+		const marker = {
+			// The first look is for a turn-off in doubt, the second is the run's own.
+			get: async () => {
+				if (++reads === 2) throw new TypeError("no store");
+				return null;
+			},
+			set: async () => undefined,
+		};
+		expect(await w.off({ marker })).toEqual(lost);
+	});
+
+	it("nor when the server said it is off already and was lost before it proved that", async () => {
+		const w = world();
+		w.server.state = "OFF";
+		w.server.onState = () => {
+			throw LOST;
+		};
+		expect(await w.off()).toEqual(lost);
+	});
 });

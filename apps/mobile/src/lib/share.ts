@@ -47,15 +47,22 @@ export async function shareFile(file: File, kind: Kind): Promise<void> {
 /**
  * Lets the person keep a copy of the file. iOS has that in its share sheet;
  * Android asks where, and a phone with nothing to ask with gets the share sheet.
+ * True once the copy is there, false when the person chose no place, null after
+ * a share sheet: that one does not say what became of the file.
  */
-export async function saveFile(file: File, kind: Kind): Promise<void> {
-	const own = android();
-	if (!own?.saveDocument) return shareFile(file, kind);
-	const save = own.saveDocument;
-	try {
-		await behindAnother(() => save(file.contentUri, file.name, kind.mimeType));
-	} catch (error) {
-		if ((error as { code?: string }).code !== "ERR_NO_PICKER") throw error;
-		await shareFile(file, kind);
-	}
+export async function saveFile(
+	file: File,
+	kind: Kind,
+): Promise<boolean | null> {
+	const save = android()?.saveDocument;
+	if (save)
+		try {
+			return await behindAnother(() =>
+				save(file.contentUri, file.name, kind.mimeType),
+			);
+		} catch (error) {
+			if ((error as { code?: string }).code !== "ERR_NO_PICKER") throw error;
+		}
+	await shareFile(file, kind);
+	return null;
 }

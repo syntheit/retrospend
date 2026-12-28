@@ -488,7 +488,11 @@ describe("the password's proof", () => {
 		await attached(app);
 		server.requests.length = 0;
 		// No key set, so no password can be proved either.
-		expect(await turnOn(app)).toEqual({ ok: false, reason: "password" });
+		expect(await turnOn(app)).toEqual({
+			ok: false,
+			nothingSent: true,
+			reason: "password",
+		});
 		// A key that is made and shown, and never confirmed, is none.
 		const { prepareEnable } = require("@retrospend/crypto/client");
 		const { ARGON2_FLOOR } = require("@retrospend/crypto");
@@ -498,11 +502,19 @@ describe("the password's proof", () => {
 			{ userId: ME, password: PASSWORD },
 			{ params: ARGON2_FLOOR },
 		);
-		expect(await turnOn(app)).toEqual({ ok: false, reason: "password" });
+		expect(await turnOn(app)).toEqual({
+			ok: false,
+			nothingSent: true,
+			reason: "password",
+		});
 		app = await startApp(server);
 		await attached(app);
 		expect(app.keySlot.current(app.slot)).toBeNull();
-		expect(await turnOn(app)).toEqual({ ok: false, reason: "password" });
+		expect(await turnOn(app)).toEqual({
+			ok: false,
+			nothingSent: true,
+			reason: "password",
+		});
 		jest.spyOn(app.keySlot, "takeProof").mockReturnValue("typed");
 		expect(await turnOn(app)).toMatchObject({ ok: false, detail: "locked" });
 		expect(server.requests.filter((r) => r !== "GET /me")).toEqual([]);
@@ -511,7 +523,11 @@ describe("the password's proof", () => {
 	it("is asked for again without one, and a sign-out stops the run that holds it", async () => {
 		const { app, detach } = await typed();
 		app.keySlot.takeProof(app.slot);
-		expect(await turnOn(app)).toEqual({ ok: false, reason: "password" });
+		expect(await turnOn(app)).toEqual({
+			ok: false,
+			nothingSent: true,
+			reason: "password",
+		});
 
 		let stopped = false;
 		mockApp.switchOn = async (_account, { signal }) => {
@@ -568,13 +584,22 @@ it("a switch the app stopped right after is finished at the next look, and one t
 	await attached(app);
 	const { durablePart, markerOf } = require("@retrospend/device-account");
 	const marker = markerOf(durablePart(app.account.store.durable, SCOPE));
-	const { resumable } = app.protectedAccount.lifecycle;
+	const { resumable, unsettled } = app.protectedAccount.lifecycle;
 	expect(await resumable()).toBeNull();
+	// Only a commit that was sent and has not happened here may still land.
+	expect(await unsettled()).toBeNull();
+	await marker.set({ flow: "off", sent: "k" });
+	expect(await unsettled()).toBe("off");
+	await marker.set({ flow: "on", sent: "k" });
+	expect(await unsettled()).toBeNull();
 	await marker.set({ flow: "off" });
+	expect(await unsettled()).toBeNull();
 	expect(await resumable()).toBe("off");
 	await marker.set({ flow: "on", sent: "k" });
 	expect(await resumable()).toBeNull();
 	expect(await marker.get()).toBeNull();
+	detachAll();
+	await expect(unsettled()).rejects.toThrow("Nobody is signed in");
 });
 
 describe("turning on with keys that somebody else may have made", () => {
@@ -622,7 +647,11 @@ describe("turning on with keys that somebody else may have made", () => {
 		],
 	])("reads and seals nothing with %s", async (_, over) => {
 		const app = await ready(() => over);
-		expect(await turnOn(app)).toEqual({ ok: false, reason: "foreign_keys" });
+		expect(await turnOn(app)).toEqual({
+			ok: false,
+			nothingSent: true,
+			reason: "foreign_keys",
+		});
 		expect(uploads()).toBe(0);
 		expect(server.requests).not.toContain("GET /me/protection/rows");
 		expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
@@ -640,7 +669,11 @@ describe("turning on with keys that somebody else may have made", () => {
 			if (path === "/me/protection/rows")
 				await app.keySlot.adopt(app.account, others);
 		};
-		expect(await turnOn(app)).toEqual({ ok: false, reason: "foreign_keys" });
+		expect(await turnOn(app)).toEqual({
+			ok: false,
+			nothingSent: true,
+			reason: "foreign_keys",
+		});
 		expect(uploads()).toBe(0);
 	});
 
@@ -656,5 +689,91 @@ describe("turning on with keys that somebody else may have made", () => {
 		};
 		expect((await turnOn(app)).ok).toBe(false);
 		expect(uploads()).toBe(0);
+	});
+
+	describe("and a turn-on of an earlier start that got no answer", () => {
+		const SENT = {
+			flow: "on",
+			sent: "k",
+			head: 1,
+			salt: "oKGio6SlpqeoqaqrrK2urw",
+		};
+		async function left(made: Parameters<typeof ready>[0] = () => ({})) {
+			const app = await ready(made);
+			const { durablePart, markerOf } = require("@retrospend/device-account");
+			const marker = markerOf(durablePart(app.account.store.durable, SCOPE));
+			await marker.set(SENT);
+			return { app, marker, life: app.protectedAccount.lifecycle };
+		}
+
+		it("is settled with the phone's own keys, and turns nothing on", async () => {
+			const { app, marker, life } = await left();
+			expect(await life.unsettled()).toBe("on");
+			expect(await life.settle()).toBe("settled");
+			expect(uploads()).toBeGreaterThan(0);
+			expect(server.requests).not.toContain("POST /me/protection/on");
+			expect(await marker.get()).toBeNull();
+			expect(await life.unsettled()).toBeNull();
+			expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
+		});
+
+		it("is settled with no write once the keys are gone or somebody else's", async () => {
+			const gone = await left();
+			server.hasKeys = false;
+			expect(await gone.life.settle()).toBe("settled");
+			expect(await gone.marker.get()).toBeNull();
+			server.hasKeys = true;
+
+			// Nor does it write with those, while nothing proves that it is over.
+			const others = await left(() => ({
+				createdAt: "2026-12-23T10:00:00.000Z",
+			}));
+			expect(await others.life.settle()).toBe("password");
+			expect(await others.marker.get()).toEqual(SENT);
+			server.salt = "another";
+			expect(await others.life.settle()).toBe("settled");
+			expect(await others.marker.get()).toBeNull();
+			expect(uploads()).toBe(0);
+		});
+
+		it("holds up a turn-on that is asked for meanwhile, so its own marker stays", async () => {
+			const { app, marker, life } = await left();
+			const seen: unknown[] = [];
+			mockApp.switchOn = async () => {
+				seen.push(await marker.get());
+				await marker.set({ flow: "on", sent: "mine" });
+				return { ok: false, reason: "offline" };
+			};
+			const looking = new Promise<void>((there) => {
+				server.before = async (path) => {
+					if (path === "/me/protection/keys") there();
+				};
+			});
+			const settling = life.settle();
+			await looking;
+			await turnOn(app);
+			expect(await settling).toBe("settled");
+			mockApp.switchOn = null;
+			expect(seen).toEqual([null]);
+			expect(await marker.get()).toMatchObject({ sent: "mine" });
+		});
+
+		it("is left alone while a switch is under way, and says retry with no connection", async () => {
+			const { app, marker, life } = await left();
+			let during: unknown;
+			mockApp.switchOn = async () => {
+				void life.settle().then((end) => {
+					during = end;
+				});
+				return { ok: false, reason: "offline" };
+			};
+			await turnOn(app);
+			mockApp.switchOn = null;
+			await until(() => during !== undefined);
+			server.online = false;
+			await marker.set(SENT);
+			expect(await life.settle()).toBe("retry");
+			expect(await marker.get()).toEqual(SENT);
+		});
 	});
 });

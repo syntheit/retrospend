@@ -137,7 +137,13 @@ async function run(result: TurnResult, direction: "on" | "off" = "on") {
 	protectionRun.show(scope, direction);
 	const tree = await mount(
 		<ProtectionLifecycleContext.Provider
-			value={{ turnOn, turnOff } as unknown as ProtectionLifecycle}
+			value={
+				{
+					turnOn,
+					turnOff,
+					unsettled: async () => null,
+				} as unknown as ProtectionLifecycle
+			}
 		>
 			<RunSheet />
 		</ProtectionLifecycleContext.Provider>,
@@ -239,19 +245,19 @@ it.each([
 	expect(listed(tree)).toEqual([
 		"Interest b, Oct 5, USD\u00a012.34, ARS\u00a018,510",
 	]);
-	expect(words(tree)).not.toContain("You're offline.");
+	expect(words(tree)).not.toContain("Can't reach the server.");
 	expect(button(tree, "Close")).toBeDefined();
 });
 
 it("says that the phone is offline, and reads them again when asked", async () => {
 	online = false;
 	const tree = await run(stoppedBy(row("a")));
-	expect(words(tree)).toContain("You're offline.");
+	expect(words(tree)).toContain("Can't reach the server.");
 	expect(turnOn).toHaveBeenCalledTimes(1);
 	online = true;
 	await press(tree, "Try again");
 	expect(listed(tree)).toHaveLength(1);
-	expect(words(tree)).not.toContain("You're offline.");
+	expect(words(tree)).not.toContain("Can't reach the server.");
 	expect(turnOn).toHaveBeenCalledTimes(1);
 });
 

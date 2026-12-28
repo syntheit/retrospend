@@ -278,8 +278,8 @@
 			"plan": "Plan"
 		},
 		"summary": {
-			"you": "toi",
 			"split": "Partagé en {count}, {name} a payé",
+			"splitYou": "Partagé en {count}, tu as payé",
 			"justYou": "Juste toi",
 			"excluded": "Exclu"
 		},
@@ -377,7 +377,7 @@
 		"waiting": "En attente de synchronisation"
 	},
 	"connect": {
-		"title": "Se connecter à un serveur",
+		"title": "Choisir un serveur",
 		"intro": "Utilise retrospend.app ou l’adresse d’un serveur que tu héberges.",
 		"urlLabel": "Adresse du serveur",
 		"submit": "Se connecter",
@@ -427,7 +427,7 @@
 		"emailBody": "Saisis ton e-mail et nous t'enverrons un code.",
 		"sendCode": "Envoyer le code",
 		"sending": "Envoi",
-		"codeBody": "Si cet e-mail peut utiliser une clé de récupération, nous lui avons envoyé un code.",
+		"codeBody": "Si ton compte a une clé de récupération, nous t'avons envoyé un code.",
 		"code": "Code",
 		"checking": "Vérification",
 		"expired": "Ce code a expiré. Demande-en un nouveau.",
@@ -2480,6 +2480,7 @@
 				"wealth": "CSV"
 			},
 			"preparing": "Préparation",
+			"inEverything": "Incluses dans Tout",
 			"failed": "Impossible de créer l'export. Réessayez."
 		},
 		"display": "Affichage",

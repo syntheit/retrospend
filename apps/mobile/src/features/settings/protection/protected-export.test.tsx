@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import { accountScope } from "@/data/scope";
 import { protectionState } from "@/protection/state";
 import { act, flush, renderHook, world } from "../../../../test/harness";
@@ -47,9 +48,18 @@ jest.mock("expo-sharing", () => ({
 	shareAsync: (uri: string) => mockShare(uri),
 }));
 
+const mockSaveDocument = jest.fn();
+jest.mock("../../../../modules/surfaces", () => ({
+	RetrospendSurfaces: {
+		share: jest.fn(),
+		saveDocument: () => mockSaveDocument(),
+	},
+}));
+
 const URI = "file:///copy.zip";
 beforeEach(async () => {
 	mockAlert.mockReset();
+	mockSaveDocument.mockReset();
 	mockShare.mockReset().mockImplementation(async () => {
 		expect(mockFiles.has(URI)).toBe(true);
 	});
@@ -108,6 +118,21 @@ it("deletes the file once the share sheet closes, sent or canceled", async () =>
 	expect(mockShare).toHaveBeenCalledWith(URI);
 	expect(mockFiles.size).toBe(0);
 	expect(world.toast.show).not.toHaveBeenCalled();
+});
+
+it.each([
+	["says so once the copy is where the person chose", true, 1],
+	["says nothing when no place was chosen", false, 0],
+])("on Android it %s", async (_, answer, said) => {
+	const os = jest.replaceProperty(Platform, "OS", "android");
+	mockSaveDocument.mockResolvedValue(answer);
+	await confirm((await ask()).buttons);
+	os.restore();
+	expect(mockSaveDocument).toHaveBeenCalledTimes(1);
+	expect(mockFiles.size).toBe(0);
+	expect(world.toast.show.mock.calls).toEqual(
+		Array(said).fill([{ message: "Data exported" }]),
+	);
 });
 
 it.each([

@@ -271,7 +271,7 @@
 		"id": "sw.marker-first",
 		"what": "A commit is noted before it is sent",
 		"file": "packages/device-account/src/switch.ts",
-		"find": "\tawait parts.marker.set({ flow, sent: idempotencyKey });\n",
+		"find": "\tawait parts.marker.set(left);\n",
 		"replace": "",
 		"tests": ["packages/device-account/src/switch.test.ts"]
 	},
@@ -354,5 +354,217 @@
 		"find": "\t\t\tif (value && (JSON.parse(value) as KeptIssue).kind === \"refused\")\n\t\t\t\tcontinue;\n",
 		"replace": "\t\t\tvoid value;\n",
 		"tests": ["packages/device-account/src/send-on.test.ts"]
+	},
+	{
+		"id": "sw.nothing-sent-own",
+		"what": "A run that sent its commit never says that nothing was sent",
+		"file": "packages/device-account/src/switch.ts",
+		"find": "return sent || mayBeThere ?",
+		"replace": "return mayBeThere ?",
+		"tests": [
+			"packages/device-account/src/switch.test.ts :: says nothing of it once one was sent, answered or not"
+		]
+	},
+	{
+		"id": "sw.nothing-sent-earlier",
+		"what": "Nor does one after a run that may have sent one",
+		"file": "packages/device-account/src/switch.ts",
+		"find": "mayBeThere = found?.sent !== undefined;",
+		"replace": "mayBeThere = false;",
+		"tests": [
+			"packages/device-account/src/switch.test.ts :: nor after a turn-on whose marker is still there"
+		]
+	},
+	{
+		"id": "sw.nothing-sent-unread",
+		"what": "Nor one whose marker could not be read",
+		"file": "packages/device-account/src/switch.ts",
+		"find": "let mayBeThere = true;",
+		"replace": "let mayBeThere = false;",
+		"tests": [
+			"packages/device-account/src/switch.test.ts :: nor when the marker of an earlier run could not be read"
+		]
+	},
+	{
+		"id": "sw.nothing-sent-there",
+		"what": "Nor one that was told that the account is there already",
+		"file": "packages/device-account/src/switch.ts",
+		"find": "\t\t\tmayBeThere = true;\n",
+		"replace": "",
+		"tests": [
+			"packages/device-account/src/switch.test.ts :: nor when the server said it is off already and was lost before it proved that"
+		]
+	},
+	{
+		"id": "sw.earlier-carried",
+		"what": "A later run keeps the commit an earlier one left without an answer",
+		"file": "packages/device-account/src/switch.ts",
+		"find": "...(await started()), ...earlierOf(found) }",
+		"replace": "...(await started()) }",
+		"tests": [
+			"packages/device-account/src/switch-period.test.ts :: stays noted when a later run hears OFF and ends early, so no run after it says that nothing was sent",
+			"packages/device-account/src/switch.test.ts :: nor when the marker of an earlier run says one was, at every run until that is settled"
+		]
+	},
+	{
+		"id": "sw.earlier-not-refused",
+		"what": "That a later turn-on failed settles no commit of an earlier one",
+		"file": "packages/device-account/src/switch.ts",
+		"find": "if (earlier) throw new Error(\"not_settled\");",
+		"replace": "",
+		"tests": [
+			"packages/device-account/src/switch-period.test.ts :: stays noted when a later run hears OFF and ends early, so no run after it says that nothing was sent"
+		]
+	},
+	{
+		"id": "sw.earlier-head",
+		"what": "A turn-on that was sent is settled only by another head than it named",
+		"file": "packages/device-account/src/switch.ts",
+		"find": "if (head === earlier.head && !(await isSetGone(parts, earlier)))\n\t\t\tthrow new Stop(\"changed\");",
+		"replace": "",
+		"tests": [
+			"packages/device-account/src/switch-period.test.ts :: is not settled by the head it named itself, and no second one goes out"
+		]
+	},
+	{
+		"id": "sw.earlier-state",
+		"what": "And only when the server says OFF after that",
+		"file": "packages/device-account/src/switch.ts",
+		"find": "if (now !== \"OFF\") throw new Conflict();",
+		"replace": "",
+		"tests": [
+			"packages/device-account/src/switch-period.test.ts :: is not settled when the server says nothing after the upload",
+			"packages/device-account/src/switch-period.test.ts :: that landed during a later run ends that one well, with no second commit"
+		]
+	},
+	{
+		"id": "sw.lost-try",
+		"what": "A refusal does not settle a try before it that got no answer",
+		"file": "packages/device-account/src/switch.ts",
+		"find": "\t\t\tonLost(left);\n",
+		"replace": "",
+		"tests": [
+			"packages/device-account/src/switch-period.test.ts :: is not settled by the refusal of a second try: the first may still land"
+		]
+	},
+	{
+		"id": "sw.set-none",
+		"what": "A key set that is gone settles any turn-on",
+		"file": "packages/device-account/src/switch.ts",
+		"find": "now === null || (!!now",
+		"replace": "(!!now",
+		"tests": [
+			"packages/device-account/src/switch-period.test.ts :: not without the keys while the set is the same, or the marker names none"
+		]
+	},
+	{
+		"id": "sw.set-other",
+		"what": "Only another key set than the one it proved itself to settles a turn-on",
+		"file": "packages/device-account/src/switch.ts",
+		"find": "&& now !== salt);",
+		"replace": ");",
+		"tests": [
+			"packages/device-account/src/switch-period.test.ts :: not without the keys while the set is the same, or the marker names none"
+		]
+	},
+	{
+		"id": "sw.set-unnamed",
+		"what": "A marker that names no key set is not settled by any",
+		"file": "packages/device-account/src/switch.ts",
+		"find": "!!now && salt !== undefined && now !== salt",
+		"replace": "!!now && now !== salt",
+		"tests": [
+			"packages/device-account/src/switch-period.test.ts :: not without the keys while the set is the same, or the marker names none"
+		]
+	},
+	{
+		"id": "sw.settle-moves",
+		"what": "While the key set is the same, a turn-on is settled by moving the head",
+		"file": "packages/device-account/src/switch.ts",
+		"find": "\t\t\tawait moveHead(host, left.head);\n",
+		"replace": "",
+		"tests": [
+			"packages/device-account/src/switch-period.test.ts :: by a head that is moved from the version it named, and OFF after that"
+		]
+	},
+	{
+		"id": "sw.settle-off",
+		"what": "It is settled only when the server says OFF after that",
+		"file": "packages/device-account/src/switch.ts",
+		"find": "if (after === \"OFF\") await marker.set(null);",
+		"replace": "await marker.set(null);",
+		"tests": [
+			"packages/device-account/src/switch-period.test.ts :: and keeps the marker for the phone to follow when it did happen"
+		]
+	},
+	{
+		"id": "sw.settle-answer",
+		"what": "No answer after the head was moved settles nothing",
+		"file": "packages/device-account/src/switch.ts",
+		"find": "if (after !== \"OFF\" && after !== \"ON\") return \"retry\";",
+		"replace": "",
+		"tests": [
+			"packages/device-account/src/switch-period.test.ts :: not with no word from the server, before or after"
+		]
+	},
+	{
+		"id": "sw.settle-on",
+		"what": "No head is moved in a vault that is in use",
+		"file": "packages/device-account/src/switch.ts",
+		"find": "if (before === \"ON\") return \"settled\";",
+		"replace": "",
+		"tests": [
+			"packages/device-account/src/switch-period.test.ts :: and keeps the marker for the phone to follow when it did happen"
+		]
+	},
+	{
+		"id": "mh.words",
+		"what": "A moved head says what it said",
+		"file": "packages/device-sync/src/move-head.ts",
+		"find": "payload = opened.payload;",
+		"replace": "void opened;",
+		"tests": [
+			"packages/device-sync/test/move-head.test.ts :: says the same at the next version"
+		]
+	},
+	{
+		"id": "mh.elsewhere",
+		"what": "A head at another version is left alone",
+		"file": "packages/device-sync/src/move-head.ts",
+		"find": "if (now && from !== undefined && now.version !== from) return false;",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/move-head.test.ts :: says the same at the next version"
+		]
+	},
+	{
+		"id": "mh.again",
+		"what": "A head never ends at the version it has to leave",
+		"file": "packages/device-sync/src/move-head.ts",
+		"find": "return base + 1 === from;",
+		"replace": "return false;",
+		"tests": [
+			"packages/device-sync/test/move-head.test.ts :: makes one where the vault is gone, never at the version it has to leave"
+		]
+	},
+	{
+		"id": "mh.unread",
+		"what": "A head that cannot be read is not written over",
+		"file": "packages/device-sync/src/move-head.ts",
+		"find": "if (\"bad\" in opened) throw new Error(\"The head cannot be read\");\n\t\t\tpayload = opened.payload;",
+		"replace": "if (!(\"bad\" in opened)) payload = opened.payload;",
+		"tests": [
+			"packages/device-sync/test/move-head.test.ts :: leaves a head it cannot read, and does nothing without the keys"
+		]
+	},
+	{
+		"id": "mh.no-vault",
+		"what": "A head made where the server showed none fits no vault",
+		"file": "packages/device-sync/src/move-head.ts",
+		"find": "\t\t\tsum: noVault(p),\n",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/move-head.test.ts :: alone never passes for a whole vault: a new phone says that records are held back"
+		]
 	}
 ]

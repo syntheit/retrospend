@@ -2,7 +2,7 @@ import {
 	type FailureCode,
 	failureCode,
 	isFinalFailure,
-	type KeyDraft,
+	type EnableDraft,
 	pickConfirmGroups,
 	randomBelow,
 } from "@retrospend/crypto/client";
@@ -13,7 +13,7 @@ import { getPrimitives } from "@/crypto/native";
 import { useSecretCover } from "@/protection/useSecretCover";
 import { useTheme } from "@/theme";
 import { Sheet, useSheetBodySize } from "@/ui/Sheet";
-import { useToast } from "@/ui/Toast";
+import { ToastProvider, useToast } from "@/ui/Toast";
 import { EnableBody } from "./EnableBody";
 import { backOf, EnableFooter } from "./EnableFooter";
 import { confirmYouReady, passwordStepReady } from "./EnableSteps";
@@ -40,7 +40,7 @@ export type EnableSheetProps = {
 	 * close, unmount and Back from the methods, a draft it replaces, and a
 	 * late one that arrives after its sheet is gone.
 	 */
-	makeKeys: (password: string) => Promise<KeyDraft>;
+	makeKeys: (password: string) => Promise<EnableDraft>;
 	/**
 	 * Last step: sign in again if needed, send and read back with this draft.
 	 * It must not wipe the draft (closing does). Reject with an EnableFailure
@@ -48,7 +48,7 @@ export type EnableSheetProps = {
 	 * two-factor is off.
 	 */
 	save: (
-		draft: KeyDraft,
+		draft: EnableDraft,
 		input: { password: string; code: string | null },
 	) => Promise<void>;
 	/** The keys are saved: on to sealing. Without it the sheet ends at "keys ready". */
@@ -140,7 +140,7 @@ export function EnableSheet({
 
 	// The controller owns what a closed sheet leaves behind: the draft's wipe,
 	// the running flag, and what a job that outlives the sheet may do.
-	const life = useEnableLifecycle({ open: visible, reset });
+	const life = useEnableLifecycle<EnableDraft>({ open: visible, reset });
 
 	function close() {
 		// Not while a job runs: the keys are not cut off by a swipe or Android's back.
@@ -177,25 +177,31 @@ export function EnableSheet({
 	/** A refusal: its words, and a final one leaves only Close. */
 	function fail(code: FailureCode) {
 		if (code === "notMoved") return setNotReady(true);
-		let words = t(`errors.${code}`);
-		if (code === "samePassword") {
-			// The keys were made for that password, so it is set again from there,
-			// and the recovery key goes with them.
-			if (keySaved) words += ` ${t("errors.recoveryKeyVoid")}`;
-			backToPassword();
-			setPassword("");
-			setCode("");
-		}
-		setError(words);
+		// The new password in the field for the old one: a slip, or they are one
+		// and the same. Nobody here can tell, and `save` refuses it either way, so
+		// the keys and the recovery key stay until the person goes back.
+		if (code === "samePassword") setPassword("");
+		setError(t(`errors.${code}`));
 		setFinal(isFinalFailure(code));
 	}
 
+	/**
+	 * The keys were made for the password that is set again now, so they go, and
+	 * the recovery key with them. Unless the server may hold them already: then it
+	 * may be the only one that counts.
+	 */
 	function backToPassword() {
+		const hadKey = keySaved;
+		const mayCount = life.draft?.mayBeStored() ?? true;
 		life.back("methods");
 		setKeyText(null);
 		setKeySaved(false);
 		setPair(null);
 		go("password");
+		if (hadKey)
+			setError(
+				t(mayCount ? "errors.recoveryKeyKeep" : "errors.recoveryKeyVoid"),
+			);
 	}
 
 	async function confirmGroups() {
@@ -294,37 +300,40 @@ export function EnableSheet({
 			title={t(TITLES[step])}
 			visible={visible}
 		>
-			<ScrollView
-				contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
-				keyboardShouldPersistTaps="handled"
-				style={body}
-			>
-				<EnableBody
-					busy={busy}
-					code={code}
-					error={error}
-					final={final}
-					go={go}
-					keyActions={keyActions}
-					keySaved={keySaved}
-					keyText={keyText}
-					next={{ value: next, again, set: setNext, setAgain }}
-					noEmail={noEmail}
-					notReady={notReady}
-					onType={(i, v) => {
-						setTyped((was) => (i === 0 ? [v, was[1]] : [was[0], v]));
-						setWrong([false, false]);
-					}}
-					pair={pair}
-					password={password}
-					setCode={setCode}
-					setPassword={setPassword}
-					step={step}
-					twoFactor={twoFactor}
-					typed={typed}
-					wrong={wrong}
-				/>
-			</ScrollView>
+			{/* The app's own toast is under this sheet, so what a step says shows in here. */}
+			<ToastProvider>
+				<ScrollView
+					contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
+					keyboardShouldPersistTaps="handled"
+					style={body}
+				>
+					<EnableBody
+						busy={busy}
+						code={code}
+						error={error}
+						final={final}
+						go={go}
+						keyActions={keyActions}
+						keySaved={keySaved}
+						keyText={keyText}
+						next={{ value: next, again, set: setNext, setAgain }}
+						noEmail={noEmail}
+						notReady={notReady}
+						onType={(i, v) => {
+							setTyped((was) => (i === 0 ? [v, was[1]] : [was[0], v]));
+							setWrong([false, false]);
+						}}
+						pair={pair}
+						password={password}
+						setCode={setCode}
+						setPassword={setPassword}
+						step={step}
+						twoFactor={twoFactor}
+						typed={typed}
+						wrong={wrong}
+					/>
+				</ScrollView>
+			</ToastProvider>
 		</Sheet>
 	);
 }

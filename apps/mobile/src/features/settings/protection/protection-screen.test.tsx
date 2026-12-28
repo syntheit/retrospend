@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { accountScope } from "@/data/scope";
 import {
 	type ProtectionLifecycle,
@@ -8,6 +9,7 @@ import {
 	act,
 	flush,
 	mount,
+	renderHook,
 	type TestNode,
 	type Tree,
 	textOf,
@@ -15,6 +17,7 @@ import {
 } from "../../../../test/harness";
 import { ProtectionScreen } from "./ProtectionScreen";
 import { protectionRun } from "./run";
+import { useNewKey } from "./useNewKey";
 import { useProtectionRow } from "./useProtectionRow";
 
 jest.mock("@/lib/secure-store", () => ({
@@ -28,7 +31,7 @@ jest.mock("@/features/feedback/runtime", () => ({
 }));
 jest.mock("@/crypto/native", () => ({ getPrimitives: jest.fn() }));
 jest.mock("@/auth/enable", () => ({ phoneEnableCallbacks: () => null }));
-jest.mock("@/auth/new-key", () => ({ phoneNewKeyCallbacks: () => null }));
+jest.mock("@/auth/new-key", () => ({ phoneNewKeyCallbacks: () => ({}) }));
 jest.mock("@/protection/key-holder", () => ({
 	keyHolderFor: () => ({ adopt: jest.fn(), unlock: async () => undefined }),
 }));
@@ -43,13 +46,27 @@ jest.mock("@/ui/Screen", () => ({
 }));
 jest.mock("@/features/settings/webPages", () => ({ openWebPage: jest.fn() }));
 
+/** The switch that was sent and may still land. */
+let mayLand: "on" | "off" | null = null;
+/** Whether the phone knows by now that the turn-on happened. */
+const isKnownOn = () =>
+	protectionState.peek(accountScope("https://example.test", world.me.id)) ===
+	"protected";
+const settle = jest.fn();
+const toTell = new Set<() => void>();
 const lifecycle = {
+	// As the app answers: none that the phone knows to have happened.
+	unsettled: async () => (mayLand === "on" && isKnownOn() ? null : mayLand),
+	settle: () => settle(),
 	status: () => ({
 		sync: "offline",
 		issues: 3,
 		lastSyncedAt: null,
 	}),
-	subscribe: () => () => undefined,
+	subscribe: (tell: () => void) => {
+		toTell.add(tell);
+		return () => toTell.delete(tell);
+	},
 } as unknown as ProtectionLifecycle;
 
 const scope = accountScope("https://example.test", "me1");
@@ -61,9 +78,22 @@ const wrap = (child: React.ReactElement) => (
 	</ProtectionLifecycleContext.Provider>
 );
 
+/** The page, drawn again as a phone does when its network state changes. */
+let redraw = () => {};
+function Page() {
+	const [, set] = useState(0);
+	redraw = () => set((n) => n + 1);
+	return <ProtectionScreen />;
+}
+
 function Row() {
 	return useProtectionRow().row;
 }
+
+beforeEach(() => {
+	mayLand = null;
+	settle.mockReset().mockResolvedValue("settled");
+});
 
 it("shows the confirm from the page's button, and nothing before it", async () => {
 	protectionRun.keepOnly(scope);
@@ -75,6 +105,29 @@ it("shows the confirm from the page's button, and nothing before it", async () =
 		phase: "confirm",
 		direction: "on",
 	});
+});
+
+it("says neither On nor Off before the phone has looked for a turn-on that may still land", async () => {
+	protectionRun.keepOnly(scope);
+	world.api = { protection: {}, platform: {} } as never;
+	let look!: (direction: null) => void;
+	const slow = {
+		...lifecycle,
+		unsettled: () =>
+			new Promise<null>((resolve) => {
+				look = resolve;
+			}),
+	} as ProtectionLifecycle;
+	const tree = await mount(
+		<ProtectionLifecycleContext.Provider value={slow}>
+			<ProtectionScreen />
+		</ProtectionLifecycleContext.Provider>,
+	);
+	expect(json(tree)).not.toContain('"Off"');
+	expect(json(tree)).not.toContain("Turn on");
+	await act(async () => look(null));
+	await flush();
+	expect(json(tree)).toContain('"Off"');
 });
 
 it("offers only Turn on while protection is off", async () => {
@@ -98,6 +151,46 @@ it("shows the state, sync, issues, export and turn off once protected", async ()
 	])
 		expect(json(tree)).toContain(words);
 });
+
+it("asks again whether the server takes a new key once the connection is back", async () => {
+	const serverInfo = jest.fn(async () => ({
+		features: { advancedProtection: true },
+	}));
+	world.api = { protection: {}, platform: { serverInfo } } as never;
+	world.reachable = false;
+	const { result, rerender } = await renderHook(() => useNewKey());
+	await flush();
+	expect(serverInfo).not.toHaveBeenCalled();
+	expect(result.current.open).toBeUndefined();
+	world.reachable = true;
+	await rerender();
+	await flush();
+	expect(result.current.open).toBeDefined();
+	// What it said stays while the connection is gone.
+	world.reachable = false;
+	await rerender();
+	expect(result.current.open).toBeDefined();
+});
+
+it.each([
+	["offers it", async () => ({ features: { advancedProtection: true } }), true],
+	[
+		"has it off",
+		async () => ({ features: { advancedProtection: false } }),
+		false,
+	],
+	["does not answer", async () => Promise.reject(new TypeError("x")), false],
+])(
+	"offers Make new key only while the server takes one: it %s",
+	async (_, serverInfo, isOffered) => {
+		await protectionState.learn(scope, { protection: "ON" });
+		world.api = { protection: {}, platform: { serverInfo } } as never;
+		const tree = await mount(wrap(<ProtectionScreen />));
+		await flush();
+		expect(json(tree)).toContain("Turn off");
+		expect(json(tree).includes('"Make new key"')).toBe(isOffered);
+	},
+);
 
 it("says Syncing, and no time, while the phone is not known to be up to date", async () => {
 	await protectionState.learn(scope, { protection: "ON" });
@@ -169,7 +262,7 @@ describe("after a run that ended with nobody knowing", () => {
 		protectionRun.keepOnly(null);
 		protectionRun.keepOnly(doubted);
 		turnOn.mockReset().mockImplementation(turn);
-		readMe.mockReset().mockRejectedValue(new Error("offline"));
+		readMe.mockReset().mockRejectedValue(new TypeError("No answer"));
 		protectionRun.show(doubted, "on");
 		const tree = await mount(under(<ProtectionScreen />));
 		const typed = tree.root.findAll(
@@ -228,19 +321,116 @@ describe("after a run that ended with nobody knowing", () => {
 		expect(says(tree)).toContain("Off");
 	});
 
-	it("says it could not confirm when that read has no answer, and Try again asks for the password", async () => {
+	it("says it could not confirm when that read has no answer, and Check again asks once more", async () => {
 		const tree = await ended();
 		await act(async () => protectionRun.close());
 		await flush();
 		expect(says(tree)).toContain(
 			"We couldn't confirm whether protection is on.",
 		);
+		readMe.mockResolvedValue({ id: me, protection: "OFF" });
+		await tap(tree, "Check again");
+		await flush();
+		expect(says(tree)).toContain("Off");
+		expect(protectionRun.get(doubted)).toBeNull();
+		expect(turnOn).toHaveBeenCalledTimes(1);
+	});
+
+	it("asks once more by itself when the connection is back", async () => {
+		world.reachable = false;
+		await ended();
+		await act(async () => protectionRun.close());
+		const tree = await mount(under(<Page />));
+		await flush();
+		expect(says(tree)).not.toMatch(NEITHER);
+		readMe.mockResolvedValue({ id: me, protection: "OFF" });
+		world.reachable = true;
+		await act(async () => redraw());
+		await flush();
+		expect(says(tree)).toContain("Off");
+	});
+
+	it("gets out of a turn-on that may still land without turning on: the phone settles it by itself, or with Check again", async () => {
+		const tree = await ended();
+		mayLand = "on";
+		readMe.mockResolvedValue({ id: me, protection: "OFF" });
+		settle.mockResolvedValue("retry");
+		await act(async () => protectionRun.close());
+		await flush();
+		expect(says(tree)).not.toMatch(NEITHER);
+		settle.mockImplementation(async () => {
+			mayLand = null;
+			return "settled";
+		});
+		await tap(tree, "Check again");
+		await flush();
+		expect(says(tree)).toContain("Off");
+		expect(turnOn).toHaveBeenCalledTimes(1);
+	});
+
+	it("without the keys, Try again asks for the password", async () => {
+		const tree = await ended();
+		mayLand = "on";
+		readMe.mockResolvedValue({ id: me, protection: "OFF" });
+		settle.mockResolvedValue("password");
+		await act(async () => protectionRun.close());
+		await flush();
 		await tap(tree, "Try again");
 		expect(protectionRun.get(doubted)).toEqual({
 			phase: "confirm",
 			direction: "on",
 		});
 		expect(turnOn).toHaveBeenCalledTimes(1);
+	});
+
+	it("OFF settles nothing while the turn-on that was sent may still land, and does once it can not", async () => {
+		const tree = await ended();
+		mayLand = "on";
+		readMe.mockResolvedValue({ id: me, protection: "OFF" });
+		await act(async () => protectionRun.close());
+		await flush();
+		expect(says(tree)).not.toMatch(NEITHER);
+		expect(protectionRun.getDoubt(doubted)).toEqual({ direction: "on" });
+		const asked = readMe.mock.calls.length;
+		// Told of something else, it asks nobody.
+		await act(async () => {
+			for (const tell of [...toTell]) tell();
+		});
+		await flush();
+		expect(readMe).toHaveBeenCalledTimes(asked);
+		mayLand = null;
+		await act(async () => {
+			for (const tell of [...toTell]) tell();
+		});
+		await flush();
+		expect(readMe).toHaveBeenCalledTimes(asked + 1);
+		expect(says(tree)).toContain("Off");
+	});
+
+	it("ON settles it, though the phone still has the commit noted", async () => {
+		await ended();
+		mayLand = "on";
+		readMe.mockResolvedValue({ id: me, protection: "ON" });
+		await act(async () => protectionRun.close());
+		await flush();
+		expect(protectionRun.getDoubt(doubted)).toBeNull();
+	});
+
+	it("is remembered after a restart: a turn-on that may still land is not called Off", async () => {
+		const other = "restarted";
+		const owner = accountScope("https://example.test", other);
+		world.me = { ...world.me, id: other };
+		readMe.mockReset().mockResolvedValue({ id: other, protection: "OFF" });
+		world.api = { protection: {}, platform: { me: readMe } } as never;
+		await protectionState.turnedOff(owner);
+		protectionRun.keepOnly(null);
+		protectionRun.keepOnly(owner);
+		mayLand = "on";
+		const tree = await mount(wrap(<ProtectionScreen />));
+		await flush();
+		expect(says(tree)).toContain(
+			"We couldn't confirm whether protection is on.",
+		);
 	});
 
 	it("keeps the export and the locked list after a turn-off nobody can confirm", async () => {

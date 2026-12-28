@@ -81,27 +81,26 @@ export async function copyRecoveryKey(text: string): Promise<void> {
 /**
  * Writes the recovery key file (the one text every platform saves) to the
  * cache and lets the person save it: in the share sheet of iOS, or where Android
- * asks. The copy is deleted however that ended. Resolves false when the phone
- * can do neither.
+ * asks. The copy is deleted however that ended. Answers what `saveFile` does,
+ * and throws when the phone can do neither.
  */
 export async function saveRecoveryKeyFile(
 	labels: RecoveryFileLabels,
 	file: { keyText: string; account: string },
-): Promise<boolean> {
+): Promise<boolean | null> {
 	// Built first: a key with a typo throws here and nothing is written.
 	const text = recoveryKeyFileText(labels, {
 		...file,
 		made: new Date(),
 	});
-	if (!(await canShareFiles())) return false;
+	if (!(await canShareFiles())) throw new Error("no way to save a file");
 	const target = exportFile(RECOVERY_KEY_FILE_NAME);
 	try {
 		target.create({ overwrite: true });
 		await target.write(text);
-		await shareThenDelete(target, (f) =>
+		return await shareThenDelete(target, (f) =>
 			saveFile(f, { mimeType: "text/plain", UTI: "public.plain-text" }),
 		);
-		return true;
 	} catch (error) {
 		removeFile(target);
 		throw error;

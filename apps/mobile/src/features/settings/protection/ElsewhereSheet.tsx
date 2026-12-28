@@ -11,6 +11,7 @@ import { SHEET_LEAVES_MS } from "@/ui/sheetContext";
 import { Text } from "@/ui/Text";
 import { TextAction } from "@/ui/TextAction";
 import { type ChoiceHost, protectionRun } from "./run";
+import { type SheetSay, SheetToast } from "./SheetToast";
 import { useProtectedExport } from "./useProtectedExport";
 import { useProtectionRun } from "./useProtectionRun";
 import { useTurnedOffElsewhere, useWayOut } from "./useTurnedOffElsewhere";
@@ -74,8 +75,9 @@ export function ElsewhereSheet({
 	const way = useWayOut() ?? "confirm";
 	const mayBeLast = way !== "confirm";
 	const signOut = useSignOut(undefined, mayBeLast);
+	const say: SheetSay = useRef(null);
 	// Offered only where this phone may hold the last copy.
-	const exporter = useProtectedExport({ records: true });
+	const exporter = useProtectedExport({ records: true, sheet: say });
 	const open = choice === host;
 	/**
 	 * The one go-on waiting: a later tap replaces it, and only it opens the next
@@ -135,22 +137,24 @@ export function ElsewhereSheet({
 			title={t("row.title")}
 			visible={open && unsent !== null}
 		>
-			<SheetBody>
-				<ElsewhereWords unsent={unsent ?? 0} way={way} />
-				{mayBeLast && exporter ? (
+			<SheetToast isUp={open && unsent !== null} say={say}>
+				<SheetBody>
+					<ElsewhereWords unsent={unsent ?? 0} way={way} />
+					{mayBeLast && exporter ? (
+						<TextAction
+							disabled={exporter.busy}
+							label={t("page.export")}
+							onPress={exporter.run}
+						/>
+					) : null}
 					<TextAction
-						disabled={exporter.busy}
-						label={t("page.export")}
-						onPress={exporter.run}
+						// Nothing waiting, nothing to say it discards (useSignOut).
+						label={unsent === 0 ? ta("signOut") : t("elsewhere.signOut")}
+						onPress={() => void signOut()}
+						tone="danger"
 					/>
-				) : null}
-				<TextAction
-					// Nothing waiting, nothing to say it discards (useSignOut).
-					label={unsent === 0 ? ta("signOut") : t("elsewhere.signOut")}
-					onPress={() => void signOut()}
-					tone="danger"
-				/>
-			</SheetBody>
+				</SheetBody>
+			</SheetToast>
 		</Sheet>
 	);
 }

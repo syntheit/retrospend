@@ -404,5 +404,193 @@
 		"tests": [
 			"apps/mobile/src/protection/lifecycle-no-keys.test.ts :: they may be the last copy"
 		]
+	},
+	{
+		"id": "run.unchanged-flag",
+		"what": "\"Was not turned on\" is said only when the run knows that no commit was sent",
+		"file": "apps/mobile/src/features/settings/protection/run.ts",
+		"find": "nothingSent && !inDoubt ?",
+		"replace": "!inDoubt ?",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/run-sheet.test.tsx :: does not know when the run does not say that nothing was sent"
+		]
+	},
+	{
+		"id": "run.unchanged-doubt",
+		"what": "And not while an earlier run is in doubt",
+		"file": "apps/mobile/src/features/settings/protection/run.ts",
+		"find": "nothingSent && !inDoubt ?",
+		"replace": "nothingSent ?",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/run-sheet.test.tsx :: keeps the doubt an earlier run left, though this one sent nothing"
+		]
+	},
+	{
+		"id": "run.unchanged-answer",
+		"what": "And not when the server answered something nobody can read",
+		"file": "apps/mobile/src/features/settings/protection/run.ts",
+		"find": "if (answer === null) return",
+		"replace": "if (answer === null || answer === \"unknown\") return",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/run-sheet.test.tsx :: does not know when the server's answer is about someone else"
+		]
+	},
+	{
+		"id": "st.readback-refused",
+		"what": "Only a missing answer is none: a refusal or a mistake is unknown",
+		"file": "apps/mobile/src/protection/state.ts",
+		"find": "gotNoAnswer(error) ? null : \"unknown\"",
+		"replace": "null",
+		"tests": ["apps/mobile/src/protection/state.test.ts"]
+	},
+	{
+		"id": "doubt.no-answer",
+		"what": "No answer settles no doubt",
+		"file": "apps/mobile/src/features/settings/protection/useDoubt.ts",
+		"find": "const isSaid = answer === \"protected\" || answer === \"unprotected\";",
+		"replace": "const isSaid = answer !== \"unknown\";",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/protection-screen.test.tsx :: says it could not confirm when that read has no answer, and Check again asks once more"
+		]
+	},
+	{
+		"id": "run.may-land",
+		"what": "OFF is no answer while an earlier turn-on may still land",
+		"file": "apps/mobile/src/features/settings/protection/run.ts",
+		"find": "mayLand || (switching",
+		"replace": "(switching",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/run-sheet.test.tsx :: does not take OFF for an answer while an earlier commit may still land"
+		]
+	},
+	{
+		"id": "run.may-land-unknown",
+		"what": "A commit nobody can tell of may still land",
+		"file": "apps/mobile/src/features/settings/protection/run.ts",
+		"find": "\t\t\t() => true,\n",
+		"replace": "\t\t\t() => false,\n",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/run-sheet.test.tsx :: does not take OFF for an answer while an earlier commit is not known"
+		]
+	},
+	{
+		"id": "doubt.may-land",
+		"what": "Nor does it settle a doubt on the page",
+		"file": "apps/mobile/src/features/settings/protection/useDoubt.ts",
+		"find": "isSaid && (!mayLand || answer === targetOf(direction))",
+		"replace": "isSaid",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/protection-screen.test.tsx :: OFF settles nothing while the turn-on that was sent may still land, and does once it can not"
+		]
+	},
+	{
+		"id": "doubt.recalled",
+		"what": "A turn-on that may still land is not called Off after a restart",
+		"file": "apps/mobile/src/features/settings/protection/useDoubt.ts",
+		"find": "if (direction === \"on\") protectionRun.recall(scope, \"on\");",
+		"replace": "",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/protection-screen.test.tsx :: is remembered after a restart: a turn-on that may still land is not called Off"
+		]
+	},
+	{
+		"id": "sw.unsettled",
+		"what": "The phone says that a commit it sent may still land",
+		"file": "apps/mobile/src/protection/switching.ts",
+		"find": "return marker?.sent && !isThere ? marker.flow : null;",
+		"replace": "return null;",
+		"tests": [
+			"apps/mobile/src/protection/lifecycle-switch.test.ts :: a switch the app stopped right after is finished at the next look, and one that was under way is offered again"
+		]
+	},
+	{
+		"id": "enable.may-be-stored",
+		"what": "A send may have stored the keys until it was surely refused",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "\t\theld.mayBeStored = true;\n",
+		"replace": "",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: while a send has no answer yet, and after one that never came, also once no keys were found or a later one was refused"
+		]
+	},
+	{
+		"id": "enable.may-be-stored-earlier",
+		"what": "A later refusal takes back no earlier send that may have",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "else held.mayBeStored = mightAlready;",
+		"replace": "else held.mayBeStored = false;",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: while a send has no answer yet, and after one that never came, also once no keys were found or a later one was refused"
+		]
+	},
+	{
+		"id": "enable.key-may-count",
+		"what": "The person is told to keep a recovery key that may count",
+		"file": "apps/mobile/src/features/settings/protection/EnableSheet.tsx",
+		"find": "life.draft?.mayBeStored() ?? true;",
+		"replace": "false;",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/enable-sheet.test.tsx :: going back after an answer that never came says to keep the recovery key: it may be the one that counts"
+		]
+	},
+	{
+		"id": "key.offered",
+		"what": "Make new key is offered only while the server takes one",
+		"file": "apps/mobile/src/features/settings/protection/useNewKey.tsx",
+		"find": "callbacks && takesNewKey ?",
+		"replace": "callbacks ?",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/protection-screen.test.tsx :: offers Make new key only while the server takes one: it has it off"
+		]
+	},
+	{
+		"id": "doubt.unread-row",
+		"what": "The Security row says nothing before the phone has looked",
+		"file": "apps/mobile/src/features/settings/protection/useProtectionRow.tsx",
+		"find": "status === \"loading\" || isUnread ?",
+		"replace": "status === \"loading\" ?",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/protection-row.test.tsx :: says neither before the phone has looked, and looks again when it could not"
+		]
+	},
+	{
+		"id": "doubt.unread-page",
+		"what": "Nor does the page",
+		"file": "apps/mobile/src/features/settings/protection/ProtectionScreen.tsx",
+		"find": "if (isUnread && !known)",
+		"replace": "if (false)",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/protection-screen.test.tsx :: says neither On nor Off before the phone has looked for a turn-on that may still land"
+		]
+	},
+	{
+		"id": "as.quietly",
+		"what": "Settling a lost turn-on and a switch never run at once",
+		"file": "apps/mobile/src/protection/account-session.ts",
+		"find": "quietly: <T>(work: () => Promise<T>): Promise<T> => inTurn(work),",
+		"replace": "quietly: <T>(work: () => Promise<T>): Promise<T> => work(),",
+		"tests": [
+			"apps/mobile/src/protection/lifecycle-switch.test.ts :: holds up a turn-on that is asked for meanwhile, so its own marker stays"
+		]
+	},
+	{
+		"id": "oa.settle-foreign",
+		"what": "No head is sealed with keys somebody else may have made",
+		"file": "apps/mobile/src/protection/open-account.ts",
+		"find": "const isOwn = () => !keySlot.holdsOthers(idOf(account), made);",
+		"replace": "const isOwn = () => true || made;",
+		"tests": [
+			"apps/mobile/src/protection/lifecycle-switch.test.ts :: is settled with no write once the keys are gone or somebody else's"
+		]
+	},
+	{
+		"id": "key.asked-again",
+		"what": "The server is asked again about new keys once the connection is back",
+		"file": "apps/mobile/src/features/settings/protection/useNewKey.tsx",
+		"find": "}, [api, online]);",
+		"replace": "}, [api]);",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/protection-screen.test.tsx :: asks again whether the server takes a new key once the connection is back"
+		]
 	}
 ]

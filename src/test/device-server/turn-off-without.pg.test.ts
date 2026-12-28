@@ -222,6 +222,7 @@ describe("a record nobody can open", () => {
 		// It can still be settled here, so that comes first.
 		expect(await ordinary(w, phone)).toEqual({
 			ok: false,
+			nothingSent: true,
 			reason: "sync_issues",
 			detail: "altered",
 		});
@@ -234,6 +235,7 @@ describe("a record nobody can open", () => {
 		await openTransactionsEnded();
 		expect(await ordinary(w, phone)).toEqual({
 			ok: false,
+			nothingSent: true,
 			reason: "records_lost",
 			without: true,
 		});
@@ -291,6 +293,7 @@ describe("a record nobody can open", () => {
 		const phone = await w.late();
 		expect(await ordinary(w, phone)).toEqual({
 			ok: false,
+			nothingSent: true,
 			reason: "server_incomplete",
 			detail: "withheld",
 			without: true,
@@ -324,6 +327,7 @@ describe("a record nobody can open", () => {
 		const old = { isAppCurrent: async () => false };
 		expect(await ordinary(w, phone, old)).toEqual({
 			ok: false,
+			nothingSent: true,
 			reason: "app_update",
 			detail: "unreadable",
 		});
@@ -386,6 +390,7 @@ describe("only what the person saw is sent", () => {
 		);
 		expect(await turnOffWithout(partsOf(w, phone), seen.digest)).toEqual({
 			ok: false,
+			nothingSent: true,
 			reason: "changed",
 		});
 		expect(await phone.store.period.owed()).toHaveLength(1);
@@ -477,7 +482,7 @@ describe("nothing left to read", () => {
 			await previewWithout(partsOf(w, phone)),
 			await turnOffWithout(partsOf(w, phone), "any"),
 		])
-			expect(refused).toEqual({ ok: false, reason: "nothing_left" });
+			expect(refused).toMatchObject({ ok: false, reason: "nothing_left" });
 		expect(await stateOf(w.userId)).toBe("ON");
 		expect(
 			await adminDb.vaultRecord.count({ where: { userId: w.userId } }),

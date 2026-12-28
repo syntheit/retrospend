@@ -1,9 +1,34 @@
-import { useMemo, useState } from "react";
+import type { RetrospendClient } from "@retrospend/api-client";
+import { useNetworkState } from "expo-network";
+import { useEffect, useMemo, useState } from "react";
 import { phoneNewKeyCallbacks } from "@/auth/new-key";
 import { useSession } from "@/auth/session";
 import { getPrimitives } from "@/crypto/native";
+import { serverOffersProtection } from "@/lib/server-info";
 import { keyHolderFor } from "@/protection/key-holder";
 import { NewKeySheet } from "./NewKeySheet";
+
+/** Whether the server has said that it takes a new key; false until then. */
+function useTakesNewKey(api: RetrospendClient | null | undefined): boolean {
+	const [takes, setTakes] = useState(false);
+	const online = useNetworkState().isInternetReachable !== false;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: what an earlier server said does not count
+	useEffect(() => setTakes(false), [api]);
+	useEffect(() => {
+		// Asked again once the connection is back; what it said stays until then.
+		if (!online) return;
+		let gone = false;
+		const ask = async () => {
+			const info = await api?.platform.serverInfo();
+			if (!gone && info) setTakes(serverOffersProtection(info));
+		};
+		ask().catch(() => undefined);
+		return () => {
+			gone = true;
+		};
+	}, [api, online]);
+	return takes;
+}
 
 /** Make new key: whether it can be offered, how to open it, and its sheet. */
 export function useNewKey(onClosed?: () => void) {
@@ -26,7 +51,8 @@ export function useNewKey(onClosed?: () => void) {
 				: null,
 		[api, baseUrl, meId],
 	);
-	const open = callbacks ? () => setVisible(true) : undefined;
+	const takesNewKey = useTakesNewKey(me ? api : null);
+	const open = callbacks && takesNewKey ? () => setVisible(true) : undefined;
 	const sheet =
 		me && callbacks ? (
 			<NewKeySheet

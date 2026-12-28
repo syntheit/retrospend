@@ -126,7 +126,11 @@ describe("turning on", () => {
 			};
 		};
 		offline("/protection/rows", 1);
-		expect(await w.on()).toEqual({ ok: false, reason: "offline" });
+		expect(await w.on()).toEqual({
+			ok: false,
+			nothingSent: true,
+			reason: "offline",
+		});
 		w.net.before = undefined;
 		const before = await rowsOnServer(w);
 
@@ -139,7 +143,11 @@ describe("turning on", () => {
 		];
 		for (const [path, count] of cuts) {
 			offline(path, count);
-			expect(await w.on(), path).toEqual({ ok: false, reason: "offline" });
+			expect(await w.on(), path).toEqual({
+				ok: false,
+				nothingSent: true,
+				reason: "offline",
+			});
 			expect(w.marker(), path).toBeNull();
 		}
 		// The person stopped it, or the app died: a dead app writes nothing more.
@@ -150,7 +158,12 @@ describe("turning on", () => {
 				signal: stop.signal,
 				onProgress: ({ step }) => step === "verifying" && stop.abort(),
 			}),
-		).toEqual({ ok: false, reason: "failed", detail: "stopped" });
+		).toEqual({
+			ok: false,
+			nothingSent: true,
+			reason: "failed",
+			detail: "stopped",
+		});
 		expect(await stateOf(w.userId)).toBe("OFF");
 		expect(await rowsOnServer(w)).toEqual(before);
 
@@ -478,6 +491,7 @@ describe("turning on", () => {
 		const w = await world({ bare: true });
 		expect(await w.on({ phoneZone: () => "GMT+08:45" })).toEqual({
 			ok: false,
+			nothingSent: true,
 			reason: "time_zone",
 		});
 		expect(await zoneOf(w.userId)).toBeNull();
@@ -488,7 +502,11 @@ describe("turning on", () => {
 			if (request.url.endsWith("/settings"))
 				throw new TypeError("Network request failed");
 		};
-		expect(await w.on()).toEqual({ ok: false, reason: "offline" });
+		expect(await w.on()).toEqual({
+			ok: false,
+			nothingSent: true,
+			reason: "offline",
+		});
 	}, 240_000);
 
 	it.each<[string, (userId: string) => Promise<unknown>]>([
@@ -574,6 +592,7 @@ describe("turning on", () => {
 			});
 			expect(await w.on({ host, api })).toEqual({
 				ok: false,
+				nothingSent: true,
 				reason: "figures_differ",
 				detail: broken,
 			});
@@ -632,11 +651,13 @@ describe("turning on", () => {
 		const w = await world({ recovery: false });
 		expect(await w.on({ unsent: async () => 1 })).toEqual({
 			ok: false,
+			nothingSent: true,
 			reason: "unsent_changes",
 		});
 		const { keys: _, ...host } = await hostFor(w.input);
 		expect(await w.on({ host: { ...host, keys: () => null } })).toEqual({
 			ok: false,
+			nothingSent: true,
 			reason: "failed",
 			detail: "locked",
 		});
@@ -772,7 +793,11 @@ describe("turning on", () => {
 				fileType: "csv",
 			},
 		});
-		expect(await w.on()).toEqual({ ok: false, reason: "import_waiting" });
+		expect(await w.on()).toEqual({
+			ok: false,
+			nothingSent: true,
+			reason: "import_waiting",
+		});
 		expect(w.net.sent.filter((r) => r.includes("/vault/writes"))).toEqual([]);
 		expect(await stateOf(w.userId)).toBe("OFF");
 		await adminDb.importJob.update({
@@ -802,7 +827,12 @@ describe("turning on", () => {
 			await newer((r) => {
 				r.table = "Pension";
 			}),
-		).toEqual({ ok: false, reason: "app_update", detail: "Pension" });
+		).toEqual({
+			ok: false,
+			nothingSent: true,
+			reason: "app_update",
+			detail: "Pension",
+		});
 		expect(
 			await newer((r) => {
 				Object.assign(r.row, { newColumn: 1 });

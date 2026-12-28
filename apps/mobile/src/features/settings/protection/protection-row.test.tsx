@@ -30,7 +30,12 @@ jest.mock("@retrospend/api-contract", () =>
 	),
 );
 jest.mock("@/crypto/native", () => ({ getPrimitives: jest.fn() }));
-jest.mock("@/lib/secure-store", () => ({ secureStore: {} }));
+jest.mock("@/lib/secure-store", () => ({
+	secureStore: {
+		getItemAsync: async () => null,
+		setItemAsync: async () => undefined,
+	},
+}));
 const mockCallbacks = { makeKeys: jest.fn(), save: jest.fn() };
 const mockEnableFactory = jest.fn(() => mockCallbacks);
 jest.mock("@/auth/enable", () => ({
@@ -174,7 +179,7 @@ describe("the Advanced protection row", () => {
 		const text = words(await show());
 		expect(text).toContain("Advanced protection");
 		expect(text).not.toContain("Turn on");
-		expect(text).not.toContain("Keys ready");
+		expect(text).not.toContain("Ready to turn on");
 	});
 
 	it("says it could not load and offers Try again, which asks again", async () => {
@@ -254,7 +259,7 @@ describe("the Advanced protection row", () => {
 	it("says keys are ready, with nothing to turn on", async () => {
 		setApi({});
 		const text = words(await show());
-		expect(text).toContain("Keys ready");
+		expect(text).toContain("Ready to turn on");
 		expect(text).not.toContain("Turn on");
 	});
 
@@ -310,7 +315,7 @@ describe("keys that this phone did not make", () => {
 			setApi({});
 			const tree = await show();
 			const text = words(tree);
-			expect(text).not.toContain("Keys ready");
+			expect(text).not.toContain("Ready to turn on");
 			expect(text).toContain("Make new keys on this phone");
 			expect(text).toContain("Turn on");
 			expect((made().replaces as () => boolean)()).toBe(true);
@@ -328,7 +333,7 @@ describe("keys that this phone did not make", () => {
 		setApi({});
 		const text = words(await show());
 		expect(text).toContain("Couldn't load");
-		expect(text).not.toContain("Keys ready");
+		expect(text).not.toContain("Ready to turn on");
 	});
 
 	it("are not what a first set or this phone's own replaces, and the record is the account's", async () => {
@@ -344,8 +349,18 @@ describe("keys that this phone did not make", () => {
 });
 
 describe("the row with the wiring in place", () => {
+	const unsettled = jest.fn();
+	const settle = jest.fn();
+	const toTell = new Set<() => void>();
 	const scope = accountScope("https://example.test", "me1");
-	const lifecycle = {} as ProtectionLifecycle;
+	const lifecycle = {
+		unsettled: () => unsettled(),
+		settle: () => settle(),
+		subscribe: (tell: () => void) => {
+			toTell.add(tell);
+			return () => toTell.delete(tell);
+		},
+	} as unknown as ProtectionLifecycle;
 	const shown = async () => {
 		const tree = await mount(
 			<ProtectionLifecycleContext.Provider value={lifecycle}>
@@ -359,12 +374,77 @@ describe("the row with the wiring in place", () => {
 		mockOpenRoute.mockClear();
 		protectionRun.keepOnly(null);
 		protectionRun.keepOnly(scope);
+		unsettled.mockReset().mockResolvedValue(null);
+		settle.mockReset().mockResolvedValue("settled");
+	});
+
+	describe("after a restart with a turn-on that may still land", () => {
+		const me = async () => ({ id: "me1", protection: "OFF" });
+		const withMe = (over: Parameters<typeof setApi>[0]) => {
+			setApi(over);
+			Object.assign((world.api as never as { platform: object }).platform, {
+				me,
+			});
+		};
+		it("never says Off nor offers to turn on, and opens the page", async () => {
+			withMe({});
+			settle.mockResolvedValue("password");
+			unsettled.mockResolvedValue("on");
+			const tree = await shown();
+			expect(words(tree)).toBe("Advanced protection");
+			act(() => tap(button(tree, "Advanced protection")));
+			expect(mockOpenRoute).toHaveBeenCalledWith("protection");
+		});
+
+		it("says neither before the phone has looked, and looks again when it could not", async () => {
+			withMe({});
+			unsettled.mockRejectedValueOnce(new Error("Nobody is signed in"));
+			const tree = await shown();
+			expect(words(tree)).toBe("Advanced protection");
+			await act(async () => {
+				for (const tell of [...toTell]) tell();
+			});
+			await flush();
+			expect(words(tree)).toContain("Ready to turn on");
+		});
+
+		it.each([
+			[
+				"gone",
+				async () => {
+					throw missing();
+				},
+				"Turn on",
+			],
+			[
+				"another phone's",
+				async () => ({ version: 1, createdAt: "2026-12-26T10:00:00.000Z" }),
+				"Make new keys on this phone",
+			],
+		])(
+			"settles it by itself where the keys are %s, and the setup is there again",
+			async (_, keys, offer) => {
+				withMe({ keys });
+				unsettled.mockResolvedValue("on");
+				settle.mockImplementation(async () => {
+					unsettled.mockResolvedValue(null);
+					return "settled";
+				});
+				const tree = await shown();
+				await flush();
+				expect(words(tree)).toContain(offer);
+				act(() => tap(button(tree, "Advanced protection")));
+				expect(mockSheet.mock.calls.at(-1)?.[0]).toMatchObject({
+					visible: true,
+				});
+			},
+		);
 	});
 
 	it("opens the protection page on keys ready, and starts to turn nothing on", async () => {
 		setApi({});
 		const tree = await shown();
-		expect(words(tree)).toContain("Keys ready");
+		expect(words(tree)).toContain("Ready to turn on");
 		expect(words(tree)).not.toContain("Turn on");
 		act(() => tap(button(tree, "Advanced protection")));
 		expect(mockOpenRoute).toHaveBeenCalledWith("protection");
@@ -385,7 +465,7 @@ describe("the row with the wiring in place", () => {
 		const sheet = mockSheet.mock.lastCall as [{ onContinue: () => void }];
 		await act(async () => sheet[0].onContinue());
 		await flush();
-		expect(words(tree)).toContain("Keys ready");
+		expect(words(tree)).toContain("Ready to turn on");
 		await wait(SHEET_LEAVES_MS + 20);
 		expect(mockOpenRoute).toHaveBeenCalledWith("protection");
 		expect(protectionRun.get(scope)).toEqual({

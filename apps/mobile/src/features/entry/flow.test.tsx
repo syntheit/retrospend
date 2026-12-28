@@ -401,6 +401,7 @@ describe("Add expense: coffee split with Lucía", () => {
 		// The split rows are on screen before Save.
 		expect(words(tree)).toContain("Each pays");
 		expect(words(tree)).toContain("ARS 6,250");
+		expect(words(tree)).toContain("Split 2 ways, you paid");
 		press(tree, taps[2] as string);
 		await flush();
 
@@ -1781,6 +1782,28 @@ describe("Save without a category at the largest text size", () => {
 		press(tree, "Add expense");
 		await flush();
 		expect(note()).toHaveLength(lines);
+		act(() => tree.unmount());
+	});
+
+	it("says so above the button while another panel shows, and not over its own", async () => {
+		fontScale(1);
+		const { api } = fakeApi();
+		world.api = api;
+		const tree = await open("expense");
+		type(tree, "Title", "Lunch");
+		press(tree, "9");
+		await settle();
+		press(tree, "When");
+		press(tree, "Add expense");
+		await flush();
+		const note = () =>
+			tree.root.findAll(
+				(n) => typeof n.type === "string" && n.props.testID === "sheet.note",
+			);
+		expect(note().map(textOf)).toEqual(["Pick a category"]);
+		press(tree, "Category");
+		await flush();
+		expect(note()).toHaveLength(0);
 		act(() => tree.unmount());
 	});
 });
