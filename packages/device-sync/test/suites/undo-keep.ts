@@ -91,6 +91,8 @@ async function agree(
 	return fresh;
 }
 
+const AT = "2026-12-24T11:00:00.000Z";
+
 export function undoKeepSuite(newWorld: NewWorld) {
 	const buy = (w: World, phone: Phone, title: string, more: object = {}) =>
 		make(phone, "expenses.create", { ...spend(w, title, "10"), ...more });
@@ -571,6 +573,42 @@ export function undoKeepSuite(newWorld: NewWorld) {
 		expect(await filed(await agree(w, {}, a, b))).toEqual([
 			"Bus in none",
 			"Trips",
+		]);
+	});
+
+	it("such an undo is done also when a budget came along, with what the app made of it since", async () => {
+		const { w, a, b, bookId, left } = await budgetLost();
+		const token = await keep(a, "money");
+		await a.sync();
+		const value = { bookId, key: "a figure", minor: "1", createdAt: AT };
+		await w.put({
+			[recordId(
+				p,
+				w.keys,
+				"BudgetRowValue",
+				JSON.stringify([bookId, "a figure"]),
+			)]: {
+				table: "BudgetRowValue",
+				row: wholeRow("BudgetRowValue", { id: "a figure", ...value }).row,
+			} as never,
+		});
+		await a.sync();
+		expect(await undo(a, token)).toBe("ok");
+		// By then somebody took the money back themselves.
+		await w.put({
+			[recordId(p, w.keys, "BudgetMovement", "money")]: {
+				table: "BudgetMovement",
+				id: "money",
+				deleted: true,
+				times: { row: AT },
+			},
+		});
+		await a.sync();
+		expect((await a.issues()).map((i) => i.kind)).not.toContain("refused");
+		expect(await left(await agree(w, {}, a, b))).toEqual([
+			"trip",
+			"group",
+			"jar",
 		]);
 	});
 

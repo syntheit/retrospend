@@ -8,6 +8,7 @@ import {
 import type { WireRow } from "@retrospend/api-contract/protection-rows";
 import { canonicalJson, rowPrint } from "@retrospend/crypto";
 import type { ActionLog, Entry } from "./action-log";
+import { MADE_AGAIN } from "./aside";
 import { LEG_MOVES } from "./derived";
 import {
 	editOf,
@@ -419,7 +420,11 @@ export function createRunner(
 		} = compared(entry, changes, pass, took);
 		// The undo of a Keep that finds nothing of the choice there is done as well:
 		// a restore took what was kept. What that had brought along stays then.
-		const isNothing = outcome.ok && changes.length === took.length;
+		const isNothing =
+			outcome.ok &&
+			sealed(changes).every(
+				(c) => took.includes(nameOf(c)) || MADE_AGAIN.includes(c.table),
+			);
 		if (isNothing && changedSince && told && isUndoKeep(action.route)) {
 			tx.rollback();
 			return stopped(told);
