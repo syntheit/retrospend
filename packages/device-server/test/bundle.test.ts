@@ -1,12 +1,19 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { contract } from "@retrospend/api-contract";
 import { listContractRoutes } from "@retrospend/api-contract/common";
 import { placeOf } from "@retrospend/api-contract/protection-places";
+import { parseSync } from "vite";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Prisma } from "~prisma";
-import { HELD_MODELS } from "../../device-db/scripts/gen-schema";
+import { HELD_MODELS, SCHEMA_FILE } from "../../device-db/scripts/gen-schema";
 import { ALIASES } from "../aliases";
 import { bundle, MAX_BYTES } from "../build";
 import type { HandlerCall, Outcome } from "../src";
@@ -24,7 +31,8 @@ const delegateOf = (model: string) =>
 const NEVER_ASKED: Readonly<Record<string, string>> = {
 	"EXTRACT(YEAR FROM date)":
 		"getFilterOptions, a method of a class others are used of: the web page's",
-	'SELECT st."epoch"': "The sync's stamps: its routes are locked",
+	'SELECT st."epoch"':
+		"GET /figures adds the sync's stamps only for a caller with the `sync` scope, and run.ts gives the phone's none (tested below)",
 	'SELECT DISTINCT "currency", "type"':
 		"The list of currencies: public rates, which the server answers",
 	'SELECT "id", "title", "date", "amount"::text':
@@ -35,6 +43,76 @@ const NEVER_ASKED: Readonly<Record<string, string>> = {
 	".appSettings.upsert":
 		"Whether the server sends mail: stubs/env.ts has no mail host, so it is not asked",
 };
+
+/** The relations of the tables a phone holds to ones it does not, by the name a query uses. */
+function relationsAway(): ReadonlySet<string> {
+	const held = new Set<string>(HELD_MODELS);
+	const models = new Set<string>(Object.values(Prisma.ModelName));
+	const schema = readFileSync(SCHEMA_FILE, "utf8");
+	return new Set(
+		[...schema.matchAll(/^model (\w+) \{\n([\s\S]*?)^\}/gm)]
+			.filter(([, name = ""]) => held.has(name))
+			.flatMap(([, , body = ""]) => [...body.matchAll(/^\s+(\w+)\s+(\w+)/gm)])
+			.filter(([, , type = ""]) => models.has(type) && !held.has(type))
+			.map(([, field = ""]) => field),
+	);
+}
+
+/** What a query says of a relation, or says it under. */
+const OF_A_RELATION = new Set(
+	`select include omit where orderBy take skip cursor distinct _count
+	some every none is isNot AND OR NOT data create createMany connect
+	connectOrCreate update updateMany upsert delete deleteMany set disconnect`.split(
+		/\s+/,
+	),
+);
+
+/**
+ * Where the code asks for one of these relations. Some of them are plain words
+ * (`accounts`), so only a property counts that has what a query gives one
+ * (`true`, or an object of a query's own words) or that stands under such a word.
+ */
+function relationsAsked(source: string, names: ReadonlySet<string>): string[] {
+	type Node = { type: string; [key: string]: unknown };
+	const keyOf = (p: Node) => {
+		const key = p.key as Node | undefined;
+		return p.computed ? undefined : ((key?.name ?? key?.value) as string);
+	};
+	const isQuery = (value: Node): boolean => {
+		if (value.type === "Literal") return value.value === true;
+		// How the build writes `true`.
+		if (value.type === "UnaryExpression")
+			return (value.argument as Node).value === 0;
+		const inside = (value.properties ?? []) as Node[];
+		return (
+			inside.length > 0 &&
+			inside.every((p) => OF_A_RELATION.has(keyOf(p) ?? ""))
+		);
+	};
+	const found: string[] = [];
+	const walk = (node: unknown, under: string | undefined): void => {
+		if (Array.isArray(node)) for (const one of node) walk(one, under);
+		if (node === null || typeof node !== "object" || Array.isArray(node))
+			return;
+		const here = node as Node;
+		if (here.type !== "Property") {
+			const inner = /^(Object|Array|Conditional|Logical)Expression$|^Spread/;
+			const word = inner.test(here.type) ? under : undefined;
+			for (const child of Object.values(here)) walk(child, word);
+			return;
+		}
+		const key = keyOf(here);
+		if (
+			key &&
+			names.has(key) &&
+			(OF_A_RELATION.has(under ?? "") || isQuery(here.value as Node))
+		)
+			found.push(`the relation ${key}`);
+		walk(here.value, key);
+	};
+	walk(parseSync("bundle.js", source).program.body, undefined);
+	return found;
+}
 
 let code: string;
 beforeAll(async () => {
@@ -114,10 +192,11 @@ describe("the build", () => {
 			"g",
 		);
 		const asked = [
-			...[...code.matchAll(/\.\$(?:query|execute)Raw\b/g)].map(({ index }) =>
+			...[...code.matchAll(/\.\$(?:query|execute)Raw/g)].map(({ index }) =>
 				code.slice(index, index + 400).replace(/\s+/g, " "),
 			),
 			...[...code.matchAll(calls)].map(([call]) => call),
+			...relationsAsked(code, relationsAway()),
 		];
 		const known = Object.keys(NEVER_ASKED);
 		expect(asked.filter((a) => !known.some((k) => a.includes(k)))).toEqual([]);
@@ -211,6 +290,18 @@ describe("a run", () => {
 				]);
 			else expect([route.key, code]).toEqual([route.key, "protected_account"]);
 		}
+	});
+
+	it("reads figures without the sync's stamps, which only SQL can tell", async () => {
+		const outcome = await open().run({
+			route: ["figures", "read"],
+			input: { ids: "netWorth" },
+		});
+		expect(outcome).toMatchObject({
+			ok: true,
+			value: { figures: [{ id: "netWorth" }] },
+		});
+		expect(outcome.ok && outcome.value).not.toHaveProperty("basis");
 	});
 
 	it("gives the same answer and the same rows for the same seed and time", async () => {
