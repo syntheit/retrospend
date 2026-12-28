@@ -10,13 +10,7 @@ import {
 } from "@retrospend/api-contract/protection-inventory";
 import type { WireRow } from "@retrospend/api-contract/protection-rows";
 import { type Aside, balanceBefore, columnsApart } from "./aside";
-import {
-	type CountedCopy,
-	countAgain,
-	ENTRIES,
-	entriesOf,
-	isBlind,
-} from "./counted";
+import { type CountedCopy, countAgain, entriesOf, isBlind } from "./counted";
 import { follows } from "./derived";
 import { aloneColumns } from "./edits";
 import {
@@ -58,8 +52,6 @@ export const isUndoKeep = (route: readonly string[]) =>
 export type KeepInput = Pick<Aside, "rows" | "parents" | "counts" | "asks"> & {
 	/** It takes a kept choice back, so nothing that was changed since is touched. */
 	isUndo?: true;
-	/** Of an undo: the rows the Keep put in over a record that was given up, by name. */
-	over?: string[];
 };
 
 /** What a run changed, as the choice that puts it back. What only follows from other rows does so again. `chosen`: of a Keep, the rows its choice lists as lost; any other it put in was brought along. */
@@ -108,13 +100,10 @@ export function keepInputOf(
 	if (!isUndoKeep(route)) return { rows: [], parents: [] };
 	try {
 		const { token } = input as { token: string };
-		const { rows, parents, counts, asks, over } = JSON.parse(
-			token,
-		) as KeepInput;
+		const { rows, parents, counts, asks } = JSON.parse(token) as KeepInput;
 		const more = {
 			...(counts && { counts }),
 			...(asks && { asks }),
-			...(over && { over }),
 		};
 		if (Array.isArray(rows) && Array.isArray(parents))
 			return { rows, parents, ...more, isUndo: true };
@@ -183,8 +172,6 @@ type Kept = {
 	counts?: CountedCopy[];
 	/** Of an undo: the rows it took out that the Keep had only brought along, by name. */
 	took?: string[];
-	/** The rows it put in over a record that was given up, by name. */
-	over?: string[];
 };
 /** What a run asks about the rows beyond the database. */
 export interface Checks {
@@ -203,7 +190,7 @@ const refused = (code: string): Kept => ({
 /** Runs one choice. Nothing of it stays when it is refused: the caller rolls back. */
 export async function keepRows(
 	db: DeviceDb,
-	{ rows, parents, counts, isUndo, over = [] }: KeepInput,
+	{ rows, parents, counts, isUndo }: KeepInput,
 	at: string,
 	checks: Checks,
 ): Promise<Kept> {
@@ -221,21 +208,15 @@ export async function keepRows(
 				return refused("changed_since");
 			}
 			const changes = db.changesSince(tx);
-			const isOver = ({ table, before, after }: RowChange) =>
-				ENTRIES.includes(table) &&
-				!before &&
-				!!after &&
-				checks.isUnknown(table, after);
 			const undo = await countAgain(
 				tablesOf(db),
 				kept.outcome.ok ? changes : [],
 				counts ?? [],
 				at,
-				(c) => isOver(c) || over.includes(nameOf(c.table, c.id)),
+				({ table, after }) => checks.isUnknown(table, after as Row),
 			);
 			tx.commit();
-			const put = changes.filter(isOver).map((c) => nameOf(c.table, c.id));
-			return { ...kept, counts: undo, over: put };
+			return { ...kept, counts: undo };
 		} catch (error) {
 			tx.rollback();
 			if (!(error instanceof MadeAgain)) throw error;

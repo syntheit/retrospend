@@ -9,6 +9,23 @@
 // after each, so the order would show in them. Here the whole is added up once,
 // when all rows of a choice are in or out. The part is what was typed or lost to
 // a low balance on the way: it is below zero where money that was counted left.
+//
+// An account may count an entry whose row is not there. By what became of its
+// record:
+//
+//   alive, and its row is there     counted
+//   deleted                         not: that took its units out again
+//   given up while it was there     counted: only the entry was lost
+//   given up after it was deleted   not
+//   read by nobody, not given up    counted, or not
+//
+// Of the last three the record does not say which, but the account does: what it
+// counts beyond the phone's part and the entries that are there is of entries
+// without a row. One that is kept takes over that much of it, up to its own
+// units, and only the rest is counted anew. So with all of them back the account
+// counts what they say, once, in whatever order. Until then it may count less:
+// with one of each kind nobody can tell which is which, and an account that was
+// spent empty says nothing.
 import {
 	type AssetType,
 	cappedCounted,
@@ -30,10 +47,12 @@ export interface CountedCopy {
 	/** What the account held on the phone, and the units its entries said. */
 	balance: string;
 	units: string;
+	/** For the undo of a Keep: the units its entries took over, which the account counted without them. */
+	tookOver?: string;
 }
 
 /** The tables whose rows say what they moved in an account. */
-export const ENTRIES: readonly string[] = ["AccountLeg", "Transfer"];
+const ENTRIES: readonly string[] = ["AccountLeg", "Transfer"];
 /** The entries of each account: its legs, and the transfers from it and to it. */
 export interface Entries {
 	legs: ReadonlyMap<string, readonly Row[]>;
@@ -177,18 +196,24 @@ const copyOf = (
 	units: units.toFixed(),
 });
 
+/** Of what an account counts beyond the part and the entries it had, what these units explain: never more than there is. */
+function takenOver(beyond: Decimal, units: Decimal): Decimal {
+	if (beyond.isZero() || beyond.isNegative() !== units.isNegative())
+		return ZERO;
+	return beyond.abs().lt(units.abs()) ? beyond : units;
+}
+
 /**
  * Counts each account again whose entries these changes moved, or that they
  * wrote anew. Answers what the undo of them has to know of the accounts.
- * `isCounted`: this entry goes in over a record that was given up, or out again
- * after that. The account counted it all along, as only the entry was lost.
+ * `isOver`: nobody can say what became of the record of this new entry.
  */
 export async function countAgain(
 	ledger: Ledger,
 	changes: readonly RowChange[],
 	copies: readonly CountedCopy[],
 	at: string,
-	isCounted: (change: RowChange) => boolean,
+	isOver: (change: RowChange) => boolean,
 ): Promise<CountedCopy[]> {
 	const side = (which: "before" | "after", of: readonly RowChange[]) =>
 		entriesOf(
@@ -197,8 +222,13 @@ export async function countAgain(
 				return row ? [{ table: change.table, row }] : [];
 			}),
 		);
-	const news = changes.filter((change) => !isCounted(change));
-	const [out, into] = [side("before", news), side("after", news)];
+	const [out, into] = [side("before", changes), side("after", changes)];
+	const isEntry = ({ table, before }: RowChange) =>
+		ENTRIES.includes(table) && !before;
+	const lost = side(
+		"after",
+		changes.filter((c) => isEntry(c) && isOver(c)),
+	);
 	const accounts = new Map(
 		changes.flatMap((change) => {
 			const row = change.before ?? change.after;
@@ -208,10 +238,7 @@ export async function countAgain(
 		}),
 	);
 	const ids = new Set(
-		[side("before", changes), side("after", changes)].flatMap((e) => [
-			...e.legs.keys(),
-			...e.transfers.keys(),
-		]),
+		[out, into].flatMap((e) => [...e.legs.keys(), ...e.transfers.keys()]),
 	);
 	for (const [id, { before, after }] of accounts)
 		if (!before || !after) ids.add(id);
@@ -238,14 +265,27 @@ export async function countAgain(
 				num(account?.balance).eq(num(copy?.balance)) && of.eq(num(copy?.units));
 			return num(isAsThere ? copy?.part : copy?.server);
 		};
+		const mended = unitsIn(id, lost);
+		const isMended = !mended.isZero();
 		let part = partIn(now, units);
 		if (was) {
-			let before = partIn(was, had);
+			// The server's part has what those without a row count.
+			let before = isMended ? num(copy?.part) : partIn(was, had);
 			const is = num(was.countedUnits);
 			// Somebody changed since what no entry explains: that stays.
 			const isOther = !copy || !countedBy(before, had, was).eq(is);
 			if (isOther) before = part = is.minus(had);
-			undo.push(copy && now && !isOther ? copy : copyOf(id, before, was, had));
+			if (isMended && now) {
+				const took = takenOver(before.minus(num(copy?.part)), mended);
+				part = before.minus(took);
+				const tookOver = took.toFixed();
+				undo.push({ ...copyOf(id, part, now, units), tookOver });
+			} else {
+				part = part.plus(num(copy?.tookOver));
+				undo.push(
+					copy && now && !isOther ? copy : copyOf(id, before, was, had),
+				);
+			}
 		} else if (now) {
 			// It may stay when this is undone, as another choice uses it by then: what
 			// no entry explains is then as little a surprise as after any other Keep.

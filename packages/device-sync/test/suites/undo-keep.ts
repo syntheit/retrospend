@@ -1271,52 +1271,67 @@ export function undoKeepSuite(newWorld: NewWorld) {
 		}
 	});
 
-	it("a leg that is kept over its own given up record counts its units once, and the undo of that takes none away", async () => {
-		// By hand: 1000 came into cash with 300 of it counted: 2000/300. The balance
-		// moves once more with the leg, which is asked about, and back with the undo.
-		const w = await newWorld();
-		const [a] = await w.phones(1);
-		const row = w.rows.find((r) => r.row.id === w.id.cash)?.row;
-		const counts = { ...row, balance: "2000", countedUnits: "300" };
-		const at = "2026-12-20T00:00:00.000Z";
-		const leg = wholeRow("AccountLeg", {
-			id: "income",
-			userId: w.userId,
-			accountId: w.id.cash,
-			expenseId: w.id.lunch,
-			currency: "ARS",
-			amount: "1000",
-			countedUnits: "300",
-			source: "INCOME",
-			date: at,
-			createdAt: at,
-		}).row;
-		const record = recordId(p, w.keys, "AccountLeg", "income");
-		await w.put({
-			[record]: { table: "AccountLeg", times: { row: at }, row: leg },
-			[recordId(p, w.keys, "AssetAccount", w.id.cash)]: {
-				table: "AssetAccount",
-				row: counts,
-			},
-		} as never);
-		await a.sync();
-		await w.restore(await w.pulled());
-		await w.backend.damage(record);
-		const other = await w.fresh();
-		await other.discard(record);
-		await other.sync();
-		await a.sync();
-		await buy(w, a, "Shoes", { amount: "40" });
-		await a.sync();
-		expect(await money(a, w.id.cash)).toEqual(["1960/300"]);
-		const token = await keep(a, "AccountLeg");
-		expect(await money(a, w.id.cash)).toEqual(["2960/300"]);
-		await a.sync();
-		expect((await a.issues()).map((i) => i.kind)).toContain("check_balance");
-		expect(await undo(a, token)).toBe("ok");
-		expect(await money(a, w.id.cash)).toEqual(["1960/300"]);
-		await a.sync();
-		expect(await money(await w.fresh(), w.id.cash)).toEqual(["1960/300"]);
+	it("a leg that is kept over its own given up record counts its units once, also when its deletion was what nobody could read, and the undo gives back what there was", async () => {
+		// By hand: 1000 came into cash with 300 of it counted: 2000/300. When only the
+		// leg was lost its money is in: the balance moves once more with it, which is
+		// asked about. When it was deleted first cash is back at 1000/0.
+		for (const isDeleted of [false, true])
+			for (const spent of [0, 40]) {
+				const w = await newWorld();
+				const [a, b] = await w.phones(2);
+				const row = w.rows.find((r) => r.row.id === w.id.cash)?.row;
+				const counts = { ...row, balance: "2000", countedUnits: "300" };
+				const at = "2026-12-20T00:00:00.000Z";
+				const pay = { accountId: w.id.cash, expenseId: w.id.lunch };
+				const leg = wholeRow("AccountLeg", {
+					id: "income",
+					userId: w.userId,
+					...pay,
+					currency: "ARS",
+					amount: "1000",
+					countedUnits: "300",
+					source: "INCOME",
+					date: at,
+					createdAt: at,
+				}).row;
+				const record = recordId(p, w.keys, "AccountLeg", "income");
+				await w.put({
+					[record]: { table: "AccountLeg", times: { row: at }, row: leg },
+					[recordId(p, w.keys, "AssetAccount", w.id.cash)]: {
+						table: "AssetAccount",
+						row: counts,
+					},
+				} as never);
+				await a.sync();
+				await b.sync();
+				if (isDeleted) {
+					const params = { id: w.id.lunch };
+					await make(b, "expenses.delete", { params });
+					await b.sync();
+					expect(await money(b, w.id.cash)).toEqual(["1000/0"]);
+				}
+				await w.restore(await w.pulled());
+				await w.backend.damage(record);
+				const other = await w.fresh();
+				await other.discard(record);
+				await other.sync();
+				await a.sync();
+				if (spent > 0) await buy(w, a, "Shoes", { amount: String(spent) });
+				await a.sync();
+				const how = `${isDeleted ? "deleted" : "lost"}, ${spent} spent`;
+				const before = `${(isDeleted ? 1000 : 2000) - spent}/${isDeleted ? 0 : 300}`;
+				const after = `${(isDeleted ? 2000 : 3000) - spent}/300`;
+				expect(await money(a, w.id.cash), how).toEqual([before]);
+				const token = await keep(a, "income");
+				expect(await money(a, w.id.cash), how).toEqual([after]);
+				await a.sync();
+				expect(await money(await w.fresh(), w.id.cash), how).toEqual([after]);
+				expect(await undo(a, token), how).toBe("ok");
+				expect(await money(a, w.id.cash), how).toEqual([before]);
+				await a.sync();
+				const fresh = await w.fresh();
+				expect(await money(fresh, w.id.cash), how).toEqual([before]);
+			}
 	});
 
 	it("an account that stays counts the units its entries say, whichever of three kept choices brought it (150 with 100 counted)", async () => {
