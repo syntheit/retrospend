@@ -2,14 +2,28 @@
 import { expect, it } from "vitest";
 import { openWire, recordId, type WireRecordDto } from "../src/records";
 import { memoryBackend } from "./memory-vault";
-import { createLineage, createWatch } from "./suites/storm-model";
-import { Crash, newWorld, ok, type Phone, p } from "./world";
+import { createLineage, createWatch, type Lineage } from "./suites/storm-model";
+import { Crash, newWorld, ok, type Phone, p, type World } from "./world";
 
 const choiceOn = async (phone: Phone) => {
 	const [issue] = await phone.issues();
 	if (issue?.kind !== "set_aside") throw new Error("Nothing is set aside");
 	return issue;
 };
+
+/** Tells the lineage of every upload, as a random round does. */
+function follow(w: World, lineage: Lineage) {
+	const { writes } = w.vault;
+	w.vault.writes = async (batch) => {
+		const answer = await writes(batch);
+		for (const { id, baseVersion, ciphertext } of batch.writes) {
+			const wire = { id, version: baseVersion + 1, ciphertext };
+			const opened = openWire(p, w.keys, wire as WireRecordDto);
+			if ("payload" in opened) lineage.wrote(id, opened.payload, wire.version);
+		}
+		return answer;
+	};
+}
 
 /** A transfer a restore took, set aside by a sync that then died, so the phone still has it. */
 async function halfwayThere() {
@@ -77,17 +91,7 @@ it("a row the phone lists as its own later upload has it is no loss, one listed 
 		const [a] = await w.phones(1);
 		const lunch = recordId(p, w.keys, "Expense", w.id.lunch);
 		const lineage = createLineage();
-		const { writes } = w.vault;
-		w.vault.writes = async (batch) => {
-			const answer = await writes(batch);
-			for (const { id, baseVersion, ciphertext } of batch.writes) {
-				const wire = { id, version: baseVersion + 1, ciphertext };
-				const opened = openWire(p, w.keys, wire as WireRecordDto);
-				if ("payload" in opened && isKnown)
-					lineage.wrote(id, opened.payload, wire.version);
-			}
-			return answer;
-		};
+		if (isKnown) follow(w, lineage);
 		const edit = async (title: string) =>
 			ok(
 				await a.do("expenses.update", {
@@ -124,6 +128,52 @@ it("a row the phone lists as its own later upload has it is no loss, one listed 
 			{ record: lunch, change: "added", mine: { title: "Supper" } },
 		]);
 		const said = await watch.look(a);
+		if (isKnown) expect(said).toBeNull();
+		else expect(said).toContain("lost without a word");
+	}
+});
+
+it("a row that was sent again with an edit after a restore, and then deleted, is no loss for a phone that had it as first sent (seed 10102120)", async () => {
+	for (const isKnown of [true, false]) {
+		const w = await newWorld(await memoryBackend());
+		const [a, b] = await w.phones(2);
+		const lineage = createLineage();
+		if (isKnown) follow(w, lineage);
+		const backup = { wires: await w.pulled(), server: lineage.backup() };
+		const taxi = { amount: "27", currency: "ARS", date: "2026-12-24" };
+		const made = await a.do("expenses.create", {
+			...taxi,
+			title: "Taxi",
+			accountId: w.id.cash,
+		});
+		const { id } = ok<{ expense: { id: string } }>(made).expense;
+		// Stored, and the phone does not hear of it.
+		a.faults.writes = async (batch) => {
+			await w.vault.writes(batch);
+			a.faults.changes = async () => {
+				throw new Error("offline");
+			};
+			throw new Error("the answer is lost");
+		};
+		await a.sync();
+		await b.sync();
+		const watch = createWatch(w, lineage);
+		expect(await watch.look(b)).toBeNull();
+		await w.restore(backup.wires);
+		lineage.restored(backup.server);
+		a.faults.writes = undefined;
+		a.faults.changes = undefined;
+		// Its clock went back, so no time says that this came later.
+		w.wait(-48 * 3_600_000);
+		ok(await a.do("expenses.update", { ...taxi, id, title: "Cab" }));
+		await a.sync();
+		ok(await a.do("expenses.delete", { params: { id } }));
+		await a.sync();
+		await b.sync();
+		expect(Object.values(await b.rows()).some((r) => r.row.id === id)).toBe(
+			false,
+		);
+		const said = await watch.look(b);
 		if (isKnown) expect(said).toBeNull();
 		else expect(said).toContain("lost without a word");
 	}

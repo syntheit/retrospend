@@ -70,6 +70,12 @@ export function createLineage() {
 	const contents = new Map<string, Set<string>>();
 	/** The contents each content was made from, whatever version it was. */
 	const made = new Map<string, Set<string>>();
+	/**
+	 * What the write that makes a row said each time it was sent, by its time. It
+	 * is sent again when a restore took it, with the edits its phone made since,
+	 * and whoever deletes that has all it said before.
+	 */
+	const firsts = new Map<string, Set<string>>();
 	/** What the server has of each record, also of one nobody can read. */
 	let server = new Map<string, string>();
 	const key = (id: string, payload: Payload) => `${id}:${printOf(payload)}`;
@@ -83,11 +89,20 @@ export function createLineage() {
 		server.set(id, name);
 		contents.set(id, (contents.get(id) ?? new Set()).add(contentOf(payload)));
 	}
+	function sentBefore(id: string, payload: Payload): Iterable<string> {
+		const at = timesOf(payload).row;
+		if (!rowOf(payload) || !at) return [];
+		const name = `${id}:${at}`;
+		const before = firsts.get(name) ?? new Set();
+		firsts.set(name, new Set([...before, contentOf(payload)]));
+		return before;
+	}
 	return {
 		wrote(id: string, payload: Payload, version: number): void {
 			const { at } = (payload.mended ?? {}) as { at?: number };
 			const own = versions.get(key(id, payload));
-			const base = versions.get(server.get(id) ?? "") ?? [];
+			const base =
+				versions.get(server.get(id) ?? "") ?? sentBefore(id, payload);
 			// A copy that was put back knows nothing of what it went over.
 			const copy = own ?? (wentWithWhole(payload) ? contents.get(id) : null);
 			put(id, payload, at === version ? (copy ?? []) : base);
