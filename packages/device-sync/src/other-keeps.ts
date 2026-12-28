@@ -4,11 +4,12 @@
 // A row that a Keep needs and finds there is recorded in its token as if it had
 // put it in, but only when an earlier Keep of this phone that stands did and the
 // row was not deleted since. So the account that the first of two transfers
-// brought goes with the last of them. Any other row it finds is not the Keep's,
-// and stays.
+// brought goes with the last of them. Nor is a leg somebody else's that was there
+// without its entry, when the Keep puts that in: nobody could read the entry for a
+// while. Any other row it finds is not the Keep's, and stays.
 import type { RecordModel } from "@retrospend/api-contract/protection-inventory";
 import type { ActionLog, Entry } from "./action-log";
-import type { Aside } from "./aside";
+import { type Aside, wholesOf } from "./aside";
 import { deletedAt, type Times } from "./edits";
 import {
 	isKeep,
@@ -97,13 +98,21 @@ export async function rowsOfToken(
 		// Of one it only changes, the change goes back, and the row stays.
 		else if (change === "edited") needed.delete(name);
 	}
+	const put = new Set(
+		own.flatMap(({ table, rowId, change }) =>
+			change === "removed" ? [nameOf(table, rowId)] : [],
+		),
+	);
 	const found: KeepInput["rows"] = [];
 	for (const [name, { table: to, id: rowId, row }] of needed) {
 		const record = records.idOf(to, rowId);
 		const gone = deletedAt(records.timesOf(record));
-		const isOurs = keeps.some(({ put, at }) => put.has(name) && gone <= at);
-		if (!isOurs) continue;
 		const table = to as RecordModel;
+		const isLoose =
+			table === "AccountLeg" &&
+			wholesOf({ table, mine: row, was: null }).some((x) => put.has(x));
+		const isOurs = keeps.some(({ put, at }) => put.has(name) && gone <= at);
+		if (!isOurs && !isLoose) continue;
 		const was = await findRow(db, table, row);
 		if (!was) continue;
 		const more = chosen.has(name) ? {} : { brought: true as const };

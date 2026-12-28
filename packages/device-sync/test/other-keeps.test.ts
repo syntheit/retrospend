@@ -1,8 +1,11 @@
 /** Which Keeps stand, by the journal (src/other-keeps.ts). */
 import { expect, it } from "vitest";
 import type { Entry } from "../src/action-log";
-import { standingKeeps } from "../src/other-keeps";
+import { rowsOfToken, standingKeeps } from "../src/other-keeps";
 import type { Outcome, SetAsideRow } from "../src/types";
+import { newDeviceDb, wholeRow } from "./fake-db";
+import { memoryBackend } from "./memory-vault";
+import { newWorld } from "./world";
 
 const ok = (value: unknown): Outcome => ({ ok: true, value });
 const refused: Outcome = {
@@ -66,4 +69,46 @@ it("an undo that was refused leaves the Keep standing", () => {
 it("a Keep that was refused does not stand, nor one that came after", () => {
 	expect(standing({ ...kept, outcome: refused })).toEqual([]);
 	expect(standing(asked, { ...kept, n: 4 })).toEqual([]);
+});
+
+it("a leg that was there without its entry is the Keep's that puts the entry in, and no other one is", async () => {
+	const w = await newWorld(await memoryBackend());
+	const at = "2026-12-24T12:00:00.000Z";
+	const pay = { accountId: w.id.cash, expenseId: w.id.lunch };
+	const more = { amount: "-1", countedUnits: "0", date: at, createdAt: at };
+	const leg = wholeRow("AccountLeg", {
+		id: "leg",
+		userId: w.userId,
+		...pay,
+		...more,
+		currency: "ARS",
+		source: "INCOME",
+	}).row;
+	const lunch = w.rows.find(({ row }) => row.id === w.id.lunch)?.row as object;
+	const db = newDeviceDb();
+	db.load(w.shared);
+	db.load(w.rows.map(({ table, row }) => ({ table, id: "", row })));
+	db.load([{ table: "AccountLeg", id: "", row: leg }]);
+	const of = (table: "Expense" | "AccountLeg", mine: object) => ({
+		record: "r",
+		table,
+		rowId: String((mine as { id: string }).id),
+		change: "added" as const,
+		mine: mine as typeof leg,
+		was: null,
+		madeAt: [],
+	});
+	const rows = [of("Expense", lunch), of("AccountLeg", leg)];
+	const records = { idOf: () => "r", timesOf: () => undefined };
+	const tokenOf = async (own: SetAsideRow[]) =>
+		(await rowsOfToken(db, { rows, parents: [] }, own, [], records)).map(
+			(r) => `${r.change} ${r.table}${r.brought ? " brought" : ""}`,
+		);
+	const put = of("Expense", lunch);
+	const out = { ...put, change: "removed" as const, mine: null, was: put.mine };
+	expect(await tokenOf([out])).toEqual([
+		"removed Expense",
+		"removed AccountLeg",
+	]);
+	expect(await tokenOf([])).toEqual([]);
 });

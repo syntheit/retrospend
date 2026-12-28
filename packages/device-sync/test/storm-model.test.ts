@@ -478,6 +478,9 @@ it("a Keep may only be refused for what can be seen in the rows, and the model f
 	expect(why([of(leg)], [cash, taxi], "record_unreadable", all)).toContain(
 		"nobody",
 	);
+	const moves = of(leg, { change: "removed", mine: null, was: leg.row });
+	const cashOnly = { isUnread: (name: string) => name.endsWith(":cash") };
+	expect(why([moves], [taxi], "record_unreadable", cashOnly)).toContain("cash");
 	// The entry has another leg by now, which is no reason for any other code.
 	const other = { table: "AccountLeg", row: { ...leg.row, id: "other" } };
 	const now = [cash, taxi, trips, other];

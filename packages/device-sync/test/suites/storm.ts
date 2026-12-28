@@ -900,8 +900,8 @@ async function copiesFor(phone: Phone, id: string): Promise<SealedRow[]> {
 }
 /** Whether it holds a record it could not read. */
 const isHurt = async (phone: Phone) =>
-	(await phone.cache().entries("record:")).some(
-		([, text]) => JSON.parse(text).bad === "altered",
+	(await phone.cache().entries("record:")).some(([, text]) =>
+		["altered", "unreadable"].includes(JSON.parse(text).bad),
 	);
 /** All is here, under a head it has: without its cache a phone may be given an older one only, which waits for the person's word. */
 const isReady = async (phone: Phone) =>
@@ -1967,8 +1967,10 @@ function wrongWith(
 	const row = Object.values(rows).find((r) => r.row.id === id)?.row;
 	if (row && rate && !one.wasRefused && row.exchangeRate !== rate)
 		return `shown at ${rate}, stored at ${row.exchangeRate}`;
-	// A transfer whose account is gone comes back in part, by a Keep elsewhere.
-	if (there && refused.has(key) && !isCut)
+	// A transfer whose account is gone comes back in part, by a Keep elsewhere. And
+	// one that was taken back has another leg, by which its write knows its own.
+	const isBackAnew = one.undoneBy.some((u) => u.back);
+	if (there && refused.has(key) && !isCut && !isBackAnew)
 		return "stored, and listed as refused";
 	if (one.letGo || one.unsure) return null;
 	const deletes = one.undoneBy.filter(({ key }) => !refused.has(key));

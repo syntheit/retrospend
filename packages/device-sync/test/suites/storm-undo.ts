@@ -218,7 +218,12 @@ export function reasonAgainstKeep(
 	const isApart = (name: string) => !/^(User|ExchangeRate):/.test(name);
 	const own = rows.map(nameIn);
 	if (code === "record_unreadable") {
-		const unread = [...own, ...needs].find((x) => isUnread(x, is.has(x)));
+		// Also the account a deleted leg was in: its balance moves.
+		const moved = rows.flatMap(({ table, was }) =>
+			was ? namesIn({ table, row: was }) : [],
+		);
+		const all = [...own, ...needs, ...moved];
+		const unread = all.find((x) => isUnread(x, is.has(x)));
 		return unread ? `nobody can read ${short(unread)}` : null;
 	}
 	const edited = new Set(
