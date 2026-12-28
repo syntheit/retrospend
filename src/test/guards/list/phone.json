@@ -752,5 +752,35 @@
 		"tests": [
 			"packages/domain/src/app-agent.test.ts :: reads no more than the app writes, whoever sent it"
 		]
+	},
+	{
+		"id": "sh.x-alive",
+		"what": "A sheet that starts to hold its swipe keeps its content, and with it the X",
+		"file": "apps/mobile/src/ui/SheetFrame.ios.tsx",
+		"find": "\t\t\t\t\t\tinteractiveDismissDisabled(locked || holdsSwipe),\n",
+		"replace": "\t\t\t\t\t\t...(locked || holdsSwipe ? [interactiveDismissDisabled()] : []),\n",
+		"tests": [
+			"apps/mobile/src/ui/Sheet.locked.test.tsx :: keeps its list of modifiers while that changes"
+		]
+	},
+	{
+		"id": "ls.row-kept",
+		"what": "A row keeps its own view when its control comes or goes",
+		"file": "apps/mobile/src/ui/List.tsx",
+		"find": "\t\t\t\tcollapsable={false}\n",
+		"replace": "",
+		"tests": [
+			"apps/mobile/src/ui/List.test.tsx :: draws the same views with a control in it and without"
+		]
+	},
+	{
+		"id": "ls.words-kept",
+		"what": "And so do its words",
+		"file": "apps/mobile/src/ui/List.tsx",
+		"find": "\t\t\t\tkeepsView={inert}\n",
+		"replace": "",
+		"tests": [
+			"apps/mobile/src/ui/List.test.tsx :: draws the same views with a control in it and without"
+		]
 	}
 ]

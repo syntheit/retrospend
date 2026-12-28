@@ -86,7 +86,10 @@ export function SheetFrame({
 								]
 							: []),
 						presentationDragIndicator("visible"),
-						...(locked || holdsSwipe ? [interactiveDismissDisabled()] : []),
+						// Always there, on or off: one more modifier in the list makes
+						// SwiftUI build the content anew, and the views of React Native in
+						// it then lose their touches (the X, every text button).
+						interactiveDismissDisabled(locked || holdsSwipe),
 						...(shown?.length ? [presentationDetents(shown)] : []),
 						presentationBackground(background),
 					]}
