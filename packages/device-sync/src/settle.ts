@@ -60,6 +60,13 @@ export function createSettling(core: Core) {
 		return shown;
 	}
 
+	/** Something it sent is not known to be stored yet. */
+	const isOpen = ({ settles }: Batch) =>
+		settles.some(({ key }) => {
+			const entry = log.entries.get(key);
+			return entry && !entry.sentAt;
+		});
+
 	/**
 	 * The uploads that are stored although no head names them. Only one got in on
 	 * a head, and the one that did has all the rows that show another one was,
@@ -70,11 +77,6 @@ export function createSettling(core: Core) {
 	 */
 	function unnamed(over: readonly Batch[], head: Payload, get: Get): Batch[] {
 		const found = new Map<number, { batch: Batch; shown: number }>();
-		const isOpen = ({ settles }: Batch) =>
-			settles.some(({ key }) => {
-				const entry = log.entries.get(key);
-				return entry && !entry.sentAt;
-			});
 		const byWork = [...over].sort(
 			(a, b) => a.settles.length - b.settles.length,
 		);
@@ -112,7 +114,12 @@ export function createSettling(core: Core) {
 		[...log.batches.values()].filter(({ base }) => version > base);
 
 	return {
-		/** The uploads this pull shows to be stored: the one its head names, or else the ones its rows tell of. */
+		/**
+		 * The uploads this pull shows to be stored: the one its head names, or else
+		 * the ones its rows tell of. Not one with nothing left to settle: a later
+		 * upload sent all of it, so what this phone holds may be newer (judge.ts
+		 * writes what they say over a record nobody can read).
+		 */
 		storedIn({ changed, given }: Merged): Batch[] {
 			if (!given) return [];
 			const phones = given.payload.phones as Payload | undefined;
@@ -120,7 +127,7 @@ export function createSettling(core: Core) {
 			if (named) return [named];
 			const get: Get = (id) =>
 				changed.has(id) ? changed.get(id) : held.records.get(id);
-			return unnamed(under(given), given.payload, get);
+			return unnamed(under(given).filter(isOpen), given.payload, get);
 		},
 		/** Settles every upload a head speaks about: stored, or never to be. */
 		async settleKnown(): Promise<void> {

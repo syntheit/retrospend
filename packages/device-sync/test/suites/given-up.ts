@@ -1237,6 +1237,40 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await a.store.period.read(said ? [said] : [])).toBe("incomplete");
 	});
 
+	it("an old try whose writes got there by a later upload says nothing of a damaged record: what this phone did since stays (seed 12801601)", async () => {
+		for (const does of ["deletes", "edits"]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const backup = await w.pulled();
+			await rename(w, b, "Two");
+			await b.sync();
+			// A try that never gets there: version 3 of the row, and a new category.
+			await rename(w, b, "Three");
+			ok(await b.do("categories.create", { name: "Trips" }));
+			b.faults.writes = async () => {
+				throw new Error("offline");
+			};
+			await b.sync();
+			await w.restore(backup);
+			b.faults.writes = undefined;
+			// Both go in after the restore, with something newer on the row.
+			if (does === "edits") await rename(w, b, "Four");
+			else ok(await b.do("expenses.delete", { params: { id: w.id.lunch } }));
+			await b.sync();
+			expect(await versionOf(w, lunchIn(w))).toBe(2);
+			// The head is written again by a phone that knows of no upload of B.
+			await w.backend.damage(lunchIn(w), { raised: true });
+			await w.backend.damage(headId(p, w.keys));
+			await a.sync();
+			await a.discard(headId(p, w.keys));
+			await a.sync();
+			await b.sync();
+			await b.sync();
+			const now = (await b.rows())[lunchIn(w)]?.row;
+			expect(now?.title, does).toBe(does === "edits" ? "Four" : undefined);
+		}
+	});
+
 	it("a new phone that cannot read the head shows every record it could open as possibly incomplete, sends nothing, and goes on once the head is back", async () => {
 		for (const how of ["damaged", "of a newer app"]) {
 			const w = await newWorld();
