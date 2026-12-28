@@ -14,7 +14,8 @@
 		}
 	},
 	"scripts": {
-		"build": "tsx build.ts"
+		"build": "tsx build.ts",
+		"inputs": "tsx inputs.ts"
 	},
 	"dependencies": {
 		"@retrospend/api-client": "workspace:*",
