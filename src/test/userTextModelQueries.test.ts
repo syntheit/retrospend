@@ -77,6 +77,18 @@ const ALLOWED: { file: string; column: string; reason: string }[] = [
 			"user.email lookup when a sign-in is counted: the user table is not mapped",
 	},
 	{
+		file: "src/server/services/auth/sign-in-pass.ts",
+		column: "email",
+		reason:
+			"user.email lookup when an operator's password signs in: the user table is not mapped",
+	},
+	{
+		file: "src/server/services/auth/sign-in-pass.ts",
+		column: "identifier",
+		reason:
+			"verification: identifier is a word and a user id, no text of a person",
+	},
+	{
 		file: "src/server/api/routers/people.ts",
 		column: "email",
 		reason:
