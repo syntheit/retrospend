@@ -32,7 +32,10 @@ it("offers to sign out, and says first that this account's changes may go", asyn
 	expect(words(tree)).toContain("Sign out");
 	await pressText(tree, -1);
 	const [, text, buttons] = mockAlert.mock.calls[0] ?? [];
-	expect(text).toBe("Your unsent changes on this phone may be lost.");
+	// Nor can anybody say here whether the account is protected.
+	expect(text).toBe(
+		"Your unsent changes on this phone may be lost. To get back in you need your password.",
+	);
 	expect(world.signOut).not.toHaveBeenCalled();
 	await act(async () =>
 		buttons?.find((b) => b.style === "destructive")?.onPress?.(),
