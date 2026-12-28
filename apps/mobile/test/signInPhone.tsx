@@ -281,7 +281,9 @@ export async function unlockAndMakeNewKey(password: string) {
 
 /** The confirm of turning protection on for an account with keys, in its own sheet. Answers whether the run started. */
 export async function confirmRun(password: string): Promise<boolean> {
-	const { RunSheet } = require("../src/features/settings/protection/RunSheet");
+	const {
+		TurnOnSheet,
+	} = require("../src/features/settings/protection/TurnOnSheet");
 	const { protectionRun } = require("../src/features/settings/protection/run");
 	const {
 		ProtectionLifecycleContext,
@@ -294,16 +296,24 @@ export async function confirmRun(password: string): Promise<boolean> {
 		<ProtectionLifecycleContext.Provider
 			value={{ turnOn: turn, turnOff: turn } as never}
 		>
-			<RunSheet />
+			<TurnOnSheet
+				host="page"
+				read={{
+					status: "unfinished",
+					isRead: true,
+					reload: async () => undefined,
+				}}
+			/>
 		</ProtectionLifecycleContext.Provider>,
 	);
-	type(tree, "Password", password);
+	type(tree, "Your new password", password);
 	await pressAsync(tree, "Turn on");
 	// Busy while the password is checked; then the run starts, or an error shows.
 	const busy = () =>
 		tree.root.findAll(
 			(n) =>
-				n.props.accessibilityLabel === "Turn on" && n.props.disabled === true,
+				n.props.accessibilityLabel === "Checking your password" &&
+				n.props.disabled === true,
 		).length > 0;
 	for (let i = 0; i < 1500 && busy(); i++) await wait(20);
 	if (busy()) throw new Error("still checking the password");

@@ -2,7 +2,6 @@
 	"row": {
 		"title": "Erweiterter Schutz",
 		"off": "Aus",
-		"keysReady": "Bereit zum Einschalten",
 		"foreignKeys": "Hier neue Schlüssel erstellen",
 		"turnOn": "Einschalten",
 		"inApp": "In der Telefon-App einschalten",
@@ -12,37 +11,54 @@
 		"loadFailed": "Konnte nicht geladen werden",
 		"retry": "Erneut versuchen",
 		"checkAgain": "Erneut prüfen",
-		"on": "Ein"
+		"on": "Ein",
+		"notFinished": "Aus. Noch nicht fertig.",
+		"finish": "Abschließen"
 	},
 	"enable": {
 		"back": "Zurück",
-		"making": "Deine Schlüssel werden erstellt",
 		"what": {
 			"title": "Erweiterten Schutz einschalten",
-			"body": "Deine Budgets, dein Vermögen und deine Ausgaben, die weder geteilt noch in einem Projekt sind, werden mit einem Schlüssel verschlossen, den nur deine Geräte besitzen.",
 			"continue": "Weiter",
 			"shared": "Projekte, auch solche nur mit dir, und geteilte Ausgaben bleiben für den Server und die Beteiligten sichtbar.",
-			"backups": "Ältere Server-Backups behalten eine Kopie, bis sie ablaufen, standardmäßig 30 Tage.",
 			"noEmail": "Dieser Server sendet keine E-Mails: Ein vergessenes Passwort lässt sich nicht wiederherstellen, auch nicht mit dem Wiederherstellungsschlüssel.",
-			"features": "Einige Funktionen werden ausgeschaltet.",
 			"seeWhich": "Welche das sind",
-			"unchanged": "Deine Daten und Zahlen."
+			"sealedTitle": "Der Server kann nicht mehr lesen",
+			"sealed": "Deine Budgets, dein Vermögen und deine Ausgaben, außer geteilte oder solche in einem Projekt.",
+			"openTitle": "Der Server kann weiterhin lesen",
+			"open": "Projekte, auch solche nur mit dir, und geteilte Ausgaben. Ältere Backups behalten eine Kopie, standardmäßig 30 Tage.",
+			"webTitle": "Die Website zeigt nichts",
+			"web": "Deine Daten siehst du nur in der App.",
+			"featuresTitle": "Einige Funktionen fallen weg",
+			"youDo": "Du speicherst einen Wiederherstellungsschlüssel und wählst ein neues Passwort",
+			"oldKeyTitle": "Dein jetziger Wiederherstellungsschlüssel gilt nicht mehr",
+			"oldKey": "Du bekommst hier einen neuen.",
+			"offTitle": "Du kannst ihn wieder ausschalten",
+			"off": "Der Server kann deine Daten dann wieder lesen."
 		},
 		"newPassword": {
-			"title": "Neues Passwort festlegen",
-			"body": "Dieses Passwort öffnet deine Daten und lässt sich nicht per E-Mail zurücksetzen. Nimm eines, das du in Retrospend noch nie benutzt hast.",
-			"continue": "Weiter"
+			"title": "Neues Passwort wählen",
+			"body": "Es ersetzt dein Passwort, sobald du einschaltest, und lässt sich nicht per E-Mail zurücksetzen. Nimm eines, das du in Retrospend noch nie benutzt hast.",
+			"again": "Neues Passwort noch einmal",
+			"choose": "Anderes Passwort wählen",
+			"chooseTitle": "Anderes Passwort wählen?",
+			"chooseBody": "Du bekommst einen neuen Wiederherstellungsschlüssel. Der gespeicherte gilt dann nicht."
 		},
-		"methods": {
-			"title": "Weg zurück ins Konto hinzufügen",
-			"continue": "Weiter"
+		"working": "Dein Passwort wird geprüft",
+		"finish": {
+			"title": "Einschalten abschließen",
+			"body": "Dein Wiederherstellungsschlüssel ist gespeichert. Die Website zeigt nichts mehr, sobald der Schutz an ist.",
+			"password": "Dein neues Passwort"
 		},
-		"confirmYou": {
-			"title": "Bestätige, dass du es bist",
-			"body": "Gib dein altes Passwort ein, nicht das neue.",
-			"continue": "Speichern"
-		},
-		"notice": "Der Schutz ist noch nicht an. Beim Einschalten werden deine Daten außerhalb von Projekten und geteilten Ausgaben verschlossen."
+		"yourPassword": "Dein Passwort",
+		"close": {
+			"title": "Hier aufhören?",
+			"nothing": "Es hat sich nichts geändert.",
+			"key": "Es hat sich nichts geändert. Der gespeicherte Schlüssel gilt nicht.",
+			"maybe": "Dein Passwort könnte sich geändert haben. Behalte beide Passwörter und den Schlüssel.",
+			"keep": "Weitermachen",
+			"stop": "Aufhören"
+		}
 	},
 	"recoveryKey": {
 		"saveTitle": "Wiederherstellungsschlüssel speichern",
@@ -55,14 +71,19 @@
 		"saveFiles": "In Dateien sichern",
 		"saveDevice": "Auf dem Gerät sichern",
 		"saved": "Ich habe ihn gespeichert",
-		"confirmTitle": "Schlüssel bestätigen",
+		"confirmTitle": "Schlüssel prüfen",
 		"confirmBody": "Gib Gruppe {first} und Gruppe {second} ein.",
 		"mismatch": "Stimmt nicht überein",
 		"group": "Gruppe {number}",
 		"label": "Wiederherstellungsschlüssel",
 		"fileTitle": "Retrospend-Wiederherstellungsschlüssel",
 		"fileAccount": "Konto",
-		"fileMade": "Erstellt"
+		"fileMade": "Erstellt",
+		"use": {
+			"yes": "Wenn du dein Passwort vergisst, öffnet dieser Schlüssel deine Daten. Verlierst du beides, kann es niemand, auch der Server nicht.",
+			"no": "Dieser Server sendet keine E-Mails, darum hilft dieser Schlüssel bei vergessenem Passwort noch nicht. Behalte beides.",
+			"unknown": "Dieser Schlüssel öffnet deine Daten. Bewahre ihn sicher auf."
+		}
 	},
 	"recover": {
 		"enterTitle": "Wiederherstellungsschlüssel verwenden",
@@ -88,7 +109,7 @@
 		},
 		"errors": {
 			"typo": "Prüfe den Schlüssel, er enthält wohl einen Tippfehler.",
-			"wrongKey": "Das ist nicht der Wiederherstellungsschlüssel dieses Kontos.",
+			"wrongKey": "Das ist nicht dein aktueller Schlüssel. Such die Datei mit dem neuesten Datum.",
 			"unavailable": "Dieses Konto hat keinen Wiederherstellungsschlüssel.",
 			"linkExpired": "Dieser Link ist abgelaufen oder wurde schon verwendet.",
 			"keysChanged": "Deine Schlüssel haben sich geändert. Beginne von vorn.",
@@ -101,7 +122,9 @@
 		},
 		"checking": "Dein Schlüssel wird geprüft",
 		"signInNew": "Melde dich mit deinem neuen Passwort an.",
-		"passwordChanged": "Passwort geändert. Melde dich mit dem neuen an."
+		"passwordChanged": "Passwort geändert. Melde dich mit dem neuen an.",
+		"saveAndSignIn": "Speichern und anmelden",
+		"changed": "Passwort geändert"
 	},
 	"newKey": {
 		"title": "Neuen Schlüssel erstellen",
@@ -109,7 +132,9 @@
 		"making": "Dein Schlüssel wird erstellt",
 		"saving": "Dein Schlüssel wird gespeichert",
 		"continue": "Weiter",
-		"save": "Schlüssel speichern"
+		"save": "Schlüssel speichern",
+		"oldTitle": "Dein alter Schlüssel gilt nicht mehr",
+		"fileTitle": "Die neue Datei"
 	},
 	"methods": {
 		"device": "Weiteres Gerät",
@@ -125,11 +150,8 @@
 	},
 	"errors": {
 		"wrongPassword": "Falsches Passwort",
-		"samePassword": "Das ist dein neues Passwort. Gib das alte ein. Sind beide gleich, geh zurück und wähle ein anderes.",
-		"recoveryKeyVoid": "Der gespeicherte Wiederherstellungsschlüssel gilt nicht mehr.",
-		"recoveryKeyKeep": "Behalte den gespeicherten Wiederherstellungsschlüssel, er gilt vielleicht noch.",
+		"samePassword": "Wähle ein anderes Passwort als dein aktuelles.",
 		"notMoved": "Melde dich einmal im Web an und versuche es dann erneut.",
-		"noKeys": "Deine Schlüssel sind weg. Richte den Schutz unter Sicherheit neu ein.",
 		"serverTooOld": "Dieser Server ist zu alt für diese App. Bitte die Person, die ihn betreibt, ihn zu aktualisieren.",
 		"answerRefused": "Die Antwort des Servers zu diesem Konto wirkt falsch. Nichts wurde gesendet. Wende dich an die Person, die diesen Server betreibt.",
 		"wrongCode": "Dieser Code hat nicht funktioniert",
@@ -137,10 +159,15 @@
 		"notOffered": "Erweiterter Schutz ist hier nicht verfügbar.",
 		"failed": "Das hat nicht geklappt. Versuch es erneut.",
 		"checkFailed": "Dein neues Passwort ist gesetzt, aber deine Schlüssel konnten nicht geprüft werden.",
-		"deviceRecordNotSaved": "Dein neues Passwort ist gesetzt, melde dich auf diesem Gerät noch einmal an."
+		"deviceRecordNotSaved": "Dein neues Passwort ist gesetzt, melde dich auf diesem Gerät noch einmal an.",
+		"passwordFixed": "Dieses neue Passwort wurde schon mit deinem Schlüssel gesendet. Gib dasselbe ein oder wähle unten ein anderes.",
+		"blocked": "Das lässt sich gerade nicht einschalten.",
+		"triesSpent": "Zu viele Versuche. Versuch es in einer Stunde erneut.",
+		"unreachable": "Der Server ist nicht erreichbar.",
+		"nothingChanged": "Es hat sich nichts geändert.",
+		"mayHaveChanged": "Dein Passwort könnte sich geändert haben. Versuch es erneut, um es zu erfahren."
 	},
 	"toast": {
-		"keysSaved": "Passwort und Schlüssel gespeichert",
 		"newKeySaved": "Neuer Wiederherstellungsschlüssel gespeichert"
 	},
 	"unlock": {
@@ -161,23 +188,34 @@
 		"locked": "Nicht verfügbar, solange der erweiterte Schutz an ist."
 	},
 	"turnOn": {
-		"title": "Bevor du ihn einschaltest",
-		"deleted": "Am Ende löscht der Server seine lesbare Kopie der verschlossenen Daten.",
-		"web": "Im Web siehst du deine Daten dann nicht mehr.",
-		"key": "Ohne dein Passwort ist der Wiederherstellungsschlüssel der einzige Weg zurück.",
 		"confirm": "Einschalten",
 		"running": "Deine Daten werden geschützt",
 		"done": "Der erweiterte Schutz ist eingeschaltet",
-		"named": "Ein Eintrag einer anderen Person nutzt eine deiner Kategorien, eines deiner Konten oder einen deiner Umschläge."
+		"named": "Ein Eintrag einer anderen Person nutzt eine deiner Kategorien, eines deiner Konten oder einen deiner Umschläge.",
+		"newPassword": "Dein neues Passwort gilt jetzt",
+		"elsewhere": "Deine anderen Geräte sind abgemeldet. Melde dich dort damit an.",
+		"samePassword": "Dein Passwort bleibt gleich",
+		"signIn": "Deine anderen Geräte sind abgemeldet. Melde dich dort neu an.",
+		"keepKey": "Bewahre den Schlüssel nicht auf diesem Telefon auf",
+		"lostPhone": "Wenn du das Telefon verlierst, brauchst du ihn vielleicht.",
+		"oldKey": "Dein alter Wiederherstellungsschlüssel gilt nicht mehr",
+		"deleteOldKey": "Lösche die Datei oder wirf den Zettel weg.",
+		"offTitle": "Der Schutz ist aus",
+		"dataAsBefore": "Deine Daten sind wie vorher",
+		"alreadyNew": "Dein neues Passwort gilt schon",
+		"alreadyKey": "Dein Wiederherstellungsschlüssel auch."
 	},
 	"turnOff": {
 		"title": "Erweiterten Schutz ausschalten",
-		"readable": "Der Server kann deine Budgets, dein Vermögen und deine Ausgaben, die weder geteilt noch in einem Projekt sind, wieder lesen.",
-		"keptData": "Deine Daten, Zahlen und geteilten Projekte.",
-		"keptSignIn": "Dein Passwort, dein Wiederherstellungsschlüssel und die Zwei-Faktor-Authentifizierung.",
+		"readable": "Deine Budgets, dein Vermögen und deine Ausgaben außerhalb von Projekten.",
 		"confirm": "Ausschalten",
 		"running": "Der Schutz wird ausgeschaltet",
-		"done": "Der erweiterte Schutz ist ausgeschaltet"
+		"done": "Der erweiterte Schutz ist ausgeschaltet",
+		"readTitle": "Der Server kann wieder lesen",
+		"web": "Die Website zeigt deine Daten wieder",
+		"keptTitle": "Was gleich bleibt",
+		"kept": "Deine Daten, dein Passwort und dein Wiederherstellungsschlüssel.",
+		"keptSignIn": "Dein Passwort, dein Wiederherstellungsschlüssel und die Zwei-Faktor-Authentifizierung."
 	},
 	"without": {
 		"title": "Ohne die verlorenen Einträge ausschalten",
@@ -266,16 +304,19 @@
 		"exportTitle": "Lesbare Kopie exportieren?",
 		"exportBody": "Wer die Datei hat, kann sie lesen.",
 		"exportPartialBody": "Es können Einträge fehlen, und wer die Datei hat, kann sie lesen.",
-		"exportConfirm": "Exportieren"
+		"exportConfirm": "Exportieren",
+		"keyMade": "Erstellt am {date}"
 	},
 	"locked": {
 		"reason": "Aus, solange der Schutz an ist",
-		"title": "Mit Schutz nicht verfügbar",
+		"title": "Aus, solange der Schutz an ist",
 		"import": "CSV- und KI-Import",
 		"exports": "Exporte von Projekten und zu Personen",
 		"webhooks": "Webhooks",
 		"categories": "Deine Kategorien in Projektsummen",
-		"categoriesValue": "Als Keine Kategorie gezählt"
+		"categoriesValue": "Als „Keine Kategorie“ angezeigt",
+		"works": "Geht weiterhin",
+		"exportHere": "Wird auf diesem Telefon erstellt"
 	},
 	"issues": {
 		"change": "Eine Änderung",

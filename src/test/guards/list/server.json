@@ -198,9 +198,9 @@
 	{
 		"id": "on.waitingImport",
 		"what": "Commit refuses while an import waits",
-		"file": "src/server/services/protection/turn-on.ts",
-		"find": "\t\tawait refuseWaitingImport(tx, userId);\n",
-		"replace": "",
+		"file": "src/server/services/protection/in-the-way.ts",
+		"find": "import_waiting: (tx, { userId }) => refuseWaitingImport(tx, userId),",
+		"replace": "import_waiting: async () => undefined,",
 		"tests": [
 			"src/server/api/v1/protection/__tests__/turn-on.pg.test.ts :: that is QUEUED stops it before anything is sealed and in the commit, unless it is over"
 		]

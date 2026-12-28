@@ -37,15 +37,18 @@ export function serverOffersProtection(info: {
 	return info.features.advancedProtection === true;
 }
 
+export type SendsEmail = "yes" | "no" | "unknown";
+
 /**
- * Whether the server says it cannot send email (features.sendsEmail false,
- * contract 1.28.0): a forgotten password then cannot be recovered on a
- * protected account. A server that does not say gets nothing said about it.
+ * Whether the server sends email (features.sendsEmail, contract 1.28.0): without
+ * it a forgotten password cannot be recovered on a protected account. A server
+ * that does not say is `unknown`: nothing is said or promised about it.
  */
-export function serverSendsNoEmail(info: {
+export function serverSendsEmail(info: {
 	features: Record<string, boolean | undefined>;
-}): boolean {
-	return info.features.sendsEmail === false;
+}): SendsEmail {
+	const { sendsEmail } = info.features;
+	return sendsEmail === undefined ? "unknown" : sendsEmail ? "yes" : "no";
 }
 
 /**

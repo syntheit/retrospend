@@ -48,6 +48,7 @@ const ON_THE_SPOT: Record<string, string> = {
 	"features/entry/AmountBlock.tsx: error": "the field's own line",
 	"features/entry/CategoryPanel.tsx: error": "the field's own line",
 	"features/entry/RateField.tsx: error": "the field's own line",
+	"features/settings/protection/SetupSteps.tsx: error": "the field's own line",
 	"features/projects/shared/JoinFlow.tsx: failed":
 		"a page with no bar: right above its button",
 };
@@ -72,9 +73,9 @@ it("an error stays in danger where it was, a save nobody can tell of is attentio
 		"features/people/AddPersonSheet.tsx",
 		"features/recovery/RecoverSheet.tsx",
 		"features/settings/DeleteAccountSheet.tsx",
-		"features/settings/protection/EnableSheet.tsx",
 		"features/settings/protection/NewKeySheet.tsx",
 		"features/settings/protection/RunSheet.tsx",
+		"features/settings/protection/TurnOnSheet.tsx",
 		"features/settings/security/PasswordSheet.tsx",
 	]);
 });

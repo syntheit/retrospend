@@ -62,7 +62,7 @@ const CODES: Record<string, string> = {
 	[NOT_READY]: "notMoved",
 	[TOO_OLD]: "serverTooOld",
 	[LOOKS_WRONG]: "answerRefused",
-	[UNREACHABLE]: "failed",
+	[UNREACHABLE]: "unreachable",
 };
 
 type Lie = () => Answer | Response;

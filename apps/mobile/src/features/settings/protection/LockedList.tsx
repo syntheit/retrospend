@@ -9,13 +9,17 @@ export const LOCKED_FEATURES = [
 	{ name: "webhooks", route: "webhooks.create" },
 ] as const;
 
-/** What is different while protected (the mockup's locked features list). */
-export function LockedList() {
+/** What is different while protected (the mockup's locked features list). `plain`: under a heading that says why already. */
+export function LockedList({ plain = false }: { plain?: boolean }) {
 	const t = useTranslations("protection.locked");
 	return (
 		<ListGroup>
 			{LOCKED_FEATURES.filter((f) => lockedRoute(f.route)).map((f) => (
-				<ListRow key={f.name} sub={t("reason")} title={t(f.name)} />
+				<ListRow
+					key={f.name}
+					sub={plain ? undefined : t("reason")}
+					title={t(f.name)}
+				/>
 			))}
 			<ListRow sub={t("categoriesValue")} title={t("categories")} />
 		</ListGroup>

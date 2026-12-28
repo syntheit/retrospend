@@ -173,13 +173,15 @@ describe("RecoverSheet, the key", () => {
 		expect(words(tree)).toContain("Check the key for a typo.");
 		begin.mockRejectedValueOnce(new KeyFlowError("wrongRecoveryKey"));
 		await pressAsync(tree, "Continue");
-		expect(words(tree)).toContain("That is not this account's recovery key.");
+		expect(words(tree)).toContain(
+			"This isn't your current key. Look for the file with the newest date.",
+		);
 		expect(handles).toHaveLength(0);
 		expect(disabled(tree, "Continue")).toBe(false);
 		// Typing a group clears the line.
 		typeGroup(tree, 1, "ZZZZZZ");
 		expect(words(tree)).not.toContain(
-			"That is not this account's recovery key.",
+			"This isn't your current key. Look for the file with the newest date.",
 		);
 	});
 

@@ -1,17 +1,18 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import { useEffect, useState } from "react";
-import { serverSendsNoEmail } from "@/lib/server-info";
+import { type SendsEmail, serverSendsEmail } from "@/lib/server-info";
 import { useAnswersAgain } from "@/protection/useAnswersAgain";
 
 /**
- * True once the server has said it sends no email. Until then, and when it
- * cannot be asked or does not say, false: nothing is claimed on a guess.
+ * Whether the server sends email, which getting back in with the recovery key
+ * needs: `unknown` until it has said so in this run, and for one that does not
+ * say. A screen promises the key's way back only on `yes`.
  */
-export function useSendsNoEmail(
+export function useSendsEmail(
 	// The client, not a group of it: a group is a new object at every access.
 	api: Pick<RetrospendClient, "platform"> | null | undefined,
-): boolean {
-	const [noEmail, setNoEmail] = useState(false);
+): SendsEmail {
+	const [sends, setSends] = useState<SendsEmail>("unknown");
 	const again = useAnswersAgain();
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a server that answers again is asked again
 	useEffect(() => {
@@ -19,7 +20,7 @@ export function useSendsNoEmail(
 		const ask = async () => {
 			try {
 				const info = await api?.platform.serverInfo();
-				if (!gone) setNoEmail(!!info && serverSendsNoEmail(info));
+				if (!gone && info) setSends(serverSendsEmail(info));
 			} catch {
 				// No answer: keep what was said before.
 			}
@@ -29,5 +30,5 @@ export function useSendsNoEmail(
 			gone = true;
 		};
 	}, [api, again]);
-	return noEmail;
+	return sends;
 }

@@ -130,13 +130,14 @@ const press = async (tree: Tree, label: string) => {
 	await flush();
 };
 const passwordIn = (tree: Tree) =>
-	tree.root.findAll((n) => n.props.accessibilityLabel === "Password").length;
+	tree.root.findAll((n) => n.props.accessibilityLabel === "Your password")
+		.length;
 /** An ordinary turn-off that ended like this. */
 async function refused(result: Extract<TurnResult, { ok: false }>) {
 	turnOff.mockResolvedValue(result);
 	protectionRun.show(scope, "off");
 	const tree = await sheet();
-	type(tree, "Password", "right horse");
+	type(tree, "Your password", "right horse");
 	await press(tree, "Turn off");
 	return tree;
 }
@@ -228,7 +229,7 @@ it("shows what goes and what stays, then the export, and only then takes the pas
 	await press(tree, "Export your data");
 	expect(exportData).toHaveBeenCalledWith({ records: true });
 	expect(turnOffWithout).not.toHaveBeenCalled();
-	type(tree, "Password", "right horse");
+	type(tree, "Your password", "right horse");
 	await press(tree, "Turn off without them");
 	expect(turnOffWithout).toHaveBeenCalledTimes(1);
 	// What they saw, and nothing else.
@@ -249,7 +250,7 @@ async function ended(result: Extract<TurnResult, { ok: false }>) {
 	turnOffWithout.mockResolvedValueOnce(result);
 	const tree = await atChanges();
 	await press(tree, "Export your data");
-	type(tree, "Password", "right horse");
+	type(tree, "Your password", "right horse");
 	await press(tree, "Turn off without them");
 	return tree;
 }
@@ -259,7 +260,7 @@ it("refused for the password it says so where the password goes, and asks for no
 	expect(words(tree)).toContain("Enter your current password to continue.");
 	expect(button(tree, "Export your data")).toBeUndefined();
 	expect(passwordIn(tree)).toBeGreaterThan(0);
-	type(tree, "Password", "right horse");
+	type(tree, "Your password", "right horse");
 	await press(tree, "Turn off without them");
 	expect(turnOffWithout.mock.calls.map(([seen]) => seen)).toEqual([
 		"seen",
@@ -272,10 +273,10 @@ it("after that refusal nothing is confirmed before what it changes is shown agai
 	turnOffWithout.mockResolvedValueOnce({ ok: false, reason: "password" });
 	const tree = await atChanges();
 	await press(tree, "Export your data");
-	type(tree, "Password", "right horse");
+	type(tree, "Your password", "right horse");
 	previewWithout.mockReturnValue(new Promise(() => undefined));
 	await press(tree, "Turn off without them");
-	type(tree, "Password", "right horse");
+	type(tree, "Your password", "right horse");
 	await expect(press(tree, "Turn off without them")).rejects.toThrow();
 	expect(turnOffWithout).toHaveBeenCalledTimes(1);
 });

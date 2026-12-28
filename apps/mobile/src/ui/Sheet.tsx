@@ -123,6 +123,13 @@ interface SheetProps {
 	 * dismissal that gets past a platform never closes the sheet's state.
 	 */
 	locked?: boolean;
+	/**
+	 * Closing would lose something, so `onClose` asks first. iOS turns the swipe
+	 * down off (its sheet has no event for one that was refused) and the X asks.
+	 * Android cannot tell Back, a swipe and a tap beside the sheet apart: give
+	 * `systemBack` the same question.
+	 */
+	holdsSwipe?: boolean;
 	children: ReactNode;
 }
 
@@ -241,6 +248,7 @@ export function Sheet({
 	backLabel,
 	systemBack = onBack,
 	locked = false,
+	holdsSwipe = false,
 	children,
 }: SheetProps) {
 	const { color, space } = useTheme();
@@ -387,6 +395,7 @@ export function Sheet({
 		<SheetFrame
 			background={grouped ? color.bg : color.surface}
 			detents={detents}
+			holdsSwipe={holdsSwipe}
 			locked={locked}
 			onBack={systemBack}
 			onClose={onClose}

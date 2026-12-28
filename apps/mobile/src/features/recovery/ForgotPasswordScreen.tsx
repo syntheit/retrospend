@@ -18,7 +18,7 @@ import {
 } from "@/auth/recovery";
 import { useServerConnection } from "@/auth/server-connection";
 import { useSession } from "@/auth/session";
-import { useSendsNoEmail } from "@/features/settings/protection/useSendsNoEmail";
+import { useSendsEmail } from "@/features/settings/protection/useSendsEmail";
 import { openWebPage } from "@/features/settings/webPages";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
@@ -71,7 +71,7 @@ export function ForgotPasswordScreen({
 	);
 	// No code can arrive from a server that sends no email: say so instead of
 	// promising one.
-	const noEmail = useSendsNoEmail(platform);
+	const noEmail = useSendsEmail(platform) === "no";
 
 	const [step, setStep] = useState<Step>("email");
 	const [email, setEmail] = useState(initialEmail);

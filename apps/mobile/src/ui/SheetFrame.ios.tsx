@@ -34,6 +34,7 @@ export function SheetFrame({
 	onClose,
 	onDismissed,
 	locked = false,
+	holdsSwipe = false,
 	detents,
 	background,
 	children,
@@ -56,8 +57,8 @@ export function SheetFrame({
 					// A locked sheet is not closed (the swipe is off as well). If the
 					// system dismissed it anyway, it is shown again: the sheet never
 					// stays "visible" with nothing on screen.
-					if (locked) represent();
-					else onClose();
+					if (locked || holdsSwipe) represent();
+					if (!locked) onClose();
 				}}
 			>
 				<Group
@@ -85,7 +86,7 @@ export function SheetFrame({
 								]
 							: []),
 						presentationDragIndicator("visible"),
-						...(locked ? [interactiveDismissDisabled()] : []),
+						...(locked || holdsSwipe ? [interactiveDismissDisabled()] : []),
 						...(shown?.length ? [presentationDetents(shown)] : []),
 						presentationBackground(background),
 					]}

@@ -130,7 +130,7 @@ it("sits at the end of a sheet's body, and above the tab bar on a screen", async
 			const style = n.props.style as { position?: string } | undefined;
 			return style?.position === "absolute";
 		});
-		return (box?.props.style as { bottom: number }).bottom;
+		return (box?.props.style as { bottom?: number } | undefined)?.bottom;
 	};
 	expect(await bottomOf(true)).toBe(8);
 	expect(await bottomOf(false)).toBeGreaterThan(60);

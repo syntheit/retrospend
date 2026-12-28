@@ -28,6 +28,9 @@ export interface Seen {
 /** Where the question shows: over the tabs, where it opens by itself, or on the protection page. */
 export type ChoiceHost = "app" | "page";
 
+/** Whose sheet a run shows in: Security's, where turning on starts, or the protection page's. Both screens can be mounted at once. */
+export type RunHost = "security" | "page";
+
 export type Reason =
 	| Extract<TurnResult, { ok: false }>["reason"]
 	/** One call got no answer, and the server answers again. */
@@ -152,6 +155,7 @@ export function createRunStore() {
 	let abort: AbortController | null = null;
 	let doubt: Doubt | null = null;
 	let choice: ChoiceHost | null = null;
+	let host: RunHost = "page";
 	/** The last run that ended was stopped by rows. */
 	let hadRows = false;
 	/** The question has opened by itself for this account, in this start of the app. */
@@ -281,17 +285,26 @@ export function createRunStore() {
 	/**
 	 * Opens the screen that says what happens and asks for the password: the one
 	 * way to a first run, one left by an earlier start of the app and Try again.
-	 * A run under way stays. False for an account that is not signed in.
+	 * A run under way stays, and where it is. False for an account that is not signed in.
 	 */
-	function show(scope: string | null, direction: Direction): boolean {
+	function show(
+		scope: string | null,
+		direction: Direction,
+		on: RunHost = "page",
+	): boolean {
 		if (scope === null || scope !== owner) return false;
-		if (run?.phase !== "running") set({ phase: "confirm", direction });
+		if (run?.phase !== "running") {
+			host = on;
+			set({ phase: "confirm", direction });
+		}
 		return true;
 	}
 
 	return {
 		get: (scope: string | null) =>
 			scope !== null && scope === owner ? run : null,
+		/** Whose sheet the run shows in. */
+		getHost: () => host,
 		subscribe(tell: () => void) {
 			listeners.add(tell);
 			return () => {
@@ -377,9 +390,11 @@ export function createRunStore() {
 		close() {
 			if (run && run.phase !== "running") set(null);
 		},
-		/** The screen is gone: a confirm goes with it, a run and its end stay. */
-		leave() {
-			if (run?.phase === "confirm") set(null);
+		/** The screen is gone: a confirm goes with it, a run and its end stay, for the page to show. */
+		leave(from: RunHost) {
+			if (from !== host || !run) return;
+			host = "page";
+			set(run.phase === "confirm" ? null : run);
 		},
 	};
 }

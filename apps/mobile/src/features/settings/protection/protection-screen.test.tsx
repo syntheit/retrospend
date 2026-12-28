@@ -35,7 +35,10 @@ jest.mock("@/auth/new-key", () => ({ phoneNewKeyCallbacks: () => ({}) }));
 jest.mock("@/protection/key-holder", () => ({
 	keyHolderFor: () => ({ adopt: jest.fn(), unlock: async () => undefined }),
 }));
-jest.mock("./EnableSheet", () => ({ EnableSheet: () => null }));
+jest.mock("@/protection/made-keys", () => ({
+	madeSetOf: async () => null,
+	isSetupOpen: async () => false,
+}));
 jest.mock("./NewKeySheet", () => ({ NewKeySheet: () => null }));
 jest.mock("@/features/entry/SyncIssues", () => ({ SyncIssues: () => null }));
 jest.mock("@/ui/Sheet", () => require("../../../../test/native").sheetMock);
@@ -146,7 +149,7 @@ it("shows the state, sync, issues, export and turn off once protected", async ()
 		"Sync issues",
 		'"3"',
 		"Export your data",
-		"Not available while protected",
+		"Off while protected",
 		"Projects, even ones only you are in, and shared expenses stay visible",
 	])
 		expect(json(tree)).toContain(words);
@@ -191,6 +194,28 @@ it.each([
 		expect(json(tree).includes('"Make new key"')).toBe(isOffered);
 	},
 );
+
+it("says when the recovery key that counts was made, so that an old file can be told", async () => {
+	await protectionState.learn(scope, { protection: "ON" });
+	const info = async () => ({ features: { advancedProtection: true } });
+	const keys = jest.fn(async () => ({
+		version: 1,
+		createdAt: "2026-10-01T15:00:00.000Z",
+		recoveryKeyCreatedAt: "2026-10-21T15:00:00.000Z",
+	}));
+	world.api = { protection: { keys }, platform: { serverInfo: info } } as never;
+	const tree = await mount(wrap(<ProtectionScreen />));
+	await flush();
+	expect(json(tree)).toContain("Made Oct 21, 2026");
+	// A server from before it says that.
+	keys.mockResolvedValue({
+		version: 1,
+		createdAt: "2026-10-01T15:00:00.000Z",
+	} as never);
+	const older = await mount(wrap(<ProtectionScreen />));
+	await flush();
+	expect(json(older)).not.toContain("Made ");
+});
 
 it("says Syncing, and no time, while the phone is not known to be up to date", async () => {
 	await protectionState.learn(scope, { protection: "ON" });

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useFormatter, useTranslations } from "use-intl";
+import { useSession } from "@/auth/session";
 import { useProtectionIssues } from "@/features/entry/ProtectedIssues";
 import { SyncIssues } from "@/features/entry/SyncIssues";
 import {
@@ -18,10 +19,12 @@ import { ElsewhereSheet } from "./ElsewhereSheet";
 import { LockedList } from "./LockedList";
 import { RunSheet } from "./RunSheet";
 import { protectionRun } from "./run";
+import { TurnOnSheet } from "./TurnOnSheet";
 import { useDoubt } from "./useDoubt";
 import { useNewKey } from "./useNewKey";
 import { useProtectedExport } from "./useProtectedExport";
 import { useProtectionRun } from "./useProtectionRun";
+import { useProtectionStatus } from "./useProtectionStatus";
 import { useTurnedOffElsewhere, useWayOut } from "./useTurnedOffElsewhere";
 
 /** The phone's sync status, read again whenever the lifecycle says it changed. */
@@ -174,7 +177,11 @@ export function ProtectionScreen() {
 	const t = useTranslations("protection");
 	const lifecycle = useLifecycle();
 	const known = useProtected();
-	const newKey = useNewKey();
+	const { api, baseUrl, state } = useSession();
+	const meId = state.status === "signedIn" ? state.me?.id : undefined;
+	const read = useProtectionStatus(api, baseUrl, meId);
+	const newKey = useNewKey(() => void read.reload());
+	const format = useFormatter();
 	const inDoubt = useDoubt();
 	const { scope } = useProtectionRun();
 	const exporter = useProtectedExport();
@@ -195,6 +202,15 @@ export function ProtectionScreen() {
 										label={t("row.makeNewKey")}
 										onPress={newKey.open}
 									/>
+								}
+								sub={
+									read.keyMadeAt
+										? t("page.keyMade", {
+												date: format.dateTime(new Date(read.keyMadeAt), {
+													dateStyle: "medium",
+												}),
+											})
+										: undefined
 								}
 								title={t("page.recoveryKey")}
 							/>
@@ -228,6 +244,7 @@ export function ProtectionScreen() {
 					<RefusedAfterSending />
 				) : null}
 			</SettingsPage>
+			<TurnOnSheet host="page" onMakeKey={newKey.open} read={read} />
 			<RunSheet onMakeKey={newKey.open} />
 			<ElsewhereSheet
 				host="page"

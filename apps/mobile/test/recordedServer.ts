@@ -256,10 +256,12 @@ export class HonestServer {
 						status: 401,
 						body: { code: "INVALID_EMAIL_OR_PASSWORD", message: "x" },
 					};
+				if (!this.options.code) this.staleSession = false;
 				return this.options.code
 					? { body: { twoFactorRedirect: true } }
 					: { body: { user: { id: me.id } }, token: "bearer-1" };
 			case "POST /api/auth/two-factor/verify-totp":
+				if (r.json.code === this.options.code) this.staleSession = false;
 				return r.json.code === this.options.code
 					? { body: { user: { id: me.id } }, token: "bearer-1" }
 					: { status: 401, body: { code: "INVALID_CODE", message: "x" } };
@@ -275,6 +277,8 @@ export class HonestServer {
 				if (!this.takes(r.json.password)) return wrong;
 				this.deleted = true;
 				return { body: { ok: true } };
+			case "GET /api/v1/me/protection":
+				return { body: { state: "OFF", receipts: [], blockedBy: [] } };
 			case "GET /api/v1/me/protection/keys":
 				return row.form === "keys"
 					? { body: this.set(row.kdf) }

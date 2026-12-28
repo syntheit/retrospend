@@ -462,7 +462,10 @@
 		"admin": "Admin",
 		"feedbackInbox": "Feedback inbox",
 		"newCount": "{count} new",
-		"title": "Account"
+		"title": "Account",
+		"signOutAsk": "Sign out?",
+		"needPassword": "To get back in you need your password.",
+		"needPasswordOrKey": "To get back in you need your password or your recovery key."
 	},
 	"activity": {
 		"title": "Activity",
@@ -555,7 +558,9 @@
 		"errorDetail": "Check your connection and try again.",
 		"noBudget": "No budget yet",
 		"noBudgetDetail": "Set one up to plan your money in envelopes.",
-		"inspector": { "empty": "Pick an envelope" },
+		"inspector": {
+			"empty": "Pick an envelope"
+		},
 		"paused": "Your budget is paused",
 		"pausedDetail": "Nothing is counted while it is paused.",
 		"month": {
@@ -2463,7 +2468,9 @@
 					"desktop": "Desktop app",
 					"mcp": "MCP client",
 					"device": "Approved device"
-				}
+				},
+				"askProtected": "Sign out {name}?",
+				"stays": "It gets nothing new. What it already has can stay on it."
 			},
 			"protection": "Advanced protection"
 		},

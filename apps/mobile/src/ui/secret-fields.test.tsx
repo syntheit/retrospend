@@ -2,8 +2,8 @@ import "../../test/harness";
 import type { ReactElement } from "react";
 import { Platform } from "react-native";
 import { EnterKeyStep } from "@/features/recovery/RecoverSteps";
-import { ConfirmYouStep } from "@/features/settings/protection/EnableSteps";
 import { ConfirmKeyStep } from "@/features/settings/protection/KeySteps";
+import { NewPasswordsStep } from "@/features/settings/protection/SetupSteps";
 import { act, mount, type TestNode } from "../../test/harness";
 import { TextField } from "./TextField";
 
@@ -34,13 +34,21 @@ const confirmFields = (
 	/>
 );
 const youFields = (
-	<ConfirmYouStep
-		code=""
-		disabled={false}
-		notReady={false}
-		onCode={nothing}
-		onPassword={nothing}
-		password=""
+	<NewPasswordsStep
+		isFixed={false}
+		onFocusAt={nothing}
+		onSubmit={nothing}
+		onType={nothing}
+		state={
+			{
+				next: "",
+				again: "",
+				current: "",
+				code: "",
+				busy: false,
+				failed: null,
+			} as never
+		}
 		twoFactor
 	/>
 );
@@ -62,7 +70,7 @@ describe.each(["android", "ios"] as const)("on %s", (system) => {
 	it.each([
 		["the whole key", keyFields, 9],
 		["two groups of the key", confirmFields, 2],
-		["the password and the code", youFields, 2],
+		["the passwords and the code", youFields, 4],
 	])(
 		"%s: no suggestion, no correction, nothing learned",
 		async (_, ui, count) => {

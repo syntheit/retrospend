@@ -14,6 +14,7 @@ import { flushEntries } from "@/features/entry/queue";
 import { invalidateReads } from "@/features/read/readLedger";
 import { idOf, keySlot } from "./key-holder";
 import { localStore } from "./local-store";
+import { noteSetup } from "./made-keys";
 import type * as OpenAccount from "./open-account";
 import { clearPlainCopies, copiesAreIn, forgetCleared } from "./plain-copies";
 import { serial } from "./serial";
@@ -84,6 +85,7 @@ export async function followSwitch(account: Account): Promise<void> {
 	const scope = scopeOf(account);
 	if (protectionState.peek(scope) === "protected") {
 		await clearPlainCopies(scope);
+		await noteSetup(account, null, account.store);
 		await markerFor(account).set(null);
 	} else {
 		// The server has the rows again and no vault: this phone's copy goes.
