@@ -1664,36 +1664,41 @@ export function givenUpSuite(newWorld: NewWorld) {
 		}
 	});
 
-	it("a deleted leg forgets what it was once its entry can be read, so it never comes back alone", async () => {
-		const w = await newWorld();
-		const [a, b] = await w.phones(2);
-		const id = await buy(w, a, "Taxi", "100");
-		await a.sync();
-		await b.sync();
-		const rows = await b.rows();
-		ok(await a.do("expenses.delete", { params: { id } }));
-		await a.sync();
-		const good = await w.pulled();
-		const entry = recordId(p, w.keys, "Expense", id);
-		await w.backend.damage(entry, { key: true });
-		await b.sync();
-		const had = async () =>
-			(await b.cache().entries("record:")).filter(([, t]) => JSON.parse(t).had)
-				.length;
-		expect(await had()).toBe(1);
-		// Nor does one that somebody wrote anew keep what it was.
-		const leg = Object.values(rows).find((r) => r.table === "AccountLeg");
-		const record = recordId(p, w.keys, "AccountLeg", `${leg?.row.id}`);
-		await w.put({ [record]: { table: "AccountLeg", row: leg?.row } } as never);
-		await b.sync();
-		expect(await had()).toBe(0);
-		await w.restore(good);
-		await b.retry(entry);
-		for (let n = 0; n < 2; n++) await b.sync();
-		expect(await had()).toBe(0);
-		expect(await titles(b)).toEqual(["Lunch"]);
-		await agree(w, a, b);
-	});
+	it.each(["its entry can be read", "somebody wrote it anew"])(
+		"a deleted leg forgets what it was once %s, so it never comes back alone",
+		async (when) => {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const id = await buy(w, a, "Taxi", "100");
+			await a.sync();
+			await b.sync();
+			const [leg, was] = await legOf(b, id);
+			ok(await a.do("expenses.delete", { params: { id } }));
+			await a.sync();
+			const good = await w.pulled();
+			const entry = recordId(p, w.keys, "Expense", id);
+			await w.backend.damage(entry, { key: true });
+			await b.sync();
+			const had = async () =>
+				(await b.cache().entries("record:")).filter(
+					([, text]) => JSON.parse(text).had,
+				).length;
+			expect(await had()).toBe(1);
+			if (when === "somebody wrote it anew") {
+				const row = was?.row;
+				await w.put({ [leg]: { table: "AccountLeg", row } } as never);
+				await b.sync();
+				expect(await had()).toBe(0);
+				return;
+			}
+			await w.restore(good);
+			await b.retry(entry);
+			for (let n = 0; n < 2; n++) await b.sync();
+			expect(await had()).toBe(0);
+			expect(await titles(b)).toEqual(["Lunch"]);
+			await agree(w, a, b);
+		},
+	);
 
 	it("a leg that went by itself stays away when its entry goes back over a damaged version", async () => {
 		for (const how of ["its account is gone", "the entry has another"]) {
