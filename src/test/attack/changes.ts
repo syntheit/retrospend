@@ -67,12 +67,18 @@ export class Base {
 	/**
 	 * Takes out what the files before this one left in the worker's database.
 	 * The walk reads and copies whole tables hundreds of times, so another
-	 * file's ten thousand rows cost it minutes. The server's own rows stay.
+	 * file's ten thousand rows cost it minutes. The server's own rows stay. The
+	 * planner's samples of the others go too: neither TRUNCATE nor a later ANALYZE
+	 * of an empty table takes them out.
 	 */
 	async startEmpty(): Promise<void> {
 		const emptied = this.tables.filter((t) => !SERVERS_OWN.has(t));
 		await this.unchecked(() =>
 			this.client.query(`TRUNCATE ${emptied.join(", ")}`),
+		);
+		await this.client.query(
+			`DELETE FROM pg_statistic WHERE starelid = ANY($1::regclass[])`,
+			[emptied],
 		);
 	}
 
