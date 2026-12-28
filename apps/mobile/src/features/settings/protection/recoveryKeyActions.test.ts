@@ -32,7 +32,7 @@ jest.mock("../../../../modules/app-cover", () => ({
 	},
 }));
 jest.mock("expo-file-system", () => require("../../../../test/fileSystem"));
-// The day the clock of that test shows.
+// The day the clock of its tests shows.
 const NAME = "retrospend-recovery-key-2026-11-18.txt";
 const SAVED = `cache/exports/${NAME}`;
 const mockExportFile = jest.fn((name: string) => {
@@ -194,6 +194,8 @@ describe("saveRecoveryKeyFile", () => {
 		key: "Recovery key",
 		keepSafe: "Keep it safe.",
 	};
+	// Midday UTC: the same calendar day in every zone the builder may use.
+	beforeEach(() => jest.setSystemTime(new Date("2026-11-18T12:00:00Z")));
 
 	it("answers what the system said of the copy: iOS says nothing", async () => {
 		expect(
@@ -202,8 +204,6 @@ describe("saveRecoveryKeyFile", () => {
 	});
 
 	it("writes the shared file text, shares it, then deletes the copy", async () => {
-		// Midday UTC: the same calendar day in every zone the builder may use.
-		jest.setSystemTime(new Date("2026-11-18T12:00:00Z"));
 		let written: string | undefined;
 		mockShare.mockImplementation(async (uri: string) => {
 			written = disk.get(uri);

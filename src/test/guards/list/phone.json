@@ -692,5 +692,15 @@
 		"tests": [
 			"apps/mobile/src/features/account/useSignOut.test.tsx :: is always asked, with nothing waiting too"
 		]
+	},
+	{
+		"id": "mk.setup-off",
+		"what": "A turn-off ends Not finished too",
+		"file": "apps/mobile/src/protection/account-session.ts",
+		"find": "\tawait noteSetup(account, null, account.store);\n\tif (protectionState.peek(scope) === \"protected\") {\n",
+		"replace": "\tif (protectionState.peek(scope) === \"protected\") {\n\t\tawait noteSetup(account, null, account.store);\n",
+		"tests": [
+			"apps/mobile/src/protection/lifecycle-switch.test.ts :: keys that protection was on with are not unfinished"
+		]
 	}
 ]

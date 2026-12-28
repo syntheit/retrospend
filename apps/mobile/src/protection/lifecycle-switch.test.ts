@@ -637,6 +637,23 @@ it("a switch the app stopped right after is finished at the next look, and one t
 	await expect(unsettled()).rejects.toThrow("Nobody is signed in");
 });
 
+it("keys that protection was on with are not unfinished, also when it went on unheard and off again", async () => {
+	const app = await startApp(server);
+	const { isSetupOpen, noteSetup } = require("./made-keys") as typeof MadeKeys;
+	const made = { publicKey: "A", createdAt: "2026-12-24T10:00:00.000Z" };
+	await noteSetup(app.account, made);
+	// Its turn-off went through, and the app has not looked since.
+	await app.protectionState.learn(SCOPE, { protection: "OFF" });
+	await attached(app);
+	const { durablePart, markerOf } = require("@retrospend/device-account");
+	const marker = markerOf(durablePart(app.account.store.durable, SCOPE));
+	expect(await app.protectedAccount.lifecycle.resumable()).toBeNull();
+	expect(await isSetupOpen(app.account, made)).toBe(true);
+	await marker.set({ flow: "off" });
+	expect(await app.protectedAccount.lifecycle.resumable()).toBeNull();
+	expect(await isSetupOpen(app.account, made)).toBe(false);
+});
+
 describe("turning on with keys that somebody else may have made", () => {
 	/** An account that is not protected, with this phone's record of the set it made. */
 	async function ready(made: (keys: ReturnType<typeof accountKeys>) => object) {

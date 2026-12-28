@@ -98,7 +98,7 @@ bash apps/mobile/maestro/ops/maestro.sh --status     # who holds the two slots
 - Two runs at once work: each slot has its own emulator, Postgres, server port and lock (`ops/pool.sh`). A third waits up to 15 minutes. Ctrl-C or a dropped ssh stops that run's own processes and nothing else.
 - The first run after a change under `apps/mobile` (not tests, scripts or flows) builds the APK, about 15 minutes. `--rebuild` ignores the caches, `--cold-boot` skips the snapshot.
 - After an emulator upgrade in the flake, run `maestro.sh --avd-base`. It builds a new image beside the old one and switches over only when it worked.
-- `flows/protection.yaml` turns Advanced protection on and off on real screens only, so it also runs on a release build, on Android and iOS. It needs a server with `ADVANCED_PROTECTION_ENABLED=true`. The flows take the app's words from the catalogs by key; `node apps/mobile/maestro/words.mjs` writes them down first (the runners do). `nightly.yml` runs it (`.github/scripts/walk.sh`).
+- `flows/protection.yaml` turns Advanced protection on (recovery key, two groups of it, passwords, one button) and off on real screens only, so it also runs on a release build, on Android and iOS. It needs a server with `ADVANCED_PROTECTION_ENABLED=true`. The flows take the app's words from the catalogs by key; `node apps/mobile/maestro/words.mjs` writes them down first (the runners do). `nightly.yml` runs it (`.github/scripts/walk.sh`).
 - The emulator renders in software, so motion and timing are not representative.
 
 ## System surfaces

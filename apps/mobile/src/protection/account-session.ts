@@ -83,9 +83,11 @@ export async function drain({ outbox, api }: Account): Promise<void> {
  */
 export async function followSwitch(account: Account): Promise<void> {
 	const scope = scopeOf(account);
+	// Protection was on, also when it went on without an answer and off again
+	// before this phone looked: its keys are not unfinished any more.
+	await noteSetup(account, null, account.store);
 	if (protectionState.peek(scope) === "protected") {
 		await clearPlainCopies(scope);
-		await noteSetup(account, null, account.store);
 		await markerFor(account).set(null);
 	} else {
 		// The server has the rows again and no vault: this phone's copy goes.
