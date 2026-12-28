@@ -12,7 +12,13 @@ import {
 } from "@retrospend/domain/accounts/places";
 import { dec } from "@retrospend/domain/precise-decimal";
 import { balanceWith, legAccount, moneyOf, movingLeg } from "./aside";
-import { type IsUnknown, missing, type Row, type Tables } from "./keep-tables";
+import {
+	CannotKeep,
+	type IsUnknown,
+	missing,
+	type Row,
+	type Tables,
+} from "./keep-tables";
 
 /** A copy of an account is of before its entries. The legs that are there without it moved it all the same, and no trigger fires for them again; what it counts comes last (counted.ts). */
 export async function withItsLegs(tables: Tables, account: Row): Promise<Row> {
@@ -40,6 +46,34 @@ const usdText = (row: LegSnapshot) => ({
 	balance: dec(row.balance).toFixed(),
 	balanceInUSD: dec(row.balanceInUSD).toFixed(),
 });
+
+/**
+ * Whether the money of a lost leg is in its account already by another leg. An
+ * expense has one leg, and a transfer one in each account and one for its fee:
+ * the app's undo of a deletion writes them again under new ids. One that moves
+ * other money was somebody's doing since, and beside it the lost leg would move
+ * the money of one entry twice.
+ */
+export async function isMovedAlready(
+	tables: Tables,
+	leg: Row,
+): Promise<boolean> {
+	const { transferId, expenseId, accountId } = leg;
+	if (!accountId || (!transferId && !expenseId)) return false;
+	const legs = await tables.all("AccountLeg", { transferId, expenseId });
+	const other = legs.find(
+		(one) =>
+			one.id !== leg.id &&
+			(expenseId || one.accountId === accountId),
+	);
+	if (!other) return false;
+	const isSame =
+		other.accountId === accountId &&
+		other.currency === leg.currency &&
+		dec(String(other.amount)).eq(String(leg.amount));
+	if (!isSame) throw new CannotKeep("changed_since");
+	return true;
+}
 
 /** Moves the balance by the leg of a typed balance, which the trigger leaves to the one who writes it. */
 export async function typedLeg(

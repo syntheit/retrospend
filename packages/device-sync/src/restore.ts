@@ -170,6 +170,7 @@ export function createRestore(core: Core) {
 		{ anyway }: { anyway?: true } = {},
 	): Promise<void> {
 		const { changed } = merged;
+		const now = nowIn(merged);
 		const head = idOfHead();
 		const lost = lostUnder(merged);
 		const taken = new Map<string, Held | null>();
@@ -183,7 +184,15 @@ export function createRestore(core: Core) {
 				taken.set(id, { v: 0, s, p, theirs, fix: "put_back" });
 				continue;
 			}
-			const row = id !== head && p && lostOf(id, p, theirs ?? null, true, s);
+			// The row it waited for is there again since, by somebody's undo.
+			const isOver =
+				isHeldPart(record) &&
+				!isWithGoneWhole(
+					{ table: p?.table as string, mine: p?.row as Row },
+					now,
+				);
+			const row =
+				id !== head && p && !isOver && lostOf(id, p, theirs ?? null, true, s);
 			if (row) lost.push(row);
 			taken.set(id, theirs ? { v: anyway ? 0 : s, s, p: theirs } : null);
 		}
@@ -196,10 +205,33 @@ export function createRestore(core: Core) {
 	}
 
 	/**
+	 * Whether a row this is part of is one this phone still has and the server has
+	 * not. Of a row the server has, the missing part was deleted by itself, by
+	 * somebody who saw the row: an account took its legs along, or the row was
+	 * deleted and taken back with a new leg.
+	 */
+	function isWithGoneWhole(
+		{ table, mine }: { table: string; mine: Row },
+		now: (record: string) => Held | null | undefined,
+	): boolean {
+		return wholesOf({ table: table as "AccountLeg", mine, was: null }).some(
+			(name) => {
+				const at = name.indexOf(":");
+				const whole = now(idOf(name.slice(0, at), name.slice(at + 1)));
+				return !!whole && isApart(whole) && isGone(whole);
+			},
+		);
+	}
+
+	/** Held by `holdParts`: no other copy has the server's version above its own. */
+	const isHeldPart = ({ bad, s, v, theirs }: Held) =>
+		bad === "forked" && s > v && theirs?.deleted === true;
+
+	/**
 	 * While nobody can say what the vault is, this phone goes on with its own copy
 	 * of a row the server has another one of, and asks later. A part of such a row
-	 * that somebody deleted waits with it: an expense that was listed without its
-	 * leg would come back and move no money.
+	 * that went with it waits too: an expense that was listed without its leg would
+	 * come back and move no money.
 	 */
 	function holdParts(merged: Merged): void {
 		const { changed, replaced } = merged;
@@ -208,13 +240,8 @@ export function createRestore(core: Core) {
 			const has = changed.get(id);
 			const place = placeOf(mine);
 			if (!mine.row || !place || !has?.p?.deleted || has.bad) continue;
-			const part = { table: place.table, mine: mine.row as Row, was: null };
-			const isWaiting = wholesOf(part).some((name) => {
-				const at = name.indexOf(":");
-				const whole = now(idOf(name.slice(0, at), name.slice(at + 1)));
-				return !!whole && isApart(whole);
-			});
-			if (!isWaiting) continue;
+			const part = { table: place.table, mine: mine.row as Row };
+			if (!isWithGoneWhole(part, now)) continue;
 			const v = held.records.get(id)?.v ?? 0;
 			const theirs = has.p;
 			changed.set(id, { v, s: has.s, p: mine, bad: "forked", theirs });

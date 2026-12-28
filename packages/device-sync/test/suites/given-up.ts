@@ -1311,6 +1311,107 @@ export function givenUpSuite(newWorld: NewWorld) {
 		}
 	});
 
+	/** B renamed an expense and A never heard of it; then the server is restored, A does something and the head is damaged. */
+	async function renamedAndLost(
+		w: World,
+		[a, b]: readonly [Phone, Phone],
+		id: string,
+		does: () => Promise<unknown>,
+	) {
+		await a.sync();
+		await b.sync();
+		const backup = await w.pulled();
+		const cab = { id, title: "Cab", amount: "100", currency: "ARS" };
+		ok(await b.do("expenses.update", { ...cab, date: "2026-12-24" }));
+		await b.sync();
+		await w.restore(backup);
+		await a.sync();
+		await does();
+		await a.sync();
+		await w.backend.damage(headId(p, w.keys));
+		await b.sync();
+	}
+	async function headBack(w: World, [a, b]: readonly [Phone, Phone]) {
+		await a.sync();
+		await a.discard(headId(p, w.keys));
+		await a.sync();
+		await b.sync();
+	}
+	const listedIn = async (phone: Phone) =>
+		(await phone.issues()).flatMap((i) =>
+			i.kind === "set_aside"
+				? [i.rows.map((r) => `${r.change} ${r.table}`).sort()]
+				: [],
+		);
+
+	it("an entry somebody deleted and took back has a leg of another id: a kept title moves its money no second time", async () => {
+		// By hand: cash 1000 less 100 for the taxi, once.
+		for (const when of ["before B hears", "after B heard of the deletion"]) {
+			const w = await newWorld();
+			const phones = (await w.phones(2)) as [Phone, Phone];
+			const [a, b] = phones;
+			const id = await buy(w, a, "Taxi", "100");
+			let token = "";
+			const back = async () => ok(await a.do("expenses.undo", { token }));
+			await renamedAndLost(w, phones, id, async () => {
+				const gone = await a.do("expenses.delete", { params: { id } });
+				token = ok<{ undo: string }>(gone).undo;
+				if (when === "before B hears") await back();
+			});
+			if (when !== "before B hears") {
+				await back();
+				await a.sync();
+			}
+			await headBack(w, phones);
+			expect(await listedIn(b), when).toEqual([["edited Expense"]]);
+			for (const { id: one } of await b.issues()) ok(await b.retry(one));
+			await b.sync();
+			const fresh = await w.fresh();
+			expect(await titles(fresh), when).toEqual(["Cab", "Lunch"]);
+			expect(await balanceOf(fresh, w.id.cash), when).toBe("900");
+			for (const [stored, byLegs] of Object.values(await books(fresh)))
+				expect(stored, when).toBe(byLegs);
+		}
+	});
+
+	it("an expense and its leg that somebody deleted go without a word where nobody changed it", async () => {
+		const w = await newWorld();
+		const phones = (await w.phones(2)) as [Phone, Phone];
+		const [a, b] = phones;
+		const id = await buy(w, a, "Taxi", "100");
+		await a.sync();
+		// B renames another one, which is all it has to ask.
+		await renamedAndLost(w, phones, w.id.lunch, async () =>
+			ok(await a.do("expenses.delete", { params: { id } })),
+		);
+		await headBack(w, phones);
+		expect(await listedIn(b)).toEqual([["edited Expense"]]);
+		expect(await titles(b)).toEqual(["Lunch"]);
+		expect(await balanceOf(b, w.id.cash)).toBe("1000");
+	});
+
+	it("an account somebody deleted stays deleted when the title of an expense from it is kept", async () => {
+		const w = await newWorld();
+		const phones = (await w.phones(2)) as [Phone, Phone];
+		const [a, b] = phones;
+		const more = { name: "Old card", balance: "500" };
+		const card = ok<{ id: string }>(await a.do("accounts.create", more)).id;
+		const taxi = { ...spend(w, "Taxi", "100"), accountId: card };
+		const made = await a.do("expenses.create", taxi);
+		const { id } = ok<{ expense: { id: string } }>(made).expense;
+		await renamedAndLost(w, phones, id, async () =>
+			ok(await a.do("accounts.delete", { id: card })),
+		);
+		await headBack(w, phones);
+		expect(await listedIn(b)).toEqual([["edited Expense"]]);
+		for (const { id: one } of await b.issues()) ok(await b.retry(one));
+		await b.sync();
+		const fresh = await w.fresh();
+		expect(await titles(fresh)).toEqual(["Cab", "Lunch"]);
+		expect(Object.keys(await books(fresh))).not.toContain(card);
+		expect(await balanceOf(fresh, w.id.cash)).toBe("1000");
+	});
+
 	it("a new phone that cannot read the head shows every record it could open as possibly incomplete, sends nothing, and goes on once the head is back", async () => {
 		for (const how of ["damaged", "of a newer app"]) {
 			const w = await newWorld();

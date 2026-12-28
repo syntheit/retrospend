@@ -230,10 +230,13 @@ async function undo(call: Call) {
 	if (categoryId && !(await isCategory(db, categoryId)))
 		expense.categoryId = null;
 	await db.expense.create({ data: expense as never });
-	// The leg of an account that is gone went with it.
+	// The leg of an account that is gone went with it. One that comes back is a
+	// new row, as the undo of a deleted income writes it (income/add.mutation.ts).
 	for (const leg of legs as { accountId: string }[])
 		if (await db.assetAccount.findUnique({ where: { id: leg.accountId } }))
-			await db.accountLeg.create({ data: leg as never });
+			await db.accountLeg.create({
+				data: { ...leg, id: call.id(), createdAt: call.at } as never,
+			});
 	return { id: expense.id, redo: token("delete", { id: expense.id }) };
 }
 

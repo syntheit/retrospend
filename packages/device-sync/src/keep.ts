@@ -25,7 +25,12 @@ import {
 } from "./counted";
 import { follows } from "./derived";
 import { aloneColumns } from "./edits";
-import { setSnapshot, typedLeg, withItsLegs } from "./keep-money";
+import {
+	isMovedAlready,
+	setSnapshot,
+	typedLeg,
+	withItsLegs,
+} from "./keep-money";
 import {
 	CannotKeep,
 	type IsUnknown,
@@ -347,7 +352,11 @@ async function keepOnce(
 		for (const row of having("added")) {
 			const { table, mine } = row;
 			const now = await tables.find(table, mine as Row);
-			if (!now) await put(table, mine as Row);
+			if (!now) {
+				const isLeg = table === "AccountLeg";
+				if (isLeg && (await isMovedAlready(tables, mine as Row))) continue;
+				await put(table, mine as Row);
+			}
 			// Somebody wrote it anew since: it is made mine again, and all it covers is told.
 			else {
 				const columns = columnsApart(table, mine as Row, now);
