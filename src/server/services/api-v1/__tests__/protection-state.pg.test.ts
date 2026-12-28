@@ -144,7 +144,7 @@ describe("the protection state column", () => {
 		).rejects.toThrow(/protectionState is not allowed to be set/);
 
 		const id = await passwordUser();
-		// In process: the route itself is not served (disabledPaths).
+		// In process: the route itself is not served (open-routes.ts).
 		await expect(
 			auth.api.updateUser({
 				body: { name: "Renamed", protectionState: "ON" } as never,

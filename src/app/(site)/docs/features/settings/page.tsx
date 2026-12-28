@@ -31,7 +31,7 @@ export default function SettingsPage() {
 			</p>
 			<ul className="mb-4 list-disc space-y-1.5 pl-6 text-muted-foreground text-sm leading-relaxed">
 				<li><strong>Username</strong>: Must be unique. After changing, there&apos;s a 30-day cooldown before you can change it again. Your old username is reserved for 90 days so nobody else can claim it.</li>
-				<li><strong>Email</strong>: Changing your email is a two-phase process. First, verify the new address. Then, the old address gets an alert. The switch only happens after the new address is confirmed.</li>
+				<li><strong>Email</strong>: Changing your email is a two-phase process. First, verify the new address. Then, the old address gets an alert. The switch only happens after the new address is confirmed, and the old address can undo it for 7 days.</li>
 				<li><strong>Avatar</strong>: Upload and crop an image. Processed to 400x400 WebP.</li>
 			</ul>
 			<Callout variant="warning" title="Username cooldown">

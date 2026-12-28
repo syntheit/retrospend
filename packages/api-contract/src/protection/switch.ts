@@ -197,8 +197,9 @@ export type ProtectionRowsQuery = z.infer<typeof protectionRowsQuerySchema>;
 export type ProtectionRowsDto = z.infer<typeof protectionRowsSchema>;
 
 /**
- * Turning Advanced protection on and off (e2ee-plan-2026-12-24 part 6). Only a
- * signed-in session may (scope `vault`): no token, API key or device session.
+ * Turning Advanced protection on and off (e2ee-plan-2026-12-24 part 6). Only the
+ * phone app's session may (scope `vault`): no web session, token, API key or
+ * device session.
  */
 export const protectionSwitchContract = {
 	state: v1

@@ -104,6 +104,7 @@ GRANT SELECT ON "sync_change" TO retrospend_app;
 GRANT SELECT ON "sync_state" TO retrospend_app;
 GRANT SELECT ON "system_status" TO retrospend_app;
 GRANT DELETE, INSERT, SELECT, UPDATE ON "transfer" TO retrospend_app;
+GRANT INSERT, SELECT ON "undo_stash_category" TO retrospend_app;
 GRANT DELETE, INSERT, SELECT, UPDATE ON "user_page_setting" TO retrospend_app;
 GRANT INSERT, SELECT ON "vault_record" TO retrospend_app;
 GRANT DELETE, INSERT, SELECT ON "wealth_transfer" TO retrospend_app;

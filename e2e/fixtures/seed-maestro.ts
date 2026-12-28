@@ -9,8 +9,9 @@
  * The schema must be migrated already.
  */
 import { Pool } from "pg";
-import { serverMadeCredential } from "~/server/services/auth/credential";
+import { newCredential } from "~/server/services/auth/credential";
 import { assertMaestroDatabase } from "../maestro-db-guard";
+import { newPasswordText } from "./credentials";
 import { SEED_USERS } from "./personas";
 import { seedE2eDatabase } from "./seed";
 
@@ -21,7 +22,7 @@ async function moveSignIns(url: string): Promise<void> {
 		for (const user of SEED_USERS)
 			await pool.query(
 				`UPDATE "account" SET "password" = $1 WHERE "providerId" = 'credential' AND "userId" = $2`,
-				[await serverMadeCredential(user.password), user.id],
+				[newCredential(await newPasswordText(user.password)), user.id],
 			);
 	} finally {
 		await pool.end();

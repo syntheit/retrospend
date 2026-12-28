@@ -1,11 +1,9 @@
 import { startOfDayIn, startOfNextDayIn } from "@retrospend/domain/time-zone";
 import type { Keyring } from "~/server/crypto/field-crypto";
+import { escapeLike } from "~/server/lib/escape-like";
 import type { Prisma, PrismaClient } from "~prisma";
 import { pgLower, searchesInAppLoaded } from "./search-fold";
 import { listedEntryWhere } from "./spending";
-
-/** The value as an ILIKE pattern that matches only itself. */
-const escapeLike = (text: string) => text.replace(/[\\%_]/g, "\\$&");
 
 /**
  * Which of several equal expenses is named, on both paths: a server with

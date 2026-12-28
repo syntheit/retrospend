@@ -805,6 +805,7 @@
 			"reconciledAt": { "type": "DateTime", "optional": true },
 			"planFundFrom": { "type": "Int", "optional": true },
 			"styleUndo": { "type": "Json", "optional": true },
+			"leftProjects": { "type": "Json", "optional": true },
 			"payFrequency": {
 				"type": "Enum",
 				"values": ["MONTHLY", "EVERY_TWO_WEEKS", "WEEKLY", "VARIES"],

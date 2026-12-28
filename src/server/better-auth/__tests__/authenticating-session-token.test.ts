@@ -25,4 +25,15 @@ describe("authenticatingSessionToken", () => {
 		const headers = new Headers({ cookie: `${PLAIN}=decoy.sig` });
 		expect(authenticatingSessionToken(headers, SECURE)).toBeNull();
 	});
+
+	it("reads a bearer before the cookies, and none out of a bearer without a signature", () => {
+		const cookie = `${SECURE}=victim.sig`;
+		const of = (authorization: string) =>
+			authenticatingSessionToken(
+				new Headers({ cookie, authorization }),
+				SECURE,
+			);
+		expect(of("Bearer phone.sig")).toBe("phone");
+		expect(of("Bearer phone")).toBeNull();
+	});
 });

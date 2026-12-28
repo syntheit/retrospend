@@ -706,6 +706,7 @@
 		"toast": "{count, plural, one {# Umschlag in {name} zusammengeführt} other {# Umschläge in {name} zusammengeführt}}",
 		"dropped": "{count, plural, one {# Ziel ließ sich nicht addieren und wurde ausgelassen} other {# Ziele ließen sich nicht addieren und wurden ausgelassen}}",
 		"payoff": "Dein Schuldentilgungsplan folgt dem Umschlag, den du behältst.",
+		"closedMonths": "Abgeschlossene Monate bleiben, wie sie sind.",
 		"summed": "Ziele",
 		"summedCount": "{count} addiert",
 		"rules": "Einkommensregeln",

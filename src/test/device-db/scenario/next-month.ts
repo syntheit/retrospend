@@ -68,6 +68,36 @@ export async function nextMonth(
 		scope: "FROM_NOW_ON",
 	});
 	await figures(w);
+	await elsewhere(w);
+}
+
+/** A project counts elsewhere from here on: open months follow, closed ones stay. */
+async function elsewhere(w: World): Promise<void> {
+	const { call, both, undo, id, envelopeIds: e } = w;
+	const route = (routing: string, envelopeId: string | null) =>
+		both("budget.setProjectRouting", {
+			projectId: w.hiddenProjectId,
+			routing,
+			envelopeId,
+		});
+	// Each is undone, which fails here if it was refused.
+	for (const change of [
+		() => route("ENVELOPE", e[6] as string),
+		() => route("CATEGORY", null),
+		() => both("budget.archiveEnvelope", { id: id(127), envelopeId: e[6] }),
+		() =>
+			both("budget.mergeEnvelopes", {
+				id: id(128),
+				intoId: e[9],
+				fromIds: [e[6]],
+			}),
+	]) {
+		const done = await change();
+		await figures(w);
+		await undo("budget", done);
+	}
+	await figures(w);
+	await call("budget.monthSummary", { month: w.month });
 }
 
 /** What a month's turn moves. */

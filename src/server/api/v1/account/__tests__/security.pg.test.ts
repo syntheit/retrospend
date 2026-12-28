@@ -16,6 +16,7 @@ import {
 	call,
 	expectBody,
 	expectProblem,
+	rowToken,
 	sessionFor,
 	webCookieFor,
 } from "../../core/__tests__/harness";
@@ -44,7 +45,9 @@ async function passwordUser() {
 /** A mobile bearer and the id of its session. */
 async function mobile(userId: string) {
 	const token = await sessionFor(userId);
-	const row = await adminDb.session.findUniqueOrThrow({ where: { token } });
+	const row = await adminDb.session.findUniqueOrThrow({
+		where: { token: rowToken(token) },
+	});
 	return { headers: { authorization: `Bearer ${token}` }, id: row.id, token };
 }
 
@@ -56,7 +59,8 @@ const storedHash = async (userId: string) =>
 	).password ?? "";
 
 const sessionExists = async (token: string) =>
-	(await adminDb.session.findUnique({ where: { token } })) !== null;
+	(await adminDb.session.findUnique({ where: { token: rowToken(token) } })) !==
+	null;
 
 // Each caller has its own address, so the per-IP limit of other files never matters.
 let n = 0;
@@ -287,7 +291,7 @@ describe("/api/v1/me/sessions", () => {
 		const me = await mobile(id);
 		const other = await sessionFor(id, {});
 		const otherRow = await adminDb.session.findUniqueOrThrow({
-			where: { token: other },
+			where: { token: rowToken(other) },
 		});
 		const theirs = await mobile(stranger);
 

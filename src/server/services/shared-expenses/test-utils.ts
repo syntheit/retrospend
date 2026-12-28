@@ -14,16 +14,15 @@ import {
 	queryRateRows,
 	type TestRateRow,
 } from "~/test/rate-table";
+import type { GuestSessionRecord } from "./guest-session-double";
+import { makeGuestSessionModel } from "./guest-session-double";
 import {
 	createSettlementModels,
 	type PaymentRecord,
 	type SettlementRecord,
 } from "./test-utils-settlements";
-import { makeGuestSessionModel } from "./guest-session-double";
-import type { GuestSessionRecord } from "./guest-session-double";
-export type { GuestSessionRecord };
 
-export type { PaymentRecord, SettlementRecord };
+export type { GuestSessionRecord, PaymentRecord, SettlementRecord };
 
 // ── Record types (minimal fields needed by the services) ─────────────────────
 
@@ -179,6 +178,20 @@ export function createStatefulDb() {
 			sp.participantId === cond.participantId) &&
 		(cond.verificationStatus === undefined ||
 			sp.verificationStatus === cond.verificationStatus);
+
+	/** Whether a write of shares reaches it by its person: `OR` names people, `NOT` leaves out one or an `OR` of them. */
+	const namesPerson = (
+		sp: SplitRecord,
+		{ OR, NOT }: Record<string, unknown>,
+	) => {
+		const among = (people: unknown) =>
+			[people]
+				.flat()
+				.some((p) => matchesSplitCond(sp, p as Record<string, unknown>));
+		return (
+			(!OR || among(OR)) && !(NOT && among((NOT as { OR?: unknown }).OR ?? NOT))
+		);
+	};
 
 	// Helper: check if a transaction matches a where clause. Supports the subset
 	// of Prisma filters the services use: AND, OR, splitParticipants.some/none,
@@ -379,7 +392,8 @@ export function createStatefulDb() {
 			if (!where) return transactions.size;
 			// No fixture expense corrects another (answer-guard.ts asks).
 			if (where.correctsId !== undefined) return 0;
-			return [...transactions.values()].filter((tx) => matchesTx(tx, where)).length;
+			return [...transactions.values()].filter((tx) => matchesTx(tx, where))
+				.length;
 		}),
 
 		aggregate: vi.fn(() => ({ _sum: { amount: 0 } })),
@@ -686,29 +700,13 @@ export function createStatefulDb() {
 					const idIn = (w.id as { in?: string[] } | undefined)?.in;
 					if (idIn !== undefined && !idIn.includes(id)) matches = false;
 
-					const notClause = w.NOT as
-						| { participantType?: string; participantId?: string }
-						| undefined;
-					if (
-						notClause?.participantType !== undefined &&
-						notClause?.participantId !== undefined &&
-						sp.participantType === notClause.participantType &&
-						sp.participantId === notClause.participantId
-					)
-						matches = false;
+					if (!namesPerson(sp, w)) matches = false;
 
 					if (!statusMatches(w.verificationStatus, sp.verificationStatus))
 						matches = false;
 
-					if (
-						w.participantType !== undefined &&
-						sp.participantType !== w.participantType
-					)
-						matches = false;
-					if (
-						w.participantId !== undefined &&
-						sp.participantId !== w.participantId
-					)
+					// The status has filters of its own, above.
+					if (!matchesSplitCond(sp, { ...w, verificationStatus: undefined }))
 						matches = false;
 					if (
 						w.hasUnseenChanges !== undefined &&
@@ -735,6 +733,7 @@ export function createStatefulDb() {
 				)
 					continue;
 				if (idIn !== undefined && !idIn.includes(id)) continue;
+				if (!namesPerson(sp, args.where)) continue;
 				splits.delete(id);
 				count++;
 			}

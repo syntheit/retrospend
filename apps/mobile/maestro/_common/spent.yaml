@@ -1,0 +1,11 @@
+# Leaves the amount Home leads with in output.spent, without the words around it
+# ("Spent in December, $1,721,371, At November's pace or slower"). By its words:
+# on Android they are sometimes on a child of home.total and sometimes on it.
+appId: app.retrospend
+---
+- extendedWaitUntil:
+    visible: "${output.words.mobile.home.card.spentIn}[1-9].*"
+    timeout: 60000
+- copyTextFrom:
+    text: "${output.words.mobile.home.card.spentIn}[1-9].*"
+- evalScript: ${output.spent = maestro.copiedText.match(/[\d.,]*\d/)[0]}

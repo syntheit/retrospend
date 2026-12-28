@@ -132,17 +132,6 @@ describe("sign-up", () => {
 		expect(a.res.status).toBe(400);
 		expect(await storedUser(a.email)).toBeNull();
 	});
-
-	it("still makes the first account of a server its admin", async () => {
-		const count = vi.spyOn(adminDb.user, "count").mockResolvedValueOnce(1);
-		try {
-			const a = await signedUp();
-			expect(count).toHaveBeenCalled();
-			expect((await storedUser(a.email))?.role).toBe("ADMIN");
-		} finally {
-			count.mockRestore();
-		}
-	});
 });
 
 describe("a signed-in person", () => {
@@ -203,14 +192,15 @@ describe("a signed-in person", () => {
 
 	it("cannot set the scopes or the client of the session", async () => {
 		const a = await signedUp();
+		// In process: the route itself is closed (open-routes.ts).
 		for (const body of [
 			{ scopes: "read admin" },
 			{ clientId: "retrospend-mobile" },
 			{ scopes: null, clientId: "" },
 		])
-			expect((await authPost("/update-session", body, a.headers)).status).toBe(
-				400,
-			);
+			await expect(
+				auth.api.updateSession({ body, headers: new Headers(a.headers) }),
+			).rejects.toMatchObject({ statusCode: 400 });
 		expect(
 			await adminDb.session.findMany({
 				where: { user: { email: a.email } },

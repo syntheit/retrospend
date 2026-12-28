@@ -24,7 +24,7 @@ import {
 /** better-auth's answer to a sign-in. */
 export type AuthResult = {
 	data: unknown;
-	error: { status?: number; message?: string } | null;
+	error: { status?: number; message?: string; code?: string } | null;
 };
 
 /** It as a sign-in step: 400 and 401 are the server saying no to what was typed. */

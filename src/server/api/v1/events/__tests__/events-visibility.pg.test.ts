@@ -12,6 +12,7 @@ import { endsWithProtectionOff } from "~/test/protected-accounts";
 import {
 	adminDb,
 	asKey,
+	asMobile,
 	call,
 	createTestUser,
 	expectBody,
@@ -129,10 +130,12 @@ describe("vault.changed in the feed", () => {
 		}
 	});
 
-	it("is shown to a web session, and to a mobile session that holds vault", async () => {
+	it("is shown to a mobile session that holds vault, and to no web session", async () => {
 		const web = await readFeed(await webCookieFor(userId), "?limit=100");
-		expect(typesOf(web)).toEqual(Array(100).fill("vault.changed"));
-		expect(web.hasMore).toBe(true);
+		expect(typesOf(web)).toEqual(["expense.created"]);
+		const first = await readFeed(await asMobile(userId), "?limit=100");
+		expect(typesOf(first)).toEqual(Array(100).fill("vault.changed"));
+		expect(first.hasMore).toBe(true);
 		const mobile = await readFeed(
 			{
 				authorization: `Bearer ${await sessionFor(userId)}`,
@@ -220,7 +223,7 @@ describe("a protected account's feed", () => {
 	});
 
 	it("reads /events without the personal events, with the safe types and the bare copy", async () => {
-		const page = await readFeed(await webCookieFor(userId), "?limit=100");
+		const page = await readFeed(await asMobile(userId), "?limit=100");
 		expect(typesOf(page)).toEqual([
 			"token.created",
 			"vault.changed",

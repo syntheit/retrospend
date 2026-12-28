@@ -20,6 +20,7 @@ export const NO_TEXT_JSON: Readonly<Record<string, string>> = {
 	"PushDelivery.payload": "ids and Money, built from EventData",
 	"AuditLogEntry.context": "an action code and tags (payments/write.ts)",
 	"BudgetBook.styleUndo": "ids, amounts and flags",
+	"BudgetBook.leftProjects": "months and ids",
 	"Envelope.limitUndo": "ids, amounts and flags",
 	"EnvelopeChange.before":
 		"ids, amounts and flags; the one name has its own column, previousName",

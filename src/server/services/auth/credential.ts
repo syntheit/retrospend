@@ -33,11 +33,18 @@ import {
 import { deriveSignInSecret } from "@retrospend/crypto/client";
 import { TRPCError } from "@trpc/server";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
+import { generatePassword } from "~/server/lib/generate-password";
 import { primitives } from "../protection-keys/recovery-digest";
 
 declare const made: unique symbol;
 /** A value for `account.password`. Only this module makes one, so a write cannot store anything else. */
 export type StoredCredential = string & { readonly [made]: true };
+
+declare const byServer: unique symbol;
+/** One of a password `serverMadePassword` made: 96 random bits, so nobody guesses it (sign-in-pass.ts). */
+export type ServerMadeCredential = StoredCredential & {
+	readonly [byServer]: true;
+};
 
 const stored = (text: string) => text as StoredCredential;
 
@@ -102,19 +109,24 @@ export const oldCredential = async (
 ): Promise<StoredCredential> => stored(await hashPassword(password));
 
 /**
- * The new form of a password the server itself made (the admin reset, the owner
- * script), derived as a device would. It blocks the thread for about 0.15 s.
+ * A password the server makes (the admin reset, the owner script) and its new
+ * form, derived as a device would. It blocks the thread for about 0.15 s.
  */
-export async function serverMadeCredential(
-	password: string,
-): Promise<StoredCredential> {
+export async function serverMadePassword(): Promise<{
+	password: string;
+	credential: ServerMadeCredential;
+}> {
+	const password = generatePassword();
 	const p = await primitives();
 	const kdf = {
 		salt: toBase64Url(p.randomBytes(SALT_BYTES)),
 		...ARGON2_DEFAULT,
 	};
 	const secret = await deriveSignInSecret({ primitives }, password, kdf);
-	return derivedRow({ kdf, secret });
+	return {
+		password,
+		credential: derivedRow({ kdf, secret }) as ServerMadeCredential,
+	};
 }
 
 /**

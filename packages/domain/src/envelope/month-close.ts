@@ -68,6 +68,8 @@ export type MonthCloseSummary = {
 	}>;
 	/** Category to envelope routing the month closed with (absent on older closes). */
 	links?: Record<string, string>;
+	/** Project to envelope (null: by category) its shares counted in (absent on older closes). */
+	projects?: Record<string, string | null>;
 };
 
 /** What a revision after the late window did to today's numbers (C16). */
@@ -87,6 +89,8 @@ export interface CloseInput {
 	currency: string;
 	/** Every splits replay event; the ones up to `month` give what was held then. */
 	events: readonly ReplayEvent[];
+	/** Where each project with a share in the month counts (closed-projects.ts), when the caller knows. */
+	projects?: Record<string, string | null>;
 }
 
 export function heldAt(events: readonly ReplayEvent[], month: MonthKey) {
@@ -132,6 +136,7 @@ export function closeSummary(p: CloseInput): MonthCloseSummary {
 		held: heldAt(p.events, p.month),
 		envelopes,
 		links: linksAt(p.input, p.month),
+		...(p.projects && { projects: p.projects }),
 	};
 }
 

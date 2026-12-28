@@ -23,8 +23,8 @@ const jsonFields = schema.flatMap((model) =>
 const named = (model: string, field: string) => `${model}.${field}`;
 
 describe("every Json column", () => {
-	it("is read from the schema (28 today)", () => {
-		expect(jsonFields.length).toBe(28);
+	it("is read from the schema (29 today)", () => {
+		expect(jsonFields.length).toBe(29);
 		expect(jsonFields.map((f) => named(f.model, f.name))).toContain(
 			"AuditLogEntry.changes",
 		);

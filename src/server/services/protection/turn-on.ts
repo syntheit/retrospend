@@ -5,7 +5,8 @@
  * rows and every copy of them, and sets the state, in one transaction. A
  * refusal changes nothing. Files are listed in the commit and deleted after it
  * (pending-files.ts): a rolled-back turn-on never lost one, and a crash or a
- * failed delete leaves none behind.
+ * failed delete leaves none behind. The planner's statistics, which hold values
+ * of the rows, are made again the same way (statistics.ts).
  *
  * Shared rows stay, without the person's own category and envelope: the phone
  * sealed those links with the rows (SEALED_COLUMNS).
@@ -25,7 +26,12 @@ import { deleteHiddenEvents } from "../events/feed";
 import { PERSONAL_NOTICES } from "../notifications";
 import { endSessions } from "../protection-keys/password-writes";
 import { accountPictures } from "../user-files.service";
-import { type AuditSearch, clearAuditIds, findAuditEntries } from "./audit-ids";
+import {
+	type AuditSearch,
+	clearAuditIds,
+	findAuditEntries,
+	takeAuditEntries,
+} from "./audit-ids";
 import { lockUser, lockVault, runCommit } from "./commit";
 import { digestOf } from "./digest";
 import { ProtectionSwitchError } from "./errors";
@@ -46,6 +52,7 @@ import {
 	ownerOf,
 	readAllRecords,
 } from "./records";
+import { askForStatistics, refreshStatistics } from "./statistics";
 import { refuseWaitingImport } from "./waiting-import";
 
 type Tx = Prisma.TransactionClient;
@@ -115,6 +122,8 @@ async function deleteCopies(
 	userId: string,
 	keepKey: string,
 ): Promise<void> {
+	// What other people's undos would put on shared rows, too.
+	await tx.undoStashCategory.deleteMany({ where: { categoryOwnerId: userId } });
 	await tx.pushDelivery.deleteMany({ where: { userId } });
 	await tx.webhookDelivery.deleteMany({ where: { userId } });
 	await deleteHiddenEvents(tx, userId);
@@ -210,7 +219,7 @@ async function commitOn(
 	audit: AuditSearch,
 ): Promise<{ files: string[]; signedOut: number }> {
 	const { userId, sessionId, body } = input;
-	const { owner, held } = await withOwnerRole(tx, async () => {
+	const { owner, held, entries } = await withOwnerRole(tx, async () => {
 		await lockUser(tx, userId, "OFF");
 		await lockVault(tx, userId, body.head);
 		await requireRecoveryKey(tx, userId);
@@ -218,7 +227,9 @@ async function commitOn(
 		await refuseSharedBudget(tx, owner);
 		await refuseWaitingImport(tx, userId);
 		await requireReceiptRoom(tx, userId);
-		return { owner, held: await lockRecords(tx, owner) };
+		const held = await lockRecords(tx, owner);
+		const entries = await takeAuditEntries(tx, owner, audit);
+		return { owner, held, entries };
 	});
 	const records = await readAllRecords(tx, owner);
 	if ((await digestOf(records)) !== body.digest)
@@ -234,11 +245,12 @@ async function commitOn(
 		await requireOwnRows(tx, records, userId);
 		await requireNamedByNoOther(tx, owner);
 		const files = await listPendingFiles(tx, await filesOf(tx, userId));
-		await clearAuditIds(tx, owner, audit);
+		await clearAuditIds(tx, owner, entries);
 		await recordLinks(tx, records, userId);
 		await clearLinks(tx, records);
 		await deleteRows(tx, owner);
 		await deleteCopies(tx, userId, input.idempotencyKey);
+		await askForStatistics(tx);
 		const signedOut = await endSessions(tx, userId, { keep: sessionId });
 		await tx.user.update({
 			where: { id: userId },
@@ -275,5 +287,7 @@ export async function turnProtectionOn(input: {
 		work: (tx, audit) => commitOn(tx, input, audit),
 	});
 	await deletePendingFilesById(done.files);
+	// Seconds on a large server, and nothing the phone has to wait for.
+	void refreshStatistics();
 	return { signedOut: done.signedOut };
 }

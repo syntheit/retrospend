@@ -59,11 +59,46 @@ const runs: {
 	wrong: Map<string, string[]>;
 	/** Rows that differ, by the point of the scenario they were read at. */
 	rows: Record<Point, string[]>;
+	/** What the phone noted in its last book, and what it had to. */
+	notes: { is: unknown; should: unknown };
 	/** The same for a second phone that was only given the first one's changes. */
 	replayed: string[];
 	/** Books of that phone, and whether each is marked to be computed again. */
 	marked: boolean[];
 }[] = [];
+
+/**
+ * What a phone alone notes in its book, for a project its person is taken off
+ * later (envelope/seen-projects.device.ts).
+ */
+const noteOf = ({ table, row }: FullRow) =>
+	table === "BudgetBook"
+		? (row.leftProjects as { seen?: object } | null)?.seen
+		: undefined;
+/** The rows without it, as the server has them. */
+const withoutNote = (r: FullRow): FullRow => {
+	if (!noteOf(r)) return r;
+	const { seen: _, ...rest } = r.row.leftProjects as { seen?: object };
+	const leftProjects = Object.keys(rest).length > 0 ? rest : null;
+	return { ...r, row: { ...r.row, leftProjects } };
+};
+/** The last point of the scenario that has a book. */
+const LAST: Point = "before the budget goes";
+/** What it has to say: every membership of the person that counts in an envelope. */
+const membershipsIn = (rows: readonly FullRow[], userId: string) =>
+	Object.fromEntries(
+		rows
+			.filter(
+				({ table, row }) =>
+					table === "ProjectParticipant" &&
+					row.participantId === userId &&
+					row.budgetEnvelopeId,
+			)
+			.map(({ id, row }) => [
+				id,
+				{ projectId: row.projectId, envelopeId: row.budgetEnvelopeId },
+			]),
+	);
 
 /** What `load` adds beside a book: those marks are not synced, so a phone that is given a book makes its own. */
 const isLoadMark = ({ table, row }: FullRow) =>
@@ -85,7 +120,7 @@ beforeAll(async () => {
 		const rowsAt = (point: Point) => {
 			const [server, held] = [ran.kept[point], kept[point]];
 			if (!server?.length || !held?.length) throw new Error(`No rows ${point}`);
-			return rowMismatches(ran.start, server, held);
+			return rowMismatches(ran.start, server, held.map(withoutNote));
 		};
 		const other = nextPhone();
 		other.db.load(ran.start);
@@ -100,6 +135,10 @@ beforeAll(async () => {
 			rows: Object.fromEntries(
 				POINTS.map((point) => [point, rowsAt(point)]),
 			) as Record<Point, string[]>,
+			notes: {
+				is: kept[LAST]?.flatMap((r) => noteOf(r) ?? []),
+				should: [membershipsIn(kept[LAST] ?? [], ran.userId)],
+			},
 			replayed: rowMismatches(
 				ran.start,
 				(await heldRows(side)).filter((row) => !isLoadMark(row)),
@@ -174,6 +213,13 @@ describe("the rows", () => {
 		it(`are the same on the phone and the server ${point}`, () => {
 			expect(runs.flatMap((r) => r.rows[point])).toEqual([]);
 		});
+
+	it("differ only by where the phone noted that each project counts", () => {
+		for (const { notes } of runs) {
+			expect(notes.is).toEqual(notes.should);
+			expect(notes.should).not.toEqual([{}]);
+		}
+	});
 
 	it("are there to compare in every table", () => {
 		const held = runs.map(

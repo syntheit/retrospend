@@ -9,6 +9,7 @@ import {
 import { loadFonts } from "~/lib/og/fonts";
 import { env } from "~/env";
 import { db } from "~/server/db";
+import { escapeLike } from "~/server/lib/escape-like";
 
 export const runtime = "nodejs";
 export const contentType = "image/png";
@@ -123,7 +124,7 @@ export default async function Image({
 	const fonts = await loadFonts();
 
 	const user = await db.user.findFirst({
-		where: { username: { equals: username, mode: "insensitive" } },
+		where: { username: { equals: escapeLike(username), mode: "insensitive" } },
 		select: {
 			name: true,
 			username: true,
@@ -140,7 +141,7 @@ export default async function Image({
 	if (!user) {
 		// Check username history, use current user's data for OG image
 		const historyEntry = await db.usernameHistory.findFirst({
-			where: { previousUsername: { equals: username, mode: "insensitive" } },
+			where: { previousUsername: { equals: escapeLike(username), mode: "insensitive" } },
 			select: {
 				user: {
 					select: {

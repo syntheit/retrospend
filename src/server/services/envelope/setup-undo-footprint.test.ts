@@ -61,10 +61,11 @@ describe("the footprint covers every table a book owns", () => {
 		expect(new Set(classified).size).toBe(classified.length);
 	});
 
-	it("only a page open or a rename is ignored", () => {
+	it("only a page open, a rename or somebody else's removal is ignored", () => {
 		expect([...BOOK_IGNORED_COLUMNS].sort()).toEqual([
 			"dirtyFromMonth",
 			"lastOpenedAt",
+			"leftProjects",
 			"name",
 			"updatedAt",
 			"welcomeBackFrom",

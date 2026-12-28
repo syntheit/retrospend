@@ -53,7 +53,6 @@ import { peopleRouter } from "../routers/people";
 import { recurringRouter } from "../routers/recurring";
 import { settlementRouter } from "../routers/settlement";
 import { sharedTransactionRouter } from "../routers/shared-transaction";
-import { userRouter } from "../routers/user";
 import { verificationRouter } from "../routers/verification";
 
 type Procedures = Record<string, { _def: { inputs: unknown[] } } | undefined>;
@@ -212,12 +211,6 @@ const cases: Case[] = [
 		base: { id: "f1", note: "ok" },
 		path: "note",
 		empty: true,
-	},
-	{
-		label: "user.updateProfile name",
-		schema: inputOf(userRouter, "updateProfile"),
-		base: { name: "Dana", username: "dana", email: "dana@example.com" },
-		path: "name",
 	},
 	{
 		label: "recordPayment note",

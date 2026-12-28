@@ -10,7 +10,13 @@
  * where a decimal is text) throws instead of being rounded: it would come back
  * from the database as a different value.
  */
-import { type ColumnType, type RecordModel, recordSpec } from "./inventory";
+import {
+	type ColumnType,
+	type RecordModel,
+	recordSpec,
+	SEALED_TABLES,
+	type SealedTable,
+} from "./inventory";
 
 export type WireValue =
 	| null
@@ -160,6 +166,20 @@ export function fromWireRow(
 			return [column, value];
 		}),
 	);
+}
+
+const TABLES: Readonly<Record<string, SealedTable>> = SEALED_TABLES;
+
+/**
+ * An opened record with the columns that are younger than the app that sealed
+ * it. Everything that takes a row out of the vault goes through it: without
+ * them the row could not be read, and would not be the server's row either.
+ */
+export function completeRecord(record: WireRecord): WireRecord {
+	const added = TABLES[record.table]?.added ?? {};
+	return Object.keys(added).every((c) => Object.hasOwn(record.row, c))
+		? record
+		: { ...record, row: { ...added, ...record.row } };
 }
 
 /** The parts that name a record: its model, then its primary key. */

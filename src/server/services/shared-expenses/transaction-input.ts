@@ -2,7 +2,7 @@
  * What the shared expense service takes, split out of transaction.service.ts
  * to keep that file under its size limit.
  */
-import type { KeptShare } from "./kept-share";
+import type { KeptShare } from "./edit-shares";
 import type { ParticipantRef } from "./types";
 
 export interface SplitParticipantInput {

@@ -254,6 +254,7 @@ const NOTHING_BEHIND: BehindCheckpoint = { missingRates: [], approximate: [] };
 async function loadSplits<R extends BookRowCore, C extends CloseRowCore>(
 	src: BookSource<R, C>,
 	s: Setting<R>,
+	closes: readonly C[],
 ): Promise<{
 	splits: LoadedSplits;
 	shares: ActivityEntry[];
@@ -276,6 +277,11 @@ async function loadSplits<R extends BookRowCore, C extends CloseRowCore>(
 		await src.splits(s.row),
 		s.valuer,
 		s.row.startMonth,
+		{
+			closes,
+			left: s.row.leftProjects,
+			envelopeIds: new Set(s.row.envelopes.map((e) => e.id)),
+		},
 	);
 	const shares = activityEntries(
 		{
@@ -295,8 +301,9 @@ async function loadFull<R extends BookRowCore, C extends CloseRowCore>(
 	src: BookSource<R, C>,
 	port: BudgetInputsPort,
 	s: Setting<R>,
+	closes: readonly C[],
 ) {
-	const { splits, shares, behindCheckpoint } = await loadSplits(src, s);
+	const { splits, shares, behindCheckpoint } = await loadSplits(src, s, closes);
 	const wealth = wealthEntries(
 		await port.wealthRows(),
 		s.valuer,
@@ -386,7 +393,7 @@ export async function loadBookFrom<
 	const s = await settingOf(src, port, row, ctx.now);
 	const closes = await src.closes(row);
 	const dirty = await src.dirtyMarks(row);
-	const full = await loadFull(src, port, s);
+	const full = await loadFull(src, port, s, closes);
 	const lastClosed = addMonths(s.currentMonth, -1);
 	const prints =
 		lastClosed >= row.startMonth

@@ -15,6 +15,11 @@
  * replay events (split-events.ts) and replays them (splits-replay.ts).
  */
 import { countsAsShare } from "../spent";
+import {
+	type ClosedProjects,
+	projectRouteAt,
+	type RouteSetting,
+} from "./closed-projects";
 import type { ShareRouting, ShareRow, Valuer } from "./entries";
 import {
 	resolveShareCategories,
@@ -98,10 +103,7 @@ function forCategory(
 	};
 }
 
-export interface RouteRow {
-	projectId: string;
-	budgetRouting: "CATEGORY" | "ENVELOPE" | "NOT_IN_BUDGET";
-	budgetEnvelopeId: string | null;
+export interface RouteRow extends RouteSetting {
 	project: { name: string };
 }
 
@@ -122,6 +124,8 @@ export interface SplitInputContext {
 	rate: SplitContext["rate"];
 	/** The book's first month: debts owed before it are the starting position's. */
 	startMonth?: MonthKey;
+	/** Where projects counted in the months that have closed. */
+	closed?: ClosedProjects;
 }
 
 function shareChoices(rows: SplitInputRows, ctx: SplitInputContext) {
@@ -131,18 +135,18 @@ function shareChoices(rows: SplitInputRows, ctx: SplitInputContext) {
 		),
 		rows.categories,
 	);
-	const routeTo = new Map(
-		rows.routes
-			.filter((r) => r.budgetRouting === "ENVELOPE" && r.budgetEnvelopeId)
-			.map((r) => [r.projectId, r.budgetEnvelopeId as string]),
-	);
+	const routeAt = projectRouteAt(rows.routes, ctx.closed);
+	const envelopeOf: ShareRouting["envelopeOf"] = (s) =>
+		routeAt(
+			ctx.valuer.dated(s.transaction.date).month,
+			s.transaction.projectId,
+		);
 	const unresolved = new Set<string>();
 	const unsaved: UnsavedChoice[] = [];
 	for (const s of rows.mine) {
 		const c = choices.get(s.id);
 		// A project that routes to one envelope needs no category (D31).
-		if (s.transaction.projectId && routeTo.has(s.transaction.projectId))
-			continue;
+		if (envelopeOf(s)) continue;
 		if (!c?.categoryId) unresolved.add(s.id);
 		else if (!s.categoryId && c.source && c.source !== "USER")
 			unsaved.push({
@@ -153,10 +157,7 @@ function shareChoices(rows: SplitInputRows, ctx: SplitInputContext) {
 	}
 	const routing: ShareRouting = {
 		categoryOf: (s) => choices.get(s.id)?.categoryId ?? null,
-		envelopeOf: (s) =>
-			s.transaction.projectId
-				? (routeTo.get(s.transaction.projectId) ?? null)
-				: null,
+		envelopeOf,
 	};
 	return { routing, unresolved, unsaved };
 }
@@ -218,11 +219,13 @@ export function buildSplitsFrom(
 	inputs: SplitInputs,
 	valuer: Valuer,
 	startMonth?: MonthKey,
+	closed?: ClosedProjects,
 ): LoadedSplits {
 	return buildSplits(inputs.rows, {
 		userId: inputs.userId,
 		valuer,
 		startMonth,
+		closed,
 		key: inputs.key,
 		rate: inputs.rate,
 	});

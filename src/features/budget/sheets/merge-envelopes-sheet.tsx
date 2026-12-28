@@ -162,6 +162,9 @@ function MergeForm({ open, onClose, month }: SheetProps) {
 					fallbackName={t("fallback")}
 					poolName={pool}
 				/>
+				{v?.closedMonths === "kept" ? (
+					<p className="text-fg-3 text-small">{t("closedMonths")}</p>
+				) : null}
 			</div>
 		</Sheet>
 	);

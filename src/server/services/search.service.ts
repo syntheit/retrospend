@@ -302,7 +302,8 @@ export async function shadowsMatching(
 type UserHit = {
 	id: string;
 	name: string;
-	email: string;
+	/** The verified address; null for one the account has not proven. */
+	email: string | null;
 	username: string;
 	image: string | null;
 	avatarPath: string | null;
@@ -328,13 +329,19 @@ export async function usersMatching(
 					id: true,
 					name: true,
 					email: true,
+					emailVerified: true,
 					username: true,
 					image: true,
 					avatarPath: true,
 					createdAt: true,
 				},
 			})
-		).filter(keep),
+		)
+			.map(({ emailVerified, ...u }) => ({
+				...u,
+				email: emailVerified ? u.email : null,
+			}))
+			.filter(keep),
 	);
 	return hits
 		.sort(

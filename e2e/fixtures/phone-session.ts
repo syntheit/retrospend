@@ -5,13 +5,14 @@
  * collection key, which POST /vault/writes looks up; the server never opens
  * one, so its bytes only have the right shape.
  */
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import { E2E_DATABASE_URL } from "../constants";
+import { E2E_AUTH_SECRET, E2E_DATABASE_URL } from "../constants";
 import { assertE2eDatabase } from "../db-guard";
 
 export interface PhoneSession {
 	userId: string;
+	/** As the phone holds it: the session's token with the server's signature. */
 	token: string;
 	/** The id of the collection key the account's records are sealed under. */
 	keyId: Uint8Array;
@@ -49,7 +50,10 @@ export async function phoneSession(email: string): Promise<PhoneSession> {
 				Buffer.concat([Buffer.from([1, 1]), Buffer.alloc(72, 1)]),
 			],
 		);
-		return { userId, token, keyId };
+		const signature = createHmac("sha256", E2E_AUTH_SECRET)
+			.update(token)
+			.digest("base64");
+		return { userId, token: `${token}.${signature}`, keyId };
 	} finally {
 		await pool.end();
 	}

@@ -40,7 +40,7 @@ func (r RetentionReport) String() string {
 //
 // Retention rules:
 //   - EventLog entries older than 12 months → deleted
-//   - Expired VerificationToken / PasswordResetToken → deleted
+//   - Expired VerificationToken / PasswordResetToken / EmailChangeUndo → deleted
 //   - Revoked/inactive MagicLinks older than 90 days → deleted
 //   - GuestSessions inactive for 90+ days that nothing names any more → deleted
 //   - AuditLogEntry.context IP addresses older than 90 days → redacted in-place
@@ -87,6 +87,19 @@ func RunDataRetentionCleanup(database *db.DB) (RetentionReport, error) {
 		)
 		if err != nil {
 			return report, fmt.Errorf("cleanup password_reset_token: %w", err)
+		}
+		report.TokensDeleted += tag.RowsAffected()
+	}
+
+	// ── 3b. The way back after an email change, past its 7 days ──────────────
+	// Each row holds an address the person has left.
+	{
+		tag, err := database.Pool.Exec(ctx,
+			`DELETE FROM email_change_undo WHERE "expiresAt" < $1`,
+			now,
+		)
+		if err != nil {
+			return report, fmt.Errorf("cleanup email_change_undo: %w", err)
 		}
 		report.TokensDeleted += tag.RowsAffected()
 	}

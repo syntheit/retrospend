@@ -25,6 +25,22 @@ export async function lockName(tx: Tx, key: string): Promise<void> {
 }
 
 /**
+ * Keeps the account as it is until the transaction ends: a turn-on of
+ * protection that is committing is waited for, and one that comes later waits.
+ * It locks this row before any other of the person's (protection/commit.ts,
+ * lockUser), and the guard trigger asks for it after the row that is written, so
+ * a transaction that changes rows it did not make takes it first, or the two
+ * can wait for each other. Only the account the transaction runs as (setRlsUser): any
+ * other row the policies hide, and that throws.
+ */
+export async function holdAccount(tx: Tx, userId: string): Promise<void> {
+	const held = await tx.$queryRaw<unknown[]>`
+		SELECT 1 FROM "user" WHERE "id" = ${userId} FOR SHARE`;
+	if (held.length === 0)
+		throw new Error("holdAccount: not the account the transaction runs as");
+}
+
+/**
  * Runs `work` under a savepoint. When it fails, `recover` decides: it throws
  * (the whole transaction is lost, as without a savepoint) or answers, and what
  * `work` wrote is undone and the transaction goes on.

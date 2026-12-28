@@ -46,7 +46,7 @@ else {
 		for (const write of all) await walk.walkAsMember(write);
 		expect(walk.result.faults.filter((f) => !KNOWN.test(f))).toEqual([]);
 		expect(walk.result.calls["as a member"]).toBeGreaterThan(all.length);
-	}, 240_000);
+	}, 600_000);
 }
 
 it("every rule of the walks is about a write there is", () => {

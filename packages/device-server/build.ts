@@ -35,7 +35,8 @@ const NODE = new Set(builtinModules);
 const nodeModule = (id: string): string | null =>
 	id.startsWith("node:") ? id : NODE.has(id) ? `node:${id}` : null;
 
-const NEVER = "\0never:";
+/** Marks a `never` alias; the file it stands for follows. */
+export const NEVER = "\0never:";
 
 /** The module of a `never` alias: the same names, each throwing when used. A re-export is left out, so importing one fails the build. */
 function neverModule(file: string): string {

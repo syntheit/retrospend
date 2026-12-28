@@ -60,7 +60,6 @@ export const TRPC_ALLOWED: Readonly<Record<string, string>> = {
 	// Identity and profile.
 	"auth.recordConsent": "Identity: stores the consent on the user row",
 	"auth.resendVerificationEmail": "Identity: sends the verification email",
-	"user.updateProfile": "Identity: name, username, email and password",
 	"user.previewAccountDeletion":
 		"Identity: counts of shared projects and people the delete changes, no ledger",
 	"user.deleteAccount": "Identity: leaving must stay possible",

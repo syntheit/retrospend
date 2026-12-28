@@ -38,7 +38,7 @@ import {
 } from "../account-security.service";
 import { verify } from "../auth/credential";
 import { ReleaseError } from "./errors";
-import { hasKeySet, lockCredential } from "./password-writes";
+import { hasKeySet, isStillChecked, lockCredential } from "./password-writes";
 import { plain } from "./protection-keys.service";
 import { digestOfRecoveryWrap } from "./recovery-digest";
 import { invalid, readCredentialHash } from "./shared";
@@ -216,12 +216,9 @@ export async function requireSameSecret(
 ): Promise<void> {
 	const locked = await lockCredential(tx, userId);
 	if (!locked?.hasKeySet) throw new ReleaseError("no_keys");
-	const current = await tx.account.findFirst({
-		where: { userId, providerId: "credential" },
-		select: { password: true },
-	});
 	// The hash changed since it was checked: the proof is for an old password.
-	if (current?.password !== checked) throw new ReleaseError("changed");
+	if (!(await isStillChecked(tx, userId, checked)))
+		throw new ReleaseError("changed");
 }
 
 /** The set and wraps that belong to the hash the proof matched. */

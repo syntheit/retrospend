@@ -6,6 +6,7 @@
  */
 import { contract, SCOPES } from "@retrospend/api-contract";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { endsWithProtectionOff } from "~/test/protected-accounts";
 import {
 	adminDb,
 	asKey,
@@ -17,7 +18,6 @@ import {
 	sessionFor,
 	webCookieFor,
 } from "../../core/__tests__/harness";
-import { endsWithProtectionOff } from "~/test/protected-accounts";
 
 endsWithProtectionOff();
 
@@ -52,8 +52,14 @@ describe("figures basis: who gets it", () => {
 		});
 	});
 
-	it("answers the web app's cookie session with a basis", async () => {
+	it("leaves the basis out for the web app's cookie session", async () => {
 		const body = await read(await webCookieFor(userId));
+		expect(body.figures.map((f) => f.id)).toEqual(["spent"]);
+		expect(body).not.toHaveProperty("basis");
+	});
+
+	it("answers the phone app's session with a basis", async () => {
+		const body = await read(await asMobile(userId));
 		expect(body.figures.map((f) => f.id)).toEqual(["spent"]);
 		expect(body.basis).toMatchObject({
 			home: "ARS",
@@ -61,11 +67,6 @@ describe("figures basis: who gets it", () => {
 			startDay: 15,
 		});
 		expect(typeof body.basis?.asOf).toBe("string");
-	});
-
-	it("answers the phone app's session with a basis", async () => {
-		const body = await read(await asMobile(userId));
-		expect(body.basis).toMatchObject({ home: "ARS", startDay: 15 });
 	});
 
 	it("leaves the basis out for an API key holding every token scope", async () => {

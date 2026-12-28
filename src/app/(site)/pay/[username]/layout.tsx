@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { db } from "~/server/db";
+import { escapeLike } from "~/server/lib/escape-like";
 
 type Props = {
 	params: Promise<{ username: string }>;
@@ -9,13 +10,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 	const { username } = await params;
 
 	const user = await db.user.findFirst({
-		where: { username: { equals: username, mode: "insensitive" } },
+		where: { username: { equals: escapeLike(username), mode: "insensitive" } },
 		select: { name: true, username: true },
 	});
 
 	if (!user) {
 		const historyEntry = await db.usernameHistory.findFirst({
-			where: { previousUsername: { equals: username, mode: "insensitive" } },
+			where: { previousUsername: { equals: escapeLike(username), mode: "insensitive" } },
 			select: { user: { select: { name: true, username: true } } },
 		});
 		if (historyEntry) {
