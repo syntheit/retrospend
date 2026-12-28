@@ -4,12 +4,20 @@
  */
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
-import type { PrismaClient } from "~prisma";
+import { userTransaction } from "~/server/db-tx";
+import type { Prisma, PrismaClient } from "~prisma";
 import { createTestUser, fixtureDb } from "../pg-harness";
 import { phones } from "./device-side";
 
 type Stash = typeof import("~/server/services/entry/undo-stash");
-type Side = { db: PrismaClient; stash: Stash };
+type Work<T> = (tx: Prisma.TransactionClient) => Promise<T>;
+interface Side {
+	/** Every row, for what the test itself does. */
+	db: PrismaClient;
+	/** A transaction of the person's own. */
+	run: <T>(work: Work<T>) => Promise<T>;
+	stash: Stash;
+}
 const sides: Record<string, () => Side> = {
 	"the server": () => server,
 	"a phone": () => phone,
@@ -19,14 +27,18 @@ let phone: Side;
 let userId: string;
 
 beforeAll(async () => {
-	userId = (await createTestUser()).user.id;
+	const { user, db: own } = await createTestUser();
+	userId = user.id;
 	server = {
 		db: fixtureDb,
+		run: (work) => userTransaction(own, userId, work),
 		stash: await import("~/server/services/entry/undo-stash"),
 	};
 	const side = (await phones())();
+	const held = side.client as unknown as PrismaClient;
 	phone = {
-		db: side.client as unknown as PrismaClient,
+		db: held,
+		run: (work) => held.$transaction(work),
 		stash: await import("~/server/services/entry/undo-stash"),
 	};
 	await phone.db.user.create({
@@ -44,11 +56,11 @@ const makeCategory = (db: PrismaClient, id: string) =>
 
 describe.each(Object.entries(sides))("a stash on %s", (_name, side) => {
 	it("finds a category again that was gone meanwhile, and names none that was gone before", async () => {
-		const { db, stash } = side();
+		const { db, run, stash } = side();
 		const [kept, gone] = [randomUUID(), randomUUID()];
 		await makeCategory(db, kept);
 		const body = { transactionId: "a cost", shares: [] };
-		const id = await db.$transaction((tx) =>
+		const id = await run((tx) =>
 			stash.putUndoStash(tx, userId, body, {
 				categories: [
 					{ rowId: "a share", categoryId: kept, categorySource: "USER" },
@@ -63,7 +75,7 @@ describe.each(Object.entries(sides))("a stash on %s", (_name, side) => {
 		await makeCategory(db, kept);
 
 		const take = () =>
-			db.$transaction((tx) => stash.takeStashWithCategories(tx, userId, id));
+			run((tx) => stash.takeStashWithCategories(tx, userId, id));
 		const taken = await take();
 		expect(taken.body).toMatchObject(body);
 		expect(taken.categories).toEqual(
