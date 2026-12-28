@@ -30,6 +30,7 @@ vi.mock("~/server/lib/email-delivery", () => ({
 }));
 vi.mock("~/server/services/username.service", () => ({
 	changeUsername: usernames.validate,
+	logUsernameChange: vi.fn(),
 }));
 
 import { createCallerFactory } from "~/server/api/trpc";
@@ -115,7 +116,11 @@ describe("profile.update", () => {
 
 	it("a username change is checked and written alone", async () => {
 		await callAndFlush(() => caller().update({ username: "Sofia2" }));
-		expect(usernames.validate).toHaveBeenCalledWith("user-1", "sofia2");
+		expect(usernames.validate).toHaveBeenCalledWith(
+			expect.anything(),
+			"user-1",
+			"sofia2",
+		);
 		// The username column is written by the owner-side service, never by
 		// the app role's update.
 		const data = mockDb.user.update.mock.calls[0]?.[0].data;

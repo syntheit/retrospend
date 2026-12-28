@@ -193,7 +193,7 @@ describe("the export of an account", () => {
 });
 
 describe("who may read it", () => {
-	it("is for a signed-in session only: an API key is refused, a cookie session is not", async () => {
+	it("is for the phone app's session only: an API key and a web cookie are refused", async () => {
 		const { userId } = account.ledger;
 		const key = await apiKeyFor(userId, [
 			"read",
@@ -206,8 +206,13 @@ describe("who may read it", () => {
 			403,
 			"missing_scope",
 		);
-		const web = await call(PATH, { headers: await webCookieFor(userId) });
-		expect(web.status).toBe(200);
+		await expectProblem(
+			await call(PATH, { headers: await webCookieFor(userId) }),
+			403,
+			"missing_scope",
+		);
+		const phone = await call(PATH, { headers: await asMobile(userId) });
+		expect(phone.status).toBe(200);
 	});
 
 	it("is refused once protection is on, and when the server does not offer it", async () => {

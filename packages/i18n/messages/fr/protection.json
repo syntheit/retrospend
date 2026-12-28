@@ -8,6 +8,7 @@
 		"inApp": "Active-la dans l'app du téléphone",
 		"makeNewKey": "Créer une nouvelle clé",
 		"verifyEmailFirst": "Vérifie d’abord ton e-mail",
+		"askAdminToVerify": "Demande à un administrateur de vérifier ton e-mail",
 		"loadFailed": "Impossible de charger",
 		"retry": "Réessayer",
 		"on": "Activée"

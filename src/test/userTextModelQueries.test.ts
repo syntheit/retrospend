@@ -71,6 +71,24 @@ const ALLOWED: { file: string; column: string; reason: string }[] = [
 			"user.email lookup when a reset code is typed: the user table is not mapped",
 	},
 	{
+		file: "src/server/services/auth/sign-in-tries.ts",
+		column: "email",
+		reason:
+			"user.email lookup when a sign-in is counted: the user table is not mapped",
+	},
+	{
+		file: "src/server/services/auth/sign-in-pass.ts",
+		column: "email",
+		reason:
+			"user.email lookup when an operator's password signs in: the user table is not mapped",
+	},
+	{
+		file: "src/server/services/auth/sign-in-pass.ts",
+		column: "identifier",
+		reason:
+			"verification: identifier is a word and a user id, no text of a person",
+	},
+	{
 		file: "src/server/api/routers/people.ts",
 		column: "email",
 		reason:
@@ -109,6 +127,11 @@ const ALLOWED: { file: string; column: string; reason: string }[] = [
 		file: "src/server/services/title-suggestions.service.ts",
 		column: "description",
 		reason: "shared descriptions, same two paths as titles",
+	},
+	{
+		file: "src/server/services/email-change-undo.ts",
+		column: "identifier",
+		reason: "verification tokens of a dropped address: the table is not mapped",
 	},
 	{
 		file: "src/server/services/expense-duplicate.ts",

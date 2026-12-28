@@ -82,6 +82,8 @@ const EXEMPT: Record<string, string> = {
 	[`${S}/api-v1/rate-limit.service.ts`]: "deletes old rate limit counters",
 	[`${S}/protection/digest.ts`]:
 		"lets other requests in while the switch the person asked for counts its rows",
+	[`${S}/protection/turn-on.ts`]:
+		"after its commit: has Postgres sample the tables again (statistics.ts), reads no row itself",
 	[`${S}/keys/data-key.service.ts`]: "makes a missing text key, reads no row",
 	"src/server/crypto/field-open.ts": "makes a missing text key, reads no row",
 	"src/server/crypto/text-keys.ts":
@@ -96,6 +98,8 @@ const EXEMPT: Record<string, string> = {
 
 /** What the server loads at boot, besides the jobs above. */
 const BOOT: Record<string, string> = {
+	"src/server/lib/peer-address.ts": "notes the address of each connection",
+	"src/server/lib/client-address.ts": "checks a setting",
 	"src/server/crypto/master-key.ts": "checks a setting",
 	[`${S}/keys/master-canary.service.ts`]: "checks the master key on key rows",
 	[`${S}/keys/floor.ts`]: "checks settings and key rows",
@@ -137,6 +141,7 @@ const SIDECAR: Record<string, string> = {
  */
 const SIDECAR_TABLES = [
 	"audit_log_entry",
+	"email_change_undo",
 	"event_log",
 	"exchange_rate",
 	"exchange_rate_favorite",

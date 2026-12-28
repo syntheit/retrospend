@@ -296,10 +296,7 @@
 	"UI-124": {
 		"src/app/(dashboard)/error.tsx": 1,
 		"src/app/(site)/_components/landing/landing-footer.tsx": 1,
-		"src/app/(site)/auth/confirm-email/page.tsx": 8,
 		"src/app/(site)/auth/forgot-password/page.tsx": 1,
-		"src/app/(site)/auth/revert-email/page.tsx": 9,
-		"src/app/(site)/auth/verify/page.tsx": 8,
 		"src/app/(site)/docs/_components/copy-button.tsx": 1,
 		"src/app/(site)/docs/_components/demo-bank-import.tsx": 8,
 		"src/app/(site)/docs/_components/demo-container.tsx": 1,

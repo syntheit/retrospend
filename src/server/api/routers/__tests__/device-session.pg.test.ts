@@ -9,6 +9,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { env } from "~/env";
 import { appRouter } from "~/server/api/root";
 import { createCallerFactory, createTRPCContext } from "~/server/api/trpc";
+import { signedToken } from "~/server/api/v1/core/__tests__/harness";
 import { auth } from "~/server/better-auth";
 import { signUpOldAccount } from "~/test/credentials";
 import { adminDb, createTestUser } from "~/test/pg-harness";
@@ -157,7 +158,9 @@ describe("deviceSession router (signed-in devices)", () => {
 			adminDb.session.findUnique({ where: { id: cli.id } }),
 		).resolves.toBeNull();
 		const after = await auth.api.getSession({
-			headers: new Headers({ authorization: `Bearer ${cli.token}` }),
+			headers: new Headers({
+				authorization: `Bearer ${await signedToken(cli.token)}`,
+			}),
 		});
 		expect(after).toBeNull();
 		const list = await caller.deviceSession.list();

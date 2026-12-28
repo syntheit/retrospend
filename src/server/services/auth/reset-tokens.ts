@@ -79,7 +79,14 @@ export const RESET_CODE_TRIES = { limit: 5, windowMs: 60 * 60 * 1000 } as const;
  * both an hour but do not line up).
  */
 export const LIVE_ADMIN_LINKS = 3;
-/** Reset requests one address may make: the stranger's brake, not the person's. */
+/** What a request mails: the web's link or the phone's code. */
+export type ResetMail = "link" | "code";
+/**
+ * Reset requests one address may make of each kind: the stranger's brake, not
+ * the person's. Counted apart, because a code goes to few accounts: requests
+ * for codes that mail nothing must not use up the link. So a mailbox gets at
+ * most 3 links and 3 codes in an hour's window.
+ */
 export const RESET_REQUESTS_PER_ADDRESS = {
 	limit: 3,
 	windowMs: 60 * 60 * 1000,
@@ -272,12 +279,12 @@ export async function deleteUserResetTokens(
 }
 
 /**
- * The limiter's key for an address: a keyed hash of the normalized address
+ * The limiter's key for an address and a kind of mail: a keyed hash of the normalized address
  * (lib/keyed-hash.ts), so the counter table (and a backup of it) does not
  * reveal who asked for a reset.
  */
-export const resetAddressKey = (email: string): string =>
-	`reset:address:${keyedHash("resetAddress", normalizeEmail(email))}`;
+export const resetAddressKey = (mail: ResetMail, email: string): string =>
+	`reset:${mail === "link" ? "address" : "code-address"}:${keyedHash("resetAddress", normalizeEmail(email))}`;
 
 /**
  * Counts one reset request for an address and says whether it fits. The key is
@@ -285,11 +292,12 @@ export const resetAddressKey = (email: string): string =>
  * addresses alike, so the limit proves nothing about whether an account exists.
  */
 export async function allowResetRequest(
+	mail: ResetMail,
 	email: string,
 	now: Date = new Date(),
 ): Promise<boolean> {
 	const decision = await consumeRateLimit(
-		resetAddressKey(email),
+		resetAddressKey(mail, email),
 		RESET_REQUESTS_PER_ADDRESS.limit,
 		RESET_REQUESTS_PER_ADDRESS.windowMs,
 		now,

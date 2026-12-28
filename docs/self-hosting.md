@@ -62,6 +62,7 @@ Set these in `.env`. Runtime settings are read at start; nothing is baked into t
 | `BACKUP_RETENTION_DAYS` | No | `30` | Days to keep backup files |
 | `BACKUP_AGE_RECIPIENT` | No | | One or more [age](https://age-encryption.org) public keys (`age1...`, comma-separated). When set, backups are encrypted to them and written as `.dump.age` (see [Encrypted backups](#encrypted-backups)) |
 | `TRUSTED_ORIGINS` | No | | Extra allowed CORS/auth origins (comma-separated) |
+| `TRUSTED_PROXIES` | No | private addresses and Cloudflare | Which connections are proxies that may say whom a request comes from (see [Client addresses](#client-addresses)) |
 | `VAPID_PRIVATE_KEY` | No | | Turns on push to Android phones through UnifiedPush (see [Push notifications](#push-notifications)) |
 | `VAPID_PUBLIC_KEY` | No | derived | The matching public key, checked against the private one |
 | `VAPID_SUBJECT` | No | `PUBLIC_URL` if https | `mailto:` or `https:` contact sent to push services |
@@ -76,6 +77,31 @@ Set these in `.env`. Runtime settings are read at start; nothing is baked into t
 | `SECURITY_CONTACT` | No | project's GitHub report form | Where to report a vulnerability, as comma-separated `mailto:` or `https:` links. Served with `PUBLIC_URL` as the canonical address in `/.well-known/security.txt`; set it to your own address |
 | `FCM_SERVICE_ACCOUNT` or `FCM_SERVICE_ACCOUNT_FILE` | No | | Firebase service account key (JSON or file path) for Android phones with Google Play services |
 | `FCM_PROJECT_ID` | No | from the key | Firebase project, if it differs from the key's |
+
+## Client addresses
+
+The limits on sign-in guesses, sign-ups, resets and invite links count by the sender's address. A sender can write any address into a header, so Retrospend believes a header only from a proxy. Most servers need no setting:
+
+| Your setup | Whose address counts, with no setting |
+|---|---|
+| nginx, Caddy or Traefik on the same machine, in Docker or on your LAN | The client's, from the last entry the proxy added to `X-Forwarded-For` |
+| Cloudflare Tunnel (retrospend.app runs this way) | The client's |
+| Cloudflare in front of your proxy or of the open port | The client's, from `CF-Connecting-IP`, which counts only on a request that Cloudflare's own network passed on |
+| The app's port open to the internet | The address of the connection. Headers are ignored |
+| **A proxy or load balancer with a public address, such as another VPS** | **The proxy's, so everyone behind it counts as one. Set `TRUSTED_PROXIES`.** The log says so once |
+| Two proxies in a row | The first proxy's, as before. Set `TRUSTED_PROXIES` to both |
+| **The port opened directly with Docker Desktop, rootless Docker, or over IPv6** | **Whatever the sender writes. Set `TRUSTED_PROXIES=none`, or put a proxy in front** (see below) |
+| The port opened directly on your home network, no proxy | The device's, and a device there can write another into `X-Forwarded-For`. Set `TRUSTED_PROXIES=none` |
+
+`TRUSTED_PROXIES` replaces the default. It is a comma-separated list of addresses and ranges (`203.0.113.10, 10.0.0.0/8`), and the words `private` (loopback, LAN, Docker and Tailscale ranges) and `cloudflare`. `X-Forwarded-For` is then read from the right, past every address in the list. Set `none` when the port is open and nothing stands in front. The server does not start with an entry it cannot read.
+
+The port of the compose file listens on every interface, so that phones on your home network can open `http://your-server:1997`. Pick the line that is yours:
+
+- **You open the port directly, without a proxy** (phones at home, a VPN such as Tailscale). Set `TRUSTED_PROXIES=none` in `.env`. Docker often hands such a connection to the app from its own gateway, a private address that looks like a proxy, and without the setting anyone who writes a new `X-Forwarded-For` into each request gets past every limit by address and chooses what the audit log shows. Where Docker does that (Docker Desktop, rootless Docker, IPv6), `none` counts everyone as one address, so a busy server there needs a proxy to tell people apart.
+- **A proxy or tunnel on the same machine** (nginx, Caddy, `cloudflared`). Leave the setting empty and publish the port to that machine only, with `"127.0.0.1:1997:1997"` under `ports`, so nobody goes around the proxy. A proxy in a container of the same Compose project needs no published port at all.
+- **A proxy on another machine.** Keep the port, close it to everyone else in your firewall, and set `TRUSTED_PROXIES` to the proxy's address.
+
+Do not use `none` behind a proxy: everyone would count as one address.
 
 ## Mobile apps
 
@@ -208,6 +234,19 @@ The dumps carry no owners and no privileges, so a restored database has tables w
 
 A clone made later is a copy too: check again before another account turns it on.
 
+**After an account turns Advanced protection on.** The readable rows are deleted, but Postgres does not wipe the disk: their bytes stay in the free space of its files, and on a quiet server nothing ever writes over them. Whoever can read the database volume can find them; an ordinary SQL query cannot. To remove them:
+
+1. Rewrite the tables and their indexes. The app has to wait meanwhile, and the disk needs room for a second copy of the largest table:
+
+   ```sh
+   docker exec retrospend-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "VACUUM (FULL, ANALYZE)"'
+   ```
+
+2. The write-ahead log (`pg_wal`) still holds the old writes until new ones fill its files, up to `max_wal_size` (1 GB by default). To be rid of it at once, restore a fresh dump into a new, empty volume and delete the old one.
+3. Remove the snapshots and archived log files of the volume from before.
+
+With `DATA_KEYS_WRITE` on, text is ciphertext in all of these places from the start, and what is left are amounts, dates and ids (see [encryption at rest](encryption-at-rest.md)).
+
 ### Data key backups
 
 Per-user data keys, and the one instance key that seals text shared between accounts, live in their own database schema, `keystore`. User keys are made when a person first needs one (the category name index, category writes, and a first sealed write with `DATA_KEYS_WRITE` on); the instance key is made at the first start with the flag on. The sidecar leaves that schema out of the main dump and writes it on its own as `keystore-<time>.dump` (or `.dump.age` when `BACKUP_AGE_RECIPIENT` is set), right after the main backup. These files are kept for `BACKUP_RETENTION_DAYS`, like the main backups, and a failed dump removes nothing, so the last good key backup lasts as long as the last good main backup. Deleting an account destroys its key in the live database at once, but a copy stays in every key backup made before the deletion until that backup ages out, so lower `BACKUP_RETENTION_DAYS` if that window is too long for you. If dumps keep failing, nothing is pruned, so old key backups (and the keys of deleted accounts in them) stay past the retention time. Check that `keystore-*.dump` files are being replaced. Destroying a key erases only text that was sealed with it, and nothing for rows that are still plaintext (see [encryption-at-rest.md](encryption-at-rest.md)). A keystore dump older than a key does not have that key, so take a backup right after the first start with the flag on. The keys inside are sealed with `DATA_MASTER_KEY`, so a keystore backup is useless without it: keep the master key in two places, apart from the backup files and off the data disk.
@@ -245,6 +284,10 @@ The migrations run again on start, in order, and are safe to repeat. An empty ke
 docker exec retrospend-postgres psql -U retrospend_owner -d retrospend -c 'UPDATE "user" SET "dataKeySince" = NULL WHERE "dataKeySince" IS NOT NULL AND (SELECT "fieldEncryptionSince" IS NULL FROM app_settings LIMIT 1) AND NOT EXISTS (SELECT 1 FROM keystore.user_data_key k WHERE k."userId" = "user".id)'
 ```
 
+## Running without email
+
+Without `SMTP_HOST`, or with email turned off in the admin settings, nothing can prove that a new account's address belongs to the person who typed it. The first account counts as verified. Every other new account works as usual, but is not verified, so it does not collect what was shared with its address before it existed, people cannot find or add it by its address (its username works), and it cannot turn on Advanced protection. When you know the person, open Admin, Users, and choose "Mark email verified" for them. The same goes for an account that changes its address. Accounts made by an older release keep the state they had. When you turn email on later, people can verify their address themselves.
+
 ## Letting one person back in
 
 An admin can reset anyone's password in Settings, and the reset page works when the server sends email. If the only admin is locked out and there is no email, run this in the app container:
@@ -253,7 +296,13 @@ An admin can reset anyone's password in Settings, and the reset page works when 
 docker exec -u root retrospend node_modules/.bin/tsx scripts/one-time-password.ts person@example.com
 ```
 
-It prints a new password once, signs the account out everywhere and drops its pending reset links. An account with Advanced protection keys is refused: only its password or its recovery key opens it.
+It prints a new password once, signs the account out everywhere, deletes its API tokens and drops its pending reset links. For 7 days its first use gets the person in even while strangers keep guessing at the account; so does the password of an admin reset. An account with Advanced protection keys is refused: only its password or its recovery key opens it.
+
+A server can have accounts and no admin, for example when two people signed up on it at the same moment with an older release. New accounts never become its admin. Name one yourself, then sign out and in again:
+
+```bash
+docker exec retrospend-postgres psql -U retrospend_owner -d retrospend -c "UPDATE \"user\" SET role = 'ADMIN', \"emailVerified\" = true WHERE email = 'person@example.com'"
+```
 
 At each start the server logs how many accounts still sign in with the typed password. An account moves to the newer sign-in, which the phone app needs, when its password is set again or at a sign-in on the web. An image from before that change cannot read a moved account. Before going back to one, run the script from the newer image with `--old` for the admin, who then resets the others. After coming back to the newer release, run it again without `--old` for each account it was used for, or have the person sign in on the web once: until then a phone that signed in to the account before refuses it and says to contact you.
 

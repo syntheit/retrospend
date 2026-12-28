@@ -119,7 +119,7 @@ const VAULT_MOBILE_NEEDS: readonly Scope[] = [
 	"write:money",
 ];
 
-/** The session-only scopes of account security, held by the web app too. */
+/** The session-only scopes of account security: all a web session holds. */
 const ACCOUNT_SESSION_SCOPES: readonly SessionScope[] = [
 	"account:delete",
 	"account:security",
@@ -137,24 +137,28 @@ const ACCOUNT_SESSION_SCOPES: readonly SessionScope[] = [
  * serves must not make the keys that keep the server out.
  *
  * `sync` (every column of the caller's own rows, for an app's local copy)
- * goes to every web cookie session (the web app's own engine reads its own
- * rows with it) and to mobile sessions (any client that identifies as the
- * mobile app at sign-in, as with the account scopes). It reaches only that
+ * goes to mobile sessions with `read` stored (any client that identifies as
+ * the mobile app at sign-in, as with the account scopes). It reaches only that
  * user's own rows. A device session, API key or personal token never gets it,
- * so a `read` token cannot pull the raw rows. A mobile session keeps it only
- * with `read` stored.
+ * so a `read` token cannot pull the raw rows. A web session does not get it
+ * either: only the web's own engine reads with it, which no release build has
+ * (NEXT_PUBLIC_DEV_DEVICE_ENGINE), so a stolen cookie is no copy of the ledger's
+ * tables.
  *
- * `vault` (pull and push a protected account's sealed records) goes to every
- * web session, and to a mobile session only with `read`, `write:expenses` and
+ * `vault` (a protected account's sealed records, and turning protection on and
+ * off) goes to a mobile session only, with `read`, `write:expenses` and
  * `write:money` stored: a phone narrowed below what it needs to keep a ledger
- * has no business holding a copy of the vault. Device sessions and API keys
- * never get it.
+ * has no business holding a copy of the vault. A web session has no keys to
+ * open or seal a record with. Device sessions and API keys never get it.
  */
 export function sessionScopesOf(input: {
 	kind: PrincipalKind;
 	granted: readonly Scope[] | null;
 }): SessionScope[] {
-	if (input.kind === "web") return [...ACCOUNT_SESSION_SCOPES, "sync", "vault"];
+	if (input.kind === "web")
+		return process.env.NEXT_PUBLIC_DEV_DEVICE_ENGINE === "1"
+			? [...ACCOUNT_SESSION_SCOPES, "sync"]
+			: [...ACCOUNT_SESSION_SCOPES];
 	if (input.kind !== "mobile") return [];
 	const held: SessionScope[] = [];
 	if (input.granted?.includes("write:settings"))

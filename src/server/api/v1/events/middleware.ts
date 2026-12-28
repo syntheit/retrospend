@@ -7,6 +7,13 @@ import {
 } from "~/server/services/events/scope";
 import type { V1Context } from "../middleware";
 
+/** The `{id}` of the route's path. Any other id in the input is the caller's own say, checked by nobody here. */
+function idInPath(path: string | undefined, input: unknown): string | null {
+	if (!path?.includes("{id}")) return null;
+	const { id } = (input ?? {}) as { id?: unknown };
+	return typeof id === "string" ? id : null;
+}
+
 /**
  * The outbox seam of /api/v1 (IMPLEMENTATION §2.2): every write route names
  * its event in `meta.event`, and this appends it. A money mutation the
@@ -43,9 +50,9 @@ export const recordsEvent = os
 				user.db,
 				{ userId: user.principal.userId },
 				meta.event,
-				input,
+				idInPath(route.path, input),
 				// A secret response (an invite link, a token) is shown once: its id can be
-				// the secret itself, so the event is built from the request alone.
+				// the secret itself, so the event is built from the path alone.
 				meta.secretResponse ? undefined : result.output,
 			);
 		return result;

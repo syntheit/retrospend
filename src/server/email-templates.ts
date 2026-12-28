@@ -343,12 +343,28 @@ export function getEmailChangeAlertTemplate(
     ${paragraph(copy.body(strong(newEmail)))}
     ${notice(copy.notice)}
     ${button(copy.button, revertUrl, "danger")}
-    ${fallbackLink(revertUrl, 0)}
+    ${fallbackLink(revertUrl)}
+    ${meta(copy.expiry)}
   `;
 	return baseEmailTemplate({
 		title: emailSubject.emailChangeAlert,
 		content,
 		preheader: copy.body(newEmail),
+	});
+}
+
+/** To the address an undone change drops (services/email-change-undo.ts). */
+export function getEmailChangeUndoneAlertTemplate(email: string) {
+	const copy = emailCopy.emailChangeUndone;
+	const content = `
+    ${heading(copy.title)}
+    ${paragraph(copy.body(strong(email)))}
+    ${notice(copy.notice)}
+  `;
+	return baseEmailTemplate({
+		title: emailSubject.emailChangeUndone,
+		content,
+		preheader: copy.body(email),
 	});
 }
 

@@ -29,6 +29,7 @@ import {
 	call,
 	expectBody,
 	expectProblem,
+	rowToken,
 	sessionFor,
 	webCookieFor,
 } from "~/server/api/v1/core/__tests__/harness";
@@ -119,7 +120,9 @@ async function passwordUser(opts: { verified?: boolean } = {}) {
 let n = 0;
 async function mobile(userId: string) {
 	const token = await sessionFor(userId);
-	const row = await adminDb.session.findUniqueOrThrow({ where: { token } });
+	const row = await adminDb.session.findUniqueOrThrow({
+		where: { token: rowToken(token) },
+	});
 	return {
 		id: row.id,
 		token,
@@ -211,7 +214,8 @@ const keyRows = async (userId: string) => ({
 	wraps: await adminDb.protectionKeyWrap.count({ where: { userId } }),
 });
 const sessionExists = async (token: string) =>
-	(await adminDb.session.findUnique({ where: { token } })) !== null;
+	(await adminDb.session.findUnique({ where: { token: rowToken(token) } })) !==
+	null;
 const resetToken = (userId: string) => issueLinkFor(userId);
 const signsInWith = (email: string, password: string) =>
 	auth.api

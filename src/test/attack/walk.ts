@@ -36,6 +36,8 @@ export interface Rules {
 	accountWrites: Readonly<Record<string, readonly string[]>>;
 	/** Writes that make rows which name another account, and why that is right. No row of theirs may be named. */
 	mayName: Readonly<Record<string, string>>;
+	/** Writes that answer yes for an id that is nothing to the caller, and leave it in the caller's own event, and why. */
+	sayNothing: Readonly<Record<string, string>>;
 	/** Writes that take an invite link: they join the project it is of, are counted on it, and say its name. */
 	byLink: Readonly<Record<string, string>>;
 	/** Inputs the schema alone cannot give: a second password, a file, a plan. */
@@ -51,6 +53,8 @@ export interface Walked {
 	answers: Map<string, { ok: boolean; tries: string[] }>;
 	/** Writes no body could be made for. */
 	bodiless: string[];
+	/** The writes of `sayNothing` that did. */
+	saidNothing: Set<string>;
 	/** What must not have happened, one line each. */
 	faults: string[];
 	/** How many requests were sent, by what was tried. */
@@ -114,17 +118,6 @@ export const takesToken = (write: Write): boolean =>
 const familyOf = (name: string) =>
 	name.replace(/^\w+ \//, "").split(/[./]/)[0] ?? name;
 
-/**
- * A row as it is searched for ids of someone else. The caller's own feed names
- * the `id` a request carried, also one its route has no such field for, or a
- * row that is not there for them. Found by this walk and reported, not mended
- * yet; it reaches nobody who is not on the thing (events/audience.ts).
- */
-const searched = (table: string, row: Record<string, unknown>): string =>
-	JSON.stringify(
-		table === '"public"."api_event"' ? { ...row, entityId: null } : row,
-	);
-
 const isObject = (v: unknown): v is Record<string, unknown> =>
 	typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -132,6 +125,7 @@ export class Walk {
 	readonly result: Walked = {
 		answers: new Map(),
 		bodiless: [],
+		saidNothing: new Set(),
 		faults: [],
 		calls: {},
 	};
@@ -207,10 +201,18 @@ export class Walk {
 			if (member) continue;
 			// A trigger marks the budget of whoever is on a cost, whoever wrote it.
 			if (name in mayName && table === '"public"."budget_dirty"') continue;
-			const named = searched(table, row)
+			const named = JSON.stringify(row)
 				.match(this.victimIds)
 				?.find((id) => !fine.has(id));
-			if (named)
+			if (
+				named &&
+				name in this.rules.sayNothing &&
+				table === '"public"."api_event"' &&
+				row.userId === this.world.caller.userId &&
+				row.entityId === named
+			)
+				this.result.saidNothing.add(name);
+			else if (named)
 				fault(
 					`new row of ${table} names ${named} in ${Object.keys(row).filter((k) => JSON.stringify(row[k])?.includes(named))}`,
 				);

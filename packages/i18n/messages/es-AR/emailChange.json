@@ -1,0 +1,40 @@
+{
+	"stop": {
+		"title": "¿Cancelar el cambio de correo?",
+		"body": "Tu cuenta conserva esta dirección, o la recupera.",
+		"button": "Cancelar el cambio"
+	},
+	"stopped": {
+		"title": "Cambio de correo cancelado",
+		"body": "Se cerró la sesión en todos los dispositivos. Si no fuiste vos, restablecé tu contraseña."
+	},
+	"undone": {
+		"title": "Volvió tu correo anterior",
+		"body": "Se cerró la sesión en todos los dispositivos. Ahora restablecé tu contraseña.",
+		"bodyRecoveryKey": "Se cerró la sesión en todos los dispositivos. Si alguien sabe tu contraseña, restablecela con tu clave de recuperación."
+	},
+	"failed": {
+		"title": "No se pudo cancelar el cambio de correo",
+		"dead": "Este enlace ya no funciona.",
+		"taken": "Otra cuenta usa ahora ese correo.",
+		"other": "Algo salió mal. Probá de nuevo."
+	},
+	"resetPassword": "Restablecer contraseña",
+	"signIn": "Iniciar sesión",
+	"confirm": {
+		"title": "Confirmá tu nuevo correo",
+		"button": "Confirmar correo",
+		"doneTitle": "Correo actualizado",
+		"doneBody": "De ahora en más, iniciá sesión con tu nuevo correo.",
+		"failedTitle": "No se pudo confirmar tu correo",
+		"dead": "Este enlace ya no funciona. Volvé a empezar el cambio en tu perfil."
+	},
+	"verify": {
+		"title": "Verificá tu correo",
+		"button": "Verificar correo",
+		"doneTitle": "Correo verificado",
+		"failedTitle": "No se pudo verificar tu correo",
+		"dead": "Este enlace ya no funciona. Iniciá sesión para recibir otro."
+	},
+	"continue": "Continuar"
+}

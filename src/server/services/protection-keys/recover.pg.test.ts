@@ -27,7 +27,7 @@ import {
 	vi,
 } from "vitest";
 import { oldCredential, verify } from "~/server/services/auth/credential";
-import { sessionFor } from "~/server/api/v1/core/__tests__/harness";
+import { rowToken, sessionFor } from "~/server/api/v1/core/__tests__/harness";
 import {
 	RECOVERY_TRIES,
 	RecoveryTriesExceededError,
@@ -375,7 +375,9 @@ describe("commitRecovery", () => {
 			);
 		expect(await adminDb.session.count({ where: { userId: k.id } })).toBe(0);
 		for (const token of sessions)
-			expect(await adminDb.session.count({ where: { token } })).toBe(0);
+			expect(
+				await adminDb.session.count({ where: { token: rowToken(token) } }),
+			).toBe(0);
 		expect(await adminDb.passwordResetToken.count({ where: { userId: k.id } })).toBe(0);
 		expect(await adminDb.apikey.count({ where: { id: apiKey } })).toBe(0);
 		// The audit entry carries ids and a reason, no text of the person's.

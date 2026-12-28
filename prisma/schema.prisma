@@ -107,12 +107,14 @@ model User {
   apiKeys                 Apikey[]
   deviceCodes             DeviceCode[]
   idempotencyKeys         IdempotencyKey[]
+  undoStashCategories UndoStashCategory[]
   pushDevices             PushDevice[]
   exportJobs              ExportJob[]
   apiEvents               ApiEvent[]
   syncChanges             SyncChange[]
   protectionKeySet        ProtectionKeySet?
   passwordResetTokens     PasswordResetToken[]
+  emailChangeUndos        EmailChangeUndo[]
   protectionKeyWraps      ProtectionKeyWrap[]
   protectionRestoreRows   ProtectionRestoreRow[]
   protectionSharedLinks   ProtectionSharedLink[]
@@ -2309,8 +2311,32 @@ model IdempotencyKey {
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, key])
+  stashCategories UndoStashCategory[]
+
   @@index([expiresAt])
   @@map("idempotency_key")
+}
+
+/// A category an undo of a shared expense puts back on a share or the expense
+/// ("rowId"), kept beside its stash and not in it, so that turning protection
+/// on finds and deletes it (20261227200000_undo_stash_category). No foreign
+/// key: a category may come back under its id. The database fills in whose
+/// category it is ("categoryOwnerId"), whatever the writer says. Read and written by
+/// services/entry/undo-stash.ts.
+model UndoStashCategory {
+  stashId         String
+  rowId           String
+  userId          String
+  categoryId      String
+  categoryOwnerId String               @default(dbgenerated())
+  categorySource  ShareCategorySource?
+  stash           IdempotencyKey       @relation(fields: [stashId], references: [id], onDelete: Cascade)
+  user            User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([stashId, rowId])
+  @@index([categoryOwnerId])
+  @@index([userId])
+  @@map("undo_stash_category")
 }
 
 // API v1 rate limit counters (M16): fixed windows per key ("ip:<addr>",
@@ -2689,6 +2715,25 @@ model ProtectionReceipt {
   @@map("protection_receipt")
 }
 
+/// The way back after a confirmed email change, for 7 days
+/// (services/email-change-undo.ts owns every read and write; migration
+/// 20261227100000_email_change_undo). "tokenHash" is the SHA-256 of the link
+/// the old address got. Owner connection only.
+model EmailChangeUndo {
+  tokenHash     String   @id
+  userId        String
+  previousEmail String   @db.VarChar(255)
+  /// Kept from other accounts meanwhile: only an address that was verified.
+  held          Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  expiresAt     DateTime
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([previousEmail])
+  @@map("email_change_undo")
+}
+
 /// A file that must be deleted (20261224300000_pending_file): the row goes when
 /// the file is gone. "store" is "upload" or "export". Written and read on the
 /// owner connection only, by services/protection/pending-files.ts.
@@ -2700,4 +2745,14 @@ model PendingFile {
 
   @@index([dueAt])
   @@map("pending_file")
+}
+
+/// A turn-on after which the planner's statistics were not made again yet
+/// (20261227300000_no_personal_statistics). Written and read on the owner
+/// connection only, by services/protection/statistics.ts.
+model PendingStatistics {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  @@map("pending_statistics")
 }

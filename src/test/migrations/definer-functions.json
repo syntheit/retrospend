@@ -71,6 +71,7 @@
 		"sync_stamp_book_rows",
 		"sync_stamp_book_self",
 		"sync_stamp_rows",
+		"undo_stash_category_owner",
 		"vault_record_stamp"
 	],
 	"invokerAppExecutable": [

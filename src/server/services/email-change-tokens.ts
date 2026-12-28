@@ -55,6 +55,10 @@ export async function clearPendingEmailChange(
 	});
 }
 
+/** The stop token's hash inside a stored value, for the undo after a confirm. */
+export const stopHashOf = (stored: string): string =>
+	stored.slice(stored.indexOf(":") + 1);
+
 /** The confirm page shows this text. */
 export const deadConfirmLink = () =>
 	new TRPCError({
@@ -63,10 +67,9 @@ export const deadConfirmLink = () =>
 			"This link does not work any more. In your profile, cancel the pending change and start it again.",
 	});
 
-/** The stop page shows this text. */
+/** The old mailbox's page words it by its code. */
 export const deadStopLink = () =>
 	new TRPCError({
 		code: "NOT_FOUND",
-		message:
-			"This link does not work any more: the change was already confirmed, canceled or replaced. If it was not you, write to the admin of this server.",
+		message: "This link does not work any more",
 	});

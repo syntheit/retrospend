@@ -1,5 +1,5 @@
 import { parseScopeList } from "@retrospend/api-contract/common";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mayCall, sessionScopesOf } from "../../scopes";
 
 const held = ["account:delete", "account:security"];
@@ -8,11 +8,7 @@ const phone = [...held, "account:keys"];
 
 describe("sessionScopesOf", () => {
 	it("gives account deletion and security to the web app and the Expo app only", () => {
-		expect(sessionScopesOf({ kind: "web", granted: null })).toEqual([
-			...held,
-			"sync",
-			"vault",
-		]);
+		expect(sessionScopesOf({ kind: "web", granted: null })).toEqual([...held]);
 		expect(sessionScopesOf({ kind: "mobile", granted: null })).toEqual([]);
 		expect(
 			sessionScopesOf({ kind: "mobile", granted: ["write:settings"] }),
@@ -28,14 +24,16 @@ describe("sessionScopesOf", () => {
 		);
 	});
 
-	it("gives sync to every web session, and to a mobile session with read stored, and to nothing else", () => {
+	it("gives sync to a mobile session with read stored, and to nothing else", () => {
 		expect(sessionScopesOf({ kind: "mobile", granted: ["read"] })).toEqual([
 			"sync",
 		]);
 		expect(
 			sessionScopesOf({ kind: "mobile", granted: ["write:expenses"] }),
 		).toEqual([]);
-		expect(sessionScopesOf({ kind: "web", granted: null })).toContain("sync");
+		expect(sessionScopesOf({ kind: "web", granted: null })).not.toContain(
+			"sync",
+		);
 		for (const kind of ["device", "apiKey"] as const) {
 			expect(
 				sessionScopesOf({ kind, granted: ["read", "write:settings"] }),
@@ -58,8 +56,14 @@ describe("sessionScopesOf", () => {
 describe("sessionScopesOf and the vault scope", () => {
 	const needs = ["read", "write:expenses", "write:money"] as const;
 
-	it("gives it to every web session", () => {
-		expect(sessionScopesOf({ kind: "web", granted: null })).toContain("vault");
+	it("never gives it to a web session, the web's own engine or not", () => {
+		for (const flag of ["", "1"]) {
+			vi.stubEnv("NEXT_PUBLIC_DEV_DEVICE_ENGINE", flag);
+			const scopes = sessionScopesOf({ kind: "web", granted: null });
+			vi.unstubAllEnvs();
+			expect(scopes).not.toContain("vault");
+			expect(scopes.includes("sync")).toBe(flag === "1");
+		}
 	});
 
 	it("gives a mobile session it only with read, write:expenses and write:money stored", () => {

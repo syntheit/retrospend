@@ -25,6 +25,16 @@ export interface RowChange {
 
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
+/** Settings, rates and keys of the server: no account's, and a request needs them. */
+const SERVERS_OWN = new Set([
+	'"public"."app_settings"',
+	'"public"."system_status"',
+	'"public"."sync_state"',
+	'"public"."exchange_rate"',
+	'"public"."exchange_rate_history"',
+	'"keystore"."instance_text_key"',
+]);
+
 export class Base {
 	private constructor(
 		private readonly client: Client,
@@ -52,6 +62,24 @@ export class Base {
 
 	private copyOf(table: string): string {
 		return `"attack_base".${quoted(table.replaceAll('"', ""))}`;
+	}
+
+	/**
+	 * Takes out what the files before this one left in the worker's database.
+	 * The walk reads and copies whole tables hundreds of times, so another
+	 * file's ten thousand rows cost it minutes. The server's own rows stay. The
+	 * planner's samples of the others go too: neither TRUNCATE nor a later ANALYZE
+	 * of an empty table takes them out.
+	 */
+	async startEmpty(): Promise<void> {
+		const emptied = this.tables.filter((t) => !SERVERS_OWN.has(t));
+		await this.unchecked(() =>
+			this.client.query(`TRUNCATE ${emptied.join(", ")}`),
+		);
+		await this.client.query(
+			`DELETE FROM pg_statistic WHERE starelid = ANY($1::regclass[])`,
+			[emptied],
+		);
 	}
 
 	/** Every row of every table, as JSON text. */
@@ -92,7 +120,7 @@ export class Base {
 		});
 	}
 
-	private async unchecked(run: () => Promise<void>): Promise<void> {
+	private async unchecked(run: () => Promise<unknown>): Promise<void> {
 		await this.client.query("BEGIN");
 		await this.client.query("SET LOCAL session_replication_role = 'replica'");
 		try {

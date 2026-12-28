@@ -1,6 +1,13 @@
 /**
- * What an edit of a shared expense does to everybody's shares: who is asked
- * again, and who sees that something changed.
+ * What an edit of a shared expense does to everybody's shares: what each owes,
+ * who is asked again, and who sees that something changed. Every change of a
+ * split's shares goes through here.
+ *
+ * A share is the row of a person, and the category on it is that person's own,
+ * set by them and by turning Advanced protection on and off while somebody else
+ * edits the expense. So whoever stays keeps their row, and only what the edit
+ * decides is written to it: a row deleted and written anew takes along the
+ * category as it was read before, and undoes what its person did meanwhile.
  *
  * A person's own connection only reaches the shares row-level security lets it
  * write, and leaves the others out without a word: nobody would be asked about
@@ -10,13 +17,19 @@
  * stored, and the edit sent again finds the people who are left.
  */
 import { TransactionTimeoutError } from "~/server/db-tx";
-import type { Prisma } from "~prisma";
+import type { Prisma, SplitParticipant } from "~prisma";
+import { withLiveCategories } from "../category/existing";
 import { resolveVerification } from "./auto-accept";
-import { type KeptShare, keptShare } from "./kept-share";
 import { type SplitRow, shareColumns } from "./transaction-columns";
 import { type ParticipantRef, sameParticipant } from "./types";
 
 type Tx = Prisma.TransactionClient;
+
+/** What of a share is the person's own: the row's id, which their phone's sealed link names, and its category. */
+export type KeptShare = Pick<
+	SplitParticipant,
+	"participantType" | "participantId" | "id" | "categoryId" | "categorySource"
+>;
 
 /** Why an edit is `busy`: a write reached fewer shares than it means to. */
 export class ShortShareWriteError extends Error {
@@ -44,44 +57,93 @@ interface Edit {
 	transactionId: string;
 	actor: ParticipantRef;
 	/** The shares as they were read: all of them, whoever may write them. */
-	shares: readonly (KeptShare & { id: string })[];
+	shares: readonly KeptShare[];
 	/** Whether the project it is in after the edit accepts for people. */
 	autoAccept: boolean;
 }
 
-/** Writes every share anew. A row there now wins over one an earlier edit removed (`removed`). */
+/** The columns an edit decides, every one named, so that none keeps an old value unseen. */
+function termsOf(share: SplitRow, { actor, autoAccept }: Edit) {
+	const { status, verifiedAt } = resolveVerification(share, actor, autoAccept);
+	return {
+		...shareColumns(share),
+		shareUnits: share.shareUnits ?? null,
+		verificationStatus: status,
+		verifiedAt: verifiedAt ?? null,
+		rejectionReason: null,
+		// `markUnseen` tells everybody but the editor.
+		hasUnseenChanges: false,
+	};
+}
+
+const refOf = ({ participantType, participantId }: ParticipantRef) => ({
+	participantType,
+	participantId,
+});
+
+/**
+ * Leaves exactly `next` on the expense. Someone who is not on it now gets the
+ * row again that an earlier edit removed (`removed`), with its category if
+ * that still exists.
+ */
 export async function replaceShares(
 	tx: Tx,
 	edit: Edit,
 	next: readonly SplitRow[],
 	removed: readonly KeptShare[] = [],
 ): Promise<void> {
-	const { transactionId, actor, shares, autoAccept } = edit;
-	await everyShare(
-		tx.splitParticipant.deleteMany({ where: { transactionId } }),
-		shares.length,
+	const { transactionId, shares } = edit;
+	const rowOf = (p: ParticipantRef) =>
+		shares.find((s) => sameParticipant(s, p));
+	const staying = next.flatMap((p) => {
+		const row = rowOf(p);
+		return row ? [{ person: refOf(row), terms: termsOf(p, edit) }] : [];
+	});
+	const coming = next.filter((p) => !rowOf(p));
+	// Asked before a row is written: the categories it names are held.
+	const own = await withLiveCategories(
+		tx,
+		removed.filter((r) => coming.some((p) => sameParticipant(p, r))),
 	);
+
+	await everyShare(
+		tx.splitParticipant.deleteMany({
+			where: { transactionId, NOT: { OR: next.map(refOf) } },
+		}),
+		shares.length - staying.length,
+	);
+	// An equal split has one or two amounts, so one statement serves many people.
+	const alike = new Map<string, typeof staying>();
+	for (const share of staying) {
+		const key = JSON.stringify(share.terms);
+		alike.set(key, [...(alike.get(key) ?? []), share]);
+	}
+	for (const group of alike.values())
+		await everyShare(
+			tx.splitParticipant.updateMany({
+				where: { transactionId, OR: group.map((s) => s.person) },
+				data: group[0]?.terms ?? {},
+			}),
+			group.length,
+		);
+	if (coming.length === 0) return;
 	await everyShare(
 		tx.splitParticipant.createMany({
-			data: next.map((p) => {
-				const { status, verifiedAt } = resolveVerification(
-					p,
-					actor,
-					autoAccept,
-				);
+			data: coming.map((p) => {
+				const was = own.find((o) => sameParticipant(o, p));
 				return {
-					...keptShare([...shares, ...removed], p),
+					...(was && {
+						id: was.id,
+						categoryId: was.categoryId,
+						categorySource: was.categorySource,
+					}),
 					transactionId,
-					participantType: p.participantType,
-					participantId: p.participantId,
-					...shareColumns(p),
-					shareUnits: p.shareUnits ?? null,
-					verificationStatus: status,
-					verifiedAt,
+					...refOf(p),
+					...termsOf(p, edit),
 				};
 			}),
 		}),
-		next.length,
+		coming.length,
 	);
 }
 

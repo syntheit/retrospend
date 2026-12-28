@@ -11,6 +11,7 @@ import { toMinor } from "@retrospend/domain/envelope/units";
 import { TRPCError } from "@trpc/server";
 import { categoryNameKey } from "~/lib/category-name-key";
 import type { Keyring } from "~/server/crypto/field-crypto";
+import { escapeLike } from "~/server/lib/escape-like";
 import type { Money } from "~/server/figures/registry";
 import type { Prisma, PrismaClient } from "~prisma";
 import { loadRateContext } from "../rate-types";
@@ -128,9 +129,6 @@ function rateView(rate: ImportRate | null, currency: string, home: string) {
 		type: rate.home.rateType,
 	};
 }
-
-/** The value as an ILIKE pattern that matches only itself. */
-const escapeLike = (text: string) => text.replace(/[\\%_]/g, "\\$&");
 
 type Used = { title: string; categoryId: string | null; count: number };
 

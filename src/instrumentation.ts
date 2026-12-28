@@ -7,7 +7,9 @@
  * auto-finalize of payments pending for 7 days, and the 15-minute auto-post
  * of due recurring items (on in production unless RECURRING_AUTO_POST says
  * otherwise). Each starts once per process and is skipped under test. First
- * it checks the server master key setting, so a malformed key stops the
+ * it starts to record the address of every connection and reads which are
+ * proxies (lib/client-address.ts), before any request is answered. Then it
+ * checks the server master key setting, so a malformed key stops the
  * server instead of leaving data unencrypted, then the key against the
  * canary stored in the database, so a wrong key stops it too (the first
  * start with a key writes the canary; with no key the check is skipped), and
@@ -23,6 +25,10 @@
  */
 export async function register() {
 	if (process.env.NEXT_RUNTIME !== "nodejs") return;
+	const { recordPeerAddresses } = await import("~/server/lib/peer-address");
+	recordPeerAddresses();
+	const { assertTrustedProxies } = await import("~/server/lib/client-address");
+	assertTrustedProxies();
 	const { assertMasterKeyConfig } = await import("~/server/crypto/master-key");
 	assertMasterKeyConfig();
 	const { assertMasterKeyCanary } = await import(

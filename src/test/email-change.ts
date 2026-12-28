@@ -6,18 +6,22 @@ import { newEmailChangeTokens } from "~/server/services/email-change-tokens";
 import { freshIp } from "./credentials";
 import { adminDb } from "./pg-harness";
 
-/** Starts an email change for the user; `isDead` tries its confirm link. */
+/** Starts an email change for the user, with both links' tokens; `isDead` tries its confirm link. */
 export async function startedEmailChange(userId: string) {
-	const { confirm, stored } = newEmailChangeTokens();
+	const { confirm, stop, stored } = newEmailChangeTokens();
+	const next = `${randomUUID()}@pg-test.invalid`;
 	await adminDb.user.update({
 		where: { id: userId },
 		data: {
-			pendingEmail: `${randomUUID()}@pg-test.invalid`,
+			pendingEmail: next,
 			pendingEmailToken: stored,
 			pendingEmailExpiresAt: new Date(Date.now() + 60 * 60_000),
 		},
 	});
 	return {
+		confirm,
+		stop,
+		next,
 		isDead: async () => {
 			const caller = createCallerFactory(authRouter)({
 				session: null,

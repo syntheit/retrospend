@@ -236,6 +236,21 @@ describe("the Advanced protection row", () => {
 		expect(text).not.toContain("Turn on");
 	});
 
+	it("points to an admin when the server sends no email that could verify it", async () => {
+		setMe({ emailVerified: false });
+		setApi({
+			info: async () => ({
+				features: { advancedProtection: true, sendsEmail: false },
+			}),
+			keys: async () => {
+				throw missing();
+			},
+		});
+		const text = words(await show());
+		expect(text).toContain("Ask an admin to verify your email");
+		expect(text).not.toContain("Verify your email first");
+	});
+
 	it("says keys are ready, with nothing to turn on", async () => {
 		setApi({});
 		const text = words(await show());
