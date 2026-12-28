@@ -1,3 +1,4 @@
+import { appAgent } from "@retrospend/domain/app-agent";
 import { orderSessions, sessionName } from "./rules";
 
 describe("sessionName", () => {
@@ -33,6 +34,18 @@ describe("sessionName", () => {
 				userAgent: "okhttp/4.12.0",
 			}),
 		).toEqual({ key: "app", system: "Android" });
+	});
+
+	it("names an app that says so by its phone", () => {
+		const userAgent = appAgent({
+			version: "0.5.0",
+			model: "iPhone 15",
+			system: "iOS 26.1",
+		});
+		const session = { kind: "mobile", clientId: null, userAgent } as const;
+		expect(sessionName(session)).toEqual({ key: "model", model: "iPhone 15" });
+		// Only an app's session: a browser can send any text.
+		expect(sessionName({ ...session, kind: "web" }).key).not.toBe("model");
 	});
 
 	it("names browsers, Edge before Chrome and Chrome before Safari", () => {

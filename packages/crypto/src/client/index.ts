@@ -152,9 +152,9 @@ export {
 	groupsConfirmed,
 	type KeyConfirmState,
 	pickConfirmGroups,
-	RECOVERY_KEY_FILE_NAME,
 	type RecoveryFileLabels,
 	randomBelow,
+	recoveryKeyFileName,
 	recoveryKeyFileText,
 	recoveryKeyGroups,
 } from "./recovery-key";

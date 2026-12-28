@@ -563,21 +563,24 @@ it("signs out through the app's sign-out, with its warning", async () => {
 	const tree = await opened();
 	await act(async () => press(tree, "Sign out and discard"));
 	expect(mockAlert).toHaveBeenCalledWith(
-		"Sign out",
-		"2 changes aren't synced yet. Signing out discards them.",
+		"Sign out?",
+		"2 changes aren't synced yet. Signing out discards them. To get back in you need your password.",
 		expect.anything(),
 	);
 	expect(world.signOut).not.toHaveBeenCalled();
 	expect(sendOn).not.toHaveBeenCalled();
 });
 
-it("says Sign out with nothing waiting, and signs out at once as elsewhere in the app", async () => {
+it("says Sign out with nothing waiting, and asks as elsewhere in the app", async () => {
 	pending = { unsent: 0, way: "confirm" };
 	const tree = await opened();
 	expect(words(tree)).not.toContain("Sign out and discard");
 	await act(async () => press(tree, "Sign out"));
-	expect(mockAlert).not.toHaveBeenCalled();
-	expect(world.signOut).toHaveBeenCalledWith({ discardUnsynced: 0 });
+	expect(mockAlert.mock.calls[0]?.slice(0, 2)).toEqual([
+		"Sign out?",
+		"To get back in you need your password.",
+	]);
+	expect(world.signOut).not.toHaveBeenCalled();
 });
 
 it("says that it discards as soon as a change waits, and asks", async () => {

@@ -1,6 +1,6 @@
 import {
-	RECOVERY_KEY_FILE_NAME,
 	type RecoveryFileLabels,
+	recoveryKeyFileName,
 	recoveryKeyFileText,
 } from "@retrospend/crypto/client";
 import * as Clipboard from "expo-clipboard";
@@ -89,12 +89,10 @@ export async function saveRecoveryKeyFile(
 	file: { keyText: string; account: string },
 ): Promise<boolean | null> {
 	// Built first: a key with a typo throws here and nothing is written.
-	const text = recoveryKeyFileText(labels, {
-		...file,
-		made: new Date(),
-	});
+	const made = new Date();
+	const text = recoveryKeyFileText(labels, { ...file, made });
 	if (!(await canShareFiles())) throw new Error("no way to save a file");
-	const target = exportFile(RECOVERY_KEY_FILE_NAME);
+	const target = exportFile(recoveryKeyFileName(made));
 	try {
 		target.create({ overwrite: true });
 		await target.write(text);

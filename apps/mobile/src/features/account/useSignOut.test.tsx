@@ -8,7 +8,16 @@ jest.mock("@/ui/alert", () => ({
 		mockAlert(title, text, buttons),
 }));
 
-beforeEach(() => mockAlert.mockClear());
+let mockProtected = false;
+jest.mock("@/protection/useProtected", () => ({
+	useProtected: () => mockProtected,
+}));
+jest.mock("@/lib/secure-store", () => ({ secureStore: {} }));
+
+beforeEach(() => {
+	mockAlert.mockClear();
+	mockProtected = false;
+});
 
 async function ask(unsynced: number | null, lastCopy = false) {
 	world.unsynced = unsynced;
@@ -91,5 +100,48 @@ describe("a phone that may hold the only copy", () => {
 		expect((await ask(2, true)).text).toBe(
 			`${ONLY} 2 changes aren't synced yet. Signing out discards them.`,
 		);
+	});
+});
+
+describe("a protected account", () => {
+	const PASSWORD = "To get back in you need your password.";
+	const EITHER = "To get back in you need your password or your recovery key.";
+	const sends = (sendsEmail?: boolean) => {
+		world.api = {
+			platform: { serverInfo: async () => ({ features: { sendsEmail } }) },
+		} as never;
+	};
+	beforeEach(() => {
+		mockProtected = true;
+	});
+
+	it("is always asked, with nothing waiting too, and only the confirm signs out", async () => {
+		sends(true);
+		const { text, verb, confirm } = await ask(0);
+		expect(mockAlert.mock.calls[0]?.[0]).toBe("Sign out?");
+		expect(text).toBe(EITHER);
+		expect(verb).toBe("Sign out");
+		expect(world.signOut).not.toHaveBeenCalled();
+		await confirm();
+		expect(world.signOut).toHaveBeenCalledWith({ discardUnsynced: 0 });
+	});
+
+	it.each([
+		["sends none", false],
+		["did not say", undefined],
+	])(
+		"is told of the key only where email comes: a server that %s",
+		async (_, says) => {
+			sends(says);
+			expect((await ask(0)).text).toBe(PASSWORD);
+		},
+	);
+
+	it("is asked once, with what is waiting in the same question", async () => {
+		sends(true);
+		expect((await ask(2)).text).toBe(
+			`2 changes aren't synced yet. Signing out discards them. ${EITHER}`,
+		);
+		expect(mockAlert).toHaveBeenCalledTimes(1);
 	});
 });

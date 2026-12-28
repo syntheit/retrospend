@@ -1,4 +1,5 @@
 import type { SignedInSessionDto } from "@retrospend/api-contract";
+import { modelOfAgent } from "@retrospend/domain/app-agent";
 
 /**
  * What a session is called in the list, as a catalog key and its values:
@@ -8,6 +9,8 @@ import type { SignedInSessionDto } from "@retrospend/api-contract";
 export type SessionName =
 	| { key: "cli" | "desktop" | "mcp" | "device" }
 	| { key: "app"; system: string | null }
+	/** An app that said which phone it is on when it signed in. */
+	| { key: "model"; model: string }
 	| { key: "browser"; browser: string; system: string | null }
 	| { key: "web"; system: string | null };
 
@@ -49,7 +52,10 @@ export function sessionName(
 		const client = session.clientId ? CLIENTS[session.clientId] : undefined;
 		return { key: client ?? "device" };
 	}
-	if (session.kind === "mobile") return { key: "app", system };
+	if (session.kind === "mobile") {
+		const model = modelOfAgent(session.userAgent);
+		return model ? { key: "model", model } : { key: "app", system };
+	}
 	const browser = match(BROWSERS, ua);
 	return browser ? { key: "browser", browser, system } : { key: "web", system };
 }

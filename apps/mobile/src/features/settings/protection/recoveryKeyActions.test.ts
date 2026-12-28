@@ -1,4 +1,3 @@
-import { RECOVERY_KEY_FILE_NAME } from "@retrospend/crypto/client";
 import * as Clipboard from "expo-clipboard";
 import { AppState, Platform } from "react-native";
 import { disk } from "../../../../test/fileSystem";
@@ -33,7 +32,9 @@ jest.mock("../../../../modules/app-cover", () => ({
 	},
 }));
 jest.mock("expo-file-system", () => require("../../../../test/fileSystem"));
-const SAVED = "cache/exports/retrospend-recovery-key.txt";
+// The day the clock of that test shows.
+const NAME = "retrospend-recovery-key-2026-11-18.txt";
+const SAVED = `cache/exports/${NAME}`;
 const mockExportFile = jest.fn((name: string) => {
 	const { File } = require("../../../../test/fileSystem");
 	return new File("cache/exports", name);
@@ -226,7 +227,7 @@ describe("saveRecoveryKeyFile", () => {
 				"",
 			].join("\n"),
 		);
-		expect(mockExportFile).toHaveBeenCalledWith(RECOVERY_KEY_FILE_NAME);
+		expect(mockExportFile).toHaveBeenCalledWith(NAME);
 		expect(mockShare).toHaveBeenCalledWith(SAVED, {
 			mimeType: "text/plain",
 			UTI: "public.plain-text",

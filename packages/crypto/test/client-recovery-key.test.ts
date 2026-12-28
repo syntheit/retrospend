@@ -7,8 +7,8 @@ import {
 	groupMismatch,
 	groupsConfirmed,
 	pickConfirmGroups,
-	RECOVERY_KEY_FILE_NAME,
 	randomBelow,
+	recoveryKeyFileName,
 	recoveryKeyFileText,
 	recoveryKeyGroups,
 } from "../src/client";
@@ -233,8 +233,10 @@ describe("recoveryKeyFileText", () => {
 });
 
 describe("the file name", () => {
-	it("says what the file is and names no one", () => {
-		expect(RECOVERY_KEY_FILE_NAME).toBe("retrospend-recovery-key.txt");
+	it("says what the file is and the day it was made, and names no one", () => {
+		expect(recoveryKeyFileName(new Date(2026, 9, 21, 23, 30))).toBe(
+			"retrospend-recovery-key-2026-10-21.txt",
+		);
 	});
 });
 

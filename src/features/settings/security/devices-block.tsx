@@ -64,6 +64,8 @@ function useDeviceNameText() {
 				return n.system ? t("appOn", { system: n.system }) : t("app");
 			case "web":
 				return n.system ? t("webOn", { system: n.system }) : t("web");
+			case "model":
+				return n.model;
 			default:
 				return t(n.key);
 		}

@@ -682,5 +682,15 @@
 		"tests": [
 			"apps/mobile/src/features/recovery/forgot-password.test.tsx :: goes to the sign-in screen when two-factor is on"
 		]
+	},
+	{
+		"id": "so.asks",
+		"what": "Signing out of a protected account always asks",
+		"file": "apps/mobile/src/features/account/useSignOut.ts",
+		"find": "!lastCopy && !protectedNow)",
+		"replace": "!lastCopy)",
+		"tests": [
+			"apps/mobile/src/features/account/useSignOut.test.tsx :: is always asked, with nothing waiting too"
+		]
 	}
 ]

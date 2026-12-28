@@ -173,9 +173,14 @@ describe("NewKeySheet", () => {
 		await pressAsync(tree, "Save key");
 		expect(save).toHaveBeenCalledWith(drafts[0]);
 		expect(onDone).toHaveBeenCalledTimes(1);
-		expect(onClose).toHaveBeenCalledTimes(1);
-		// Closing wipes the draft the save was made with.
+		// The draft goes at once; the sheet ends on what to do with the old key.
 		expect(drafts[0]?.wipe).toHaveBeenCalledTimes(1);
+		expect(onClose).not.toHaveBeenCalled();
+		expect(words(tree)).toContain("Your old key no longer works");
+		expect(words(tree)).toMatch(/retrospend-recovery-key-\d{4}-\d\d-\d\d\.txt/);
+		for (const group of GROUPS) expect(words(tree)).not.toContain(group);
+		await pressAsync(tree, "Done");
+		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 
 	it("says the key was not saved, ends there, and wipes the draft on Close", async () => {
@@ -254,6 +259,8 @@ describe("NewKeySheet, a running job is not cut off", () => {
 		expect(drafts[0]?.wipe).not.toHaveBeenCalled();
 		await act(async () => release());
 		expect(onDone).toHaveBeenCalledTimes(1);
+		expect(lastSheet().locked).toBe(false);
+		act(() => lastSheet().onClose());
 		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 });
