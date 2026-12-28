@@ -184,7 +184,7 @@ export function NewKeySheet(props: NewKeySheetProps) {
 			visible={props.visible}
 		>
 			{/* The app's own toast is under this sheet, so what a step says shows in here. */}
-			<ToastProvider>
+			<ToastProvider inSheet>
 				<ScrollView
 					contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
 					keyboardShouldPersistTaps="handled"

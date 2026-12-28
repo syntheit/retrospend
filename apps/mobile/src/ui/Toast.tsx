@@ -54,7 +54,14 @@ const PLAIN_MS = 4000;
  * itself to screen readers, lasts longer when it carries Undo, and fades
  * (moves only when reduced motion is off). Never animates money.
  */
-export function ToastProvider({ children }: { children: ReactNode }) {
+export function ToastProvider({
+	children,
+	inSheet = false,
+}: {
+	children: ReactNode;
+	/** The body of a sheet: no tab bar is under it, so the toast sits at its end and off what is above. */
+	inSheet?: boolean;
+}) {
 	const theme = useTheme();
 	const { color, duration, radius, size, space } = theme;
 	const insets = useSafeAreaInsets();
@@ -156,11 +163,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 							position: "absolute",
 							left: space[4],
 							right: space[4],
-							bottom:
-								insets.bottom +
-								(Platform.OS === "android"
-									? tabBarFootprint(theme) + space[2]
-									: space[12] + space[4]),
+							bottom: inSheet
+								? space[2]
+								: insets.bottom +
+									(Platform.OS === "android"
+										? tabBarFootprint(theme) + space[2]
+										: space[12] + space[4]),
 							opacity: progress,
 							transform: reduceMotion
 								? []
