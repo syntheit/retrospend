@@ -845,6 +845,9 @@ async function mayRefuse(
 		),
 		rots: r.rots,
 		isLater,
+		takenBack: r.keeps.filter(
+			(k) => isLater && k !== kept && k.by === kept.by && k.isOver,
+		),
 	};
 	const why = reasonAgainst(kept, now, how);
 	const what = kept.rows.map((x) => `${x.change} ${x.table} ${short(x.rowId)}`);

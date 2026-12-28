@@ -302,6 +302,7 @@ export function reasonAgainst(
 		standing = [],
 		rots = false,
 		isLater = false,
+		takenBack = [],
 	}: {
 		code: string;
 		/** The phone says that rows may be missing. */
@@ -314,6 +315,8 @@ export function reasonAgainst(
 		rots?: boolean;
 		/** It was refused when it was sent, and what was done after it has run by now. */
 		isLater?: boolean;
+		/** The Keeps of this phone that were taken back since: they may have been in the way then. */
+		takenBack?: readonly KeptChoice[];
 	},
 ): string | null {
 	const is = byName(now);
@@ -337,6 +340,12 @@ export function reasonAgainst(
 				return !all.includes(name) || !all.includes(used);
 			});
 		const brought = new Set(putIn(kept));
+		for (const { rows } of takenBack)
+			for (const { table, mine } of rows) {
+				const row = mine && { table, row: mine };
+				const used = row && namesIn(row).find((to) => chosen.has(to));
+				if (used) return `${short(nameOf(row))} used ${short(used)}`;
+			}
 		const had = byName(kept.before);
 		for (const [name, one] of is) {
 			// One the Keep found there is not its own, and stays: a leg that went back

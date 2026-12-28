@@ -550,6 +550,10 @@ it("the undo of a Keep may only be refused for what can be seen in the rows", ()
 	const found = { ...one, before: [main], rows: has[0]?.rows ?? [] };
 	expect(reasonAgainst(found, both, used)).toContain("uses");
 	expect(reasonAgainst({ ...found, before: [] }, both, used)).toBeNull();
+	// In its way when it was sent, and taken back after it.
+	const takenBack = [keptOf(main, [group])];
+	expect(reasonAgainst(one, [group], used)).toBeNull();
+	expect(reasonAgainst(one, [group], { ...used, takenBack })).toContain("used");
 	const rots = true;
 	expect(reasonAgainst(one, both, { ...used, standing, rots })).not.toBeNull();
 	expect(reasonAgainst(keptOf(group, [main]), both, used)).toBeNull();
