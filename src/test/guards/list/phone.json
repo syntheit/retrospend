@@ -447,10 +447,60 @@
 		"id": "doubt.no-answer",
 		"what": "No answer settles no doubt",
 		"file": "apps/mobile/src/features/settings/protection/useDoubt.ts",
-		"find": "if (answer === \"protected\" || answer === \"unprotected\")",
-		"replace": "if (answer !== \"unknown\")",
+		"find": "const isSaid = answer === \"protected\" || answer === \"unprotected\";",
+		"replace": "const isSaid = answer !== \"unknown\";",
 		"tests": [
 			"apps/mobile/src/features/settings/protection/protection-screen.test.tsx :: says it could not confirm when that read has no answer, and Try again asks for the password"
+		]
+	},
+	{
+		"id": "run.may-land",
+		"what": "OFF is no answer while an earlier turn-on may still land",
+		"file": "apps/mobile/src/features/settings/protection/run.ts",
+		"find": "mayLand || (switching",
+		"replace": "(switching",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/run-sheet.test.tsx :: does not take OFF for an answer while an earlier commit may still land"
+		]
+	},
+	{
+		"id": "run.may-land-unknown",
+		"what": "A commit nobody can tell of may still land",
+		"file": "apps/mobile/src/features/settings/protection/run.ts",
+		"find": "\t\t\t() => true,\n",
+		"replace": "\t\t\t() => false,\n",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/run-sheet.test.tsx :: does not take OFF for an answer while an earlier commit is not known"
+		]
+	},
+	{
+		"id": "doubt.may-land",
+		"what": "Nor does it settle a doubt on the page",
+		"file": "apps/mobile/src/features/settings/protection/useDoubt.ts",
+		"find": "isSaid && (!mayLand || answer === targetOf(doubt.direction))",
+		"replace": "isSaid",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/protection-screen.test.tsx :: OFF settles nothing while the turn-on that was sent may still land, and does once it can not"
+		]
+	},
+	{
+		"id": "doubt.recalled",
+		"what": "A turn-on that may still land is not called Off after a restart",
+		"file": "apps/mobile/src/features/settings/protection/useDoubt.ts",
+		"find": "if (!gone && direction === \"on\") protectionRun.recall(scope, \"on\");",
+		"replace": "",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/protection-screen.test.tsx :: is remembered after a restart: a turn-on that may still land is not called Off"
+		]
+	},
+	{
+		"id": "sw.unsettled",
+		"what": "The phone says that a commit it sent may still land",
+		"file": "apps/mobile/src/protection/switching.ts",
+		"find": "return marker?.sent && !isThere ? marker.flow : null;",
+		"replace": "return null;",
+		"tests": [
+			"apps/mobile/src/protection/lifecycle-switch.test.ts :: a switch the app stopped right after is finished at the next look, and one that was under way is offered again"
 		]
 	},
 	{

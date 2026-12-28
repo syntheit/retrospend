@@ -330,7 +330,10 @@ describe("keys that this phone did not make", () => {
 
 describe("the row with the wiring in place", () => {
 	const scope = accountScope("https://example.test", "me1");
-	const lifecycle = {} as ProtectionLifecycle;
+	const lifecycle = {
+		unsettled: async () => null,
+		subscribe: () => () => undefined,
+	} as unknown as ProtectionLifecycle;
 	const shown = async () => {
 		const tree = await mount(
 			<ProtectionLifecycleContext.Provider value={lifecycle}>

@@ -324,7 +324,7 @@ describe("turning off, and the export", () => {
 			expect(await staged(w.userId)).toBe(0);
 			if (!commit) throw new Error("No commit was sent");
 			const { key, receipt } = commit as { key: string; receipt: Receipt };
-			expect(w.marker()).toEqual({ flow: "off", sent: key });
+			expect(w.marker()).toMatchObject({ flow: "off", sent: key });
 			const { period } = w.phone.store;
 			expect(await period.fits([receipt])).toBe(true);
 

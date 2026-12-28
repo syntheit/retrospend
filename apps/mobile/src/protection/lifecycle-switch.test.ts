@@ -584,13 +584,22 @@ it("a switch the app stopped right after is finished at the next look, and one t
 	await attached(app);
 	const { durablePart, markerOf } = require("@retrospend/device-account");
 	const marker = markerOf(durablePart(app.account.store.durable, SCOPE));
-	const { resumable } = app.protectedAccount.lifecycle;
+	const { resumable, unsettled } = app.protectedAccount.lifecycle;
 	expect(await resumable()).toBeNull();
+	// Only a commit that was sent and has not happened here may still land.
+	expect(await unsettled()).toBeNull();
+	await marker.set({ flow: "off", sent: "k" });
+	expect(await unsettled()).toBe("off");
+	await marker.set({ flow: "on", sent: "k" });
+	expect(await unsettled()).toBeNull();
 	await marker.set({ flow: "off" });
+	expect(await unsettled()).toBeNull();
 	expect(await resumable()).toBe("off");
 	await marker.set({ flow: "on", sent: "k" });
 	expect(await resumable()).toBeNull();
 	expect(await marker.get()).toBeNull();
+	detachAll();
+	await expect(unsettled()).rejects.toThrow("Nobody is signed in");
 });
 
 describe("turning on with keys that somebody else may have made", () => {

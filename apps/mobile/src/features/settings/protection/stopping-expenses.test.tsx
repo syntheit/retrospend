@@ -137,7 +137,13 @@ async function run(result: TurnResult, direction: "on" | "off" = "on") {
 	protectionRun.show(scope, direction);
 	const tree = await mount(
 		<ProtectionLifecycleContext.Provider
-			value={{ turnOn, turnOff } as unknown as ProtectionLifecycle}
+			value={
+				{
+					turnOn,
+					turnOff,
+					unsettled: async () => null,
+				} as unknown as ProtectionLifecycle
+			}
 		>
 			<RunSheet />
 		</ProtectionLifecycleContext.Provider>,

@@ -4,7 +4,13 @@ import type { ProtectedStore } from "@retrospend/device-sync/types";
 import { describe, expect, it } from "vitest";
 import type { Marker } from "./durable-part";
 import type { Progress } from "./turn";
-import { dropLeftStaged, type OffParts, settleOff, turnOff } from "./turn-off";
+import {
+	dropLeftStaged,
+	handBack,
+	type OffParts,
+	settleOff,
+	turnOff,
+} from "./turn-off";
 
 // The whole flows are tested over the real routes
 // (src/test/device-server/protection-*.pg.test.ts). Here: a server that
@@ -183,6 +189,18 @@ function world(refuse: (call: number) => number = () => 0) {
 		settle: () => settleOff(parts()),
 		mayBeStaged: () => mayBeStaged !== null,
 		clean: () => dropLeftStaged(parts()),
+		/** The turn-off without the lost records, whose rows are not looked at here. */
+		without: () =>
+			handBack(parts(), {
+				take: async () => ({
+					rows,
+					digest: "d",
+					head: { id: "h", version: HEAD },
+				}),
+				receipt: async (head) =>
+					phone.noReceipt ? null : ({ head, tag: "t" } as never),
+				how: { without: true },
+			}),
 		off: (over: Partial<OffParts> = {}) =>
 			turnOff({
 				...parts(),
@@ -734,13 +752,38 @@ describe("whether a commit may have left the phone", () => {
 		});
 	});
 
-	it("nor when the marker of an earlier run says one was", async () => {
+	it("nor when the marker of an earlier run says one was, at every run until that is settled", async () => {
+		const w = world();
+		const sent = { flow: "off", sent: "key", head: HEAD } as const;
+		w.leave(sent);
+		// Without the lost records nothing settles it first (handBack).
+		const off = () => w.without();
+		w.phone.raise = async () => false;
+		w.server.isCut = () => true;
+		expect(await off()).toEqual(lost);
+		expect(w.marker()).toEqual(sent);
+		// Stopped for another reason, with a head that could not be raised.
+		w.server.isCut = undefined;
+		w.phone.noReceipt = true;
+		expect(await off()).toEqual({ ok: false, reason: "changed" });
+		expect(w.marker()).toEqual(sent);
+		w.server.state = null;
+		expect(await off()).toEqual(lost);
+
+		// The raised head is the proof: from here on nothing is in doubt.
+		w.server.state = "ON";
+		w.phone.raise = async () => true;
+		expect(await off()).toEqual({ ok: false, reason: "changed" });
+		expect(w.marker()).toBeNull();
+		w.server.state = null;
+		expect(await off()).toEqual(nothingSent);
+	});
+
+	it("nor after a turn-on whose marker is still there", async () => {
 		const w = world();
 		w.leave({ flow: "on", sent: "key" });
 		w.server.isCut = () => true;
 		expect(await w.off()).toEqual(lost);
-		// This run wrote its own marker over it, and sent none itself.
-		expect(w.marker()).toBeNull();
 	});
 
 	it("nor when the marker of an earlier run could not be read", async () => {

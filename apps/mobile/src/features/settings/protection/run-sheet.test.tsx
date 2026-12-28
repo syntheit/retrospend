@@ -58,7 +58,13 @@ jest.mock("@/features/feedback/FeedbackProvider", () => ({
 type Turn = ProtectionLifecycle["turnOn"];
 const turnOn = jest.fn<ReturnType<Turn>, Parameters<Turn>>();
 const turnOff = jest.fn<ReturnType<Turn>, Parameters<Turn>>();
-const lifecycle = { turnOn, turnOff } as unknown as ProtectionLifecycle;
+/** Whether a commit that was sent may still land. */
+const unsettled = jest.fn();
+const lifecycle = {
+	turnOn,
+	turnOff,
+	unsettled,
+} as unknown as ProtectionLifecycle;
 const onMakeKey = jest.fn();
 /** What GET /me says of the account when the screen reads it back. */
 const readMe = jest.fn();
@@ -77,6 +83,7 @@ beforeEach(() => {
 	mockKeep.mockClear();
 	mockFeedback.mockClear();
 	mockUnlock.mockResolvedValue(undefined);
+	unsettled.mockReset().mockResolvedValue(null);
 	// Each test is an account of its own: what the phone learned of one stays.
 	world.me.id = `me${++accounts}`;
 	says("OFF");
@@ -453,6 +460,42 @@ describe("a run that ends without the server", () => {
 		const tree = await ends("on", cut);
 		expect(words(tree)).toContain(UNKNOWN);
 		expect(protectionRun.getDoubt(scope)).toEqual({ direction: "on" });
+	});
+
+	it.each([
+		["may still land", () => unsettled.mockResolvedValue("on")],
+		["is not known", () => unsettled.mockRejectedValue(new Error("x"))],
+	])(
+		"does not take OFF for an answer while an earlier commit %s",
+		async (_, open) => {
+			open();
+			const tree = await ends("on", { ok: false, reason: "offline" });
+			expect(words(tree)).toContain(
+				`The server didn't answer in time. ${UNKNOWN}`,
+			);
+			expect(protectionRun.getDoubt(scope)).toEqual({ direction: "on" });
+			act(() => protectionRun.close());
+			// That it is there is one, whatever may land.
+			says("ON");
+			expect(
+				words(await ends("on", { ok: false, reason: "offline" })),
+			).toContain("Protection is on.");
+			expect(protectionRun.getDoubt(scope)).toBeNull();
+		},
+	);
+
+	it("looks whether a commit may land before it asks the server, not after", async () => {
+		const asked: string[] = [];
+		unsettled.mockImplementation(async () => {
+			asked.push("marker");
+			return null;
+		});
+		readMe.mockImplementation(async () => {
+			asked.push("server");
+			return { id: world.me.id, protection: "OFF" };
+		});
+		await ends("on", cut);
+		expect(asked).toEqual(["marker", "server"]);
 	});
 
 	it("does not know when the server's answer is about someone else", async () => {

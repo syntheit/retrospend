@@ -67,15 +67,50 @@ describe("turning on", () => {
 		// It happened, and this phone cannot know: it says so and remembers.
 		expect(await w.on()).toEqual({ ok: false, reason: "offline" });
 		expect(new Set(keys).size).toBe(1);
-		expect(w.marker()).toEqual({ flow: "on", sent: keys[0] });
+		expect(w.marker()).toMatchObject({ flow: "on", sent: keys[0] });
 		expect(await stateOf(w.userId)).toBe("ON");
 		expect(await w.on()).toEqual({ ok: false, reason: "offline" });
-		expect(w.marker()).toEqual({ flow: "on", sent: keys[0] });
+		expect(w.marker()).toMatchObject({ flow: "on", sent: keys[0] });
 		online = true;
 		w.net.sent.length = 0;
 		expect(await w.on()).toEqual({ ok: true });
 		expect(w.net.sent).toEqual(["GET /api/v1/me"]);
 	}, 240_000);
+
+	it("a turn-on that was lost on the way stays noted until a newer head is there, and then comes to nothing when it arrives late", async () => {
+		const w = await world();
+		let late: Request | undefined;
+		w.net.before = (request) => {
+			if (request.url.endsWith("/me/protection/on")) late ??= request.clone();
+			if (late) throw new TypeError("Network request failed");
+		};
+		expect(await w.on()).toEqual({ ok: false, reason: "offline" });
+		const lost = w.marker();
+		expect(lost).toMatchObject({ flow: "on", head: expect.any(Number) });
+		expect(lost?.sent).toBeDefined();
+
+		// The server says OFF, and it proves nothing: the head is still the one it named.
+		w.net.before = (request) => {
+			if (request.url.includes("/vault/writes"))
+				throw new TypeError("Network request failed");
+		};
+		expect(await w.on()).toEqual({ ok: false, reason: "offline" });
+		expect(w.marker()).toEqual(lost);
+
+		// The next one gets as far as comparing the figures.
+		w.net.before = undefined;
+		const stop = new AbortController();
+		expect(
+			await w.on({
+				signal: stop.signal,
+				onProgress: ({ step }) => step === "verifying" && stop.abort(),
+			}),
+		).toEqual({ ok: false, reason: "failed", detail: "stopped" });
+		expect(w.marker()).toBeNull();
+		const answer = await handleV1Request((late as unknown as Request).clone());
+		expect(answer.status).toBe(409);
+		expect(await stateOf(w.userId)).toBe("OFF");
+	}, 300_000);
 
 	it("another phone turned it on first: that one's session ends and its next try ends well; over the same session, the first does", async () => {
 		const w = await world();

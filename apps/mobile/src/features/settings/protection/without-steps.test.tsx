@@ -93,6 +93,7 @@ const lifecycle = {
 	turnOffWithout,
 	exportData,
 	turnOn: jest.fn(),
+	unsettled: async () => null,
 } as unknown as ProtectionLifecycle;
 
 let accounts = 0;

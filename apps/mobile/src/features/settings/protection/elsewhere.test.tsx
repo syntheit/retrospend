@@ -151,6 +151,7 @@ let pending: { unsent: number; way?: WayOut } | null;
 let issues: unknown[];
 const listeners = new Set<() => void>();
 const lifecycle = {
+	unsettled: async () => null,
 	turnOn,
 	turnOff,
 	sendOn,

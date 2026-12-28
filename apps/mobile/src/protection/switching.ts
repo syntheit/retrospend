@@ -29,6 +29,7 @@ type Flows = Required<
 		| "turnOffWithout"
 		| "sendOn"
 		| "resumable"
+		| "unsettled"
 	>
 >;
 type Run = { authKey: string | null; signal: AbortSignal };
@@ -198,6 +199,15 @@ export function createSwitching(
 			if (flow === null || flow !== (isOn ? "on" : "off")) return flow;
 			await followSwitch(account);
 			return null;
+		},
+
+		async unsettled() {
+			const account = session.holder();
+			if (!account) throw new Error("Nobody is signed in");
+			const marker = await markerFor(account).get();
+			const isOn = protectionState.peek(scopeOf(account)) === "protected";
+			const isThere = marker?.flow === (isOn ? "on" : "off");
+			return marker?.sent && !isThere ? marker.flow : null;
 		},
 	};
 }
