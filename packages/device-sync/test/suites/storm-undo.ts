@@ -343,14 +343,19 @@ export function reasonAgainst(
 		if (own.some((name) => is.has(name) !== was.has(name)))
 			return "the keep did not go through";
 	if (code === "still_used") {
-		// After a later restore, one it changed may be one it brought back.
-		for (const name of isRestored ? changedIn(kept) : []) chosen.add(name);
-		const others = new Set(standing.flatMap(chosenIn));
+		// One it changed may be one it had to bring back: it was gone by then, or a
+		// later restore took it.
+		const had = byName(kept.before);
+		const back = changedIn(kept).filter((x) => isRestored || !had.has(x));
+		for (const name of back) chosen.add(name);
+		const isTorn = rots || isRestored || back.length > 0;
+		const wantedIn = (k: KeptChoice) => [...chosenIn(k), ...changedIn(k)];
+		const others = new Set(standing.flatMap(wantedIn));
 		// One that has both is taken back first, and then neither is in the way.
 		const isStuck = (name: string, used: string) =>
 			reaches(is, used, name) &&
 			standing.every((k) => {
-				const all = chosenIn(k);
+				const all = wantedIn(k);
 				return !all.includes(name) || !all.includes(used);
 			});
 		const brought = new Set(putIn(kept));
@@ -360,7 +365,6 @@ export function reasonAgainst(
 				const used = row && namesIn(row).find((to) => chosen.has(to));
 				if (used) return `${short(nameOf(row))} used ${short(used)}`;
 			}
-		const had = byName(kept.before);
 		for (const [name, one] of is) {
 			// One the Keep found there is not its own, and stays: a leg that went back
 			// by itself while nobody could read its entry.
@@ -370,7 +374,7 @@ export function reasonAgainst(
 			const used = namesIn(one).find((to) => chosen.has(to) && is.has(to));
 			// Two that use each other would keep each other for good.
 			const isRing = used && others.has(name) && isStuck(name, used);
-			if (used && (!isRing || rots || isRestored))
+			if (used && (!isRing || isTorn))
 				return `${short(name)} uses ${short(used)}`;
 		}
 		return null;
