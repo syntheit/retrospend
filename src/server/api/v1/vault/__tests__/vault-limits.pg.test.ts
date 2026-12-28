@@ -357,10 +357,16 @@ describe("the body cap", () => {
 		// Pulled back in pages of 1000, every byte as sent.
 		const got = new Map<string, string | null>();
 		let cursor: string | undefined;
-		let pages = 0;
+		// The pull waits for every older transaction of the whole server, and the
+		// race tests beside this file hold theirs for many seconds. Asked twice a
+		// second, so the wait stays under the limit of requests.
 		await until(
-			async () => (await pull(headers, "?limit=1000")).records.length,
-			(n) => n === 1000 || pages++ > 40,
+			async () => {
+				await new Promise((resolve) => setTimeout(resolve, 500));
+				return (await pull(headers, "?limit=1000")).records.length;
+			},
+			(n) => n === 1000,
+			60_000,
 		);
 		for (let guard = 0; guard < 20; guard++) {
 			const page: Page = await pull(
