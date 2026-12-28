@@ -52,6 +52,11 @@ export interface SealedTable {
 	readonly refs: Readonly<Record<string, string>>;
 	/** Columns that are not in the record because the server makes them again, and why. */
 	readonly rebuilt?: Readonly<Record<string, string>>;
+	/**
+	 * Columns younger than the first sealed records, each with the value it has in
+	 * a record without it: one an older app made (completeRecord, row-wire.ts).
+	 */
+	readonly added?: Readonly<Record<string, null>>;
 	/** Rows of this table that stay on the server: those where `column` is `value`. */
 	readonly plainRows?: {
 		readonly column: string;
@@ -321,6 +326,7 @@ export const SEALED_TABLES = {
 			reconciledAt: "DateTime?",
 			planFundFrom: "Int?",
 			styleUndo: "Json?",
+			leftProjects: "Json?",
 			payFrequency: "String?",
 			payAnchor: "Date?",
 			createdById: "String",
@@ -332,6 +338,7 @@ export const SEALED_TABLES = {
 			defaultEnvelopeId: "Envelope",
 			startingBalanceExpenseId: "Expense",
 		},
+		added: { leftProjects: null },
 	},
 	BudgetMember: {
 		table: "budget_member",

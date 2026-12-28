@@ -331,14 +331,20 @@ export async function anonymizeAndDeleteUser(
 		await retireGhosts(tx as unknown as PrismaTx, userId);
 
 		// Delete the user - cascades all personal data (expenses, budgets, sessions, etc.)
-		await tx.user.delete({ where: { id: userId }, select: { id: true } });
+		const { emailVerified } = await tx.user.delete({
+			where: { id: userId },
+			select: { emailVerified: true },
+		});
 
 		// Crypto-shred after the user row, in this transaction (race and trigger
 		// notes on destroyDataKeys in data-key.service.ts).
 		await destroyDataKeysIfStored(userId, tx);
 
-		// Clean up GuestSessions that used this user's email (pre-signup guest access)
-		await tx.guestSession.deleteMany({ where: { id: { in: guestIds } } });
+		// Clean up GuestSessions that used this user's email (pre-signup guest
+		// access). Only for an address the account has proven: anyone can sign up
+		// with a guest's address, and that guest's place is not theirs to delete.
+		if (emailVerified)
+			await tx.guestSession.deleteMany({ where: { id: { in: guestIds } } });
 	});
 	// Only once the guard passed and the delete committed; a failure leaves a file behind
 	await removeUserFiles(userId, avatarPath, screenshotPaths, pictures);

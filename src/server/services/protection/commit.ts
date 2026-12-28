@@ -5,6 +5,7 @@
 import type { VaultHead } from "@retrospend/api-contract";
 import { db } from "~/server/db";
 import { isSerializationFailure } from "~/server/db-contention";
+import { LONGEST_TRANSACTION_MS } from "~/server/db-pool-config";
 import { userTransaction, withOwnerRole } from "~/server/db-tx";
 import { Prisma } from "~prisma";
 import { countProvedRun } from "../account-security.service";
@@ -14,11 +15,15 @@ import {
 	requireSameSecret,
 } from "../protection-keys/release";
 import { ProtectionSwitchError } from "./errors";
+import { RowHeldError, WAIT_FOR_ROWS_MS, waitForRow } from "./held-rows";
 
 type Tx = Prisma.TransactionClient;
 
-/** Tens of thousands of rows are read, digested and written in one transaction. */
-export const COMMIT_TIMEOUT_MS = 120_000;
+/**
+ * Tens of thousands of rows are read, digested and written in one transaction,
+ * so it gets the most there is: 100,000 expenses took about 11 s.
+ */
+export const COMMIT_TIMEOUT_MS = LONGEST_TRANSACTION_MS;
 const TRIES = 3;
 
 /** A first look, with no lock, so nothing is prepared for an account that is there already. `lockUser` decides. */
@@ -43,8 +48,10 @@ async function requireState(userId: string, from: "ON" | "OFF"): Promise<void> {
  * It runs once, and `work` must check again, cheaply, that what it stands on
  * did not change.
  *
- * The transaction runs, whole, again when it lost a deadlock: it locks many rows that
- * other writers hold in their own order. READ COMMITTED on purpose: each
+ * The transaction runs, whole, again when somebody else's holds a row it needs,
+ * once that one is over (held-rows.ts), and when it lost a deadlock all the
+ * same (the locks it takes before the user row's and for its own writes). READ
+ * COMMITTED on purpose: each
  * statement after the user row's lock must see what the writers it waited for
  * committed, where a snapshot would show the rows as they were.
  */
@@ -66,7 +73,8 @@ export async function runCommit<T, P>(input: {
 		const prepared = await prepare();
 		// Loaded before the transaction: nothing slow runs under the locks for the first time.
 		await primitives();
-		for (let attempt = 1; ; attempt++) {
+		const until = performance.now() + WAIT_FOR_ROWS_MS;
+		for (let deadlocks = 0; ; ) {
 			try {
 				return await userTransaction(
 					db,
@@ -83,7 +91,13 @@ export async function runCommit<T, P>(input: {
 					},
 				);
 			} catch (error) {
-				if (attempt >= TRIES || !isSerializationFailure(error)) throw error;
+				if (error instanceof RowHeldError)
+					await waitForRow(
+						error.row,
+						Math.max(1, Math.round(until - performance.now())),
+					);
+				else if (!isSerializationFailure(error) || ++deadlocks >= TRIES)
+					throw error;
 			}
 		}
 	});
@@ -101,7 +115,8 @@ export async function runCommit<T, P>(input: {
  * stores for this account does not wait. The rest of such a write does: adding
  * or changing a shared cost this person is on marks their budget, which reads
  * this row FOR SHARE, and an edit also needs the shared row (`lockRecords`).
- * Both wait until the commit ends, so nothing belongs under this lock that
+ * Both wait until the commit ends, and the commit waits for nobody's row while
+ * it holds this one (held-rows.ts), so nothing belongs under this lock that
  * `prepare` could do. switch-10k.perf.pg.test.ts measures the wait.
  */
 export async function lockUser(

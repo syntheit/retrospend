@@ -24,6 +24,9 @@ interface Shape {
 
 const N = "(\\d{1,6})";
 
+/** A file over a limit of the reader: the job's error for API v1; the web has it in its own words. */
+export const TOO_LARGE_TEXT = "This file is too large to read";
+
 const FIXED: ReadonlyArray<readonly [code: string, text: string]> = [
 	["reading", "Extracting text from PDF..."],
 	["detecting", "Detecting CSV format..."],
@@ -33,6 +36,7 @@ const FIXED: ReadonlyArray<readonly [code: string, text: string]> = [
 	["complete", "Complete"],
 	// A job refused for a protected account (F9); the failure reason, never sidecar text.
 	["protected_account", "Advanced protection is on"],
+	["too_large", TOO_LARGE_TEXT],
 ];
 
 const WITH_NUMBERS: readonly Shape[] = [

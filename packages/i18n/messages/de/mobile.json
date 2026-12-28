@@ -278,8 +278,8 @@
 			"plan": "Plan"
 		},
 		"summary": {
-			"you": "du",
 			"split": "Auf {count} aufgeteilt, {name} hat gezahlt",
+			"splitYou": "Auf {count} aufgeteilt, du hast gezahlt",
 			"justYou": "Nur du",
 			"excluded": "Ausgenommen"
 		},
@@ -377,7 +377,7 @@
 		"waiting": "Wartet auf Synchronisierung"
 	},
 	"connect": {
-		"title": "Mit einem Server verbinden",
+		"title": "Server verbinden",
 		"intro": "Nutze retrospend.app oder die Adresse eines eigenen Servers.",
 		"urlLabel": "Serveradresse",
 		"submit": "Verbinden",
@@ -413,6 +413,8 @@
 			"invalidCredentials": "E-Mail und Passwort passen nicht zusammen.",
 			"invalidCode": "Dieser Code stimmt nicht. Versuch es noch einmal.",
 			"emailNotVerified": "Bestätige zuerst deine E-Mail und melde dich dann an.",
+			"tries": "Zu viele Versuche. Versuche es später noch einmal oder setze dein Passwort zurück.",
+			"triesNewDevice": "Zu viele Versuche von neuen Geräten. Melde dich dort an, wo du es schon getan hast, oder setze dein Passwort zurück.",
 			"rateLimited": "Zu viele Versuche. Warte eine Minute und versuch es erneut.",
 			"protectionRefused": "Die Antwort des Servers zu diesem Konto wirkt falsch. Nichts wurde gesendet. Wende dich an die Person, die diesen Server betreibt.",
 			"serverTooOld": "Dieser Server ist zu alt für diese App. Bitte die Person, die ihn betreibt, ihn zu aktualisieren.",
@@ -425,7 +427,7 @@
 		"emailBody": "Gib deine E-Mail-Adresse ein, dann senden wir dir einen Code.",
 		"sendCode": "Code senden",
 		"sending": "Wird gesendet",
-		"codeBody": "Wenn diese E-Mail-Adresse einen Wiederherstellungsschlüssel nutzen kann, haben wir ihr einen Code geschickt.",
+		"codeBody": "Wenn dein Konto einen Wiederherstellungsschlüssel hat, haben wir dir einen Code geschickt.",
 		"code": "Code",
 		"checking": "Wird geprüft",
 		"expired": "Dieser Code ist abgelaufen. Fordere einen neuen an.",
@@ -460,7 +462,10 @@
 		"admin": "Admin",
 		"feedbackInbox": "Feedback-Eingang",
 		"newCount": "{count} neu",
-		"title": "Konto"
+		"title": "Konto",
+		"signOutAsk": "Abmelden?",
+		"needPassword": "Um wieder hineinzukommen, brauchst du dein Passwort.",
+		"needPasswordOrKey": "Um wieder hineinzukommen, brauchst du dein Passwort oder deinen Wiederherstellungsschlüssel."
 	},
 	"activity": {
 		"title": "Aktivität",
@@ -553,7 +558,9 @@
 		"errorDetail": "Prüfe deine Verbindung und versuche es erneut.",
 		"noBudget": "Noch kein Budget",
 		"noBudgetDetail": "Richte eines ein, um dein Geld in Umschlägen zu planen.",
-		"inspector": { "empty": "Wähle einen Umschlag" },
+		"inspector": {
+			"empty": "Wähle einen Umschlag"
+		},
 		"paused": "Dein Budget ist pausiert",
 		"pausedDetail": "Solange es pausiert ist, wird nichts gezählt.",
 		"month": {
@@ -765,6 +772,7 @@
 			"leftOf": "Übrig in {name}",
 			"leftOfIn": "Übrig in {name} im {month}",
 			"envelopeFallback": "Umschlag",
+			"closedMonths": "Abgeschlossene Monate bleiben, wie sie sind.",
 			"notAvailable": "Nicht verfügbar (noch kein Kurs)",
 			"targetOf": "Ziel von {name}",
 			"needOf": "Nötig für {name}",
@@ -2460,7 +2468,9 @@
 					"desktop": "Desktop-App",
 					"mcp": "MCP-Client",
 					"device": "Freigegebenes Gerät"
-				}
+				},
+				"askProtected": "{name} abmelden?",
+				"stays": "Es bekommt nichts Neues. Was es schon hat, kann dort bleiben."
 			},
 			"protection": "Erweiterter Schutz"
 		},
@@ -2477,6 +2487,7 @@
 				"wealth": "CSV"
 			},
 			"preparing": "Wird vorbereitet",
+			"inEverything": "In Alles enthalten",
 			"failed": "Der Export hat nicht geklappt. Versuch es erneut."
 		},
 		"display": "Anzeige",

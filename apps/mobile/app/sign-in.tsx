@@ -1,4 +1,4 @@
-import { Stack, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Platform, View } from "react-native";
 import { useTranslations } from "use-intl";
@@ -6,6 +6,7 @@ import type { AuthFailure } from "@/auth/errors";
 import { useServerConnection } from "@/auth/server-connection";
 import { useSession } from "@/auth/session";
 import { NotReadyNotice } from "@/features/protection/NotReadyNotice";
+import { passwordWordsOf } from "@/features/recovery/passwordWords";
 import { openWebPage } from "@/features/settings/webPages";
 import { HEADER_TITLE_FACE, LARGE_TITLE } from "@/layout/pushedHeader";
 import { TEST_IDS } from "@/lib/testIds";
@@ -24,16 +25,35 @@ type Step = "password" | "code";
 // apple-app-site-association (iOS).
 export default function SignInScreen() {
 	const t = useTranslations("mobile.signIn");
+	const p = useTranslations("protection");
 	const { space } = useTheme();
 	const router = useRouter();
+	const { password: recovered, step: opened } = useLocalSearchParams<{
+		password?: string;
+		/** `code`: a recovery signed in with the new password, and two-factor is on. */
+		step?: string;
+	}>();
+	const recoveredWords = passwordWordsOf(recovered);
 	const { connection, disconnect } = useServerConnection();
 	const { state, signIn, verifyCode } = useSession();
-	const [step, setStep] = useState<Step>("password");
+	const [step, setStep] = useState<Step>(
+		opened === "code" ? "code" : "password",
+	);
+	const [failure, setFailure] = useState<AuthFailure | null>(null);
+	// This screen stays open under Forgot password, which only changes what it
+	// was opened with.
+	const [seen, setSeen] = useState(opened);
+	if (seen !== opened) {
+		setSeen(opened);
+		if (opened === "code") {
+			setStep("code");
+			setFailure(null);
+		}
+	}
 	const [email, setEmail] = useState("");
 	const [password, setPassword] = useState("");
 	const [code, setCode] = useState("");
 	const [busy, setBusy] = useState(false);
-	const [failure, setFailure] = useState<AuthFailure | null>(null);
 
 	const expired = state.status === "signedOut" && state.expired;
 	const host =
@@ -69,7 +89,14 @@ export default function SignInScreen() {
 				}}
 			/>
 			<Screen>
-				<Text tone="fg2">{expired ? t("expired") : t("intro", { host })}</Text>
+				<Text accessibilityLiveRegion="polite" tone="fg2">
+					{recoveredWords
+						? // The code comes after the sign-in with it, so that is done.
+							p(step === "code" ? "recover.changed" : recoveredWords)
+						: expired
+							? t("expired")
+							: t("intro", { host })}
+				</Text>
 				{step === "password" ? (
 					<View style={{ gap: space[3] }}>
 						<TextField

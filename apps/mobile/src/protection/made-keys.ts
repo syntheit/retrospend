@@ -24,6 +24,39 @@ export async function rememberMadeSet(
 	await store.durable.set(keyOf(account), JSON.stringify(made));
 }
 
+/**
+ * That a set is saved and protection was never on with it, for the words of the
+ * Security row alone ("Not finished"). It names its set, so that another one is
+ * not called so. Nothing rests on it: it may be missing.
+ */
+const setupOf = ({ baseUrl, userId }: Account) =>
+	`setupOpen:${accountScope(baseUrl, userId)}`;
+const nameOf = (made: MadeSet) =>
+	JSON.stringify([made.publicKey, made.createdAt]);
+
+export async function noteSetup(
+	account: Account,
+	made: MadeSet | null,
+	opened?: Pick<AccountStore, "durable">,
+): Promise<void> {
+	const store =
+		opened ??
+		(await accountStore(accountScope(account.baseUrl, account.userId)));
+	if (made) await store?.durable.set(setupOf(account), nameOf(made));
+	else await store?.durable.delete(setupOf(account));
+}
+
+/** Whether protection was never on with this set. */
+export async function isSetupOpen(
+	account: Account,
+	made: MadeSet,
+): Promise<boolean> {
+	const store = await accountStore(
+		accountScope(account.baseUrl, account.userId),
+	);
+	return (await store?.durable.get(setupOf(account))) === nameOf(made);
+}
+
 /** The set this phone made for the account, or null. Rejects when that cannot be read. */
 export async function madeSetOf(
 	account: Account,

@@ -44,8 +44,9 @@ type JsonObject = Record<string, unknown>;
  * 1.26.0: the diagnostics of POST /feedback take `protection`, why the phone's last try to turn Advanced protection on or off stopped: names of routes, tables and codes only. Every write takes a day only in the years 1900 to 2999 (an answer still has older rows), and a currency of an account, a budget or a rule only as a code (A to Z and digits), as an expense already did; else 400.
  * 1.27.0: an envelope of GET /budget/months/{month} carries `hasLimit`: in a Limits book, whether it has a limit that month, standing or for that month only (the limit is `assigned`). POST /budget/limits sets the month to the limit typed whatever was moved in or out, `previous` is what the envelope was assigned before, and the undo token of either scope answers `limit.revert`.
  * 1.28.0: GET /server-info features.sendsEmail says whether the server can send email.
+ * 1.29.0: a closed budget month keeps where each project counted in it, so POST /budget/project-routing, an archive and a combine move open months only. They and their previews answer `closedMonths`: "kept", or "changed" when a project taken out of the budget or back in has something in one. A close carries `projects` in its summary.
  */
-export const CONTRACT_VERSION = "1.28.0";
+export const CONTRACT_VERSION = "1.29.0";
 
 const PROTECTION_OVERVIEW = [
 	"Accounts with Advanced protection.",

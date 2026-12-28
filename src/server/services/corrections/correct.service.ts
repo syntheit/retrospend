@@ -21,6 +21,7 @@ import { TRPCError } from "@trpc/server";
 import type { CorrectInput, CorrectResult } from "~/lib/schemas/corrections";
 import { userTimeZone } from "~/server/services/user-time-zone";
 import type { Prisma } from "~prisma";
+import { existingCategoryIds } from "../category/existing.sql";
 import { assertSharedRowCategory } from "../category/own";
 import { forgetMonthViews } from "../envelope/month-read";
 import { logAudit } from "../shared-expenses/audit-log";
@@ -208,6 +209,39 @@ async function openPeriodId(tx: Tx, projectId: string | null) {
 	return open?.id ?? null;
 }
 
+/**
+ * The categories the correction rows take from the split as it was read: the
+ * row's own and each person's for their share. One that its owner deletes
+ * meanwhile is left off, as deleting it takes it off the split.
+ */
+async function liveCategories(
+	tx: Tx,
+	split: LoadedSplit,
+	rows: readonly PlannedRow[],
+) {
+	const shares = shareCategories(split);
+	const there = new Set(
+		(
+			await existingCategoryIds(tx, [
+				...rows.flatMap((r) => (r.categoryId ? [r.categoryId] : [])),
+				...[...shares.values()].map((s) => s.categoryId),
+			])
+		).map((c) => c.id),
+	);
+	return {
+		rowCategory: ({ categoryId }: PlannedRow) =>
+			categoryId && there.has(categoryId) ? categoryId : null,
+		shareCategory: (row: PlannedRow, party: Party) => {
+			const kept = shares.get(
+				`${partyKey(row.payer)}|${row.categoryId ?? ""}|${partyKey(party)}`,
+			);
+			return kept && there.has(kept.categoryId)
+				? { categoryId: kept.categoryId, categorySource: kept.source }
+				: { categoryId: null, categorySource: null };
+		},
+	};
+}
+
 async function writeRows(
 	tx: Tx,
 	split: LoadedSplit,
@@ -217,7 +251,7 @@ async function writeRows(
 ): Promise<string[]> {
 	const { original } = split;
 	const actor = partyOf("user", original.createdById);
-	const categories = shareCategories(split);
+	const { rowCategory, shareCategory } = await liveCategories(tx, split, rows);
 	const billingPeriodId = await openPeriodId(tx, original.projectId);
 	const ids: string[] = [];
 	for (const [index, row] of rows.entries()) {
@@ -232,7 +266,7 @@ async function writeRows(
 				// The booked rate of the original: a correction never revalues it.
 				exchangeRate: original.exchangeRate,
 				date,
-				categoryId: row.categoryId,
+				categoryId: rowCategory(row),
 				splitMode: "EXACT",
 				paidByType: row.payer.participantType,
 				paidById: row.payer.participantId,
@@ -243,9 +277,6 @@ async function writeRows(
 				correctsId: original.id,
 				splitParticipants: {
 					create: row.shares.map((s) => {
-						const kept = categories.get(
-							`${partyKey(row.payer)}|${row.categoryId ?? ""}|${partyKey(s.party)}`,
-						);
 						const status = statusOf(actor, s.party, s.minor);
 						return {
 							participantType: s.party.participantType,
@@ -254,8 +285,7 @@ async function writeRows(
 							verificationStatus: status,
 							verifiedAt: status === "PENDING" ? undefined : date,
 							hasUnseenChanges: status !== "ACCEPTED",
-							categoryId: kept?.categoryId ?? null,
-							categorySource: kept?.source ?? null,
+							...shareCategory(row, s.party),
 						};
 					}),
 				},

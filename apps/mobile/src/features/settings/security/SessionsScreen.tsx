@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useFormatter, useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { newClientId } from "@/data/ids";
+import { useProtected } from "@/protection/useProtected";
+import { showAlert } from "@/ui/alert";
 import { EmptyState } from "@/ui/EmptyState";
 import { ListGroup, ListRow } from "@/ui/List";
 import { SkeletonRows } from "@/ui/Skeleton";
@@ -11,7 +13,6 @@ import { Text } from "@/ui/Text";
 import { useToast } from "@/ui/Toast";
 import { Block, GroupNote, SettingsPage } from "../parts";
 import { orderSessions, type SessionName, sessionName } from "./rules";
-import { showAlert } from "@/ui/alert";
 
 type Load =
 	| { status: "loading" }
@@ -29,6 +30,7 @@ export function SessionsScreen() {
 	const tc = useTranslations("mobile.common");
 	const format = useFormatter();
 	const { api } = useSession();
+	const protectedNow = useProtected();
 	const toast = useToast();
 	const [load, setLoad] = useState<Load>({ status: "loading" });
 
@@ -48,6 +50,7 @@ export function SessionsScreen() {
 
 	const nameOf = (s: SignedInSessionDto) => {
 		const n: SessionName = sessionName(s);
+		if (n.key === "model") return n.model;
 		const system = "system" in n && n.system ? n.system : null;
 		if (n.key === "browser")
 			return system
@@ -57,6 +60,9 @@ export function SessionsScreen() {
 			return system ? t(`name.${n.key}On`, { system }) : t(`name.${n.key}`);
 		return t(`name.${n.key}`);
 	};
+	/** Under a phone's own name: what is signed in on it. */
+	const kindOf = (s: SignedInSessionDto) =>
+		sessionName(s).key === "model" ? t("name.app") : undefined;
 	const day = (iso: string) =>
 		format.dateTime(new Date(iso), { dateStyle: "medium" });
 
@@ -77,8 +83,12 @@ export function SessionsScreen() {
 	function ask(s: SignedInSessionDto) {
 		const name = nameOf(s);
 		showAlert(
-			name,
-			t("confirm", { used: day(s.lastUsedAt), since: day(s.createdAt) }),
+			// A protected account's data is on that device: signing it out from here
+			// ends what it gets, not what it has.
+			protectedNow ? t("askProtected", { name }) : name,
+			protectedNow
+				? t("stays")
+				: t("confirm", { used: day(s.lastUsedAt), since: day(s.createdAt) }),
 			[
 				{ text: tc("cancel"), style: "cancel" },
 				{
@@ -121,6 +131,7 @@ export function SessionsScreen() {
 						<ListRow
 							end={<Text tone="fg2">{t("now")}</Text>}
 							key={s.id}
+							sub={kindOf(s)}
 							title={nameOf(s)}
 						/>
 					))}
@@ -133,6 +144,7 @@ export function SessionsScreen() {
 							end={<Text tone="fg2">{day(s.lastUsedAt)}</Text>}
 							key={s.id}
 							onPress={() => ask(s)}
+							sub={kindOf(s)}
 							title={nameOf(s)}
 						/>
 					))}

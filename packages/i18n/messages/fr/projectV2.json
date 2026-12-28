@@ -41,7 +41,6 @@
 	},
 	"summary": {
 		"you": "Toi",
-		"youObject": "toi",
 		"empty": "Rien à résumer pour l'instant",
 		"emptyHint": "Les dépenses par personne et par catégorie apparaissent après la première dépense.",
 		"whoPaidWhat": "Qui a payé quoi",
@@ -55,6 +54,7 @@
 		"betweenYou": "entre vous",
 		"betweenThem": "entre eux",
 		"pays": "{from} paie {to}",
+		"paysYou": "{from} te paie",
 		"youPay": "Tu paies {to}",
 		"youAndEach": "Toi et chaque personne",
 		"settleAll": "Tout régler",
@@ -71,7 +71,9 @@
 		"uncategorized": "Autre",
 		"payments": "Paiements dans ce projet",
 		"noPayments": "Aucun paiement pour l'instant.",
-		"paidTo": "{from} a payé {to}"
+		"paidTo": "{from} a payé {to}",
+		"youPaid": "Tu as payé {to}",
+		"paidYou": "{from} t'a payé"
 	},
 	"people": {
 		"title": "Personnes",

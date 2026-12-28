@@ -1,0 +1,156 @@
+[
+	{
+		"id": "sql.refuse",
+		"what": "The trigger refuses at all",
+		"file": "prisma/migrations/20261224100000_protection_guard/migration.sql",
+		"find": "  RAISE EXCEPTION 'Advanced protection is on: % takes no plain row', TG_TABLE_NAME\n    USING ERRCODE = 'insufficient_privilege';",
+		"replace": "  RETURN NEW;",
+		"tests": ["src/test/migrations/protection-guard.pg.test.ts"]
+	},
+	{
+		"id": "sql.noShare",
+		"what": "The guard trigger reads the state under a lock",
+		"file": "prisma/migrations/20261224100000_protection_guard/migration.sql",
+		"find": "WHERE u.\"id\" = owner_id FOR SHARE;",
+		"replace": "WHERE u.\"id\" = owner_id;",
+		"tests": ["src/test/migrations/protection-guard.pg.test.ts"]
+	},
+	{
+		"id": "sql.oneTable",
+		"what": "The guard trigger is on every sealed table",
+		"file": "prisma/migrations/20261224100000_protection_guard/migration.sql",
+		"find": "      ('transfer', '''user''', ''),\n",
+		"replace": "",
+		"tests": ["src/test/migrations/protection-guard.pg.test.ts"]
+	},
+	{
+		"id": "sql.checkIncome",
+		"what": "CHECK on the user row's personal columns",
+		"file": "prisma/migrations/20261224100000_protection_guard/migration.sql",
+		"find": "\"monthlyIncome\" IS NULL AND \"monthlyIncomeCurrency\" = 'USD' AND \"defaultAccounts\" IS NULL",
+		"replace": "\"monthlyIncome\" IS NULL AND \"monthlyIncomeCurrency\" = 'USD'",
+		"tests": ["src/test/migrations/protection-guard.pg.test.ts"]
+	},
+	{
+		"id": "sql.vaultRls",
+		"what": "RLS policy of the vault",
+		"file": "prisma/migrations/20261116100000_vault_record/migration.sql",
+		"find": "  USING (\"userId\" = current_setting('app.current_user_id', TRUE))\n",
+		"replace": "  USING (true)\n",
+		"tests": ["src/server/services/vault/vault-migration.pg.test.ts"]
+	},
+	{
+		"id": "sql.wrapRls",
+		"what": "RLS policy of the wraps",
+		"file": "prisma/migrations/20261115200000_protection_keys/migration.sql",
+		"find": "CREATE POLICY protection_key_wrap_own ON \"protection_key_wrap\"\n  AS PERMISSIVE FOR ALL TO retrospend_app\n  USING (\"userId\" = current_setting('app.current_user_id', TRUE))",
+		"replace": "CREATE POLICY protection_key_wrap_own ON \"protection_key_wrap\"\n  AS PERMISSIVE FOR ALL TO retrospend_app\n  USING (true)",
+		"tests": [
+			"src/server/services/protection-keys/protection-keys-migration.pg.test.ts"
+		]
+	},
+	{
+		"id": "sql.lostGuard",
+		"what": "Lost user key is never replaced",
+		"file": "prisma/migrations/20261109800000_keystore_lost_guard/migration.sql",
+		"find": "  IF since IS NOT NULL\n     AND NOT EXISTS",
+		"replace": "  IF false AND NOT EXISTS",
+		"tests": ["src/server/services/keys/data-key.service.pg.test.ts"]
+	},
+	{
+		"id": "sql.instEpoch",
+		"what": "No new instance key after the epoch",
+		"file": "prisma/migrations/20261117100000_instance_key_service_only/migration.sql",
+		"find": "  IF (since IS NOT NULL OR epoch IS NOT NULL)\n",
+		"replace": "  IF since IS NOT NULL\n",
+		"tests": ["src/server/services/keys/instance-key-service-only.pg.test.ts"]
+	},
+	{
+		"id": "grant.recoveryHash",
+		"what": "App role may not read the recovery hash",
+		"file": "prisma/grants/app-role.sql",
+		"find": ") ON \"protection_key_set\" TO retrospend_app;\nGRANT UPDATE (\"updatedAt\")",
+		"replace": ") ON \"protection_key_set\" TO retrospend_app;\nGRANT SELECT (\"recoveryHash\") ON \"protection_key_set\" TO retrospend_app;\nGRANT UPDATE (\"updatedAt\")",
+		"tests": ["src/test/migrations/grants-file.pg.test.ts"]
+	},
+	{
+		"id": "go.keystoreExcluded",
+		"what": "Main dump leaves the keys out",
+		"file": "sidecar/tasks/backup_age.go",
+		"find": "\"--exclude-schema=\" + keystoreSchema",
+		"replace": "\"--exclude-schema=nothing\"",
+		"tests": [
+			"sidecar/tasks/backup_keystore_test.go :: TestMainDumpExcludesKeystoreAndKeystoreDumpIsOnlyKeystore"
+		]
+	},
+	{
+		"id": "go.leftoverCaches",
+		"what": "Old import caches deleted at start",
+		"file": "sidecar/importer/leftovers/leftovers.go",
+		"find": "\t{\"SCHEMA_CACHE_PATH\", \"schema_cache.json\"},\n",
+		"replace": "",
+		"tests": [
+			"sidecar/importer/leftovers/leftovers_test.go :: TestClearDeletesTheCachesAtTheirDefaultPaths"
+		]
+	},
+	{
+		"id": "rls.restore",
+		"what": "Nobody reads another's plain rows on their way back",
+		"file": "prisma/migrations/20261224200000_protection_restore/migration.sql",
+		"find": "CREATE POLICY protection_restore_row_own ON \"protection_restore_row\"\n  AS PERMISSIVE FOR ALL TO retrospend_app\n  USING (\"userId\" = current_setting('app.current_user_id', TRUE))\n  WITH CHECK (\"userId\" = current_setting('app.current_user_id', TRUE));",
+		"replace": "CREATE POLICY protection_restore_row_own ON \"protection_restore_row\"\n  AS PERMISSIVE FOR ALL TO retrospend_app\n  USING (true)\n  WITH CHECK (true);",
+		"tests": ["src/test/migrations/policies.pg.test.ts"]
+	},
+	{
+		"id": "rls.importJob",
+		"what": "Nobody reads another's import jobs",
+		"file": "prisma/migrations/20260303000001_security_rls/migration.sql",
+		"find": "CREATE POLICY import_job_isolation ON \"import_job\"\n  AS PERMISSIVE FOR ALL TO retrospend_app\n  USING (\"userId\" = current_setting('app.current_user_id', TRUE))\n  WITH CHECK (\"userId\" = current_setting('app.current_user_id', TRUE));",
+		"replace": "CREATE POLICY import_job_isolation ON \"import_job\"\n  AS PERMISSIVE FOR ALL TO retrospend_app\n  USING (true)\n  WITH CHECK (true);",
+		"tests": ["src/test/migrations/policies.pg.test.ts"]
+	},
+	{
+		"id": "rls.exportJob",
+		"what": "Nobody reads another's exports",
+		"file": "prisma/migrations/20261026400000_export_job/migration.sql",
+		"find": "CREATE POLICY export_job_isolation ON \"export_job\"\n  AS PERMISSIVE FOR ALL TO retrospend_app\n  USING (\"userId\" = current_setting('app.current_user_id', TRUE))\n  WITH CHECK (\"userId\" = current_setting('app.current_user_id', TRUE));",
+		"replace": "CREATE POLICY export_job_isolation ON \"export_job\"\n  AS PERMISSIVE FOR ALL TO retrospend_app\n  USING (true)\n  WITH CHECK (true);",
+		"tests": ["src/test/migrations/policies.pg.test.ts"]
+	},
+	{
+		"id": "rls.expense",
+		"what": "Nobody reads another's expenses",
+		"file": "prisma/migrations/20260303000001_security_rls/migration.sql",
+		"find": "CREATE POLICY expense_isolation ON \"expense\"\n  AS PERMISSIVE FOR ALL TO retrospend_app\n  USING (\"userId\" = current_setting('app.current_user_id', TRUE))\n  WITH CHECK (\"userId\" = current_setting('app.current_user_id', TRUE));",
+		"replace": "CREATE POLICY expense_isolation ON \"expense\"\n  AS PERMISSIVE FOR ALL TO retrospend_app\n  USING (true)\n  WITH CHECK (true);",
+		"tests": ["src/test/migrations/policies.pg.test.ts"]
+	},
+	{
+		"id": "go.statement",
+		"what": "A statement is gone from the sidecar's disk",
+		"file": "sidecar/main.go",
+		"find": "\t\tos.Remove(file.Name())\n",
+		"replace": "",
+		"tests": [
+			"sidecar/importer_test.go :: TestAStatementIsGoneFromTheDiskOnceItWasRead"
+		]
+	},
+	{
+		"id": "go.masterKeyEnv",
+		"what": "The sidecar never gets the master key",
+		"file": "sidecar/entrypoint.sh",
+		"find": "WORKER_API_KEY DEFAULT_TIME_ZONE",
+		"replace": "WORKER_API_KEY DATA_MASTER_KEY DEFAULT_TIME_ZONE",
+		"tests": [
+			"sidecar/entrypoint_test.go :: TestEntrypointExecsWithOnlyTheOwnerURL"
+		]
+	},
+	{
+		"id": "compose.masterKey",
+		"what": "No compose file hands the sidecar the master key",
+		"file": "docker-compose.yml",
+		"find": "      LOG_LEVEL: \"info\"\n",
+		"replace": "      LOG_LEVEL: \"info\"\n      DATA_MASTER_KEY: ${DATA_MASTER_KEY:-}\n",
+		"tests": ["src/test/compose-secrets.test.ts"]
+	}
+]

@@ -12,6 +12,7 @@
 // session, an account switch and the key sweep all leave alone, because the
 // outbox outlives a session too. Only `turnedOff` clears it.
 import { isProtected } from "@retrospend/api-contract/protection-state";
+import { gotNoAnswer } from "@retrospend/device-account/turn";
 import { isSessionEnded } from "@/auth/errors";
 import { isAbout } from "@/data/scope";
 import { sha256Hex } from "@/lib/origin-key";
@@ -56,6 +57,8 @@ export function createProtectionState(
 	/** Protected accounts the server last said are not. */
 	const saidOff = new Set<string>();
 	const listeners = new Set<() => void>();
+	/** Told apart: a server that comes and goes changes nothing of the protection. */
+	const hearing = new Set<() => void>();
 	const inTurn = serial();
 
 	function settle(scope: string, value: Protection): Protection {
@@ -65,6 +68,14 @@ export function createProtectionState(
 			for (const tell of [...listeners]) tell();
 		}
 		return value;
+	}
+
+	/** Notes whether the server answers this account now. */
+	function hears(scope: string, answers: boolean): void {
+		const did = heardAt.has(scope);
+		if (answers) heardAt.set(scope, Date.now());
+		else heardAt.delete(scope);
+		if (did !== answers) for (const tell of [...hearing]) tell();
 	}
 
 	/** Notes what the server said of an account this phone holds as protected. */
@@ -118,7 +129,7 @@ export function createProtectionState(
 		/** Takes a fresh GET /me answer in. */
 		learn: (scope: string, me: Answer): Promise<Protection> =>
 			inTurn(async () => {
-				heardAt.set(scope, Date.now());
+				hears(scope, true);
 				if (me.protection !== undefined && isProtected(me.protection)) {
 					await keepOn(scope);
 					said(scope, false);
@@ -185,8 +196,15 @@ export function createProtectionState(
 			if (heardAt.has(scope)) heardAt.set(scope, Date.now());
 		},
 		/** A call got no answer: what was heard before it says nothing about now. */
-		unheard(scope: string): void {
-			heardAt.delete(scope);
+		unheard: (scope: string): void => hears(scope, false),
+		/** Whether the server said in this run who this is, and no call went without an answer since. */
+		isHeard: (scope: string): boolean => heardAt.has(scope),
+		/** Tells when `isHeard` changes. */
+		subscribeHeard(tell: () => void): () => void {
+			hearing.add(tell);
+			return () => {
+				hearing.delete(tell);
+			};
 		},
 		/** Whether the server answered in this run, at most `ms` ago. */
 		heardWithin(scope: string, ms: number): boolean {
@@ -235,21 +253,22 @@ export async function askProtection(
 /**
  * What the server answers now, for a screen that is about to say whether
  * protection is on. Unlike `askProtection` it never falls back to the answer
- * the phone kept: `unknown` when none came, when it is not a plain ON or OFF,
- * or when it differs from what the phone knows (an OFF after ON). Never throws.
+ * the phone kept: null when none came, and `unknown` when it is a refusal, not
+ * a plain ON or OFF, about someone else, or not what the phone knows (an OFF
+ * after ON). Never throws.
  */
 export async function readBackProtection(
 	scope: string,
 	readMe: () => Promise<Profile>,
 	state: ProtectionState = protectionState,
-): Promise<Protection> {
+): Promise<Protection | null> {
 	try {
 		const me = await readMe();
 		if (!isAbout(me, scope)) return "unknown";
 		const known = await state.learn(scope, me);
 		if (me.protection !== "ON" && me.protection !== "OFF") return "unknown";
 		return known === readingOf(me.protection) ? known : "unknown";
-	} catch {
-		return "unknown";
+	} catch (error) {
+		return gotNoAnswer(error) ? null : "unknown";
 	}
 }

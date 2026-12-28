@@ -29,6 +29,7 @@ import { currentReader, type Reader } from "@/features/read/reader";
 import type * as KeptAnswers from "@/protection/kept-answers";
 import { localStore } from "@/protection/local-store";
 import { type Protection, protectionState } from "@/protection/state";
+import { isServerFault } from "./errors";
 import { withTimeout } from "./sign-in-secret";
 import { mustBeTheirs, notedOwner, type SigningIn } from "./token-owner";
 import { createTokenStore, type TokenStore } from "./token-store";
@@ -76,7 +77,13 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 	const tokens = input.tokens ?? createTokenStore(input.baseUrl);
 	const { baseUrl } = input;
 	const base: typeof fetch = async (request, init) => {
-		const response = await (input.fetch ?? fetch)(request, init);
+		const response = await (input.fetch ?? fetch)(request, init).catch(
+			(cause: Error | null) => {
+				// Expo's fetch fails with a plain Error, which nobody can tell from a
+				// mistake of ours; the standard's own is what reads as "no answer".
+				throw new TypeError(cause?.message, { cause });
+			},
+		);
 		serverClock.note(baseUrl, response.headers.get("date"));
 		return response;
 	};
@@ -173,7 +180,8 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 			return answer;
 		} catch (error) {
 			const { status, code } = (error ?? {}) as ErrorFields;
-			if (scope && status === undefined) protectionState.unheard(scope);
+			if (scope && (status === undefined || isServerFault(error)))
+				protectionState.unheard(scope);
 			// It came on elsewhere: from here on this phone sends nothing personal.
 			if (scope && code === PROTECTED)
 				await protectionState.learn(scope, { protection: "ON" });

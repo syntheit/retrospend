@@ -87,6 +87,9 @@ const CHANGES: Readonly<Record<string, { why: string; columns?: string[] }>> = {
 	sync_change: { why: "a device hears of every row that went and came back" },
 	budget_dirty: { why: "the budget is computed again from the start" },
 	api_event: { why: "personal events are dropped" },
+	pending_statistics: {
+		why: "each turn-on leaves one until its ANALYZE ran, in the background: this one's and an earlier test's",
+	},
 };
 
 type Cells = Record<string, string | null>;

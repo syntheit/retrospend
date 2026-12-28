@@ -648,14 +648,21 @@ describe("shared costs of a protected account", () => {
 			currency: "USD",
 		});
 		const id = claim.body.id;
+		// The job takes everybody's payments, also what another file left in this
+		// database: only this one has waited long enough.
+		await adminDb.settlement.updateMany({
+			where: { status: "PROPOSED" },
+			data: { initiatedAt: new Date() },
+		});
 		await adminDb.settlement.updateMany({
 			where: { paymentGroupId: id },
 			data: { initiatedAt: new Date(Date.now() - 8 * 86_400_000) },
 		});
 		statements.length = 0;
 		watching = true;
-		await finalizeStaleProposedPayments();
+		const { finalized, overClaimed } = await finalizeStaleProposedPayments();
 		watching = false;
+		expect({ finalized, overClaimed }).toEqual({ finalized: 1, overClaimed: 0 });
 		expect(
 			(await adminDb.payment.findUniqueOrThrow({ where: { id } })).status,
 		).toBe("FINALIZED");

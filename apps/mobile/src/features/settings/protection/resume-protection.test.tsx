@@ -1,3 +1,8 @@
+import { accountScope } from "@/data/scope";
+import {
+	type ProtectionLifecycle,
+	ProtectionLifecycleContext,
+} from "@/protection/lifecycle-context";
 import {
 	act,
 	flush,
@@ -6,14 +11,10 @@ import {
 	type,
 	world,
 } from "../../../../test/harness";
-import { accountScope } from "@/data/scope";
-import {
-	type ProtectionLifecycle,
-	ProtectionLifecycleContext,
-} from "@/protection/lifecycle-context";
 import { ResumeProtection } from "./ResumeProtection";
 import { RunSheet } from "./RunSheet";
 import { protectionRun } from "./run";
+import { TurnOnSheet } from "./TurnOnSheet";
 
 // Opening the app with a turn-on or turn-off left unfinished.
 const mockPush = jest.fn();
@@ -55,6 +56,15 @@ async function start(left: "on" | "off" | null) {
 	const tree = await mount(
 		<ProtectionLifecycleContext.Provider value={lifecycle}>
 			<ResumeProtection />
+			<TurnOnSheet
+				host="page"
+				read={{
+					status: "unfinished",
+					isRead: true,
+					reload: async () => undefined,
+					keyMadeAt: undefined,
+				}}
+			/>
 			<RunSheet />
 		</ProtectionLifecycleContext.Provider>,
 	);
@@ -87,7 +97,8 @@ it.each([
 		await goOn();
 		expect(mockPush).toHaveBeenCalledWith("/settings/protection");
 		expect(turn).not.toHaveBeenCalled();
-		type(tree, "Password", "right horse");
+		const field = direction === "on" ? "Your new password" : "Your password";
+		type(tree, field, "right horse");
 		press(tree, label);
 		await flush();
 		expect(mockUnlock.mock.calls[0]?.[0]).toBe("right horse");

@@ -103,6 +103,22 @@ it("one person's write never leaves with another person's token", async () => {
 	expect(writes()).toEqual([{ path: "/expenses/e1", token: "Bearer bo" }]);
 });
 
+it("nor when the phone has noted whose the token is, and the account was heard of just now", async () => {
+	await createTokenStore(BASE).set("bo");
+	await mockPhone.store.setSignedIn({
+		baseUrl: BASE,
+		meId: "u2",
+		token: tokenTag("bo"),
+	});
+	// Nothing else is asked of the server, so nothing else can stop it.
+	await protectionState.learn(accountScope(BASE, "u1"), { protection: "OFF" });
+	const error = await write("u1");
+	expect(sent).toEqual([]);
+	expect((error as Error).message).toContain("another account's");
+	await write("u2");
+	expect(writes()).toEqual([{ path: "/expenses/e1", token: "Bearer bo" }]);
+});
+
 it("the server is asked once whose the token is, and not at all when this phone has proved it", async () => {
 	await createTokenStore(BASE).set("ana");
 	const client = clientOf("u1");

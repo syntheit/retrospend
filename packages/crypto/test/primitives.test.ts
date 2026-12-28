@@ -4,6 +4,7 @@ import { argon2Sync } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
 	CryptoError,
+	createPrimitives,
 	fromHex,
 	KEY_BYTES,
 	NONCE_BYTES,
@@ -281,5 +282,52 @@ describe("helpers", () => {
 		const k = bytes(8, 1);
 		p.wipe(k);
 		expect(k).toEqual(new Uint8Array(8));
+	});
+});
+
+describe("a build of libsodium that answers something else than it should", () => {
+	type Sodium = Parameters<typeof createPrimitives>[0];
+	const short = (out: unknown) => (out as Uint8Array).slice(1);
+	/** The real one, with one function that leaves a byte out. */
+	async function broken(name: keyof Sodium): Promise<Primitives> {
+		const sodium = (await loadWebSodium()) as unknown as Sodium;
+		const real = sodium[name] as (...given: unknown[]) => unknown;
+		return createPrimitives({
+			...sodium,
+			[name]: (...given: unknown[]) => short(real(...given)),
+		});
+	}
+
+	it("gives no random bytes that are too few: a key would be short of them", async () => {
+		const b = await broken("randombytes_buf");
+		expect(code(() => b.randomBytes(KEY_BYTES))).toBe("invalid_input");
+	});
+
+	it("hands out no key and no ciphertext of another length", async () => {
+		const kdf = await broken("crypto_kdf_derive_from_key");
+		expect(code(() => kdf.kdfDerive(bytes(KEY_BYTES), 1, "rs.test1"))).toBe(
+			"invalid_input",
+		);
+		const aead = await broken("crypto_aead_xchacha20poly1305_ietf_encrypt");
+		expect(
+			code(() =>
+				aead.aeadEncrypt(bytes(KEY_BYTES), bytes(NONCE_BYTES), bytes(4), "a"),
+			),
+		).toBe("invalid_input");
+	});
+
+	it("takes no plaintext that lost its end for a record", async () => {
+		const aead = await broken("crypto_aead_xchacha20poly1305_ietf_decrypt");
+		const given = [bytes(KEY_BYTES), bytes(NONCE_BYTES)] as const;
+		const sealed = p.aeadEncrypt(...given, bytes(4), "a");
+		expect(code(() => aead.aeadDecrypt(...given, sealed, "a"))).toBe(
+			"decrypt_failed",
+		);
+		const box = await broken("crypto_box_seal_open");
+		const pair = p.boxKeypairFromSeed(bytes(KEY_BYTES));
+		const boxed = p.seal(bytes(KEY_BYTES), pair.publicKey);
+		expect(
+			code(() => box.sealOpen(boxed, pair.publicKey, pair.privateKey)),
+		).toBe("decrypt_failed");
 	});
 });

@@ -5,9 +5,13 @@ import type {
 } from "@retrospend/api-contract";
 import { toBase64Url } from "@retrospend/crypto";
 import { problem } from "~/server/api/v1/errors";
-import { ReleaseError } from "~/server/services/protection-keys/errors";
 import { requestResetCode } from "~/server/services/auth/reset-request";
-import { redeemResetCode } from "~/server/services/auth/reset-tokens";
+import {
+	redeemResetCode,
+	resolveRecoveryToken,
+} from "~/server/services/auth/reset-tokens";
+import { rememberProvenSender } from "~/server/services/auth/sign-in-tries";
+import { ReleaseError } from "~/server/services/protection-keys/errors";
 import {
 	beginRecovery,
 	checkRecovery,
@@ -51,8 +55,17 @@ export async function begin(input: BeginRecovery) {
 	};
 }
 
-export const commit = (input: Recover): Promise<RecoverResult> =>
-	asRecoveryProof(() => commitRecovery(input));
+/** The commit, after which the person may sign in from where they did it (sign-in-tries.ts). */
+export async function commit(
+	input: Recover,
+	headers: Headers,
+): Promise<RecoverResult> {
+	// The commit spends the link, and its answer names nobody.
+	const whose = await resolveRecoveryToken(input.token);
+	const done = await asRecoveryProof(() => commitRecovery(input));
+	if (whose) await rememberProvenSender(whose.userId, headers);
+	return done;
+}
 
 /** The phone's request. The answer never depends on the address (reset-request.ts). */
 export async function requestCode(email: string): Promise<{ success: true }> {

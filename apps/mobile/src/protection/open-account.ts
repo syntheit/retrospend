@@ -21,9 +21,11 @@ import {
 	previewWithout,
 	resultOf,
 	type SendOn,
+	type Settled,
 	type SwitchParts,
 	serverClock,
 	settleOff,
+	settleOn,
 	stagedMarkOf,
 	startDrive,
 	type Timed,
@@ -264,6 +266,25 @@ export async function switchOn(account: OpenedAccount, asked: Asked) {
 			phoneZone: () => getCalendars()[0]?.timeZone ?? "UTC",
 			holdsForeignKeys,
 			actions: actionsOf(account),
+		});
+	} finally {
+		host.forgetKeys();
+	}
+}
+
+/** Settles a turn-on that was left without an answer (switch.ts, `settleOn`), with the keys if this phone still has them. */
+export async function settleLostOn(account: OpenedAccount): Promise<Settled> {
+	await keySlot.load(idOf(account));
+	const made = await madeSetOf(account, account.store);
+	const isOwn = () => !keySlot.holdsOthers(idOf(account), made);
+	const host = await hostOf(account, null, Date.now, isOwn);
+	const actions = actionsOf(account);
+	try {
+		return await settleOn({
+			api: account.api,
+			timed: { short: timed, long },
+			host,
+			marker: markerOf(actions),
 		});
 	} finally {
 		host.forgetKeys();

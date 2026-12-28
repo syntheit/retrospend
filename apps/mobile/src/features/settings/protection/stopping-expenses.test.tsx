@@ -15,6 +15,7 @@ import {
 } from "../../../../test/harness";
 import { RunSheet } from "./RunSheet";
 import { protectionRun } from "./run";
+import { TurnOnSheet } from "./TurnOnSheet";
 
 jest.mock("@/ui/Sheet", () => require("../../../../test/native").sheetMock);
 jest.mock("@/ui/Button", () => require("../../../../test/native").buttonMock);
@@ -137,8 +138,23 @@ async function run(result: TurnResult, direction: "on" | "off" = "on") {
 	protectionRun.show(scope, direction);
 	const tree = await mount(
 		<ProtectionLifecycleContext.Provider
-			value={{ turnOn, turnOff } as unknown as ProtectionLifecycle}
+			value={
+				{
+					turnOn,
+					turnOff,
+					unsettled: async () => null,
+				} as unknown as ProtectionLifecycle
+			}
 		>
+			<TurnOnSheet
+				host="page"
+				read={{
+					status: "unfinished",
+					isRead: true,
+					reload: async () => undefined,
+					keyMadeAt: undefined,
+				}}
+			/>
 			<RunSheet />
 		</ProtectionLifecycleContext.Provider>,
 	);
@@ -146,7 +162,8 @@ async function run(result: TurnResult, direction: "on" | "off" = "on") {
 	return tree;
 }
 async function confirm(tree: Tree, direction: "on" | "off" = "on") {
-	type(tree, "Password", "right horse");
+	const label = direction === "on" ? "Your new password" : "Your password";
+	type(tree, label, "right horse");
 	await press(tree, direction === "on" ? "Turn on" : "Turn off");
 	await flush();
 }
@@ -239,19 +256,19 @@ it.each([
 	expect(listed(tree)).toEqual([
 		"Interest b, Oct 5, USD\u00a012.34, ARS\u00a018,510",
 	]);
-	expect(words(tree)).not.toContain("You're offline.");
+	expect(words(tree)).not.toContain("Can't reach the server.");
 	expect(button(tree, "Close")).toBeDefined();
 });
 
 it("says that the phone is offline, and reads them again when asked", async () => {
 	online = false;
 	const tree = await run(stoppedBy(row("a")));
-	expect(words(tree)).toContain("You're offline.");
+	expect(words(tree)).toContain("Can't reach the server.");
 	expect(turnOn).toHaveBeenCalledTimes(1);
 	online = true;
 	await press(tree, "Try again");
 	expect(listed(tree)).toHaveLength(1);
-	expect(words(tree)).not.toContain("You're offline.");
+	expect(words(tree)).not.toContain("Can't reach the server.");
 	expect(turnOn).toHaveBeenCalledTimes(1);
 });
 

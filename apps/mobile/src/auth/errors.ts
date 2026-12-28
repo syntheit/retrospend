@@ -7,6 +7,8 @@ export type AuthFailure =
 	| "invalidCode"
 	| "emailNotVerified"
 	| "rateLimited"
+	| "tries"
+	| "triesNewDevice"
 	| "protectionRefused"
 	| "notMoved"
 	| "serverTooOld"
@@ -28,8 +30,19 @@ export function isSessionEnded(error: unknown): boolean {
 	return status === 401 || status === 403;
 }
 
+/**
+ * A 5xx: the server failed, or a proxy in front of one that is away said so.
+ * It is a status, so nothing that rests on "no answer" may take it for one.
+ */
+export function isServerFault(error: unknown): boolean {
+	return ((error as { status?: number } | null)?.status ?? 0) >= 500;
+}
+
 export function authFailureOf(error: AuthErrorShape | null | undefined) {
 	const code = (error?.code ?? "").toUpperCase();
+	// The limits per account last an hour or a day, not a minute.
+	if (code === "SIGN_IN_TRIES") return "tries" as const;
+	if (code === "SIGN_IN_TRIES_NEW_DEVICE") return "triesNewDevice" as const;
 	if (error?.status === 429) return "rateLimited" as const;
 	if (code.includes("EMAIL_NOT_VERIFIED")) return "emailNotVerified" as const;
 	if (code.includes("INVALID_CODE") || code.includes("INVALID_TWO_FACTOR")) {

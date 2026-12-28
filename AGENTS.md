@@ -18,7 +18,7 @@ Retrospend is a self-hosted personal finance app: expenses, budgets, shared cost
 
 ## 1. The short version
 
-1. **Never push, never deploy.** Work on a branch, merge locally when the work is reviewed and green (§2). Pushing to GitHub and deploying to production need the owner's explicit OK, every time.
+1. **Never push `main`, never deploy.** Work on a branch, merge locally when the work is reviewed and green (§2). Pushing `main` and deploying to production need the owner's explicit OK, every time. A work branch may be pushed for its full test run (§2 step 6).
 2. **The server computes every money figure.** Clients format. A missing rate is an error, never 1. No floats on money (§6.1).
 3. **Every money action previews and undoes.** The preview is a dry run of the real write (§6.1).
 4. **Routers and API handlers stay thin.** Logic lives in `src/server/services/`, pure math in `@retrospend/domain` (§6.2).
@@ -28,7 +28,7 @@ Retrospend is a self-hosted personal finance app: expenses, budgets, shared cost
 8. **Keep end-to-end encryption possible.** No new server feature reads titles or notes (§6.4).
 9. **Pick a risk tier, then review to match it** (§2.1, §2.3). Money, security and migrations get a fresh reviewer on the strong model. Security code follows §6.8: one owner per rule, every path found by search, every guard proven by a failing test.
 10. **Stop and ask when the decision is the owner's** (§3). Design questions the mockups already answer are not.
-11. **Run the checks before you call it done** (§5): `pnpm check`, plus `pnpm test:pg` for server or money code, plus the mobile tests for `apps/mobile`.
+11. **Run the checks before you call it done** (§2 step 6): locally the tests of what you touched; the one full run is on GitHub, before the merge.
 12. **Words:** US English, sentence case, no em dashes anywhere. Commit messages are one short plain line with no AI attribution.
 
 ---
@@ -42,7 +42,7 @@ feat/<topic> ──merge --no-ff──> segment/<name> ──merge──> main �
 - `main` is stable. Each active roadmap track has an integration branch `segment/<name>`, cut from `main`.
 - A unit of work gets its own branch off the active segment (or off `main` when no segment fits): `feat/`, `fix/`, `chore/`, `docs/`, `test/`.
 - Use a git worktree for parallel work (`git worktree add -b <branch> <path> <base>`). Worktrees start wherever you point them; always name the base branch.
-- Merge locally once the work is reviewed and the checks pass. Never push.
+- Merge locally once the work is reviewed and the checks pass. Push only a work branch, for its full run on GitHub, never `main`, and never a security fix that is not live yet.
 
 ### Step by step
 
@@ -54,9 +54,9 @@ feat/<topic> ──merge --no-ff──> segment/<name> ──merge──> main �
    - For UI, read the GUIDELINE sections for what you are building (§7).
 4. **Plan.** What changes, in which files, how you will test it, what could break. High risk: a fresh `plan-critic` subagent reviews the plan first.
 5. **Build.** Match the surrounding code: naming, comment density, patterns. Keep the diff to what the request needs. Note drive-by fixes instead of making them.
-6. **Test.** Add or update tests (§8). Run the checks (§5). A branch that changes server, database or encryption code runs `pnpm check`, `pnpm test:pg` and `pnpm test:pg:sealed` in full on the branch itself before it is called ready or sent to review. Targeted test files are for iterating only.
+6. **Test.** Add or update tests (§8). Locally run typecheck, lint and the test files and folders the branch touches. When shared services change (`src/server/services`, `packages`), that always includes `src/test/device-db` and `src/test/device-server`: they catch what breaks on phones. The full suites run once, on GitHub, before the merge (§5). A branch that may not be published yet, such as a security fix that is not live, runs `pnpm check`, `pnpm test:pg`, `pnpm test:pg:sealed` and the mobile tests in full locally instead.
 7. **Review** to your tier (§2.3), verify each finding (§2.4), fix the real ones.
-8. **Merge** into the segment branch with `--no-ff`, and report what now works.
+8. **Merge** into the segment branch with `--no-ff` once the job `ci` is green on GitHub (or the full local run, for a branch that may not be published yet), and report what now works.
 
 ### 2.1 Scale the process to the risk
 
@@ -141,7 +141,7 @@ Ask the owner before you:
 - **Add a dependency,** or change build, CI, Docker or release config.
 - **Add a primitive, token, color or icon style** (§7, rule 3).
 - **Remove a user-reachable function** from any screen.
-- **Push, release or deploy anything.**
+- **Push `main`, release or deploy anything.**
 - Face a request that conflicts with a rule in this file.
 
 Do not ask about layout, placement or sizing that the mockups and `docs/ui/GUIDELINE.md` already settle. Decide from them and say what you decided.
@@ -189,9 +189,10 @@ Run from the repo root. On NixOS, run inside `nix develop` (it provides Node, pn
 | `pnpm install --frozen-lockfile` | Install. Runs `prisma generate` after. |
 | `pnpm db:up` | Start the dev Postgres (Docker, port 5434) |
 | `pnpm dev` | Apply migrations and start the dev server on port 2997 |
-| `pnpm check` | Typecheck, lint, unit tests (includes the UI ratchet and i18n catalog checks). **Required before every merge.** |
-| `pnpm test:pg` | Real-Postgres tests (`*.pg.test.ts`). Needs `TEST_DATABASE_URL`; `docker-compose.test.yml` provides one on port 5436. Required for server and money changes. |
+| `pnpm check` | Typecheck, lint, unit tests (includes the UI ratchet and i18n catalog checks). Runs on GitHub before every merge; locally in full only for a branch that may not be published yet (§2 step 6). |
+| `pnpm test:pg` | Real-Postgres tests (`*.pg.test.ts`). Needs `TEST_DATABASE_URL`; `docker-compose.test.yml` provides one on port 5436. Name the files or folders you touched. |
 | `pnpm test:pg:sealed` | The same suite with sealing on, failing any file that leaves plaintext in a mapped column (`src/test/sealed-sweep.ts`). Run it for changes that write user text. |
+| `pnpm test:guards` | Takes each guard of `src/test/guards/list` out and runs the test that must miss it. Runs every night; `--only <id>` for one. |
 | `pnpm build` | Production build. Run for routing, config or dependency changes. |
 | `pnpm test:e2e` | Playwright flows on a seeded database (refuses a non-e2e database). `docker-compose.test.yml` provides its own Postgres on port 5437. |
 | `bash e2e/visual/run.sh` | Visual regression in the pinned Playwright image (`--update-snapshots` to rewrite) |
@@ -202,7 +203,7 @@ Run from the repo root. On NixOS, run inside `nix develop` (it provides Node, pn
 | `pnpm exec tsx packages/api-contract/scripts/write-openapi.ts` | Regenerate `openapi.json` after a contract change |
 | `pnpm vitest run <file>` | One test file, while iterating |
 
-CI (`.github/workflows/ci.yml`) runs check, pg, build, mobile, the sidecar, e2e (three shards), visual and the Docker image builds. `.github/workflows/mobile.yml` builds and smoke-tests the iOS and Android apps (with the Google-free tree check) when mobile code changes. Branch pushes run nothing until there is a pull request; `main` and `segment/**` always run.
+CI (`.github/workflows/ci.yml`) is the one full run, on GitHub, before merging: push a `segment/**` branch or open a pull request, and look at the job `ci`, which is green only when every job the change needs has passed. `.github/scripts/pick-jobs.mjs` picks them: only docs or translations take 2 to 3 minutes (`pnpm test:words`); texts that tests hold, and catalog keys, also run those suites; phone code, or server code its bundler takes in, also builds both apps (`mobile.yml`); anything near the encryption, or a path no rule names, runs everything. A new top-level folder needs a rule there (`src/test/ci` fails without one). A push is compared with the last green commit it stands on, so nothing hides behind a red run. All of it also runs every night on `main`, and `nightly.yml` adds the release builds of both apps, the Advanced protection walk on an emulator and a simulator, and `pnpm test:guards`. Other branch pushes run nothing until there is a pull request.
 
 ---
 
@@ -346,7 +347,7 @@ Retrospend has one design language, decided with the owner. These rules override
 - [ ] Privacy: encryption rules kept, nothing personal in logs or push and webhook payloads.
 - [ ] UI: CHECKLIST walked by ID, screenshots at 1440 and 390 in light and dark, functionality preserved.
 - [ ] Words: US English, sentence case, no em dashes, new strings in the English catalog.
-- [ ] Checks: `pnpm check` passes; `pnpm test:pg`, `pnpm build` and the mobile tests where they apply.
+- [ ] Checks: the tests of what I touched pass locally, `src/test/device-db` and `src/test/device-server` among them when shared services changed; the job `ci` is green on GitHub, or the full suites locally for a branch that may not be published yet.
 - [ ] Review done to the tier, findings verified, and the same reviewer re-checked the fixes.
 - [ ] Commits are short plain lines with no AI attribution.
 

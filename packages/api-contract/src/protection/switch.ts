@@ -1,4 +1,5 @@
 import * as z from "zod";
+import type { ProtectionSwitchReason } from "../common/errors";
 import { v1 } from "../common/meta";
 import { timestampSchema } from "../core";
 import { KEY_TEXT } from "../keys";
@@ -117,6 +118,14 @@ export const protectionReceiptSchema = z
 	})
 	.meta({ id: "ProtectionReceipt" });
 
+/** What a person can be told before anything changes: turning on refuses each of them, with the same `reason`. */
+export const PROTECTION_BLOCKERS = [
+	"shared_budget",
+	"import_waiting",
+	"receipts_full",
+] as const satisfies readonly ProtectionSwitchReason[];
+export type ProtectionBlocker = (typeof PROTECTION_BLOCKERS)[number];
+
 export const protectionStateSchema = z
 	.object({
 		state: z.enum(["ON", "OFF"]).meta({
@@ -130,6 +139,10 @@ export const protectionStateSchema = z
 				description:
 					"One for each time protection was turned off, newest first, all of them, also while it is on.",
 			}),
+		blockedBy: z.array(z.enum(PROTECTION_BLOCKERS)).optional().meta({
+			description:
+				"While protection is off: what turning it on would be refused for now, by the `reason` of that refusal. Empty when nothing is in the way. Ask before you change the password. Absent while protection is on, and from a server before 0.5.",
+		}),
 	})
 	.meta({ id: "ProtectionState" });
 
@@ -197,8 +210,9 @@ export type ProtectionRowsQuery = z.infer<typeof protectionRowsQuerySchema>;
 export type ProtectionRowsDto = z.infer<typeof protectionRowsSchema>;
 
 /**
- * Turning Advanced protection on and off (e2ee-plan-2026-12-24 part 6). Only a
- * signed-in session may (scope `vault`): no token, API key or device session.
+ * Turning Advanced protection on and off (e2ee-plan-2026-12-24 part 6). Only the
+ * phone app's session may (scope `vault`): no web session, token, API key or
+ * device session.
  */
 export const protectionSwitchContract = {
 	state: v1

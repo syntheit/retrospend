@@ -68,6 +68,10 @@ export const ROW_IDS: Readonly<Record<string, RowIds>> = {
 		reader:
 			"envelope/style.service.ts revertStyle: the book's own envelopes, and removeAdjustment asks for the person's own row",
 	},
+	"BudgetBook.leftProjects": {
+		paths: { "months.*.*": "Envelope", "seen.*.envelopeId": "Envelope" },
+		reader: CLOSE,
+	},
 	"BudgetBook.legacyHiddenIds": {
 		preference: true,
 		paths: { "[]": "Expense" },
@@ -173,6 +177,7 @@ export const ROW_IDS: Readonly<Record<string, RowIds>> = {
 			"envelopes[].sweepToId": "Envelope",
 			"links.{}": "Category",
 			"links.*": "Envelope",
+			"projects.*": "Envelope",
 		},
 		reader: CLOSE,
 	},
@@ -235,6 +240,13 @@ export const OPAQUE: Readonly<Record<string, string>> = {
 	"User.defaultAccounts {}": "a currency code",
 	"UserPageSetting.settings defaultCurrency": "a currency code",
 	"BudgetBook.styleUndo previous.startingMoneyConfirmedAt": "a time",
+	"BudgetBook.leftProjects months.{}": "a month",
+	"BudgetBook.leftProjects months.*.{}":
+		"a shared project: compared with the projects of the person's own shares, never looked up",
+	"BudgetBook.leftProjects seen.{}":
+		"a membership: compared with the person's own, never looked up",
+	"BudgetBook.leftProjects seen.*.projectId":
+		"a shared project: compared with the projects of the person's own shares, never looked up",
 	"Envelope.limitUndo previousTarget.targetDueDate": "a day",
 	"EnvelopeChange.before target.targetDueDate": "a day",
 	"MonthClose.checkpoint missingRates[].date": "a day",
@@ -249,6 +261,8 @@ export const OPAQUE: Readonly<Record<string, string>> = {
 	"MonthClose.summary held[].currency": "a currency code",
 	"MonthClose.summary held[].counterparty":
 		"someone the person shares costs with: compared between two closes, never looked up",
+	"MonthClose.summary projects.{}":
+		"a shared project: compared with the projects of the person's own shares, never looked up",
 	"MonthClose.checkpoint missingRates[].currency": "a currency code",
 	"MonthClose.checkpoint missingRates[].rateType": "a rate type",
 	"MonthClose.checkpoint print": "a digest",

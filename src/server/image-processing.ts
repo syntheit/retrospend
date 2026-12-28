@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { describeError } from "~/server/error-code";
 
 const IMAGE_SIGNATURES: Record<string, number[]> = {
 	jpeg: [0xff, 0xd8, 0xff],
@@ -53,7 +54,7 @@ async function reencode(run: () => Promise<Buffer>): Promise<Buffer> {
 	} catch (error) {
 		console.error(
 			"[image] could not re-encode:",
-			error instanceof Error ? error.message : typeof error,
+			describeError(error),
 		);
 		throw new Error(INVALID_IMAGE_MESSAGE);
 	}

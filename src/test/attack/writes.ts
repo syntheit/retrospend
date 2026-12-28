@@ -5,13 +5,16 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { contract, listContractRoutes } from "@retrospend/api-contract";
-import { makeSignature } from "better-auth/crypto";
 import SuperJSON from "superjson";
 import { POST as trpcPost } from "~/app/api/trpc/[trpc]/route";
-import { env } from "~/env";
 import { appRouter } from "~/server/api/root";
-import { call, MOBILE_SCOPES } from "~/server/api/v1/core/__tests__/harness";
+import {
+	call,
+	MOBILE_SCOPES,
+	signedToken,
+} from "~/server/api/v1/core/__tests__/harness";
 import { auth } from "~/server/better-auth";
+import { OPEN_ROUTES } from "~/server/better-auth/open-routes";
 import { freshIp } from "~/test/credentials";
 import { adminDb } from "~/test/pg-harness";
 
@@ -27,6 +30,8 @@ export interface Write {
 	schema: unknown;
 	/** Its schema names fields that this server means nobody to send: they are tried as well. */
 	declaresTooMuch?: true;
+	/** Not open on this server (open-routes.ts): whatever is sent, it is not found. */
+	closed?: boolean;
 	send(as: SignedIn, input: unknown): Promise<Sent>;
 }
 
@@ -58,13 +63,9 @@ export async function signIn(userId: string): Promise<SignedIn> {
 		scopes: MOBILE_SCOPES,
 		clientId: "retrospend-mobile",
 	});
-	const signature = await makeSignature(
-		web.token,
-		env.BETTER_AUTH_SECRET ?? "",
-	);
 	return {
-		cookie: `better-auth.session_token=${encodeURIComponent(`${web.token}.${signature}`)}`,
-		bearer: `Bearer ${phone.token}`,
+		cookie: `better-auth.session_token=${encodeURIComponent(await signedToken(web.token))}`,
+		bearer: `Bearer ${await signedToken(phone.token)}`,
 		webSession: web.id,
 		phoneSession: phone.id,
 	};
@@ -174,19 +175,17 @@ type Endpoint = {
 	};
 };
 
-/** What better-auth routes over HTTP (better-call's createRouter leaves out the same two), GET too: a link writes with one. */
+/** What better-auth routes over HTTP (better-call's createRouter leaves out the same), GET too: a link writes with one. The routes we close (open-routes.ts) are walked as well: they change nothing. */
 export function authEndpoints(): Write[] {
-	const closed = new Set<string>(auth.options.disabledPaths);
 	const origin = new URL(auth.options.baseURL ?? "").origin;
 	return Object.values(auth.api as unknown as Record<string, Endpoint>)
-		.filter(
-			(e) => e.path && !e.options?.metadata?.SERVER_ONLY && !closed.has(e.path),
-		)
+		.filter((e) => e.path && !e.options?.metadata?.SERVER_ONLY)
 		.flatMap((e) =>
 			[e.options?.method ?? "GET"].flat().map((method) => ({
 				name: `${method} ${e.path}`,
 				schema: method === "GET" ? e.options?.query : e.options?.body,
 				declaresTooMuch: true as const,
+				closed: !OPEN_ROUTES.has(`${method} ${e.path}`),
 				async send(as: SignedIn, input: unknown) {
 					const body = { ...(input as Json | undefined) };
 					const path = (e.path ?? "").replace(/:(\w+)/g, (_, key) =>

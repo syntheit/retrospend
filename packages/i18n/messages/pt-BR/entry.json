@@ -106,7 +106,8 @@
 			"label": "Respostas",
 			"solo": "Só você",
 			"split": "Dividido entre {count}",
-			"splitPaid": "Dividido entre {count}, {name} pagou"
+			"splitPaid": "Dividido entre {count}, {name} pagou",
+			"splitYou": "Dividido entre {count}, você pagou"
 		},
 		"projectPeople": "{count} pessoas",
 		"projectSolo": "Individual",

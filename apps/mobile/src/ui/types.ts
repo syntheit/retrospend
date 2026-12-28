@@ -21,6 +21,8 @@ export interface SheetFrameProps {
 	onDismissed?: () => void;
 	/** A job is running that must not be cut off: the platform's own ways to dismiss are off (see Sheet). */
 	locked?: boolean;
+	/** Dismissing asks the person first (see Sheet). */
+	holdsSwipe?: boolean;
 	detents?: ("medium" | "large")[];
 	/** The sheet's own color. */
 	background: string;

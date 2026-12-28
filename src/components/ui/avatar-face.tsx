@@ -213,7 +213,11 @@ export function FaceStack({
 			? "ring-ds-accent ring-offset-2 ring-offset-bg"
 			: "ring-ds-accent ring-offset-2 ring-offset-surface";
 	const payer = ordered.find((p) => p.id === payerId);
-	const label = payer ? t("paidBy", { names: all, payer: nameOf(payer) }) : all;
+	const label = !payer
+		? all
+		: payer.isSelf
+			? t("paidByYou", { names: all })
+			: t("paidBy", { names: all, payer: payer.name });
 
 	return (
 		<span

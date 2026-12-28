@@ -7,6 +7,7 @@
  */
 
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
 	newPhone,
@@ -19,7 +20,8 @@ import {
 	upload,
 } from "~/server/api/v1/protection/__tests__/switch-phone";
 import { cleanUpKeys } from "~/server/services/protection/switch-test-support";
-import { adminDb } from "~/test/pg-harness";
+import { holdLock } from "~/test/locks";
+import { adminDb, superUrl } from "~/test/pg-harness";
 import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { Base } from "./changes";
 import { closeGates, openGates, overlap } from "./overlap";
@@ -106,18 +108,15 @@ describe.each(Object.entries(DEEDS))("turning off, and %s", (_what, deed) => {
 		await expectNothingPlain(base, s);
 	}
 
-	it.skipIf(deed.losesDuringTurnOff)(
-		"that is written and not committed when hers comes",
-		async () => {
-			const ready = await readyToTurnOff();
-			const race = await overlap(
-				deed.as(ready.s),
-				() => deed.run(ready.s),
-				() => turnOff(ready.phone, ready.rows),
-			);
-			await afterwards(ready, { off: race.second, other: race.first });
-		},
-	);
+	it("that is written and not committed when hers comes", async () => {
+		const ready = await readyToTurnOff();
+		const race = await overlap(
+			deed.as(ready.s),
+			() => deed.run(ready.s),
+			() => turnOff(ready.phone, ready.rows),
+		);
+		await afterwards(ready, { off: race.second, other: race.first });
+	});
 
 	it("that comes when hers is written and not committed", async () => {
 		const ready = await readyToTurnOff();
@@ -131,14 +130,102 @@ describe.each(Object.entries(DEEDS))("turning off, and %s", (_what, deed) => {
 	});
 });
 
+/** Runs `work` on a connection that no rule of the app's holds: any code there may ever be. */
+const superuser = async (work: (client: Client) => Promise<unknown>) => {
+	const client = new Client({ connectionString: superUrl() });
+	await client.connect();
+	try {
+		await work(client);
+	} finally {
+		await client.end();
+	}
+};
+
+describe("rows of hers that some other code deletes and writes anew", () => {
+	const TABLES = [
+		"shared_transaction",
+		"split_participant",
+		"project_participant",
+	] as const;
+
+	it.each(TABLES)(
+		"while she turns off, under their old ids: every link is on them (%s)",
+		async (table) => {
+			const { s, phone, before, rows } = await readyToTurnOff();
+			const was = await adminDb.sharedTransaction.findUniqueOrThrow({
+				where: { id: s.filed },
+				include: { splitParticipants: true },
+			});
+			const off = await holdLock(
+				async (tx) => {
+					// Every row of the table, and what goes with an expense, as it stands.
+					if (table === "shared_transaction") {
+						await tx.sharedTransaction.delete({ where: { id: was.id } });
+						const { splitParticipants, ...expense } = was;
+						await tx.sharedTransaction.create({ data: expense });
+						await tx.splitParticipant.createMany({ data: splitParticipants });
+						return;
+					}
+					await tx.$executeRawUnsafe(
+						`CREATE TEMP TABLE anew ON COMMIT DROP AS SELECT * FROM "${table}"`,
+					);
+					await tx.$executeRawUnsafe(`DELETE FROM "${table}"`);
+					await tx.$executeRawUnsafe(
+						`INSERT INTO "${table}" SELECT * FROM anew`,
+					);
+				},
+				async () => {},
+				() => turnOff(phone, rows),
+			);
+			expect(off.status, await off.clone().text()).toBe(200);
+			await expectNothingLost(before, await rowsNow(phone));
+		},
+	);
+
+	it("whenever she turns off: she is told that something changed, and nothing is deleted", async () => {
+		const { s, phone, before, rows } = await readyToTurnOff();
+		const held = await adminDb.vaultRecord.count({ where: { userId: s.ana } });
+		// A share that never keeps the category it is given.
+		await superuser((client) =>
+			client.query(`
+				CREATE FUNCTION attack_forgets() RETURNS trigger LANGUAGE plpgsql AS $$
+				BEGIN NEW."categoryId" := NULL; NEW."categorySource" := NULL; RETURN NEW; END $$;
+				CREATE TRIGGER attack_forgets BEFORE UPDATE ON "split_participant"
+				FOR EACH ROW EXECUTE FUNCTION attack_forgets()`),
+		);
+		try {
+			expect(await refusal(await turnOff(phone, rows))).toEqual(CHANGED);
+		} finally {
+			await superuser((client) =>
+				client.query(`DROP FUNCTION attack_forgets() CASCADE`),
+			);
+		}
+		expect(await stateOf(s.ana)).toBe("ON");
+		expect(await adminDb.vaultRecord.count({ where: { userId: s.ana } })).toBe(
+			held,
+		);
+		expect(await waitingRows(s.ana)).toBe(rows.length);
+		expect((await turnOff(phone, rows)).status).toBe(200);
+		await expectNothingLost(before, await rowsNow(phone));
+	});
+});
+
 describe("another phone of hers", () => {
-	/** A second phone that knows the vault, and an edit it made: lunch cost more. */
+	/**
+	 * A second phone that knows the vault, and an edit it made: lunch cost more.
+	 * Its session is too young to be renewed: a renewal waits for the turn-off,
+	 * which ends that session, and the request would not get past the sign-in.
+	 */
 	async function secondPhone(s: Scene, first: Phone, rows: WireRecord[]) {
 		const phone: Phone = {
 			...(await newPhone(s.ana)),
 			head: { ...first.head },
 			versions: new Map(first.versions),
 		};
+		await adminDb.session.updateMany({
+			where: { userId: s.ana },
+			data: { expiresAt: new Date(Date.now() + 60 * 86_400_000) },
+		});
 		const lunch = rows.find((r) => r.table === "Expense") as WireRecord;
 		const edited = { ...lunch, row: { ...lunch.row, amount: "99" } };
 		return { phone, edited };

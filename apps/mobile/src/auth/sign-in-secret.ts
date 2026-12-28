@@ -112,6 +112,9 @@ const SECRET_FAILURES: Record<KeyFlowCode, SecretFailure> = {
 	// Enable and recovery codes: no sign-in or rotation call can produce them.
 	wrongCode: "unknown",
 	samePassword: "unknown",
+	passwordFixed: "unknown",
+	blocked: "unknown",
+	triesSpent: "unknown",
 	sessionNotFresh: "unknown",
 	readBackFailed: "unknown",
 	notFound: "unknown",
@@ -273,6 +276,9 @@ const ROTATE_FAILURES: Record<KeyFlowCode, RotateFailure> = {
 	// Enable and recovery codes: no rotation call can produce them.
 	wrongCode: "unknown",
 	samePassword: "unknown",
+	passwordFixed: "unknown",
+	blocked: "unknown",
+	triesSpent: "unknown",
 	sessionNotFresh: "unknown",
 	readBackFailed: "unknown",
 	notFound: "unknown",

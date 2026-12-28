@@ -11,9 +11,10 @@ import {
 	parseScopeList,
 } from "@retrospend/api-contract/common";
 import type { BetterAuthPlugin } from "better-auth";
-import { betterAuth } from "better-auth";
+import { BASE_ERROR_CODES, betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError, createAuthMiddleware } from "better-auth/api";
+import { makeSignature } from "better-auth/crypto";
 import { bearer, deviceAuthorization, twoFactor } from "better-auth/plugins";
 import crypto from "crypto";
 import { headers } from "next/headers";
@@ -26,11 +27,14 @@ import {
 	MAX_SCOPE_LIST_LENGTH,
 	MOBILE_CLIENT_ID,
 } from "~/server/api/v1/scopes";
+import { refuseClosedRoute } from "~/server/better-auth/open-routes";
 import { spendTryForPasswordCheck } from "~/server/better-auth/password-tries";
 import { guardScopedSessions } from "~/server/better-auth/scoped-sessions";
+import { signInDoor } from "~/server/better-auth/sign-in-door";
 import { db } from "~/server/db";
 import { emailSubject } from "~/server/email-copy";
 import { getVerificationEmailTemplate } from "~/server/email-templates";
+import { CLIENT_HEADER, getClientIp } from "~/server/lib/client-address";
 import { isEmailDeliveryEnabled } from "~/server/lib/email-delivery";
 import { clientBucket, InMemoryRateLimiter } from "~/server/lib/rate-limiter";
 import { sendEmail } from "~/server/mailer";
@@ -41,7 +45,11 @@ import {
 	TypedPasswordError,
 	verify,
 } from "~/server/services/auth/credential";
+import { claimFirstAccount } from "~/server/services/auth/first-account";
+import { holdInvite, settleInvite } from "~/server/services/auth/invite-claim";
+import { refuseSpentCode } from "~/server/services/auth/two-factor-code";
 import { seedDefaultCategories } from "~/server/services/category.service";
+import { isHeldForUndo } from "~/server/services/email-change-undo";
 import { migrateGuestDataForVerifiedUser } from "~/server/services/guest-migration.service";
 import { cleanName } from "~/server/services/profile-name";
 import { isInviteOnlyEnabled } from "~/server/services/settings";
@@ -55,8 +63,6 @@ const RATE_LIMITED_AUTH_PATHS = [
 	"/sign-in",
 	"/sign-up",
 	"/two-factor",
-	"/forgot-password",
-	"/reset-password",
 	"/device/code",
 ];
 const AUTH_RATE_LIMIT = 10; // requests per window
@@ -80,23 +86,6 @@ function assertKnownScopes(scope: string | undefined) {
 		throw new APIError("BAD_REQUEST", {
 			error: "invalid_scope",
 			error_description: `Unknown scope: ${unknown.join(" ")}`,
-		});
-	}
-}
-
-/**
- * Client calls to the api-key plugin may not drop a key's expiry (update
- * with `expiresIn: null`) or pick their own prefix: every key expires, and
- * /api/v1 tells a key from a session token by the rsk_ prefix.
- */
-function guardApiKeyRequest(path: string, body: unknown) {
-	const fields = (body ?? {}) as { expiresIn?: unknown; prefix?: unknown };
-	if (path === "/api-key/update" && fields.expiresIn === null) {
-		throw new APIError("BAD_REQUEST", { message: "API keys always expire" });
-	}
-	if (path === "/api-key/create" && fields.prefix !== undefined) {
-		throw new APIError("BAD_REQUEST", {
-			message: "API keys use the rsk_ prefix",
 		});
 	}
 }
@@ -177,7 +166,12 @@ const scopeDeviceSession = createAuthMiddleware(async (ctx) => {
 			clientId: (ctx.body as { client_id?: string } | undefined)?.client_id,
 		},
 	});
-	return ctx.json({ ...returned, scope: scopes });
+	return ctx.json({
+		...returned,
+		// Signed, as set-auth-token hands it to the phone: bearer() takes no other.
+		access_token: `${newSession.session.token}.${await makeSignature(newSession.session.token, ctx.context.secret)}`,
+		scope: scopes,
+	});
 });
 
 /** Whether a get-session response is for a scoped (mobile or device) session. */
@@ -245,6 +239,9 @@ export const auth = betterAuth({
 					.filter(Boolean)
 			: []),
 	],
+	// The route handler writes the address of client-address.ts into this
+	// header, so the library's limiter and the session row have the same one.
+	advanced: { ipAddress: { ipAddressHeaders: [CLIENT_HEADER] } },
 	session: {
 		expiresIn: 60 * 60 * 24 * 60, // 60 days
 		updateAge: 60 * 60 * 24, // Refresh daily
@@ -264,30 +261,9 @@ export const auth = betterAuth({
 		// and the two-factor routes that ask for the password.
 		password: { hash, verify },
 	},
-	// Our own services are the only writers of the password hash (they check
-	// for Advanced protection keys under a row lock). better-auth's own
-	// password routes would write it around them; no client calls them
-	// (reset runs through auth.requestPasswordReset and auth.resetPassword).
-	// /verify-password is a password check that spends none of the tries
-	// (account-security.service TRIES): a stolen cookie could guess with it.
-	// The two-factor routes that check the password stay, and spend a try in the
-	// before hook (password-tries.ts). The revoke routes would end sessions
-	// around endSessions (password-writes.ts), which also ends device codes; no
-	// client calls them (sessions end through /me/sessions).
-	// /update-user writes the username, name and picture around the profile
-	// routes (format, reserved names, the change cooldown); no client calls it.
-	disabledPaths: [
-		"/change-password",
-		"/request-password-reset",
-		"/reset-password",
-		"/verify-password",
-		"/revoke-session",
-		"/revoke-sessions",
-		"/revoke-other-sessions",
-		"/update-user",
-	],
 	hooks: {
 		before: createAuthMiddleware(async (context) => {
+			refuseClosedRoute(context);
 			guardSignUpPassword(context.path, context.body);
 			guardSignUpImage(context.path, context.body);
 			const requestHeaders = context.request?.headers ?? context.headers;
@@ -325,7 +301,7 @@ export const auth = betterAuth({
 				headers: context.request.headers,
 				cookieName: context.context.authCookies.sessionToken.name,
 			});
-			guardApiKeyRequest(path, context.body);
+			await refuseSpentCode(context);
 			return result;
 		}),
 		after: scopeDeviceSession,
@@ -394,6 +370,15 @@ export const auth = betterAuth({
 		user: {
 			create: {
 				before: async (user) => {
+					// The old address of an email change that can still be undone
+					// belongs to that account. First of all, and in the library's own
+					// words, so it cannot be told from an address in use.
+					if (await isHeldForUndo(user.email))
+						throw APIError.from(
+							"UNPROCESSABLE_ENTITY",
+							BASE_ERROR_CODES.USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL,
+						);
+
 					applyIdentityRules(user);
 
 					// Check if username is already taken
@@ -436,21 +421,16 @@ export const auth = betterAuth({
 							?.split("=")[1];
 
 						if (!inviteCode) {
-							throw new Error("Invite code required for new users");
+							throw new APIError("BAD_REQUEST", {
+								message: "You need an invite code to sign up",
+							});
 						}
 
-						// Verify invite code exists, is active, and unused
-						const validInvite = await db.inviteCode.findFirst({
-							where: {
-								code: inviteCode,
-								isActive: true,
-								usedById: null,
-								OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-							},
-						});
-
-						if (!validInvite) {
-							throw new Error("Invalid or expired invite code");
+						// Last here: whoever is refused above has not held the code.
+						if (!(await holdInvite(inviteCode, user.email))) {
+							throw new APIError("BAD_REQUEST", {
+								message: "This invite code is not valid any more",
+							});
 						}
 					}
 				},
@@ -469,13 +449,7 @@ export const auth = betterAuth({
 							?.split("=")[1];
 
 						if (inviteCode) {
-							// Atomic conditional update to prevent TOCTOU race conditions
-							const result = await db.$executeRaw`
-								UPDATE "invite_code"
-								SET "usedById" = ${user.id}, "usedAt" = NOW(), "isActive" = false
-								WHERE "code" = ${inviteCode} AND "usedById" IS NULL AND "isActive" = true
-							`;
-							if (result === 0) {
+							if (!(await settleInvite(inviteCode, user))) {
 								console.warn(
 									`An invite code was already consumed (race condition) for user ${user.id}`,
 								);
@@ -483,26 +457,22 @@ export const auth = betterAuth({
 						}
 					}
 
-					// First Born Logic: Promote first user to ADMIN
-					const userCount = await db.user.count();
-					if (userCount === 1) {
-						await db.user.update({
-							where: { id: user.id },
-							data: { role: "ADMIN" },
-						});
-					}
+					const isFirst = await claimFirstAccount(user.id);
 
 					// Seed default categories for the new user, written as that user
 					await seedDefaultCategories(db, user.id);
 
 					// Email Verification Logic
 					if (!(await isEmailDeliveryEnabled())) {
-						// Bypass verification if mail can't go out (no SMTP, or the
-						// admin turned email off): the user could never verify.
-						await db.user.update({
-							where: { id: user.id },
-							data: { emailVerified: true },
-						});
+						// No mail can prove the address (no SMTP, or the admin
+						// turned email off). The account works without it, but
+						// collects no guest data until an admin marks it verified.
+						// Nobody could mark the first one, the server's own admin.
+						if (isFirst)
+							await db.user.update({
+								where: { id: user.id },
+								data: { emailVerified: true },
+							});
 					} else {
 						// Ensure emailVerified is null
 						await db.user.update({
@@ -532,7 +502,7 @@ export const auth = betterAuth({
 
 					// Log account creation and invite usage
 					const headersList = await headers();
-					const ipAddress = headersList.get("x-forwarded-for") ?? undefined;
+					const ipAddress = getClientIp(headersList);
 					const userAgent = headersList.get("user-agent") ?? undefined;
 
 					logEventAsync({
@@ -563,8 +533,9 @@ export const auth = betterAuth({
 					}
 
 					// Absorb guest sessions and ghosts with this email, but only once
-					// the email is verified. With email off it was auto-verified above;
-					// otherwise this is a no-op here and runs from auth.verifyEmail.
+					// the email is verified: only the first account of a server without
+					// email is, here. For the rest this is a no-op and runs from
+					// auth.verifyEmail or the admin's action.
 					// The helper re-reads emailVerified and never throws.
 					await migrateGuestDataForVerifiedUser(db, user.id, {
 						ipAddress,
@@ -610,10 +581,7 @@ export const auth = betterAuth({
 					logEventAsync({
 						eventType: "SUCCESSFUL_LOGIN",
 						userId: session.userId,
-						ipAddress:
-							session.ipAddress ??
-							headersList.get("x-forwarded-for") ??
-							undefined,
+						ipAddress: session.ipAddress || getClientIp(headersList),
 						userAgent:
 							session.userAgent ?? headersList.get("user-agent") ?? undefined,
 						metadata: {
@@ -634,18 +602,22 @@ export const auth = betterAuth({
 		},
 	},
 	plugins: [
+		signInDoor,
 		twoFactor({
 			issuer: "Retrospend",
 		}),
-		// Mobile: `Authorization: Bearer <session token>` (token from the
-		// set-auth-token header at sign-in) and the Expo origin handling.
-		bearer(),
+		// Mobile: `Authorization: Bearer <session token>.<signature>` (as the
+		// set-auth-token header gives it at sign-in) and the Expo origin handling.
+		// A token without the signature is what the session table holds, so
+		// reading the table, or a dump of it, is not a sign-in.
+		bearer({ requireSignature: true }),
 		tokenHandout,
 		expo(),
 		// Personal access tokens for scripts and integrations: shown once,
-		// stored hashed, always expiring. Scopes live in `permissions` and can
-		// only be set server side; /api/v1 enforces them and rate limits keys
-		// in Postgres, so the plugin's own limiter is off.
+		// stored hashed, always expiring. Made and revoked through /api/v1/tokens
+		// (the plugin's own routes are closed), which checks the scopes it puts in
+		// `permissions`; /api/v1 enforces them and rate limits keys in Postgres,
+		// so the plugin's own limiter is off.
 		apiKey({
 			defaultPrefix: "rsk_",
 			requireName: true,

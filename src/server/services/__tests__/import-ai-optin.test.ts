@@ -232,6 +232,47 @@ describe("AI import opt-in", () => {
 		});
 	});
 
+	describe("a statement the importer refuses", () => {
+		/** What the job is failed with when the importer ends on `line`. */
+		async function failedWith(line: object, end: string) {
+			optedIn(true);
+			fetchMock.mockImplementation(
+				async () => new Response(`${JSON.stringify(line)}${end}`),
+			);
+			db.importJob.findFirst
+				.mockResolvedValueOnce(queuedJob("pdf", "JVBERg=="))
+				.mockResolvedValueOnce(null);
+			db.importJob.update.mockResolvedValue({});
+			await service.processQueue("user-1");
+			return db.importJob.update.mock.calls
+				.map((c) => (c[0] as { data: Record<string, unknown> }).data)
+				.find((d) => d.status === "FAILED");
+		}
+		const tooLarge = {
+			type: "error",
+			code: "too_large",
+			message: "Processing failed: the PDF is too much to read",
+		};
+
+		it.each(["\n", ""])("says so when the file is over a limit (line end %j)", async (end) => {
+			expect(await failedWith(tooLarge, end)).toMatchObject({
+				errorMessage: "This file is too large to read",
+				statusMessage: "too_large",
+			});
+		});
+
+		it("keeps the importer's own words, which can quote the file, out of it", async () => {
+			const failed = await failedWith(
+				{ type: "error", message: "Processing failed: Coto 12.500" },
+				"\n",
+			);
+			expect(failed).toMatchObject({
+				errorMessage: "Could not read this statement",
+				statusMessage: null,
+			});
+		});
+	});
+
 	describe("createJob", () => {
 		const input = (fileType: string) => ({
 			fileName: `statement.${fileType}`,

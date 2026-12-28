@@ -9,6 +9,7 @@ import { parseCredentialText } from "@retrospend/crypto";
 import { TRPCError } from "@trpc/server";
 import { MOBILE_CLIENT_ID } from "~/server/api/v1/scopes";
 import { db } from "~/server/db";
+import { deleteAllAccessTokens } from "~/server/services/api-v1/token.service";
 import { clearPendingEmailChange } from "~/server/services/email-change-tokens";
 import {
 	consumeRateLimit,
@@ -20,6 +21,7 @@ import {
 	isCredentialOf,
 	newCredential,
 	refuseTypedText,
+	type ServerMadeCredential,
 	type StoredCredential,
 	verify,
 } from "./auth/credential";
@@ -28,6 +30,7 @@ import {
 	PLAIN_RESET_ORIGINS,
 	spendResetToken,
 } from "./auth/reset-tokens";
+import { leaveSignInPass } from "./auth/sign-in-pass";
 import {
 	endSessions,
 	hasKeySet,
@@ -187,11 +190,6 @@ export async function changeOwnPassword(input: {
 	keepSessionId: string;
 	currentPassword: string;
 	newPassword: string;
-	/**
-	 * The same request already spent its try on this password (the email check
-	 * of user.updateProfile), so one request counts once.
-	 */
-	tryAlreadySpent?: boolean;
 }): Promise<{ signedOut: number }> {
 	// A keyed account hears the real reason before any try is spent.
 	if (await hasKeySet(db, input.userId)) throw new ProtectedPasswordError();
@@ -209,8 +207,7 @@ export async function changeOwnPassword(input: {
 	const checked = credential.password;
 	refuseTypedText(checked, input.currentPassword);
 	const hashed = newCredential(input.newPassword);
-	if (!input.tryAlreadySpent)
-		await spendPasswordTry(input.userId, input.keepSessionId);
+	await spendPasswordTry(input.userId, input.keepSessionId);
 	const valid = await verify({
 		password: input.currentPassword,
 		hash: checked,
@@ -307,7 +304,7 @@ export async function moveOwnSignIn(input: {
 
 /**
  * Writes a reset password hash (the email reset and the admin reset) and ends
- * every session of the user, in one owner transaction that takes the
+ * every session and access token of the user, in one owner transaction that takes the
  * credential row lock first. An account with protection keys has them removed
  * with the new hash while nothing is sealed, and is refused otherwise
  * (settleKeysForReset). `token` is a reset token, spent first in the same
@@ -315,16 +312,20 @@ export async function moveOwnSignIn(input: {
  * everything back), and every other pending link of the user goes with the
  * reset, a pending email change too. Without a credential account the email reset still ends the
  * sessions (`continue`); the admin reset answers not found and changes nothing.
- * `auditReason` writes the audit entry in the same transaction.
+ * `auditReason` writes the audit entry in the same transaction. `serverMade`
+ * is a password the operator hands over: it leaves the pass that lets the
+ * person in past a stranger's guesses (sign-in-pass.ts).
  */
-export async function resetPasswordHash(input: {
-	userId: string;
-	hashed: StoredCredential;
-	by: ResetBy;
-	token?: string;
-	auditReason?: "owner_script";
-	whenNoCredential: "continue" | "not_found";
-}): Promise<void> {
+export async function resetPasswordHash(
+	input: {
+		userId: string;
+		by: ResetBy;
+		token?: string;
+		auditReason?: "owner_script";
+		whenNoCredential: "continue" | "not_found";
+	} & ({ hashed: StoredCredential } | { serverMade: ServerMadeCredential }),
+): Promise<void> {
+	const hashed = "serverMade" in input ? input.serverMade : input.hashed;
 	await db.$transaction(async (tx) => {
 		// The credential row first, then the link, as every other writer takes
 		// them (swapCredentialHash locks, then drops links): the reverse order
@@ -342,8 +343,10 @@ export async function resetPasswordHash(input: {
 			await settleKeysForReset(tx, input.userId, locked, input.by);
 			await tx.account.updateMany({
 				where: { userId: input.userId, providerId: "credential" },
-				data: { password: input.hashed },
+				data: { password: hashed },
 			});
+			if ("serverMade" in input)
+				await leaveSignInPass(tx, input.userId, input.serverMade);
 		} else if (input.whenNoCredential === "not_found") {
 			throw new TRPCError({
 				code: "NOT_FOUND",
@@ -351,6 +354,7 @@ export async function resetPasswordHash(input: {
 			});
 		}
 		await endSessions(tx, input.userId, { endAll: true });
+		await deleteAllAccessTokens(tx, input.userId);
 		await deleteUserResetTokens(tx, input.userId);
 		if (input.auditReason)
 			await tx.eventLog.create({

@@ -12,6 +12,7 @@ import {
 import { targetSnapshotSchema } from "./book-write";
 import { targetInputSchema } from "./inputs";
 import { movementResultSchema } from "./read";
+import { closedMonthsSchema } from "./writes";
 
 /** A category link that moved: from the envelope that had it (null: none) to the one that has it now (null: none). */
 export const routedCategorySchema = z.object({
@@ -183,6 +184,7 @@ export const mergeEnvelopesResultSchema = movementResultSchema.extend({
 	left: z.array(leftChangeSchema),
 	rules: z.array(idSchema),
 	projectRoutes: z.array(idSchema),
+	closedMonths: closedMonthsSchema.optional(),
 	/** Envelopes whose leftovers swept to a combined one and now sweep to the one that stays. */
 	sweeps: z.array(idSchema),
 	groupMains: z.array(idSchema),
@@ -208,6 +210,7 @@ export const archiveEnvelopeResultSchema = movementResultSchema.extend({
 	rulesLeftOut: z.array(idSchema),
 	/** Projects that counted your shares in it: they count by category now. */
 	projectRoutes: z.array(idSchema),
+	closedMonths: closedMonthsSchema.optional(),
 });
 
 // ── Starting money (D34) ────────────────────────────────────────────────────

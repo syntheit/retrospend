@@ -13,11 +13,7 @@ How a Retrospend version goes out. The maintainer runs every step that publishes
 
 1. **Freeze.** Merge the segment branches that ship into `main`. Nothing else merges until the tag.
 2. **Bump** `version` in `package.json`.
-3. **Gate.** On the release commit:
-   - `pnpm check`, `pnpm test:pg`, `pnpm build`
-   - `pnpm test:e2e` and `bash e2e/visual/run.sh`
-   - `pnpm --filter @retrospend/mobile test`
-   - `cd sidecar && go test ./...`
+3. **Gate.** The release commit is green on GitHub: the job `ci` of a full run (Actions, CI, Run workflow, on the release branch; a run by hand leaves nothing out), and the last night's `Nightly`, which builds both apps for release. No second full run on another machine.
 4. **Rehearse migrations** on a restored copy of a production backup, never on production itself. Note how long they take: that is the downtime.
 5. **Tag and push** `main` and `v<version>`.
 6. **Images.** Build and push `synzeit/retrospend:<version>` and `synzeit/retrospend-sidecar:<version>`, then move `:latest` to them.
@@ -40,7 +36,7 @@ Keep the previous image tagged before each deploy. A migration is not undone by 
 
 Once a server has run with `DATA_KEYS_WRITE` on, never roll back to an image from before the sealing floor (`SEALING_FLOOR` in `src/server/crypto/release.ts`), and never retag an older image over `:latest` or a previous-version tag you may restart from. The server refuses to start below the floor, but an image from before the check cannot. See [encryption-at-rest.md](encryption-at-rest.md).
 
-An account moves to the new stored password form (`rs2:` in `src/server/services/auth/credential.ts`) when its person signs in on the web. An image from before that form refuses everyone who has moved. Moving a person back takes a new password: from the new image, just before starting the older one, run `node_modules/.bin/tsx scripts/one-time-password.ts <email> --old` for the admin, who then resets the others. It refuses an account with Advanced protection keys.
+An account moves to the new stored password form (`rs2:` in `src/server/services/auth/credential.ts`) when its person signs in on the web. An image from before that form refuses everyone who has moved. Moving a person back takes a new password: from the new image, just before starting the older one, run `docker exec -u root retrospend node_modules/.bin/tsx scripts/one-time-password.ts <email> --old` for the admin, who then resets the others. It refuses an account with Advanced protection keys.
 
 ## Draft notes: encryption at rest
 

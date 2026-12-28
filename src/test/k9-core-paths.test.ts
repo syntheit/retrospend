@@ -374,8 +374,8 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		why: "Takes a protected_account refusal for no answer, so nothing is settled by it; it reads no state.",
 	},
 	"packages/device-account/src/switch.ts": {
-		tags: ["vault-feed"],
-		why: "Turning on, and what both switches share: waits when the feed is asked too much at once.",
+		tags: ["protection-state", "vault-feed"],
+		why: "Turning on, and what both switches share: waits when the feed is asked too much at once. The server's OFF settles a turn-on without an answer only after the proof that it can no longer land (settleOn).",
 	},
 	"packages/device-account/src/turn-off.ts": {
 		tags: ["protection-state"],
@@ -392,6 +392,10 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 	"apps/mobile/src/protection/useAppCover.ts": {
 		tags: ["protection-state"],
 		why: "Keeps the screens of a protected account out of the app switcher's picture. It reads the state and sends nothing.",
+	},
+	"apps/mobile/src/protection/useAnswersAgain.ts": {
+		tags: ["protection-state"],
+		why: "Asks the state owner whether the server answered this account, so that a screen reads again what it could not. It reads no state and decides no write.",
 	},
 	"apps/mobile/src/protection/useKeyUpkeep.ts": {
 		tags: ["protection-state"],

@@ -1,9 +1,9 @@
 // Turning on Advanced protection, the phone's side: the sheet's two callbacks
-// (makeKeys, save) over this phone's ports. The flow (make the keys, check
-// them before sending, send, read them back with the digest, word every
+// (makeKeys, save) over this phone's ports. The flow (make the keys, prove the
+// current password, check them before sending, send, read them back with the digest, word every
 // failure) is @retrospend/crypto/client's; this file
-// only calls the typed API client, signs in again when the session is too
-// old, and keeps the keystore record. It throws EnableFailure and nothing else.
+// only calls the typed API client, asks what is in the way, signs in through the
+// session, and keeps the keystore record. It throws EnableFailure and nothing else.
 import type { RetrospendClient } from "@retrospend/api-client";
 import { protectedPasswordMeetsRules } from "@retrospend/api-contract";
 import {
@@ -16,6 +16,7 @@ import {
 	KeyFlowError,
 	type MadeSet,
 } from "@retrospend/crypto/client";
+import { REFUSALS, type Reason } from "@retrospend/device-account/turn";
 import { newClientId } from "@/data/ids";
 import type { SignInStep } from "./auth-api";
 import { deviceRecords, mayBeProtected } from "./device-records";
@@ -37,7 +38,7 @@ export interface SignInAgain {
 }
 
 export type PhoneEnableInput = {
-	api: Pick<RetrospendClient["protection"], "enable" | "openKeys">;
+	api: Pick<RetrospendClient["protection"], "enable" | "openKeys" | "state">;
 	baseUrl: string;
 	email: string;
 	/** The account id: the wraps are bound to it. */
@@ -56,6 +57,10 @@ export type PhoneEnableInput = {
 	remember: (made: MadeSet) => Promise<void>;
 	/** The phone's key holder: it gets the keys once the server read them back. */
 	adopt?: AdoptKeys;
+	/** The same holder: the new password's sign-in secret, for the turn-on that follows. */
+	proved?: (authKey: string) => void;
+	/** Writes only this phone has. */
+	unsent: () => Promise<number>;
 };
 
 export type PhoneEnableDeps = SecretDeps & {
@@ -72,11 +77,33 @@ export function signInStepOf(step: SignInStep): EnableSignInStep {
 			return { status: "error", kind: "rejected" };
 		case "rateLimited":
 			return { status: "error", kind: "rateLimited" };
+		// These last an hour, not a minute.
+		case "tries":
+		case "triesNewDevice":
+			return { status: "error", kind: "triesSpent" };
 		case "network":
 			return { status: "error", kind: "unreachable" };
 		default:
 			return { status: "error", kind: "other" };
 	}
+}
+
+/**
+ * What would refuse the turn-on now, as the screens name it; null when nothing
+ * would, or a server from before it could say. Asked before the password changes:
+ * what this phone has not sent, then what the server knows. Rejects without an answer.
+ */
+export async function whatIsInTheWay(
+	input: Pick<PhoneEnableInput, "unsent"> & {
+		api: Pick<PhoneEnableInput["api"], "state">;
+	},
+): Promise<Reason | null> {
+	if ((await input.unsent()) > 0) return "unsent_changes";
+	const { blockedBy } = await callWithTimeout((o) =>
+		input.api.state(undefined, o),
+	);
+	const first = blockedBy?.[0];
+	return first ? REFUSALS[first] : null;
 }
 
 /** A sign-in step with a time limit: no answer is "could not reach the server", like a lost connection. */
@@ -115,6 +142,8 @@ function ports(input: PhoneEnableInput, deps: PhoneEnableDeps): EnablePorts {
 		replaces: input.replaces,
 		remember: input.remember,
 		adopt: input.adopt,
+		proved: input.proved,
+		inTheWay: () => whatIsInTheWay(input),
 		signIn: (secret) =>
 			timedStep(() =>
 				withDerivedSecret(secret, () =>
@@ -140,12 +169,12 @@ export function phoneEnableCallbacks(
 		params ? { params } : undefined,
 	);
 	return {
-		makeKeys: async (password) => {
+		makeKeys: callbacks.makeKeys,
+		save: async (draft, typed) => {
 			// The server never sees this password: the rule holds here.
-			if (!protectedPasswordMeetsRules(password))
+			if (!protectedPasswordMeetsRules(typed.next))
 				throw new EnableFailure("failed");
-			return callbacks.makeKeys(password);
+			return callbacks.save(draft, typed);
 		},
-		save: callbacks.save,
 	};
 }

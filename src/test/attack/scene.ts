@@ -101,6 +101,7 @@ export async function scene() {
 		paidById: string,
 		other: { type: "user" | "guest" | "shadow"; id: string },
 		projectId: string | null = null,
+		categoryId: string | null = null,
 	) => {
 		const share = (
 			participantType: "user" | "guest" | "shadow",
@@ -128,6 +129,7 @@ export async function scene() {
 				createdByType: "user",
 				createdById: paidById,
 				projectId,
+				categoryId,
 				splitParticipants: {
 					create: [share("user", ana.id), share(other.type, other.id)],
 				},
@@ -162,7 +164,13 @@ export async function scene() {
 			participantId: guest.id,
 		},
 	});
-	await cost(ana.id, { type: "guest", id: guest.id }, project.id);
+	// She made this one: the expense is filed under her category as well.
+	const filed = await cost(
+		ana.id,
+		{ type: "guest", id: guest.id },
+		project.id,
+		category.id,
+	);
 	// The history of an edit Beto made once she had filed the cost.
 	await adminDb.auditLogEntry.create({
 		data: {
@@ -188,6 +196,7 @@ export async function scene() {
 		dinner: dinner.id,
 		hers: hers.id,
 		inProject: inProject.id,
+		filed: filed.id,
 		ghost: ghost.id,
 		guest: guest.id,
 		/** Ids no row of the server names while Ana is protected. */
@@ -202,10 +211,6 @@ export interface Deed {
 	run: (s: Scene) => Promise<Response | null>;
 	/** What is there once it is done, however the race went. */
 	done: (s: Scene) => Promise<unknown>;
-	/** Found by these tests and reported, not mended yet: the deed that comes while her turn-on is not committed is skipped. */
-	failsDuringTurnOn?: string;
-	/** The same, for a turn-off that comes while the deed is not committed. */
-	losesDuringTurnOff?: string;
 }
 
 const send = (s: Scene, method: string, path: string, body?: object) =>
@@ -246,10 +251,6 @@ export const DEEDS: Readonly<Record<string, Deed>> = {
 			).toBe(1),
 	},
 	"an edit of a cost": {
-		failsDuringTurnOn:
-			"answered 500: the new shares copy her category, which her turn-on deletes meanwhile (split_participant_categoryId_fkey)",
-		losesDuringTurnOff:
-			"her category on her share does not come back: the edit writes the share anew under its old id, which the waiting UPDATE of the links does not see",
 		as: asBeto,
 		run: (s) => send(s, "PUT", `/shared-expenses/${s.dinner}`, costOf(s)),
 		done: async (s) =>
@@ -258,10 +259,6 @@ export const DEEDS: Readonly<Record<string, Deed>> = {
 			]),
 	},
 	"a cost in another currency": {
-		failsDuringTurnOn:
-			"answered 500: the new shares copy her category, which her turn-on deletes meanwhile (split_participant_categoryId_fkey)",
-		losesDuringTurnOff:
-			"her category on her share does not come back: the edit writes the share anew under its old id, which the waiting UPDATE of the links does not see",
 		as: asBeto,
 		run: (s) =>
 			send(
@@ -297,6 +294,40 @@ export const DEEDS: Readonly<Record<string, Deed>> = {
 				confirmUnsettled: true,
 			}),
 		done: async (s) => expect(await sharesOf(s, s.dinner)).toEqual([]),
+	},
+	"a third person in a past cost of the project": {
+		as: asBeto,
+		run: (s) =>
+			send(s, "POST", `/projects/${s.project}/rebalance`, {
+				person: { type: "guest", id: s.guest },
+				expenseIds: [s.inProject],
+			}),
+		done: async (s) =>
+			// USD 40 by three, in cents: 13.34, 13.33 and 13.33.
+			expect(
+				(
+					await adminDb.splitParticipant.findMany({
+						where: { transactionId: s.inProject },
+						select: { shareAmount: true },
+						orderBy: { shareAmount: "asc" },
+					})
+				).map((r) => +r.shareAmount),
+			).toEqual([13.33, 13.33, 13.34]),
+	},
+	"another role for her in the project": {
+		as: asBeto,
+		run: (s) =>
+			send(s, "PUT", `/projects/${s.project}/members/user/${s.ana}/role`, {
+				role: "VIEWER",
+			}),
+		done: async (s) =>
+			expect(
+				(
+					await adminDb.projectParticipant.findFirst({
+						where: { projectId: s.project, participantId: s.ana },
+					})
+				)?.role,
+			).toBe("VIEWER"),
 	},
 	"her removal from the project": {
 		as: asBeto,
@@ -385,32 +416,30 @@ const isTombstone = (r: { table: string; text: string }) =>
 	r.table === '"public"."sync_change"' && JSON.parse(r.text).op === "D";
 
 /**
- * Found by these tests and reported, not mended yet: a deleted cost waits for
- * its undo in a row of the person who deleted it, with her category's id on her
- * share. It goes after a day; the category itself is not in it.
+ * The text of a stored answer, with what the undo tokens in it say: signed,
+ * and readable to anyone. A token is looked for from its first letter only, or
+ * a long text without one takes minutes.
  */
-const isUndoOfAnother = (s: Scene, r: { table: string; text: string }) => {
-	if (r.table !== '"public"."idempotency_key"') return false;
-	const row = JSON.parse(r.text);
-	return row.requestHash === "undo-stash" && row.userId !== s.ana;
-};
-
-/**
- * Found by these tests and reported, not mended yet: the event of rows sent
- * back for a turn-off names the first of them, and stays when she is on again.
- */
-const isStagedEvent = (r: { table: string; text: string }) =>
-	r.table === '"public"."api_event"' &&
-	JSON.parse(r.text).type === "user.protection_rows_staged";
+const readable = ({ table, text }: { table: string; text: string }) =>
+	table === '"public"."idempotency_key"'
+		? [
+				text,
+				...[
+					...text.matchAll(
+						/(?<![A-Za-z0-9_-])([A-Za-z0-9_-]{40,})\.[0-9a-f]{64}/g,
+					),
+				].map(([, data = ""]) =>
+					Buffer.from(data, "base64url").toString("utf8"),
+				),
+			].join("\n")
+		: text;
 
 /** Protected means protected: no row of any table names a thing of hers. */
 export async function expectNothingPlain(base: Base, s: Scene): Promise<void> {
 	expect(await stateOf(s.ana)).toBe("ON");
 	const found = (await base.rows())
-		.filter((r) => s.personal.some((id) => r.text.includes(id)))
-		.filter(
-			(r) => !isTombstone(r) && !isUndoOfAnother(s, r) && !isStagedEvent(r),
-		)
+		.filter((r) => s.personal.some((id) => readable(r).includes(id)))
+		.filter((r) => !isTombstone(r))
 		.map((r) => `${r.table} ${r.text}`);
 	expect(found).toEqual([]);
 	// Nor what she chose for a shared row, which is no id.

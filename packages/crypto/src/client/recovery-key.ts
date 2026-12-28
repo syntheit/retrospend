@@ -110,10 +110,17 @@ export function groupMismatch(state: KeyConfirmState, index: 0 | 1): boolean {
 }
 
 /**
- * The name of the saved recovery key file. It says what the file is and names
- * no one, so the web and the phone save the same file name.
+ * The name of the saved recovery key file. It says what the file is and the
+ * person's day and time the key was made, so that an old one is told from the
+ * one that counts, also of the same day, and names no one. The web and the phone
+ * save the same file name.
  */
-export const RECOVERY_KEY_FILE_NAME = "retrospend-recovery-key.txt";
+export function recoveryKeyFileName(made: Date): string {
+	const time = [made.getHours(), made.getMinutes()]
+		.map((n) => String(n).padStart(2, "0"))
+		.join("");
+	return `retrospend-recovery-key-${dayKey(made)}-${time}.txt`;
+}
 
 /**
  * The nine groups of a key's text, in order, read through the key's own

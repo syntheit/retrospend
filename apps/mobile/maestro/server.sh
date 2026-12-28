@@ -64,12 +64,15 @@ up)
 	psql_admin -c "DROP DATABASE IF EXISTS rs_e2e_$shard WITH (FORCE)" \
 		-c "CREATE DATABASE rs_e2e_$shard TEMPLATE rs_e2e_template"
 	public="http://$host:$port"
+	# A process group of its own, so that `down` stops all of it. macOS has no setsid.
+	own_group=(setsid)
+	command -v setsid >/dev/null || own_group=(perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die')
 	# No sidecar: rates come from the seed. Uploads go to the state dir.
 	env DATABASE_URL="$pg/rs_e2e_$shard" \
 		AUTH_SECRET="maestro-e2e-secret-value-32-chars-!!" \
 		PUBLIC_URL="$public" NEXT_PUBLIC_APP_URL="$public" \
 		SIDECAR_URL="http://127.0.0.1:9" UPLOAD_DIR="$state/uploads-$shard" \
-		setsid pnpm exec next start -H 127.0.0.1 -p "$port" >"$state/server-$shard.log" 2>&1 &
+		"${own_group[@]}" pnpm exec next start -H 127.0.0.1 -p "$port" >"$state/server-$shard.log" 2>&1 &
 	echo $! >"$pidfile"
 	for _ in $(seq 1 90); do
 		if curl -fsS "http://127.0.0.1:$port/api/v1/server-info" >/dev/null 2>&1; then
@@ -85,7 +88,7 @@ down)
 	pidfile=$state/server-$shard.pid
 	if [[ -f $pidfile ]]; then
 		pid=$(cat "$pidfile")
-		# setsid made the server its own process group leader: stop exactly that group.
+		# The server is its own process group leader: stop exactly that group.
 		kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
 		rm -f "$pidfile"
 	fi

@@ -26,9 +26,14 @@ export function useProtectionRun() {
 			lifecycle && scope && api
 				? {
 						lifecycle,
-						readBack: () =>
+						readBack: (failed) =>
 							readBackProtection(scope, () =>
-								withTimeout((o) => api.platform.me(undefined, o)),
+								withTimeout((o) => api.platform.me(undefined, o)).catch(
+									(error: unknown) => {
+										failed?.(error);
+										throw error;
+									},
+								),
 							),
 					}
 				: null,

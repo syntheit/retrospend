@@ -41,7 +41,6 @@
 	},
 	"summary": {
 		"you": "Вы",
-		"youObject": "вам",
 		"empty": "Пока нечего подытожить",
 		"emptyHint": "Траты по людям и категориям появятся после первого расхода.",
 		"whoPaidWhat": "Кто сколько платил",
@@ -55,6 +54,7 @@
 		"betweenYou": "между вами",
 		"betweenThem": "между ними",
 		"pays": "{from} платит {to}",
+		"paysYou": "{from} платит вам",
 		"youPay": "Вы платите {to}",
 		"youAndEach": "Вы и каждый человек",
 		"settleAll": "Рассчитаться со всеми",
@@ -71,7 +71,9 @@
 		"uncategorized": "Другое",
 		"payments": "Платежи в этом проекте",
 		"noPayments": "Платежей пока нет.",
-		"paidTo": "{from} заплатил(а) {to}"
+		"paidTo": "{from} заплатил(а) {to}",
+		"youPaid": "Вы заплатили {to}",
+		"paidYou": "{from} заплатил(а) вам"
 	},
 	"people": {
 		"title": "Люди",

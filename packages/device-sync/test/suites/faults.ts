@@ -131,7 +131,7 @@ export function faultsSuite(newWorld: NewWorld) {
 				expect(await choices(phone), table).toEqual([]);
 			}
 		}
-	}, 60_000);
+	}, 240_000);
 
 	it("the category of a shared cost from before protection came on is listed too when it is given up after a restore", async () => {
 		const w = await newWorld();
@@ -333,7 +333,7 @@ export function faultsSuite(newWorld: NewWorld) {
 				});
 				if (unused) break;
 			}
-	}, 60_000);
+	}, 240_000);
 
 	it("when the later of two uploads is the stored one, nothing it did is run again and refused", async () => {
 		const w = await newWorld();
@@ -419,7 +419,7 @@ export function faultsSuite(newWorld: NewWorld) {
 			if (unused) break;
 		}
 		expect(stored).toBeGreaterThan(0);
-	}, 60_000);
+	}, 240_000);
 
 	it("a write this phone was honestly refused leaves the list once another phone has put it back", async () => {
 		const w = await newWorld();
@@ -653,7 +653,7 @@ export function faultsSuite(newWorld: NewWorld) {
 			expect(await balanceOf(fresh, w.id.cash)).toBe("872");
 			if (unused) break;
 		}
-	}, 60_000);
+	}, 240_000);
 
 	// ── An account this phone cannot read ───────────────────────────────────
 

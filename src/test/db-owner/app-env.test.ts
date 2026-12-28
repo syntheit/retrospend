@@ -184,6 +184,8 @@ describe("the allowlist", () => {
 		"VERCEL_URL", // not hosted there
 		"PG_TEST_SUPER_URL", // tests
 		"PG_TEST_SEALED", // tests
+		"ATTACK_ONLY", // tests
+		"GUARDS_PG_PREFIX", // tests
 	]);
 
 	function sources(dir: string): string[] {

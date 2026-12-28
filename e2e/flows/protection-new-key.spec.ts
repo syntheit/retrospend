@@ -59,7 +59,7 @@ test("a keyed account makes a new recovery key: the old one stops recovering, th
 	const row = page
 		.getByRole("listitem")
 		.filter({ hasText: "Advanced protection" });
-	await expect(row.getByText("Keys ready")).toBeVisible();
+	await expect(row.getByText("Turn it on in the phone app")).toBeVisible();
 	await row.getByRole("button", { name: "Make new key" }).click();
 
 	const sheet = page.getByRole("dialog");
@@ -123,12 +123,12 @@ test("a keyed account makes a new recovery key: the old one stops recovering, th
 	await pasteInto(first, OLD_KEY);
 	await recover.getByRole("button", { name: "Continue" }).click();
 	await expect(
-		recover.getByText("That is not this account's recovery key."),
+		recover.getByText("This isn't your current key. Look for the file with the newest date."),
 	).toBeVisible();
 	await pasteInto(first, newKey);
 	await recover.getByRole("button", { name: "Continue" }).click();
 	await expect(
-		recover.getByRole("heading", { name: "Set a new password" }),
+		recover.getByRole("heading", { name: "Choose a new password" }),
 	).toBeVisible();
 	// Cancelling here ends the recovery without a new password.
 	await recover.getByRole("button", { name: "Cancel" }).click();

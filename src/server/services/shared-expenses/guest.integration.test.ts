@@ -5,7 +5,6 @@
  * run through the real guest router against the stateful in-memory db.
  */
 
-import { TRPCError } from "@trpc/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockEnv = vi.hoisted(() => ({
@@ -174,6 +173,9 @@ afterEach(() => {
 
 // ── Suite 3A: Magic link validation ──────────────────────────────────────────
 
+/** One answer for every reason, so a link tells nothing about itself. */
+const NOT_FOUND = expect.objectContaining({ code: "NOT_FOUND" });
+
 describe("Suite 3A: validateLinkOrThrow: all invalid states return NOT_FOUND", () => {
 	it("valid link passes validation", () => {
 		expect(() =>
@@ -194,7 +196,7 @@ describe("Suite 3A: validateLinkOrThrow: all invalid states return NOT_FOUND", (
 				maxUses: null,
 				useCount: 0,
 			}),
-		).toThrowError(TRPCError);
+		).toThrowError(NOT_FOUND);
 	});
 
 	it("expired link throws NOT_FOUND", () => {
@@ -206,7 +208,7 @@ describe("Suite 3A: validateLinkOrThrow: all invalid states return NOT_FOUND", (
 				maxUses: null,
 				useCount: 0,
 			}),
-		).toThrowError(TRPCError);
+		).toThrowError(NOT_FOUND);
 	});
 
 	it("future expiry passes validation", () => {
@@ -229,7 +231,7 @@ describe("Suite 3A: validateLinkOrThrow: all invalid states return NOT_FOUND", (
 				maxUses: 1,
 				useCount: 1, // already used once, at max
 			}),
-		).toThrowError(TRPCError);
+		).toThrowError(NOT_FOUND);
 	});
 
 	it("maxUses not yet reached passes validation", () => {
@@ -255,16 +257,16 @@ describe("Suite 3A: validateLinkOrThrow: all invalid states return NOT_FOUND", (
 				{ isActive: false, expiresAt: null, maxUses: 1, useCount: 1 },
 				{ allowUsedUp: true },
 			),
-		).toThrowError(TRPCError);
+		).toThrowError(NOT_FOUND);
 		expect(() =>
 			validateLinkOrThrow(
 				{ isActive: true, expiresAt: new Date(0), maxUses: null, useCount: 0 },
 				{ allowUsedUp: true },
 			),
-		).toThrowError(TRPCError);
+		).toThrowError(NOT_FOUND);
 	});
 
-	it("all invalid at once: revoked+expired+exhausted still throws", () => {
+	it("all invalid at once: revoked+expired+exhausted still throws NOT_FOUND", () => {
 		expect(() =>
 			validateLinkOrThrow({
 				isActive: false,
@@ -272,7 +274,7 @@ describe("Suite 3A: validateLinkOrThrow: all invalid states return NOT_FOUND", (
 				maxUses: 1,
 				useCount: 5,
 			}),
-		).toThrowError(TRPCError);
+		).toThrowError(NOT_FOUND);
 	});
 });
 
@@ -592,48 +594,6 @@ describe("Suite 3B2: joinWithAccount", () => {
 		promise.catch(() => undefined);
 		await vi.runAllTimersAsync();
 		await expect(promise).rejects.toMatchObject({ code: "UNAUTHORIZED" });
-	});
-});
-
-// ── Suite 3C: Guest scope enforcement ────────────────────────────────────────
-
-describe("Suite 3C: Guest scope: guests cannot access other projects", () => {
-	it("assertGuestProjectScope throws FORBIDDEN for wrong project", () => {
-		// Inline the assertGuestProjectScope logic from trpc.ts
-		function assertGuestProjectScope(
-			participant: { participantType: string; projectScope?: string },
-			requestedProjectId: string | undefined,
-		) {
-			if (participant.participantType !== "guest") return;
-			if (
-				!requestedProjectId ||
-				participant.projectScope !== requestedProjectId
-			) {
-				throw new TRPCError({
-					code: "FORBIDDEN",
-					message: "Guests can only access their own project",
-				});
-			}
-		}
-
-		const guest = { participantType: "guest", projectScope: "project-A" };
-
-		// Correct project: no error
-		expect(() => assertGuestProjectScope(guest, "project-A")).not.toThrow();
-
-		// Wrong project: FORBIDDEN
-		expect(() => assertGuestProjectScope(guest, "project-B")).toThrowError(
-			TRPCError,
-		);
-
-		// No projectId: FORBIDDEN
-		expect(() => assertGuestProjectScope(guest, undefined)).toThrowError(
-			TRPCError,
-		);
-
-		// Regular user: no scope enforcement
-		const user = { participantType: "user" };
-		expect(() => assertGuestProjectScope(user, "any-project")).not.toThrow();
 	});
 });
 

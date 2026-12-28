@@ -71,6 +71,24 @@ const ALLOWED: { file: string; column: string; reason: string }[] = [
 			"user.email lookup when a reset code is typed: the user table is not mapped",
 	},
 	{
+		file: "src/server/services/auth/sign-in-tries.ts",
+		column: "email",
+		reason:
+			"user.email lookup when a sign-in is counted: the user table is not mapped",
+	},
+	{
+		file: "src/server/services/auth/sign-in-pass.ts",
+		column: "email",
+		reason:
+			"user.email lookup when an operator's password signs in: the user table is not mapped",
+	},
+	{
+		file: "src/server/services/auth/sign-in-pass.ts",
+		column: "identifier",
+		reason:
+			"verification: identifier is a word and a user id, no text of a person",
+	},
+	{
 		file: "src/server/api/routers/people.ts",
 		column: "email",
 		reason:
@@ -111,6 +129,11 @@ const ALLOWED: { file: string; column: string; reason: string }[] = [
 		reason: "shared descriptions, same two paths as titles",
 	},
 	{
+		file: "src/server/services/email-change-undo.ts",
+		column: "identifier",
+		reason: "verification tokens of a dropped address: the table is not mapped",
+	},
+	{
 		file: "src/server/services/expense-duplicate.ts",
 		column: "title",
 		reason: "D7: SQL path used only without a keyring",
@@ -131,6 +154,11 @@ const ALLOWED: { file: string; column: string; reason: string }[] = [
 		column: "identifier",
 		reason:
 			"Token tables: identifier is an email address, not declared user text",
+	},
+	{
+		file: "src/server/services/auth/invite-claim.ts",
+		column: "identifier",
+		reason: "better-auth's verification table: the hold of an invite, by its id",
 	},
 	{
 		file: "src/server/services/account-security.service.ts",

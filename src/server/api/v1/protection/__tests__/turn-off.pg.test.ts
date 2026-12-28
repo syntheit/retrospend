@@ -454,7 +454,8 @@ describe("what a hostile phone sends back", () => {
 			iconKind: "IMAGE",
 		});
 		const cases = [
-			// Stored before the commit, which then refuses the category.
+			// Refused for its category before any picture is stored; one that fails
+			// after that is turn-off-pictures.pg.test.ts.
 			[
 				good,
 				await pictureOf(good.row.id),

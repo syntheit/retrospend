@@ -8,8 +8,12 @@
 import { expoClient } from "@better-auth/expo/client";
 import { TWO_FACTOR_CODE_LENGTH } from "@retrospend/api-contract";
 import type { PasswordUnlock } from "@retrospend/crypto/client";
+import { appAgent } from "@retrospend/domain/app-agent";
 import { createAuthClient } from "better-auth/client";
 import { twoFactorClient } from "better-auth/client/plugins";
+import Constants from "expo-constants";
+import * as Device from "expo-device";
+import { Platform } from "react-native";
 import { serverKey } from "@/lib/origin-key";
 import { secureStore } from "@/lib/secure-store";
 import { type AuthFailure, authFailureOf } from "./errors";
@@ -69,6 +73,13 @@ export type SecretResolver = typeof resolveSignInSecret;
 /** The app's own, by which the server knows a request of the phone. */
 const SCHEME = "retrospend";
 
+const thisPhone = () =>
+	appAgent({
+		version: Constants.expoConfig?.version,
+		model: Device.modelName ?? undefined,
+		system: `${Platform.OS === "ios" ? "iOS" : "Android"} ${Platform.Version}`,
+	});
+
 export function createAuthApi(
 	baseUrl: string,
 	tokens: TokenStore,
@@ -90,6 +101,8 @@ export function createAuthApi(
 		],
 		fetchOptions: {
 			jsonParser: parseAnswer,
+			// What the list of signed-in devices calls this phone.
+			headers: { "user-agent": thisPhone() },
 			auth: { type: "Bearer", token: () => tokens.get().then((t) => t ?? "") },
 			onSuccess: async (context) => {
 				// The answer to a sign-out brings none, whatever the server puts in it.

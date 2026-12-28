@@ -5,35 +5,48 @@ import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { Text } from "@/ui/Text";
 import { FieldError, TextField } from "@/ui/TextField";
+import { useToast } from "@/ui/Toast";
 import { RecoveryKeyGrid } from "./RecoveryKeyGrid";
 
-/** R1: the key to write down, with Copy and the platform's way to save a file. */
+/**
+ * R1: the key to write down, with Copy and the platform's way to save a file.
+ * Each answers what to say once it is done. The toast is the one of the sheet
+ * this step is in: a sheet covers the app's own.
+ */
 export function SaveKeyStep({
+	body,
 	keyText,
 	onCopy,
 	onSave,
 }: {
+	/** What the key is for, where more is known than that nobody else can open the data. */
+	body?: string;
 	keyText: string;
-	onCopy: () => void;
-	onSave: () => void;
+	onCopy: () => Promise<string | null>;
+	onSave: () => Promise<string | null>;
 }) {
 	const t = useTranslations("protection.recoveryKey");
 	const { space } = useTheme();
+	const toast = useToast();
+	const say = async (done: Promise<string | null>) => {
+		const message = await done;
+		if (message) toast.show({ message });
+	};
 	return (
 		<View style={{ gap: space[4] }}>
-			<Text tone="fg2">{t("saveBody")}</Text>
+			<Text tone="fg2">{body ?? t("saveBody")}</Text>
 			<RecoveryKeyGrid keyText={keyText} />
 			<View style={{ flexDirection: "row", gap: space[2] }}>
 				<Button
 					label={t("copy")}
-					onPress={onCopy}
+					onPress={() => void say(onCopy())}
 					size="small"
 					touchTarget
 					variant="outlined"
 				/>
 				<Button
 					label={t(Platform.OS === "ios" ? "saveFiles" : "saveDevice")}
-					onPress={onSave}
+					onPress={() => void say(onSave())}
 					size="small"
 					touchTarget
 					variant="outlined"

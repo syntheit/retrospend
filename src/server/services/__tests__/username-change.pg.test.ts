@@ -6,12 +6,12 @@
  * users' reservation rows by design.
  */
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
-import { oldCredential } from "~/server/services/auth/credential";
+import { describe, expect, it, vi } from "vitest";
 import { userTransaction } from "~/server/db-tx";
+import { oldCredential } from "~/server/services/auth/credential";
 import { updateProfile } from "~/server/services/profile.service";
 import {
-	changeUsername,
+	changeUsername as changeUsernameIn,
 	USERNAME_CHANGE_COOLDOWN_DAYS,
 	USERNAME_RESERVATION_DAYS,
 } from "~/server/services/username.service";
@@ -21,6 +21,8 @@ const DAY = 86_400_000;
 const name = (label: string) =>
 	`${label}${randomUUID().replaceAll("-", "").slice(0, 12)}`;
 
+const changeUsername = (userId: string, next: string) =>
+	adminDb.$transaction((tx) => changeUsernameIn(tx, userId, next));
 const stored = (id: string) =>
 	adminDb.user.findUniqueOrThrow({
 		where: { id },
@@ -270,6 +272,44 @@ describe("updateProfile through a scoped client", () => {
 		expect(result.emailChangePending).toBe(false);
 		expect(result.user).toMatchObject({ name: "Scoped Name", username, email });
 		expect(await historyOf(user.username)).toMatchObject({ userId: user.id });
+		await vi.waitFor(async () =>
+			expect(
+				(
+					await adminDb.eventLog.findMany({
+						where: { userId: user.id, eventType: "USERNAME_CHANGED" },
+					})
+				).map((e) => e.metadata),
+			).toEqual([{ previousUsername: user.username, newUsername: username }]),
+		);
+	});
+
+	it("keeps the username when the rest of the save cannot be written", async () => {
+		const { user, db } = await createTestUser();
+		await adminDb.$executeRawUnsafe(
+			`CREATE FUNCTION refuse_name_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no name'; END $$`,
+		);
+		await adminDb.$executeRawUnsafe(
+			`CREATE TRIGGER refuse_name_test BEFORE UPDATE OF "name" ON "user" FOR EACH ROW WHEN (NEW."id" = '${user.id}') EXECUTE FUNCTION refuse_name_test()`,
+		);
+		try {
+			await expect(
+				updateProfile(
+					db,
+					{ id: user.id, username: user.username, email: user.email },
+					{ name: "Never", username: name("never") },
+					randomUUID(),
+				),
+			).rejects.toThrow(/no name/);
+		} finally {
+			await adminDb.$executeRawUnsafe(
+				`DROP FUNCTION refuse_name_test() CASCADE`,
+			);
+		}
+		expect(await stored(user.id)).toEqual({
+			username: user.username,
+			lastUsernameChangeAt: null,
+		});
+		expect(await historyOf(user.username)).toBeNull();
 	});
 
 	it("refuses a new email without the right password before it changes the username", async () => {

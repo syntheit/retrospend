@@ -8,6 +8,7 @@ import {
 	protectedProcedure,
 } from "~/server/api/trpc";
 import { userTransaction } from "~/server/db-tx";
+import { describeError } from "~/server/error-code";
 import { createNotification, participantLabel } from "~/server/services/notifications";
 import { logAudit } from "~/server/services/shared-expenses/audit-log";
 import { computePeriodSettleStatus } from "~/server/services/shared-expenses/billing-period-settle";
@@ -176,7 +177,7 @@ export async function checkAndAutoClosePeriods(
 				});
 			});
 		} catch (err) {
-			console.error(`Auto-close failed for billing period ${period.id}:`, err);
+			console.error(`Auto-close failed for billing period ${period.id}:`, describeError(err));
 		}
 	}
 }
@@ -464,13 +465,8 @@ export const billingPeriodRouter = createTRPCRouter({
 			);
 
 			// Notify all user participants of the project (excluding the actor)
-			notifyPeriodClosed(
-				ctx.db,
-				input.projectId,
-				userId,
-				result.closedPeriod.id,
-			).catch((err) =>
-				console.error("[Notification Error] PERIOD_CLOSED:", err),
+			notifyPeriodClosed(ctx.db, input.projectId, userId, result.closedPeriod.id).catch((err) =>
+				console.error("[Notification Error] PERIOD_CLOSED:", describeError(err)),
 			);
 
 			return result;

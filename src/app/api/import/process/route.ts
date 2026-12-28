@@ -4,6 +4,7 @@ import { refuseProtected } from "~/server/api/protection/refuse";
 import { getWebSession } from "~/server/better-auth/web-session";
 import { db } from "~/server/db";
 import { errorCode } from "~/server/error-code";
+import { getClientIp } from "~/server/lib/client-address";
 import { noStore } from "~/server/no-store";
 import {
 	AI_IMPORT_OFF_MESSAGE,
@@ -151,10 +152,7 @@ export async function POST(request: NextRequest) {
 					data: {
 						eventType: "EXPENSE_IMPORT",
 						userId: session.user.id,
-						ipAddress:
-							request.headers.get("x-forwarded-for") ??
-							request.headers.get("x-real-ip") ??
-							null,
+						ipAddress: getClientIp(request.headers),
 						userAgent: request.headers.get("user-agent"),
 						metadata: {
 							fileType: file.type || ext.slice(1),
@@ -246,10 +244,7 @@ export async function POST(request: NextRequest) {
 					data: {
 						eventType: "EXPENSE_IMPORT",
 						userId: session.user.id,
-						ipAddress:
-							request.headers.get("x-forwarded-for") ??
-							request.headers.get("x-real-ip") ??
-							null,
+						ipAddress: getClientIp(request.headers),
 						userAgent: request.headers.get("user-agent"),
 						metadata: {
 							fileType: file.type || ext.slice(1),
@@ -281,10 +276,7 @@ export async function POST(request: NextRequest) {
 				data: {
 					eventType: "EXPENSE_IMPORT",
 					userId: session.user.id,
-					ipAddress:
-						request.headers.get("x-forwarded-for") ??
-						request.headers.get("x-real-ip") ??
-						null,
+					ipAddress: getClientIp(request.headers),
 					userAgent: request.headers.get("user-agent"),
 					metadata: {
 						fileType: file.type || ext.slice(1),

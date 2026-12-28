@@ -82,8 +82,8 @@ export interface ComposerFrameProps {
 	};
 	/** How the last press of the button ended when it did not go through; pinned above the keypad. */
 	note?: string | null;
-	/** Why nothing was saved, when the field that says it may be out of sight (large text). */
-	covered?: string | null;
+	/** Why nothing was saved, and the panel that marks it: said above the button while that panel is out of sight (another one shows, or large text). */
+	covered?: { page: number; text: string } | null;
 	/** Scrolling the details lets the system keyboard (and the keypad) go. */
 	onScrollDrag: () => void;
 	/** On a sheet: the sheet's own surface, with no panel of the page's color. */
@@ -141,6 +141,7 @@ export function ComposerFrame({
 		});
 	}, [mode, duration.menu, ease, fade]);
 	const details = useAnimatedStyle(() => ({ opacity: fade.value }));
+	const hidden = covered && (system || page !== covered.page);
 	return (
 		<KeyboardAvoidingView
 			behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -213,7 +214,7 @@ export function ComposerFrame({
 					{amount}
 				</View>
 			) : null}
-			<BarNote gutter text={note ?? (system ? covered : null)} />
+			<BarNote gutter text={note ?? (hidden ? covered.text : null)} />
 			<View style={{ paddingHorizontal: space[2], paddingBottom: space[2] }}>
 				<FoldingKeypad
 					addDescription={add.description}

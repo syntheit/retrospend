@@ -23,7 +23,10 @@ import {
 } from "@retrospend/api-contract/protection-row-ids";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { monthCloseSummarySchema } from "~/lib/schemas/envelope";
+import {
+	leftProjectsSchema,
+	monthCloseSummarySchema,
+} from "~/lib/schemas/envelope";
 import {
 	draftMoveSchema,
 	expectedInSchema,
@@ -42,6 +45,7 @@ import { PageSettingsSchema } from "../user-settings";
 const READ_WITH: Record<string, readonly z.ZodType[]> = {
 	"User.defaultAccounts": [storedDefaultsSchema],
 	"BudgetBook.styleUndo": [styleUndoSchema],
+	"BudgetBook.leftProjects": [leftProjectsSchema],
 	"Envelope.limitUndo": [limitUndoSchema],
 	"EnvelopeChange.before": Object.values(beforeSchemas),
 	"MonthClose.summary": [monthCloseSummarySchema],

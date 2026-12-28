@@ -41,6 +41,7 @@ import type { MonthKey } from "@retrospend/domain/envelope/types";
 import type { Prisma } from "~prisma";
 import type { StoredCheckpoint } from "./checkpoint";
 import type { CloseRow } from "./close-rows";
+import type { ProjectsAt } from "./closed-projects.service";
 import { type LoadedBook, loadBook, monthStartInstant } from "./inputs";
 
 type Tx = Prisma.TransactionClient;
@@ -52,6 +53,8 @@ export interface ReviseRequest {
 	open: readonly MonthKey[];
 	/** The changes behind the revision (their marks): each is judged against the window on the day it was made. */
 	changes?: ReadonlyArray<{ fromMonth: MonthKey; createdAt: Date }>;
+	/** Where the projects of a month count, from the fill-in that ran before this. */
+	projectsAt: ProjectsAt | null;
 }
 
 export interface ReviseResult {
@@ -67,6 +70,7 @@ interface Ctx {
 	loaded: LoadedBook;
 	state: BookState;
 	now: Date;
+	projectsAt: ProjectsAt | null;
 	/** Each change with the book-zone day it was made (none: a backfill, judged today). */
 	changes: readonly ChangeDay[];
 }
@@ -78,6 +82,7 @@ function summaryOf(c: Ctx, month: MonthKey): MonthCloseSummary {
 		month,
 		currency: c.loaded.book.currency,
 		events: c.loaded.splits.events,
+		projects: c.projectsAt?.(month) ?? {},
 	});
 }
 
@@ -172,6 +177,7 @@ export async function closeAndRevise(
 		loaded,
 		state: computeBook(loaded.input),
 		now,
+		projectsAt: req.projectsAt,
 		changes: (req.changes ?? []).map((ch) => ({
 			fromMonth: ch.fromMonth,
 			day: isoDateIn(ch.createdAt, loaded.row.timeZone),

@@ -9,7 +9,8 @@
  * - sharedExpense.update: its undo is another update with the values, payer
  *   and split it had (the people on it verify again, as after any edit).
  *   Someone the edit took off comes back with their row id and share
- *   category (removed-shares.ts).
+ *   category, and so does another person's category of the expense
+ *   (removed-shares.ts).
  * - sharedExpense.delete: confirmed with a named button, since it changes
  *   other people's balances (ADD-EXPENSE-R2: shared delete). The web keeps no
  *   Undo for it; the phone (R15) does, so a delete that asks for it
@@ -20,8 +21,12 @@
  *   with the same id and every share as it was, the people on it are told it
  *   is theirs again, and each stash works once, for the person who deleted.
  */
+
+import { toFloat } from "@retrospend/domain/precise-decimal";
 import { TRPCError } from "@trpc/server";
 import type { Prisma } from "~prisma";
+import { categoryStillThere, withLiveCategories } from "../category/existing";
+import { isOwnCategory } from "../category/own";
 import type { AnsweredFix } from "../corrections/fix-request.service";
 import { GLANCE_SPENT } from "../figures/spend-pace";
 import type { MoneyMutation } from "../preview/types";
@@ -37,9 +42,13 @@ import {
 import { SharedTransactionService } from "../shared-expenses/transaction.service";
 import type { ParticipantRef } from "../shared-expenses/types";
 import { RETRACT_WINDOW_MS, retractSplitNotices } from "./notices";
-import { keepRemovedShares, takeRemovedShares } from "./removed-shares";
-import { putUndoStash, takeUndoStash } from "./undo-stash";
-import { toFloat } from "@retrospend/domain/precise-decimal";
+import {
+	type BeforeEdit,
+	keepRemovedShares,
+	takeRemovedShares,
+} from "./removed-shares";
+import { putUndoStash, takeStashWithCategories } from "./undo-stash";
+import { describeError } from "~/server/error-code";
 
 type Tx = Prisma.TransactionClient;
 type Service = SharedTransactionService;
@@ -49,7 +58,7 @@ export type UpdateSharedInput = Omit<
 	Parameters<Service["update"]>[0],
 	"keptShares"
 > & {
-	/** The stash of the people the edit being undone took off (`restore` of its result). */
+	/** The stash of what the edit being undone took off of others: people, a category (`restore` of its result). */
 	readonly removedShares?: string;
 };
 
@@ -91,14 +100,23 @@ export type SharedRestore = Required<
 	>
 > & {
 	readonly id: string;
-	readonly categoryId: string | null;
+	/**
+	 * Left out when it is another person's: they may turn Advanced protection
+	 * on, and this rides in the editor's undo token and stored answer. The undo
+	 * then keeps the category, or finds the old one by `removedShares`.
+	 */
+	readonly categoryId?: string | null;
 	readonly notes: string | null;
 	readonly projectId: string | null;
 	readonly removedShares?: string;
 };
 
-/** The update that puts `id` back as it is now, and the share rows it has. */
-async function restoreOf(tx: Tx, id: string) {
+/** The update that puts `id` back as it is now, and what on it is other people's. */
+async function restoreOf(
+	tx: Tx,
+	id: string,
+	userId: string,
+): Promise<{ restore: SharedRestore; before: BeforeEdit }> {
 	const row = await tx.sharedTransaction.findUnique({
 		where: { id },
 		include: { splitParticipants: true },
@@ -107,12 +125,15 @@ async function restoreOf(tx: Tx, id: string) {
 		throw new TRPCError({ code: "NOT_FOUND", message: "Expense not found" });
 	}
 	const mode = row.splitMode;
+	const own =
+		row.categoryId === null ||
+		(await isOwnCategory(tx, userId, row.categoryId));
 	const restore: SharedRestore = {
 		id,
 		amount: toFloat(row.amount),
 		currency: row.currency,
 		description: row.description,
-		categoryId: row.categoryId,
+		...(own && { categoryId: row.categoryId }),
 		date: row.date,
 		notes: row.notes,
 		projectId: row.projectId,
@@ -130,7 +151,16 @@ async function restoreOf(tx: Tx, id: string) {
 						: {}),
 		})),
 	};
-	return { restore, shares: row.splitParticipants };
+	return {
+		restore,
+		before: {
+			// Asked before the edit writes anything: the ones it names are kept.
+			shares: await withLiveCategories(tx, row.splitParticipants),
+			othersCategory: own
+				? null
+				: ((await categoryStillThere(tx, row.categoryId)) ?? null),
+		},
+	};
 }
 
 export interface CreatedShared {
@@ -179,10 +209,10 @@ export const updateSharedExpense: MoneyMutation<
 	id: "sharedExpense.update",
 	touches: SHARED_FIGURES,
 	run: async (tx, { notify, removedShares, ...input }, actor) => {
-		const keptShares = removedShares
+		const kept = removedShares
 			? await takeRemovedShares(tx, actor.userId, removedShares, input.id)
 			: undefined;
-		const { restore, shares } = await restoreOf(tx, input.id);
+		const { restore, before } = await restoreOf(tx, input.id, actor.userId);
 		const open = await tx.fixRequest.findMany({
 			where: {
 				transactionId: input.id,
@@ -195,9 +225,13 @@ export const updateSharedExpense: MoneyMutation<
 		// Always set here: rows a caller names are never written.
 		await serviceFor(tx, actor.userId, { notify }).update({
 			...input,
-			keptShares,
+			keptShares: kept?.shares,
+			...(kept?.categoryId !== undefined && {
+				categoryId: kept.categoryId,
+				restoredFromServerRecord: true,
+			}),
 		});
-		const dropped = await keepRemovedShares(tx, actor.userId, input.id, shares);
+		const dropped = await keepRemovedShares(tx, actor.userId, input.id, before);
 		// The service answers them on a real edit; report the ones it did.
 		const now = await tx.fixRequest.findMany({
 			where: { id: { in: open.map((r) => r.id) }, status: "FIXED" },
@@ -303,7 +337,7 @@ export const deleteSharedExpense: MoneyMutation<
 		});
 		// Only the person who added it can put it back (the database lets only the
 		// author insert it), and a retraction is itself an undo.
-		const snapshot =
+		const kept =
 			input.keepForUndo &&
 			!input.retract &&
 			row?.createdByType === "user" &&
@@ -320,8 +354,10 @@ export const deleteSharedExpense: MoneyMutation<
 		);
 		if (retract) input.notify?.push(() => retractSplitNotices(input.id));
 		const stash =
-			snapshot && input.settled !== "VOID_PAYMENT"
-				? await putUndoStash(tx, actor.userId, snapshot)
+			kept && input.settled !== "VOID_PAYMENT"
+				? await putUndoStash(tx, actor.userId, kept.snapshot, {
+						categories: kept.categories,
+					})
 				: null;
 		return {
 			value: { id: input.id, tell, stash },
@@ -352,12 +388,12 @@ export const restoreSharedExpense: MoneyMutation<
 	id: "sharedExpense.restore",
 	touches: SHARED_FIGURES,
 	run: async (tx, { notify, stash }, actor) => {
-		const snapshot = await takeUndoStash<SharedSnapshot>(
+		const kept = await takeStashWithCategories<SharedSnapshot>(
 			tx,
 			actor.userId,
 			stash,
 		);
-		const restored = await restoreShared(tx, actor.userId, snapshot);
+		const restored = await restoreShared(tx, actor.userId, kept);
 		await logAudit(tx, {
 			actor: { participantType: "user", participantId: actor.userId },
 			action: "CREATED",
@@ -371,7 +407,7 @@ export const restoreSharedExpense: MoneyMutation<
 		});
 		notify?.push(() =>
 			noticeRestored(restored, actor.userId).catch((err) =>
-				console.error("[Notification Error] EXPENSE_SPLIT:", err),
+				console.error("[Notification Error] EXPENSE_SPLIT:", describeError(err)),
 			),
 		);
 		return {

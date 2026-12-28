@@ -10,7 +10,12 @@ import {
 	type RetrospendClient,
 } from "@retrospend/api-client";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
-import { rowIdKey, setSumKey } from "@retrospend/crypto";
+import {
+	fromBase64Url,
+	rowIdKey,
+	setSumKey,
+	toBase64Url,
+} from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
 import { fullRow } from "@retrospend/device-db";
 import { expect, vi } from "vitest";
@@ -18,13 +23,16 @@ import { secretOf } from "~/server/services/protection/switch-test-support";
 import { protectedClient } from "../../../packages/device-server/src";
 import type * as Bundle from "../../../packages/device-server/src/bundle";
 import {
+	confirmedIn,
 	type FullRow,
 	type Host,
 	type Keys,
 	memoryStore,
 	openProtectedStore,
+	remainingIn,
 	uploadAll,
 } from "../../../packages/device-sync/src";
+import { openWire, sealWrite } from "../../../packages/device-sync/src/records";
 import { adminDb } from "../pg-harness";
 import { answerTo } from "./phone-kit";
 
@@ -213,5 +221,37 @@ export function phonesOf({
 		};
 	}
 
-	return { net, server, phone, turnOn, backup };
+	/** The budget as an app from before `column` sealed it, in the same place of the vault. */
+	async function sealedBefore(column: string): Promise<void> {
+		for (const r of await adminDb.vaultRecord.findMany({ where: { userId } })) {
+			const opened = openWire(p, keys, {
+				...r,
+				ciphertext: toBase64Url(new Uint8Array(r.ciphertext ?? [])),
+			} as never);
+			if (!("payload" in opened) || opened.payload.table !== "BudgetBook")
+				continue;
+			const { [column]: gone, ...row } = opened.payload.row as Record<
+				string,
+				never
+			>;
+			expect(gone).toBeDefined();
+			const older = { ...opened.payload, row };
+			const { ciphertext } = sealWrite(p, keys, r.id, r.version - 1, older);
+			await adminDb.vaultRecord.update({
+				where: { userId_id: { userId, id: r.id } },
+				data: {
+					ciphertext: Buffer.from(fromBase64Url(ciphertext ?? "") ?? []),
+				},
+			});
+		}
+	}
+
+	/** The rows a phone would send back for a turn-off, whole or with records lost. */
+	const goingBack = async ({ cache }: ReturnType<typeof newDisk>) => {
+		const host = { crypto: p, keys: () => keys };
+		const whole = await confirmedIn(host, cache);
+		return [whole.rows, (await remainingIn(host, cache)).rows];
+	};
+
+	return { net, server, phone, turnOn, backup, sealedBefore, goingBack };
 }

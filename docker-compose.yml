@@ -29,6 +29,7 @@ services:
       RECURRING_AUTO_POST: ${RECURRING_AUTO_POST:-}
       # Optional: days a deletion stays in the sync log (default 90).
       SYNC_TOMBSTONE_DAYS: ${SYNC_TOMBSTONE_DAYS:-}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       UPLOAD_DIR: /data/uploads
       EXPORT_DIR: /data/exports
       SHOW_LANDING_PAGE: "true"

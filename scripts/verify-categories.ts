@@ -1,4 +1,6 @@
+import "./not-as-app";
 import { db } from "../src/server/db";
+import { describeError } from "../src/server/error-code";
 import { unprotectedAmong } from "../src/server/services/protection/unprotected";
 import { compareText } from "../src/server/services/text-order";
 
@@ -75,7 +77,7 @@ async function main() {
 
 main()
 	.catch((err) => {
-		console.error("Verification failed:", err);
+		console.error("Verification failed:", describeError(err));
 		process.exit(1);
 	})
 	.finally(async () => {

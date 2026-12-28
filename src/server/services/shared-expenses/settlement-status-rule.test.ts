@@ -12,7 +12,9 @@ import { BALANCE_SETTLEMENT_STATUSES } from "./balance";
  */
 const BALANCE_QUERY_FILES = [
 	"src/server/services/shared-expenses/balance.ts",
+	"src/server/services/shared-expenses/balance-batch.ts",
 	"src/server/services/project/ledger.ts",
+	"src/server/services/project/page-view.ts",
 	"src/server/services/project/project-read.service.ts",
 	"src/server/services/shared-expenses/billing-period-settle.ts",
 ];
@@ -54,8 +56,8 @@ describe("settlement status rule", () => {
 			let from = source.indexOf(marker);
 			expect(from).toBeGreaterThanOrEqual(0);
 			while (from >= 0) {
-				// The where clause sits at the top of the call.
-				const where = source.slice(from, from + 400);
+				// The where clause is all that comes before the select.
+				const where = source.slice(from, source.indexOf("select:", from));
 				expect(where).toContain("BALANCE_SETTLEMENT_STATUSES");
 				expect(where).not.toMatch(/status:\s*"FINALIZED"/);
 				from = source.indexOf(marker, from + marker.length);

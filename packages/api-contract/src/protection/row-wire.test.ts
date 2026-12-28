@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { SEALED_TABLES } from "./inventory";
 import {
+	completeRecord,
 	fromWireRow,
 	recordKey,
 	toWireRow,
@@ -23,6 +25,29 @@ const user = (monthlyIncome: unknown) => ({
 	monthlyIncome,
 	monthlyIncomeCurrency: "ARS",
 	defaultAccounts: { ARS: "a1", nested: [1, null, "x"] },
+});
+
+describe("a record of an app from before a column", () => {
+	const book = (row: WireRow) => ({ table: "BudgetBook" as const, row });
+
+	it("gets the column's empty value, and one that has it is left as it is", () => {
+		expect(completeRecord(book({ id: "b", mood: 1 }))).toEqual(
+			book({ id: "b", mood: 1, leftProjects: null }),
+		);
+		const whole = book({ id: "b", leftProjects: { seen: {} } });
+		expect(completeRecord(whole)).toBe(whole);
+		const other = { table: "Category" as const, row: { id: "c" } };
+		expect(completeRecord(other)).toBe(other);
+	});
+
+	it("is only for columns that can be empty", () => {
+		for (const [model, spec] of Object.entries(SEALED_TABLES))
+			for (const column of Object.keys("added" in spec ? spec.added : {}))
+				expect(
+					(spec.columns as Record<string, string>)[column],
+					`${model}.${column}`,
+				).toMatch(/\?$/);
+	});
 });
 
 describe("the wire form of a sealed row", () => {

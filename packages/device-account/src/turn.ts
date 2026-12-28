@@ -1,5 +1,6 @@
 // How turning protection on or off goes on and ends, for the flow and the screens.
 import type { PreviewResult } from "@retrospend/api-contract";
+import type { ProtectionSwitchReason } from "@retrospend/api-contract/errors";
 import type { Issue } from "@retrospend/device-sync/types";
 
 export type TurnOnStep =
@@ -50,6 +51,22 @@ export const STOP_REASONS = [
 ] as const;
 export type Reason = (typeof STOP_REASONS)[number];
 
+/** What a refused commit means to the person, and what GET /me/protection says is in the way of one. */
+export const REFUSALS: Readonly<Record<ProtectionSwitchReason, Reason>> = {
+	recovery_missing: "no_recovery_key",
+	shared_budget: "shared_budget",
+	import_waiting: "import_waiting",
+	// `run` looks where the account is first.
+	wrong_state: "changed",
+	stale: "changed",
+	nothing_staged: "changed",
+	receipt_mismatch: "changed",
+	rows_invalid: "rows_invalid",
+	receipts_full: "too_many_switches",
+	// No row of a vault comes to this: a vault holds less.
+	rows_full: "failed",
+};
+
 /** What this phone's own code says a run stopped at, beside the store's issues, the tables and the routes. */
 export const STOP_WORDS = [
 	"stopped",
@@ -73,6 +90,16 @@ export const NO_ANSWER: ReadonlySet<string> = new Set([
 	"VaultFailure",
 	"unavailable",
 ]);
+
+/** Whether a call failed because no answer came: the one rule for it, here and on the screens. */
+export function gotNoAnswer(error: unknown): boolean {
+	const { status, code, name } = (error ?? {}) as {
+		status?: number;
+		code?: string;
+		name?: string;
+	};
+	return status === undefined && NO_ANSWER.has(code ?? name ?? "");
+}
 
 /**
  * Why an issue keeps protection on; null for news. The phone alone can tell that
@@ -104,9 +131,20 @@ export type TurnResult =
 			detail?: string;
 			/** What stopped a turn-off can't be settled any more: all that is left is turning it off without those records. */
 			without?: true;
+			/**
+			 * It is certain that protection is as it was: no commit left the phone, in
+			 * this run or in one before it that nobody knows the end of, and the
+			 * server did not say it was switched already. Left out: nobody can say.
+			 */
+			nothingSent?: true;
 			/** With `rows_invalid`: the person's own rows it is about, as the server named them. */
 			rows?: { table: string; id: string }[];
 	  };
+/**
+ * What trying to settle a switch without an answer came to. `retry`: no answer.
+ * `password`: not without the keys, which this phone does not have open.
+ */
+export type Settled = "settled" | "retry" | "password";
 export type Refused = Extract<TurnResult, { ok: false }>;
 
 /** What the person is shown before they say yes. */

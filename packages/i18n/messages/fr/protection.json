@@ -2,64 +2,88 @@
 	"row": {
 		"title": "Protection avancée",
 		"off": "Désactivée",
-		"keysReady": "Clés prêtes",
 		"foreignKeys": "Crée de nouvelles clés sur ce téléphone",
 		"turnOn": "Activer",
 		"inApp": "Active-la dans l'app du téléphone",
 		"makeNewKey": "Créer une nouvelle clé",
 		"verifyEmailFirst": "Vérifie d’abord ton e-mail",
+		"askAdminToVerify": "Demande à un administrateur de vérifier ton e-mail",
 		"loadFailed": "Impossible de charger",
 		"retry": "Réessayer",
-		"on": "Activée"
+		"checkAgain": "Vérifier à nouveau",
+		"on": "Activée",
+		"notFinished": "Désactivée. Pas terminé.",
+		"finish": "Terminer"
 	},
 	"enable": {
 		"back": "Retour",
-		"making": "Création de tes clés",
 		"what": {
 			"title": "Activer la protection avancée",
-			"body": "Tes budgets, ton patrimoine et tes dépenses qui ne sont ni partagées ni dans un projet sont scellés par une clé que seuls tes appareils détiennent.",
 			"continue": "Continuer",
 			"shared": "Les projets, même ceux où il n'y a que toi, et les dépenses partagées restent visibles pour le serveur et les personnes concernées.",
-			"backups": "Les anciennes sauvegardes du serveur gardent une copie jusqu'à leur expiration, 30 jours par défaut.",
 			"noEmail": "Ce serveur n’envoie pas d’e-mails : un mot de passe oublié ne peut pas être récupéré, même avec la clé de récupération.",
-			"features": "Certaines fonctions sont désactivées.",
 			"seeWhich": "Voir lesquelles",
-			"unchanged": "Tes données et tes chiffres."
+			"sealedTitle": "Le serveur ne peut plus lire",
+			"sealed": "Tes budgets, ton patrimoine et tes dépenses, sauf celles qui sont partagées ou dans un projet.",
+			"openTitle": "Le serveur peut encore lire",
+			"open": "Les projets, même ceux où il n'y a que toi, et les dépenses partagées. Les anciennes sauvegardes gardent une copie, 30 jours par défaut.",
+			"webTitle": "Le site web n'affiche rien",
+			"web": "Tu ne vois tes données que dans l'app.",
+			"featuresTitle": "Certaines fonctions s'arrêtent",
+			"youDo": "Tu enregistres une clé de récupération et choisis un nouveau mot de passe",
+			"oldKeyTitle": "Ta clé de récupération actuelle ne marche plus",
+			"oldKey": "Tu en reçois une nouvelle ici.",
+			"offTitle": "Tu peux la désactiver",
+			"off": "Le serveur peut alors relire tes données."
 		},
 		"newPassword": {
 			"title": "Choisis un nouveau mot de passe",
-			"body": "Ce mot de passe ouvre tes données et nous ne pouvons pas le réinitialiser. Utilises-en un que tu n'as jamais utilisé ici.",
-			"continue": "Continuer"
+			"body": "Il remplace ton mot de passe à l'activation et ne peut pas être réinitialisé par e-mail. Utilises-en un que tu n'as jamais utilisé dans Retrospend.",
+			"again": "Nouveau mot de passe, encore une fois",
+			"choose": "Choisir un autre mot de passe",
+			"chooseTitle": "Choisir un autre mot de passe ?",
+			"chooseBody": "Tu reçois une nouvelle clé de récupération. Celle que tu as enregistrée ne marchera pas."
 		},
-		"methods": {
-			"title": "Ajoute un moyen de reprendre l’accès",
-			"continue": "Continuer"
+		"working": "Vérification de ton mot de passe",
+		"finish": {
+			"title": "Terminer l'activation",
+			"body": "Ta clé de récupération est enregistrée. Le site web n'affiche plus rien une fois la protection activée.",
+			"password": "Ton nouveau mot de passe"
 		},
-		"confirmYou": {
-			"title": "Confirme que c’est toi",
-			"body": "Saisis ton mot de passe actuel, pas le nouveau.",
-			"continue": "Enregistrer les clés"
-		},
-		"notice": "Tes clés sont prêtes. L'activation scelle tes données hors projets et dépenses partagées."
+		"yourPassword": "Ton mot de passe",
+		"close": {
+			"title": "S'arrêter ici ?",
+			"nothing": "Rien n'a changé.",
+			"key": "Rien n'a changé. La clé que tu as enregistrée ne marchera pas.",
+			"maybe": "Ton mot de passe a peut-être changé. Garde les deux mots de passe et la clé.",
+			"keep": "Continuer",
+			"stop": "Arrêter"
+		}
 	},
 	"recoveryKey": {
 		"saveTitle": "Enregistre ta clé de récupération",
-		"saveBody": "Sans cette clé ni ton mot de passe, personne ne peut ouvrir tes données scellées, nous non plus.",
+		"saveBody": "Sans cette clé ni ton mot de passe, personne ne peut ouvrir tes données protégées, pas même le serveur.",
 		"copy": "Copier",
 		"copied": "Copié",
+		"fileSaved": "Clé enregistrée",
 		"download": "Télécharger",
 		"print": "Imprimer",
 		"saveFiles": "Enregistrer dans Fichiers",
 		"saveDevice": "Enregistrer sur l’appareil",
 		"saved": "Je l’ai enregistrée",
-		"confirmTitle": "Confirme ta clé",
+		"confirmTitle": "Vérifie ta clé",
 		"confirmBody": "Saisis le groupe {first} et le groupe {second}.",
 		"mismatch": "Ne correspond pas",
 		"group": "Groupe {number}",
 		"label": "Clé de récupération",
 		"fileTitle": "Clé de récupération Retrospend",
 		"fileAccount": "Compte",
-		"fileMade": "Créée"
+		"fileMade": "Créée",
+		"use": {
+			"yes": "Si tu oublies ton mot de passe, cette clé ouvre tes données. Si tu perds les deux, personne ne le peut, pas même le serveur.",
+			"no": "Ce serveur n'envoie pas d'e-mails, donc cette clé ne suffit pas encore si tu oublies ton mot de passe. Garde les deux.",
+			"unknown": "Cette clé ouvre tes données. Garde-la en lieu sûr."
+		}
 	},
 	"recover": {
 		"enterTitle": "Utilise ta clé de récupération",
@@ -85,7 +109,7 @@
 		},
 		"errors": {
 			"typo": "Vérifie la clé, elle semble contenir une erreur.",
-			"wrongKey": "Ce n’est pas la clé de récupération de ce compte.",
+			"wrongKey": "Ce n'est pas ta clé actuelle. Cherche le fichier avec la date la plus récente.",
 			"unavailable": "Ce compte n’a pas de clé de récupération.",
 			"linkExpired": "Ce lien a expiré ou a déjà été utilisé.",
 			"keysChanged": "Tes clés ont changé. Recommence.",
@@ -97,7 +121,10 @@
 			"unconfirmed": "Impossible de confirmer. Réessaie."
 		},
 		"checking": "Vérification de ta clé",
-		"signInNew": "Connecte-toi avec ton nouveau mot de passe."
+		"signInNew": "Connecte-toi avec ton nouveau mot de passe.",
+		"passwordChanged": "Mot de passe changé. Connecte-toi avec le nouveau.",
+		"saveAndSignIn": "Enregistrer et se connecter",
+		"changed": "Mot de passe changé"
 	},
 	"newKey": {
 		"title": "Créer une nouvelle clé",
@@ -105,7 +132,9 @@
 		"making": "Création de ta clé",
 		"saving": "Enregistrement de ta clé",
 		"continue": "Continuer",
-		"save": "Enregistrer la clé"
+		"save": "Enregistrer la clé",
+		"oldTitle": "Ton ancienne clé ne marche plus",
+		"fileTitle": "Le nouveau fichier"
 	},
 	"methods": {
 		"device": "Un autre appareil",
@@ -121,8 +150,7 @@
 	},
 	"errors": {
 		"wrongPassword": "Mot de passe incorrect",
-		"samePassword": "Ton nouveau mot de passe doit être différent de l'actuel.",
-		"recoveryKeyVoid": "La clé de récupération que tu as enregistrée n'est plus valable.",
+		"samePassword": "Choisis un mot de passe différent de l'actuel.",
 		"notMoved": "Connecte-toi une fois sur le web, puis réessaie.",
 		"serverTooOld": "Ce serveur est trop ancien pour cette application. Demande à la personne qui le gère de le mettre à jour.",
 		"answerRefused": "La réponse du serveur sur ce compte semble incorrecte. Rien n'a été envoyé. Contacte la personne qui gère ce serveur.",
@@ -131,10 +159,15 @@
 		"notOffered": "La protection avancée n’est pas disponible ici.",
 		"failed": "Impossible de terminer. Réessaie.",
 		"checkFailed": "Ton nouveau mot de passe est défini, mais tes clés n’ont pas pu être vérifiées.",
-		"deviceRecordNotSaved": "Ton nouveau mot de passe est défini, reconnecte-toi sur cet appareil."
+		"deviceRecordNotSaved": "Ton nouveau mot de passe est défini, reconnecte-toi sur cet appareil.",
+		"passwordFixed": "Ce nouveau mot de passe a déjà été envoyé avec ta clé. Saisis le même ou choisis-en un autre plus bas.",
+		"blocked": "Impossible d'activer pour le moment.",
+		"triesSpent": "Trop de tentatives. Réessaie dans une heure.",
+		"unreachable": "Impossible de joindre le serveur.",
+		"nothingChanged": "Rien n'a changé.",
+		"mayHaveChanged": "Ton mot de passe a peut-être changé. Réessaie pour le savoir."
 	},
 	"toast": {
-		"keysSaved": "Clés enregistrées",
 		"newKeySaved": "Nouvelle clé de récupération enregistrée"
 	},
 	"unlock": {
@@ -155,23 +188,34 @@
 		"locked": "Indisponible tant que la protection avancée est activée."
 	},
 	"turnOn": {
-		"title": "Avant de l'activer",
-		"deleted": "À la fin, la copie lisible du serveur est supprimée, sauf pour les projets et les dépenses partagées.",
-		"web": "L'application web affiche seulement un avis.",
-		"key": "Sans ton mot de passe, la clé de récupération est le seul moyen de revenir.",
 		"confirm": "Activer",
 		"running": "Protection de tes données",
 		"done": "La protection avancée est activée",
-		"named": "L'entrée d'une autre personne utilise l'une de tes catégories, l'un de tes comptes ou l'une de tes enveloppes."
+		"named": "L'entrée d'une autre personne utilise l'une de tes catégories, l'un de tes comptes ou l'une de tes enveloppes.",
+		"newPassword": "Ton nouveau mot de passe est actif",
+		"elsewhere": "Tes autres appareils sont déconnectés. Connecte-toi avec sur chacun.",
+		"samePassword": "Ton mot de passe reste le même",
+		"signIn": "Tes autres appareils sont déconnectés. Reconnecte-toi sur chacun.",
+		"keepKey": "Garde ta clé de récupération hors de ce téléphone",
+		"lostPhone": "Si tu perds le téléphone, tu peux en avoir besoin.",
+		"oldKey": "Ton ancienne clé de récupération ne marche plus",
+		"deleteOldKey": "Supprime son fichier ou son papier.",
+		"offTitle": "La protection est désactivée",
+		"dataAsBefore": "Tes données sont comme avant",
+		"alreadyNew": "Ton nouveau mot de passe est déjà actif",
+		"alreadyKey": "Ta clé de récupération aussi."
 	},
 	"turnOff": {
 		"title": "Désactiver la protection avancée",
-		"readable": "Le serveur peut de nouveau lire tes budgets, ton patrimoine et tes dépenses qui ne sont ni partagées ni dans un projet.",
-		"keptData": "Tes données, chiffres et projets partagés.",
-		"keptSignIn": "Ton mot de passe, ta clé de récupération et l'authentification à deux facteurs.",
+		"readable": "Tes budgets, ton patrimoine et tes dépenses hors projets.",
 		"confirm": "Désactiver",
 		"running": "Désactivation de la protection",
-		"done": "La protection avancée est désactivée"
+		"done": "La protection avancée est désactivée",
+		"readTitle": "Le serveur peut de nouveau lire",
+		"web": "Le site web affiche de nouveau tes données",
+		"keptTitle": "Ce qui ne change pas",
+		"kept": "Tes données, ton mot de passe et ta clé de récupération.",
+		"keptSignIn": "Ton mot de passe, ta clé de récupération et l'authentification à deux facteurs."
 	},
 	"without": {
 		"title": "Désactiver sans les enregistrements perdus",
@@ -194,8 +238,8 @@
 	},
 	"run": {
 		"reading": "Lecture de tes données",
-		"sealing": "Scellement des données",
-		"unsealing": "Ouverture des données",
+		"sealing": "Verrouillage de tes données",
+		"unsealing": "Déverrouillage de tes données",
 		"verifying": "Vérification de tes chiffres",
 		"switchingOn": "Activation",
 		"switchingOff": "Désactivation",
@@ -207,12 +251,15 @@
 		"stopped": "Arrêté.",
 		"protected": "La protection est activée.",
 		"unprotected": "La protection est désactivée.",
+		"notTurnedOn": "La protection n'a pas été activée.",
+		"notTurnedOff": "La protection n'a pas été désactivée.",
 		"unknown": "Nous n'avons pas pu confirmer si la protection est activée.",
 		"sending": "Envoi des modifications"
 	},
 	"reason": {
 		"unsent_changes": "Certaines modifications n'ont pas encore atteint le serveur.",
-		"offline": "Tu es hors ligne.",
+		"offline": "Impossible de joindre le serveur.",
+		"no_answer": "Le serveur n'a pas répondu à temps.",
 		"changed": "Tes données ont changé pendant l'opération.",
 		"figures_differ": "Tes chiffres ne correspondaient pas.",
 		"no_recovery_key": "Enregistre d'abord une clé de récupération.",
@@ -252,11 +299,13 @@
 		"full": "Ton compte est plein, les nouvelles modifications restent donc sur ce téléphone.",
 		"issues": "Problèmes de synchronisation",
 		"export": "Exporter tes données",
+		"exported": "Données exportées",
 		"exportFailed": "Impossible d'exporter.",
 		"exportTitle": "Exporter une copie lisible ?",
 		"exportBody": "Toute personne qui a le fichier peut le lire.",
 		"exportPartialBody": "Des enregistrements peuvent manquer, et toute personne ayant le fichier peut le lire.",
-		"exportConfirm": "Exporter"
+		"exportConfirm": "Exporter",
+		"keyMade": "Créée le {date}"
 	},
 	"locked": {
 		"reason": "Indisponible avec la protection",
@@ -265,7 +314,9 @@
 		"exports": "Exports de projets et de personnes",
 		"webhooks": "Webhooks",
 		"categories": "Tes catégories dans les totaux des projets",
-		"categoriesValue": "Comptées comme Sans catégorie"
+		"categoriesValue": "Affichées comme « Sans catégorie »",
+		"works": "Marche toujours",
+		"exportHere": "Créé sur ce téléphone"
 	},
 	"issues": {
 		"change": "Une modification",

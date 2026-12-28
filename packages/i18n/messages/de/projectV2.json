@@ -41,7 +41,6 @@
 	},
 	"summary": {
 		"you": "Du",
-		"youObject": "dir",
 		"empty": "Noch nichts zusammenzufassen",
 		"emptyHint": "Ausgaben nach Person und Kategorie erscheinen nach der ersten Ausgabe.",
 		"whoPaidWhat": "Wer hat was bezahlt",
@@ -55,6 +54,7 @@
 		"betweenYou": "zwischen euch",
 		"betweenThem": "zwischen ihnen",
 		"pays": "{from} zahlt {to}",
+		"paysYou": "{from} zahlt dir",
 		"youPay": "Du zahlst {to}",
 		"youAndEach": "Du und jede Person",
 		"settleAll": "Alle ausgleichen",
@@ -71,7 +71,9 @@
 		"uncategorized": "Sonstiges",
 		"payments": "Zahlungen in diesem Projekt",
 		"noPayments": "Noch keine Zahlungen.",
-		"paidTo": "{from} hat {to} bezahlt"
+		"paidTo": "{from} hat {to} bezahlt",
+		"youPaid": "Du hast {to} bezahlt",
+		"paidYou": "{from} hat dich bezahlt"
 	},
 	"people": {
 		"title": "Personen",

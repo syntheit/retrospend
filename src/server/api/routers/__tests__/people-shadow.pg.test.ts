@@ -15,7 +15,9 @@ import {
 	seedRates,
 	seedShare,
 	type TestUser,
+	verified,
 } from "~/server/api/v1/__tests__/g3-fixtures";
+import { migrateGuestDataForVerifiedUser } from "~/server/services/guest-migration.service";
 import { adminDb } from "~/test/pg-harness";
 import { makeSession } from "~/test/trpc-test-utils";
 import { peopleRouter } from "../people";
@@ -36,8 +38,8 @@ describe("people.createShadow and email lookups", () => {
 		await seedRates();
 		[sofia, martin, stranger] = [
 			await arsUser(),
-			await arsUser(),
-			await arsUser(),
+			await verified(await arsUser()),
+			await verified(await arsUser()),
 		];
 		// Martin paid, Sofia owes, outside any project: Sofia cannot read
 		// Martin's split row, only the expense.
@@ -59,7 +61,7 @@ describe("people.createShadow and email lookups", () => {
 	});
 
 	it("answers the account of someone in a project you share", async () => {
-		const colleague = await arsUser();
+		const colleague = await verified(await arsUser());
 		await seedProject(sofia, [{ user: colleague, role: "EDITOR" }]);
 		const out = await as(sofia).createShadow({
 			name: "Cole",
@@ -67,6 +69,50 @@ describe("people.createShadow and email lookups", () => {
 		});
 		expect(out.participantType).toBe("user");
 		expect(out.participantId).toBe(colleague.user.id);
+	});
+
+	it("adds a person for an address the account has not verified, who joins the account that does", async () => {
+		const claimer = await arsUser();
+		await seedShare(ref(sofia), ref(claimer), "10", "ARS");
+		const email = claimer.user.email;
+		const out = await as(sofia).createShadow({ name: "Claire", email });
+		expect(out).toMatchObject({
+			participantType: "shadow",
+			name: "Claire",
+			email,
+		});
+		expect(out.participantId).not.toBe(claimer.user.id);
+
+		const share = await seedShare(
+			ref(sofia),
+			{ participantType: "shadow", participantId: out.participantId },
+			"30",
+			"ARS",
+		);
+		await verified(claimer);
+		await migrateGuestDataForVerifiedUser(adminDb, claimer.user.id, {});
+		await expect(
+			adminDb.splitParticipant.count({
+				where: {
+					transactionId: share.id,
+					participantType: "user",
+					participantId: claimer.user.id,
+				},
+			}),
+		).resolves.toBe(1);
+	});
+
+	it("takes the address as written: a wildcard in it is nobody else's account", async () => {
+		const id = martin.user.id.slice(0, 8);
+		await adminDb.user.update({
+			where: { id: martin.user.id },
+			data: { email: `axb.${id}@pg-test.invalid` },
+		});
+		const out = await as(sofia).createShadow({
+			name: "Under",
+			email: `a_b.${id}@pg-test.invalid`,
+		});
+		expect(out.participantType).toBe("shadow");
 	});
 
 	it("adds a person with the typed email for any other account", async () => {

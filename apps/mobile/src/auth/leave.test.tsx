@@ -263,6 +263,27 @@ describe("a sign-out", () => {
 		expect(order.slice(order.indexOf("sign-out"))).toContain("empty");
 	});
 
+	it("drops the sign-in cookie, also when the server never hears of it", async () => {
+		await signedIn();
+		world.serverSignOut.mockRejectedValue(new Error("offline"));
+		expect(await signOut(true)).toBe("done");
+		expect(world.clearLocal).toHaveBeenCalled();
+	});
+
+	it("so does a session that the server ended", async () => {
+		await signedIn();
+		await doing(async () => live.endSession());
+		expect(live.state.status).toBe("signedOut");
+		expect(world.clearLocal).toHaveBeenCalled();
+	});
+
+	it("deletes the files the app exported, also one that is in use", async () => {
+		await signedIn();
+		expect(world.sweepExports).not.toHaveBeenCalledWith({ evenInUse: true });
+		await signOut(true);
+		expect(world.sweepExports).toHaveBeenCalledWith({ evenInUse: true });
+	});
+
 	it("stops this phone's pushes with the system, also when the server never hears of it", async () => {
 		const key = await signedIn();
 		world.serverSignOut.mockRejectedValue(new Error("offline"));
@@ -710,7 +731,10 @@ describe("the screen for an account whose store does not open", () => {
 	it("asks about this account only, and a yes takes this account only", async () => {
 		const key = await shut();
 		const { text, buttons } = await press();
-		expect(text).toBe("Your unsent changes on this phone may be lost.");
+		// Nor can anybody say here whether the account is protected.
+		expect(text).toBe(
+			"Your unsent changes on this phone may be lost. To get back in you need your password.",
+		);
 		await agree(buttons);
 		// The disk still refuses the file: without its key it is nobody's.
 		expect(world.alert).not.toHaveBeenCalled();

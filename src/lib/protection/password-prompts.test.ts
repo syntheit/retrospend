@@ -218,9 +218,7 @@ describe("typed text", () => {
 
 	it("never goes from the shared enable callbacks: the proof is the derived secret", () => {
 		expect(sent(`${CLIENT}/enable-flow.ts`)).toEqual([
-			{ key: "currentPassword", value: "proof.secret" },
-			// The new password, handed to prepareEnable, which makes the keys.
-			{ key: "password", value: "password" },
+			{ key: "currentPassword", value: "secret" },
 		]);
 	});
 });

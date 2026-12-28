@@ -120,6 +120,22 @@ describe("admin reads: lists across many people go to the admin audit", () => {
 		expect(await listEvents(a.user.id)).toHaveLength(1);
 	});
 
+	it("writes a second event once five minutes have passed", async () => {
+		const a = await createTestUser({ role: "ADMIN" });
+		await adminAs(a).listUsers();
+		const seenAgo = (ms: number) =>
+			adminDb.eventLog.updateMany({
+				where: { eventType: "ADMIN_LIST_VIEWED", userId: a.user.id },
+				data: { timestamp: new Date(Date.now() - ms) },
+			});
+		await seenAgo(4 * 60_000);
+		await adminAs(a).listUsers();
+		expect(await listEvents(a.user.id)).toHaveLength(1);
+		await seenAgo(5 * 60_000 + 1000);
+		await adminAs(a).listUsers();
+		expect(await listEvents(a.user.id)).toHaveLength(2);
+	});
+
 	it("writes nothing when the caller is not an admin", async () => {
 		const m = await createTestUser();
 		await expect(adminAs(m, "USER").listUsers()).rejects.toMatchObject({

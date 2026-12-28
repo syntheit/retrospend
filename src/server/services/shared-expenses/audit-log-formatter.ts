@@ -1,5 +1,6 @@
 import { formatCurrency } from "@retrospend/domain/currency-format";
 import type { PrismaClient } from "~prisma";
+import { describeError } from "~/server/error-code";
 import { guestNameOf } from "~/server/services/deleted-sentinels";
 import {
 	DELETED_SHADOW_NAME,
@@ -118,7 +119,7 @@ export async function resolveActorName(
 	} catch (err) {
 		console.warn(
 			`[audit-log] resolveActorName(${actorType}:${actorId}) failed:`,
-			err,
+			describeError(err),
 		);
 	}
 
@@ -193,7 +194,7 @@ export async function buildCreationSnapshot(
 			participants,
 		};
 	} catch (err) {
-		console.warn("[audit-log] buildCreationSnapshot failed:", err);
+		console.warn("[audit-log] buildCreationSnapshot failed:", describeError(err));
 		return null;
 	}
 }
@@ -426,7 +427,7 @@ export async function formatFieldChanges(
 
 		return result.length > 0 ? result : null;
 	} catch (err) {
-		console.warn("[audit-log] formatFieldChanges failed:", err);
+		console.warn("[audit-log] formatFieldChanges failed:", describeError(err));
 		return null;
 	}
 }
@@ -738,7 +739,7 @@ export async function formatAuditEntry(
 	} catch (err) {
 		console.warn(
 			`[audit-log] Error formatting detail for entry ${entry.id}:`,
-			err,
+			describeError(err),
 		);
 	}
 

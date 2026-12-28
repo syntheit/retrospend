@@ -39,7 +39,7 @@ describe("on Android", () => {
 	afterEach(() => os.restore());
 
 	it("a file is saved where the system asks, never through the share sheet", async () => {
-		await saveFile(KEY, TEXT);
+		expect(await saveFile(KEY, TEXT)).toBe(true);
 		expect(mockSave).toHaveBeenCalledWith(
 			"content://app/key.txt",
 			"key.txt",
@@ -54,7 +54,7 @@ describe("on Android", () => {
 
 	it("choosing no place is no failure, and a file that was not saved is one", async () => {
 		mockSave.mockResolvedValueOnce(false);
-		await saveFile(KEY, TEXT);
+		expect(await saveFile(KEY, TEXT)).toBe(false);
 		mockSave.mockRejectedValueOnce(
 			Object.assign(new Error("full"), { code: "ERR_NOT_SAVED" }),
 		);
@@ -66,7 +66,7 @@ describe("on Android", () => {
 		mockSave.mockRejectedValueOnce(
 			Object.assign(new Error("none"), { code: "ERR_NO_PICKER" }),
 		);
-		await saveFile(KEY, TEXT);
+		expect(await saveFile(KEY, TEXT)).toBeNull();
 		expect(mockOwnShare).toHaveBeenCalledWith(
 			null,
 			"content://app/key.txt",
@@ -86,8 +86,8 @@ describe("on Android", () => {
 	});
 });
 
-it("on iOS saving is in the share sheet", async () => {
-	await saveFile(KEY, TEXT);
+it("on iOS saving is in the share sheet, which does not say whether it was saved", async () => {
+	expect(await saveFile(KEY, TEXT)).toBeNull();
 	expect(mockLibrary).toHaveBeenCalledWith(KEY.uri, TEXT);
 	expect([mockSave, mockOwnShare].map((f) => f.mock.calls)).toEqual([[], []]);
 });

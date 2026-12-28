@@ -6,14 +6,18 @@ import { describe, expect, it } from "vitest";
 // The paths test for the web's side of the key routes (AGENTS.md 6.8): which
 // files of src call the routes that release wraps, take a recovery proof or
 // replace a recovery key. The list is a search result, not a promise; a new
-// caller fails here until it is added with its reason.
+// caller fails here until it is added with its reason. src/server is the other
+// side of the routes, and src/test never reaches a page.
+const NOT_WEB = new Set(
+	["server", "test"].map((dir) => join(__dirname, "..", "..", dir)),
+);
 const SRC = join(__dirname, "..", "..");
 
 function files(dir: string): string[] {
 	return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
 		const path = join(dir, entry.name);
 		if (entry.isDirectory())
-			return entry.name === "server" || entry.name === "node_modules"
+			return NOT_WEB.has(path) || entry.name === "node_modules"
 				? []
 				: files(path);
 		return /\.tsx?$/.test(entry.name) && !/\.test\./.test(entry.name)
@@ -32,7 +36,7 @@ describe("the web's callers of the key routes", () => {
 	it("none makes an account's keys: whoever serves the page could read them", () => {
 		expect(callers("me/protection/enable")).toEqual([]);
 		expect(callers("EnableCallbacks")).toEqual([]);
-		expect(callers("prepareEnable")).toEqual([]);
+		expect(callers("prepareKeys")).toEqual([]);
 	});
 
 	it("keys/open is read by Make new key, nothing else", () => {

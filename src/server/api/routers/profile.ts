@@ -19,6 +19,7 @@ import {
 	publicProcedure,
 } from "~/server/api/trpc";
 import { db } from "~/server/db";
+import { escapeLike } from "~/server/lib/escape-like";
 import {
 	changeOwnPassword,
 	moveOwnSignIn,
@@ -65,7 +66,7 @@ export const profileRouter = createTRPCRouter({
 			const user = await db.user.findFirst({
 				where: {
 					username: {
-						equals: input.username,
+						equals: escapeLike(input.username),
 						mode: "insensitive",
 					},
 				},
@@ -89,7 +90,7 @@ export const profileRouter = createTRPCRouter({
 				const historyEntry = await db.usernameHistory.findFirst({
 					where: {
 						previousUsername: {
-							equals: input.username,
+							equals: escapeLike(input.username),
 							mode: "insensitive",
 						},
 					},

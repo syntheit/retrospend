@@ -2,6 +2,7 @@ import { callOn } from "@retrospend/api-client";
 import { contract } from "@retrospend/api-contract";
 import { listContractRoutes } from "@retrospend/api-contract/common";
 import { placeOf } from "@retrospend/api-contract/protection-places";
+import { gotNoAnswer } from "@retrospend/device-account/turn";
 import type { Action, PersonalStore } from "@retrospend/device-server";
 import { createOutbox } from "@/data/outbox";
 import { accountScope } from "@/data/scope";
@@ -97,6 +98,7 @@ const api = () =>
 const offline = () => {
 	throw new Error("Network request failed");
 };
+const refusal = (status: number) => Response.json({}, { status });
 const ASK = "GET /api/v1/me";
 const LUNCH = {
 	title: "Secret lunch",
@@ -497,4 +499,34 @@ it("a call of the account that was signed in fails for what it is, not for what 
 		Object.assign(mockSignedIn, anas);
 		delete mockNoted.token;
 	}
+});
+
+it("gives a lost connection the standard's name, whatever the phone's fetch calls it", async () => {
+	await kept("OFF");
+	// Expo's fetch fails with a plain Error, which reads as a mistake of ours.
+	me = () => {
+		throw new Error("fetch failed: Software caused connection abort");
+	};
+	const error = await api()
+		.platform.me()
+		.catch((e: unknown) => e);
+	expect(gotNoAnswer(error)).toBe(true);
+});
+
+it.each([
+	["a lost connection the server counts as away", offline, false],
+	["a 502 of its proxy so too", () => refusal(502), false],
+	["a refusal it still answers", () => refusal(404), true],
+])("after %s", async (_, reply, is) => {
+	await kept("OFF");
+	const client = api();
+	await codeOf(client.platform.me());
+	expect(protectionState.isHeard(scope)).toBe(true);
+	answer = reply;
+	await codeOf(client.accounts.list({}));
+	expect(protectionState.isHeard(scope)).toBe(is);
+	// The next call asks who it is again, and that counts as an answer.
+	answer = () => Response.json({});
+	await codeOf(client.accounts.list({}));
+	expect(protectionState.isHeard(scope)).toBe(true);
 });

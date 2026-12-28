@@ -78,10 +78,17 @@ function freshWorld() {
 		/** `isInternetReachable` of the network state. */
 		reachable: true as boolean | null,
 		toast: { show: jest.fn(), dismiss: jest.fn() },
+		/** The toast of a sheet that has its own (a ToastProvider in it): it covers the app's. */
+		sheetToast: { show: jest.fn(), dismiss: jest.fn() },
 		/** `useSession().state.status`. */
 		status: "signedIn" as "signedIn" | "signedOut",
 		signOut: jest.fn(async (): Promise<"done" | "left" | "unsent"> => "done"),
 		endSession: jest.fn(async () => undefined),
+		signIn: jest.fn(
+			async (_email: string, _password: string): Promise<unknown> => ({
+				status: "signedIn",
+			}),
+		),
 		/** What `unsyncedCount()` answers; null makes it fail, as an outbox that cannot be read does. */
 		unsynced: 0 as number | null,
 		/** Client ids: a counter by default; a test may fix one. */
@@ -108,6 +115,7 @@ jest.mock("@/auth/session", () => ({
 		local: mockWorld().local,
 		signOut: mockWorld().signOut,
 		endSession: mockWorld().endSession,
+		signIn: mockWorld().signIn,
 		signingOut: false,
 		unsyncedCount: async () => {
 			const count = mockWorld().unsynced;
@@ -122,7 +130,17 @@ jest.mock("@/auth/session", () => ({
 		},
 	}),
 }));
-jest.mock("@/ui/Toast", () => ({ useToast: () => mockWorld().toast }));
+jest.mock("@/ui/Toast", () => {
+	const { createContext, useContext } = require("react");
+	const InSheet = createContext(false);
+	return {
+		useToast: () =>
+			useContext(InSheet) ? mockWorld().sheetToast : mockWorld().toast,
+		ToastProvider: ({ children }: { children: unknown }) => (
+			<InSheet.Provider value={true}>{children}</InSheet.Provider>
+		),
+	};
+});
 jest.mock("@/data/ids", () => ({ newClientId: () => mockWorld().nextId() }));
 jest.mock("@/lib/intl", () => ({ useFormatLocale: () => mockWorld().locale }));
 jest.mock("expo-network", () => ({

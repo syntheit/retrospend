@@ -1,12 +1,15 @@
-// Turning on Advanced protection, on the client: from a new password to every
-// key and wrap the enable route takes. One Argon2id run, then the account key,
-// the account key pair, a collection key and the recovery key are made, each
-// wrapped for what opens it, and everything that will be sent is opened again
-// before it leaves (checkOpens): a wrap that could lock the person out never
-// reaches the server. The new password and every key but two are wiped before
-// this returns; what is left is text, and the account key and the private key,
-// which the read-back after saving needs (readBack) and the caller wipes
-// when the flow ends (wipe).
+// The keys Advanced protection starts with, made on the client in two steps,
+// because the recovery key does not depend on the password and the person saves
+// it first. `prepareKeys` makes the account key, the account key pair, a
+// collection key and the recovery key, each wrapped for what opens it, all but
+// the wrap for the password. `withPassword` adds that one, with one Argon2id
+// run, and gives what the enable route takes. Everything that will be sent is
+// opened again before it leaves (checkOpens): a wrap that could lock the person
+// out never reaches the server.
+//
+// Every key but two is wiped before a step returns. What is left is text, and
+// the account key and the private key, which the wrap for the password and the
+// read-back after saving need, and the caller wipes (`wipe`).
 import { fromBase64Url, toBase64Url } from "../base64url";
 import { toHex } from "../hex";
 import {
@@ -51,10 +54,9 @@ export type EnableBody = {
 	wraps: EnableWrap[];
 };
 
+/** The keys with one password on them. */
 export type PreparedEnable = {
 	body: EnableBody;
-	/** The recovery key as the person writes it down: nine groups of six. */
-	recoveryKeyText: string;
 	/**
 	 * Checks what the keys route answered after the keys were saved (the
 	 * answer, unread) against what was sent and the keys held here. Throws
@@ -63,15 +65,20 @@ export type PreparedEnable = {
 	readBack(answer: unknown): void;
 	/** The account's keys out of the same answer, for the device to keep. The caller owns and wipes them. */
 	openKeys(answer: unknown): AccountKeys;
-	/** Wipes the account key and the private key this holds. Safe to call again; nothing reads back after it. */
-	wipe(): void;
 };
 
-export type EnableInput = {
-	/** The account id: the wraps are bound to it. */
-	userId: string;
-	/** The new password, typed. */
-	password: string;
+/** The keys before there is a password. */
+export type PreparedKeys = {
+	/** The recovery key as the person writes it down: nine groups of six. */
+	recoveryKeyText: string;
+	/**
+	 * Wraps the account key for a new password, typed. Each call has a salt of its
+	 * own. A body holds the live account key, so one that reached a server is
+	 * never followed by another password's: enable-flow.ts sees to that.
+	 */
+	withPassword(password: string): Promise<PreparedEnable>;
+	/** Wipes the account key and the private key. Safe to call again; nothing is wrapped or reads back after it. */
+	wipe(): void;
 };
 
 export type EnableOptions = {
@@ -82,91 +89,67 @@ export type EnableOptions = {
 const text = (bytes: Uint8Array) => toBase64Url(bytes);
 
 /**
- * Throws KeyFlowError. Every key it makes is wiped before it throws, and
- * before it returns except the account key and the private key, which the
- * returned `wipe` clears.
+ * `userId` is the account's: the wraps are bound to it. Throws KeyFlowError,
+ * with every key it made wiped.
  */
-export async function prepareEnable(
+export async function prepareKeys(
 	ports: Pick<FlowPorts, "primitives" | "paint">,
-	input: EnableInput,
+	{ userId }: { userId: string },
 	options: EnableOptions = {},
-): Promise<PreparedEnable> {
+): Promise<PreparedKeys> {
 	const params = allowedParams(options.params ?? NEW_PASSWORD_PARAMS);
 	const p = await ports.primitives();
 	const bin = secretBin(p);
-	// What the read-back needs: wiped by the caller on success, by us on a throw.
+	// What outlives this call: wiped by the caller, or by us on a throw.
 	const held = secretBin(p);
+	const wrapped = (
+		wrappingKey: Uint8Array,
+		role: SymmetricRole,
+		targetId: string,
+		key: Uint8Array,
+	): EnableWrap => ({
+		role,
+		targetId,
+		wrapped: text(wrapKey(p, wrappingKey, role, targetId, key)),
+	});
 	try {
-		await ports.paint?.();
-		const salt = bin.keep(p.randomBytes(SALT_BYTES));
-		const mine = binMasterSubkeys(
-			p,
-			bin,
-			deriveMasterKey(p, input.password, salt, params),
-		);
 		const accountKey = held.keep(generateAccountKey(p));
 		// The recovery key, its wrap and its text, checked as they are made.
-		const recovery = makeRecoveryKey(p, bin, {
-			userId: input.userId,
-			accountKey,
-		});
+		const recovery = makeRecoveryKey(p, bin, { userId, accountKey });
 		const pair = p.boxKeypair();
 		held.keep(pair.privateKey);
 		const collection = generateCollectionKey(p);
 		bin.keep(collection.key);
 		const keyIdHex = toHex(collection.keyId);
 
-		const kdf: Kdf = {
-			salt: text(salt),
-			memoryKiB: params.memoryKiB,
-			passes: params.passes,
+		const publicKey = text(pair.publicKey);
+		const recoveryWrap: EnableWrap = {
+			role: "ak-recovery",
+			targetId: userId,
+			wrapped: recovery.wrapped,
 		};
-		const wrapped = (
-			wrappingKey: Uint8Array,
-			role: SymmetricRole,
-			targetId: string,
-			key: Uint8Array,
-		): EnableWrap => ({
-			role,
-			targetId,
-			wrapped: text(wrapKey(p, wrappingKey, role, targetId, key)),
-		});
-		const body: EnableBody = {
-			authKey: signInSecret(mine.authKey),
-			recoveryAuthKey: recovery.recoveryAuthKey,
-			kdf,
-			publicKey: text(pair.publicKey),
-			wraps: [
-				wrapped(mine.wrapKey, "ak-password", input.userId, accountKey),
-				{
-					role: "ak-recovery",
-					targetId: input.userId,
-					wrapped: recovery.wrapped,
-				},
-				wrapped(accountKey, "private-key", input.userId, pair.privateKey),
-				wrapped(accountKey, "collection-key", keyIdHex, collection.key),
-			],
-		};
+		const privateWrap = wrapped(
+			accountKey,
+			"private-key",
+			userId,
+			pair.privateKey,
+		);
+		const collectionWrap = wrapped(
+			accountKey,
+			"collection-key",
+			keyIdHex,
+			collection.key,
+		);
 
-		// Everything else, as text the way it will be sent, opens with the
-		// account key (the recovery wrap was checked above).
-		const sentWrap = (role: SymmetricRole) =>
-			body.wraps.find((w) => w.role === role)?.wrapped ?? "";
-		checkOpens(p, bin, {
-			wrappingKey: mine.wrapKey,
-			role: "ak-password",
-			id: input.userId,
-			sent: sentWrap("ak-password"),
-			expected: accountKey,
-		});
+		// As text, the way it will be sent (the recovery wrap was checked above).
 		const privateKey = checkOpens(p, bin, {
 			wrappingKey: accountKey,
 			role: "private-key",
-			id: input.userId,
-			sent: sentWrap("private-key"),
+			id: userId,
+			sent: privateWrap.wrapped,
 			expected: pair.privateKey,
 		});
-		const sentPublic = fromBase64Url(body.publicKey);
+		const sentPublic = fromBase64Url(publicKey);
 		if (
 			!sentPublic ||
 			sentPublic.length !== KEY_BYTES ||
@@ -177,33 +160,71 @@ export async function prepareEnable(
 			wrappingKey: accountKey,
 			role: "collection-key",
 			id: keyIdHex,
-			sent: sentWrap("collection-key"),
+			sent: collectionWrap.wrapped,
 			expected: collection.key,
 		});
+
 		let wiped = false;
+		const mustBeHere = () => {
+			if (wiped) throw new KeyFlowError("failed");
+		};
 		return {
-			body,
 			recoveryKeyText: recovery.recoveryKeyText,
-			readBack: (answer) => {
-				if (wiped) throw new KeyFlowError("failed");
-				checkStoredKeys(
-					p,
-					{
-						userId: input.userId,
+			async withPassword(password) {
+				await ports.paint?.();
+				mustBeHere();
+				const mine = secretBin(p);
+				try {
+					const salt = mine.keep(p.randomBytes(SALT_BYTES));
+					const sub = binMasterSubkeys(
+						p,
+						mine,
+						deriveMasterKey(p, password, salt, params),
+					);
+					const passwordWrap = wrapped(
+						sub.wrapKey,
+						"ak-password",
+						userId,
 						accountKey,
-						privateKey: pair.privateKey,
+					);
+					checkOpens(p, mine, {
+						wrappingKey: sub.wrapKey,
+						role: "ak-password",
+						id: userId,
+						sent: passwordWrap.wrapped,
+						expected: accountKey,
+					});
+					const body: EnableBody = {
+						authKey: signInSecret(sub.authKey),
+						recoveryAuthKey: recovery.recoveryAuthKey,
+						kdf: {
+							salt: text(salt),
+							memoryKiB: params.memoryKiB,
+							passes: params.passes,
+						},
+						publicKey,
+						wraps: [passwordWrap, recoveryWrap, privateWrap, collectionWrap],
+					};
+					return {
 						body,
-					},
-					answer,
-				);
-			},
-			openKeys: (answer) => {
-				if (wiped) throw new KeyFlowError("failed");
-				return openAccountKeys(p, {
-					userId: input.userId,
-					accountKey,
-					answer,
-				});
+						readBack: (answer) => {
+							mustBeHere();
+							checkStoredKeys(
+								p,
+								{ userId, accountKey, privateKey: pair.privateKey, body },
+								answer,
+							);
+						},
+						openKeys: (answer) => {
+							mustBeHere();
+							return openAccountKeys(p, { userId, accountKey, answer });
+						},
+					};
+				} catch (error) {
+					throw asKeyFlowError(error);
+				} finally {
+					mine.wipeAll();
+				}
 			},
 			wipe: () => {
 				wiped = true;

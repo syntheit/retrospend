@@ -31,7 +31,9 @@ import type { Session } from "~/server/better-auth/config";
 import { getWebSession } from "~/server/better-auth/web-session";
 import { assertNoSealedText } from "~/server/crypto/response-guard";
 import { createUserScopedDb, db } from "~/server/db";
-import { TransactionTimeoutError } from "~/server/db-tx";
+import { lostRace } from "~/server/db-contention";
+import { BUSY_MESSAGE, TransactionTimeoutError } from "~/server/db-tx";
+import { describeError } from "~/server/error-code";
 import {
 	type AdminListView,
 	isFirstPage,
@@ -230,6 +232,15 @@ const timingMiddleware = t.middleware(async ({ next }) => {
 		});
 	}
 
+	// And one that lost to somebody else's: rolled back, so it can be sent again.
+	if (!result.ok && lostRace(result.error.cause)) {
+		throw new TRPCError({
+			code: "SERVICE_UNAVAILABLE",
+			message: BUSY_MESSAGE,
+			cause: new TransactionTimeoutError({ cause: result.error.cause }),
+		});
+	}
+
 	// The expense write rules refuse with typed errors the domain owns. A bad
 	// category is FORBIDDEN on every tRPC procedure, as before; v1 answers by
 	// the code the error carries (v1/core/serve.ts).
@@ -394,7 +405,7 @@ export const protectedProcedure = baseProcedure
 		try {
 			await claimTimeZone(userDb, ctx.session.user.id, storedZone, requestZone);
 		} catch (error) {
-			console.error("[time-zone] could not store the browser's zone", error);
+			console.error("[time-zone] could not store the browser's zone", describeError(error));
 		}
 
 		return next({

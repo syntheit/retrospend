@@ -15,13 +15,15 @@ import {
 	flush,
 	mount,
 	type Tree,
-	type,
+	type as typeInto,
 	words,
 	world,
 } from "../../../../test/harness";
 import { isKnownStop } from "./noteStop";
-import { REASON_ACTIONS, RunSheet } from "./RunSheet";
+import { RunSheet } from "./RunSheet";
 import { protectionRun } from "./run";
+import { REASON_ACTIONS } from "./runEnd";
+import { TurnOnSheet } from "./TurnOnSheet";
 
 jest.mock("@/ui/Sheet", () => require("../../../../test/native").sheetMock);
 jest.mock("@/ui/Button", () => require("../../../../test/native").buttonMock);
@@ -58,13 +60,21 @@ jest.mock("@/features/feedback/FeedbackProvider", () => ({
 type Turn = ProtectionLifecycle["turnOn"];
 const turnOn = jest.fn<ReturnType<Turn>, Parameters<Turn>>();
 const turnOff = jest.fn<ReturnType<Turn>, Parameters<Turn>>();
-const lifecycle = { turnOn, turnOff } as unknown as ProtectionLifecycle;
+/** Whether a commit that was sent may still land. */
+const unsettled = jest.fn();
+const lifecycle = {
+	turnOn,
+	turnOff,
+	unsettled,
+} as unknown as ProtectionLifecycle;
 const onMakeKey = jest.fn();
 /** What GET /me says of the account when the screen reads it back. */
 const readMe = jest.fn();
 const says = (protection: "ON" | "OFF") =>
 	readMe.mockResolvedValue({ id: world.me.id, protection });
 
+/** How a call fails when the connection is gone. */
+const NO_ANSWER = new TypeError("No answer");
 const UNKNOWN = "We couldn't confirm whether protection is on.";
 let accounts = 0;
 let scope: string;
@@ -75,6 +85,7 @@ beforeEach(() => {
 	mockKeep.mockClear();
 	mockFeedback.mockClear();
 	mockUnlock.mockResolvedValue(undefined);
+	unsettled.mockReset().mockResolvedValue(null);
 	// Each test is an account of its own: what the phone learned of one stays.
 	world.me.id = `me${++accounts}`;
 	says("OFF");
@@ -86,6 +97,17 @@ beforeEach(() => {
 const sheet = () =>
 	mount(
 		<ProtectionLifecycleContext.Provider value={lifecycle}>
+			{/* As the page has them; a phone that has the keys asks for one password. */}
+			<TurnOnSheet
+				host="page"
+				onMakeKey={onMakeKey}
+				read={{
+					status: "unfinished",
+					isRead: true,
+					reload: async () => undefined,
+					keyMadeAt: undefined,
+				}}
+			/>
 			<RunSheet onMakeKey={onMakeKey} />
 		</ProtectionLifecycleContext.Provider>,
 	);
@@ -105,9 +127,15 @@ const press = async (tree: Tree, label: string) => {
 	await act(async () => onPress());
 };
 
+/** The one password field, whichever the direction calls it. */
+const typePassword = (tree: Tree, text: string) => {
+	const isOn = protectionRun.get(scope)?.direction === "on";
+	typeInto(tree, isOn ? "Your new password" : "Your password", text);
+};
+
 /** Types the password a run needs and confirms turning on. */
 const turnOnWith = async (tree: Tree) => {
-	type(tree, "Password", "right horse");
+	typePassword(tree, "right horse");
 	await press(tree, "Turn on");
 };
 
@@ -135,43 +163,14 @@ const step = (name: Parameters<Parameters<Turn>[0]>[0]["step"]) => ({
 	total: 0,
 });
 
-it("P42: the deletion and backup wording is shown, and nothing starts before the confirm", async () => {
+it("P42: nothing starts before the confirm", async () => {
 	turnOn.mockResolvedValue({ ok: true });
 	const tree = await open("on");
-	for (const line of [
-		"At the end, the server's readable copy is deleted, except for projects and shared expenses.",
-		"Older server backups keep a copy until they expire, 30 days by default.",
-		"Projects, even ones only you are in, and shared expenses stay visible to the server and the people in them.",
-		"The web app shows only a notice.",
-		"Without your password, your recovery key is the only way back.",
-	])
-		expect(words(tree)).toContain(line);
 	expect(turnOn).not.toHaveBeenCalled();
 	await turnOnWith(tree);
 	expect(turnOn).toHaveBeenCalledTimes(1);
-	expect(words(tree)).toContain("Advanced protection is on");
+	expect(words(tree)).toContain("Keep your recovery key off this phone");
 });
-
-it.each([
-	["is on", { ok: true }],
-	["failed", { ok: false, reason: "failed" }],
-] as const)(
-	"no longer says before you turn it on once it %s",
-	async (_, result) => {
-		const sheet = jest.spyOn(
-			require("../../../../test/native").sheetMock,
-			"Sheet",
-		);
-		turnOn.mockResolvedValue(result);
-		const tree = await open("on");
-		const title = () =>
-			(sheet.mock.lastCall?.[0] as { title?: string } | undefined)?.title;
-		expect(title()).toBe("Before you turn it on");
-		await turnOnWith(tree);
-		expect(title()).toBe("Advanced protection");
-		sheet.mockRestore();
-	},
-);
 
 it("turning on or off without a key set never signs in again instead", async () => {
 	mockUnlock.mockRejectedValue(new KeyFlowError("notFound"));
@@ -180,9 +179,11 @@ it("turning on or off without a key set never signs in again instead", async () 
 	expect(turnOn).not.toHaveBeenCalled();
 });
 
-it("says turning off keeps the password and the recovery key", async () => {
+it("says what turning off opens again and what it keeps", async () => {
 	const text = words(await open("off"));
-	expect(text).toContain("Your password, recovery key and two-factor.");
+	expect(text).toContain("The server can read again");
+	expect(text).toContain("The website shows your data again");
+	expect(text).toContain("Your data, your password and your recovery key.");
 	expect(text).not.toContain("stops working");
 });
 
@@ -218,11 +219,14 @@ it("says each step's state in words, and announces the step and not the constant
 	expect(labels).toEqual(
 		expect.arrayContaining([
 			"Reading your data, Done",
-			"Sealing records, In progress, 2 of 2",
+			"Locking your data, In progress, 2 of 2",
 			"Checking your figures",
 		]),
 	);
-	expect(said.mock.calls).toEqual([["Reading your data"], ["Sealing records"]]);
+	expect(said.mock.calls).toEqual([
+		["Reading your data"],
+		["Locking your data"],
+	]);
 	// iOS draws no indicator, so the running step is marked in words.
 	expect(
 		JSON.stringify((tree as never as { toJSON(): unknown }).toJSON()),
@@ -242,7 +246,7 @@ describe("how a run ended", () => {
 	) {
 		const run = held(direction === "on" ? turnOn : turnOff);
 		const tree = await open(direction);
-		type(tree, "Password", "right horse");
+		typePassword(tree, "right horse");
 		await press(tree, direction === "on" ? "Turn on" : "Turn off");
 		await act(async () => run.report(step("verifying")));
 		await press(tree, "Stop");
@@ -257,8 +261,10 @@ describe("how a run ended", () => {
 
 	it("says what the server answered after a stop before the switch, and closes", async () => {
 		const tree = await stopped("on", "verifying", failed);
-		expect(words(tree)).toContain("Stopped. Protection is off.");
-		expect(button(tree, "Close")).toBeDefined();
+		expect(words(tree)).toContain("Your data is as it was");
+		expect(words(tree)).not.toContain("Protection is on");
+		expect(button(tree, "Try again")).toBeDefined();
+		expect(button(tree, "Not now")).toBeDefined();
 	});
 
 	it.each([
@@ -319,7 +325,7 @@ describe("how a run ended", () => {
 		const tree = await stopped("on", "finishing", (run) =>
 			run.finish({ ok: true }),
 		);
-		expect(words(tree)).toContain("Advanced protection is on");
+		expect(words(tree)).toContain("Keep your recovery key off this phone");
 		expect(readMe).not.toHaveBeenCalled();
 	});
 
@@ -338,7 +344,7 @@ it.each([
 		"Some changes have not reached the server yet.",
 		"Try again",
 	],
-	["offline", "You're offline.", "Try again"],
+	["offline", "The server didn't answer in time.", "Try again"],
 	["changed", "Your data changed while this ran.", "Try again"],
 	["figures_differ", "Your figures did not match.", "Try again"],
 	["no_recovery_key", "Save a recovery key first.", "Make new key"],
@@ -370,7 +376,8 @@ it.each([
 		turnOn.mockResolvedValue({ ok: false, reason });
 		const tree = await open("on");
 		await turnOnWith(tree);
-		expect(words(tree)).toContain(`${why} Protection is off.`);
+		expect(words(tree)).toContain(why);
+		expect(words(tree)).toContain("Your data is as it was");
 		expect(button(tree, action)).toBeDefined();
 	},
 );
@@ -385,7 +392,7 @@ it("does not call an unconfirmed last step offline while the server answers", as
 	await act(async () => run.finish({ ok: false, reason: "offline" }));
 	await flush();
 	expect(words(tree)).toContain(`Couldn't finish. ${UNKNOWN}`);
-	expect(words(tree)).not.toContain("offline");
+	expect(words(tree)).not.toContain("Can't reach");
 	expect(button(tree, "Try again")).toBeDefined();
 	expect(mockKeep.mock.calls.at(-1)?.[0]).toMatchObject({ code: "failed" });
 	const send = tree.root.findAll((n) => n.props.label === "Send feedback")[0];
@@ -394,15 +401,105 @@ it("does not call an unconfirmed last step offline while the server answers", as
 	expect(mockFeedback).toHaveBeenCalledWith({ afterSheet: true });
 });
 
-it("calls it offline when the server does not answer either", async () => {
-	readMe.mockRejectedValue(new Error("offline"));
+it("says it can't reach the server when that does not answer either", async () => {
+	readMe.mockRejectedValue(NO_ANSWER);
 	const run = held(turnOn);
 	const tree = await open("on");
 	await turnOnWith(tree);
 	await act(async () => run.report(step("finishing")));
 	await act(async () => run.finish({ ok: false, reason: "offline" }));
 	await flush();
-	expect(words(tree)).toContain(`You're offline. ${UNKNOWN}`);
+	expect(words(tree)).toContain(`Can't reach the server. ${UNKNOWN}`);
+});
+
+// "Not turned on" is said only when it is certain that no commit was sent.
+describe("a run that ends without the server", () => {
+	type Failure = Extract<TurnResult, { ok: false }>;
+	async function ends(direction: "on" | "off", result: Failure) {
+		(direction === "on" ? turnOn : turnOff).mockResolvedValue(result);
+		const tree = await open(direction);
+		typePassword(tree, "right horse");
+		await press(tree, direction === "on" ? "Turn on" : "Turn off");
+		await flush();
+		return tree;
+	}
+	const cut: Failure = { ok: false, reason: "failed", nothingSent: true };
+
+	it.each([
+		["on", "Your data is as it was"],
+		["off", "Protection was not turned off."],
+	] as const)(
+		"turning %s says nothing changed when no commit was sent, and leaves no doubt",
+		async (direction, says) => {
+			readMe.mockRejectedValue(NO_ANSWER);
+			for (const reason of ["failed", "offline"] as const) {
+				const tree = await ends(direction, { ...cut, reason });
+				expect(words(tree)).toContain("Can't reach the server.");
+				expect(words(tree)).toContain(says);
+				expect(button(tree, "Try again")).toBeDefined();
+				expect(protectionRun.getDoubt(scope)).toBeNull();
+				act(() => protectionRun.close());
+			}
+		},
+	);
+
+	it("does not know when the run does not say that nothing was sent", async () => {
+		readMe.mockRejectedValue(NO_ANSWER);
+		const tree = await ends("on", { ok: false, reason: "failed" });
+		expect(words(tree)).toContain(`Can't reach the server. ${UNKNOWN}`);
+		expect(protectionRun.getDoubt(scope)).toEqual({ direction: "on" });
+	});
+
+	it("keeps the doubt an earlier run left, though this one sent nothing", async () => {
+		readMe.mockRejectedValue(NO_ANSWER);
+		await ends("on", { ok: false, reason: "offline" });
+		const tree = await ends("on", cut);
+		expect(words(tree)).toContain(UNKNOWN);
+		expect(protectionRun.getDoubt(scope)).toEqual({ direction: "on" });
+	});
+
+	it.each([
+		["may still land", () => unsettled.mockResolvedValue("on")],
+		["is not known", () => unsettled.mockRejectedValue(new Error("x"))],
+	])(
+		"does not take OFF for an answer while an earlier commit %s",
+		async (_, open) => {
+			open();
+			const tree = await ends("on", { ok: false, reason: "offline" });
+			expect(words(tree)).toContain(
+				`The server didn't answer in time. ${UNKNOWN}`,
+			);
+			expect(protectionRun.getDoubt(scope)).toEqual({ direction: "on" });
+			act(() => protectionRun.close());
+			// That it is there is one, whatever may land.
+			says("ON");
+			expect(
+				words(await ends("on", { ok: false, reason: "offline" })),
+			).toContain("Protection is on.");
+			expect(protectionRun.getDoubt(scope)).toBeNull();
+		},
+	);
+
+	it("looks whether a commit may land before it asks the server, not after", async () => {
+		const asked: string[] = [];
+		unsettled.mockImplementation(async () => {
+			asked.push("marker");
+			return null;
+		});
+		readMe.mockImplementation(async () => {
+			asked.push("server");
+			return { id: world.me.id, protection: "OFF" };
+		});
+		await ends("on", cut);
+		expect(asked).toEqual(["marker", "server"]);
+	});
+
+	it("does not know when the server's answer is about someone else", async () => {
+		readMe.mockResolvedValue({ id: "someone", protection: "OFF" });
+		const tree = await ends("on", cut);
+		expect(words(tree)).toContain(`Couldn't finish. ${UNKNOWN}`);
+		expect(protectionRun.getDoubt(scope)).toEqual({ direction: "on" });
+	});
 });
 
 it("offers Send feedback where the password step fails, and keeps that it did", async () => {
@@ -565,7 +662,7 @@ describe("why a run stopped, for the feedback report", () => {
 		);
 		await flush();
 		expect(mockKeep).not.toHaveBeenCalled();
-		expect(words(tree)).toContain("Stopped.");
+		expect(words(tree)).toContain("Your data is as it was");
 		expect(reportOf(tree)).toBeUndefined();
 	});
 
@@ -588,7 +685,8 @@ describe("a turn-on or turn-off that ends for rows", () => {
 		turnOn.mockResolvedValue({ ok: false, reason });
 		const tree = await open("on");
 		await turnOnWith(tree);
-		expect(words(tree)).toContain(`${OTHERS} Protection is off.`);
+		expect(words(tree)).toContain(OTHERS);
+		expect(words(tree)).toContain("Your data is as it was");
 		expect(words(tree)).not.toContain(OWN);
 		expect(button(tree, "Close")).toBeDefined();
 		expect(button(tree, "Try again")).toBeUndefined();
@@ -607,7 +705,7 @@ describe("a turn-on or turn-off that ends for rows", () => {
 		says("ON");
 		turnOff.mockResolvedValue({ ok: false, reason });
 		const tree = await open("off");
-		type(tree, "Password", "right horse");
+		typePassword(tree, "right horse");
 		await press(tree, "Turn off");
 		await flush();
 		expect(words(tree)).toContain(`${OWN} Protection is on.`);
@@ -620,10 +718,10 @@ describe("turning off", () => {
 		turnOff.mockResolvedValue({ ok: true });
 		mockUnlock.mockRejectedValueOnce(new Error("wrong"));
 		const tree = await open("off");
-		type(tree, "Password", "wrong horse");
+		typePassword(tree, "wrong horse");
 		await press(tree, "Turn off");
 		expect(turnOff).not.toHaveBeenCalled();
-		type(tree, "Password", "right horse");
+		typePassword(tree, "right horse");
 		await press(tree, "Turn off");
 		await flush();
 		expect(turnOff).toHaveBeenCalledTimes(1);
@@ -643,7 +741,7 @@ describe("turning off", () => {
 			}),
 		);
 		const tree = await open("off");
-		type(tree, "Password", "right horse");
+		typePassword(tree, "right horse");
 		await press(tree, "Turn off");
 		await leave(tree);
 		await act(async () => opened());
@@ -673,7 +771,7 @@ describe("turning off", () => {
 			}),
 		);
 		const tree = await open("off");
-		type(tree, "Password", "wrong horse");
+		typePassword(tree, "wrong horse");
 		await press(tree, "Turn off");
 		await press(tree, "Cancel");
 		await act(async () => {
@@ -681,7 +779,7 @@ describe("turning off", () => {
 		});
 		await act(async () => fail(new Error("wrong")));
 		expect(words(tree)).not.toContain("Couldn't finish");
-		type(tree, "Password", "right horse");
+		typePassword(tree, "right horse");
 		expect(button(tree, "Turn off")?.props.accessibilityState).toEqual({
 			disabled: false,
 		});
@@ -714,10 +812,10 @@ describe.each(["on", "off"] as const)(
 			mockUnlock.mockRejectedValueOnce(new Error("wrong"));
 			const tree = await open(direction);
 			waits(tree);
-			type(tree, "Password", "wrong horse");
+			typePassword(tree, "wrong horse");
 			await press(tree, label);
 			expect(turn).not.toHaveBeenCalled();
-			type(tree, "Password", "right horse");
+			typePassword(tree, "right horse");
 			await press(tree, label);
 			expect(mockUnlock.mock.calls.map(([password]) => password)).toEqual([
 				"wrong horse",
@@ -730,13 +828,13 @@ describe.each(["on", "off"] as const)(
 			turn.mockResolvedValue({ ok: false, reason: "offline" });
 			readMe.mockRejectedValue(new Error("offline"));
 			const tree = await open(direction);
-			type(tree, "Password", "right horse");
+			typePassword(tree, "right horse");
 			await press(tree, label);
 			await press(tree, "Try again");
 			await flush();
 			expect(turn).toHaveBeenCalledTimes(1);
 			waits(tree);
-			type(tree, "Password", "right horse");
+			typePassword(tree, "right horse");
 			await press(tree, label);
 			expect(mockUnlock).toHaveBeenCalledTimes(2);
 			expect(turn).toHaveBeenCalledTimes(2);
@@ -745,12 +843,12 @@ describe.each(["on", "off"] as const)(
 		it("is asked for again, with that said there, when the run was refused for it", async () => {
 			turn.mockResolvedValue({ ok: false, reason: "password" });
 			const tree = await open(direction);
-			type(tree, "Password", "old horse");
+			typePassword(tree, "old horse");
 			await press(tree, label);
 			await flush();
 			expect(words(tree)).toContain("Enter your current password to continue.");
 			waits(tree);
-			type(tree, "Password", "right horse");
+			typePassword(tree, "right horse");
 			expect(words(tree)).not.toContain("Enter your current password");
 			expect(turn).toHaveBeenCalledTimes(1);
 		});
@@ -787,7 +885,7 @@ describe("whose run it is", () => {
 		await act(async () => tree.unmount());
 		expect(run.signal.aborted).toBe(false);
 		await act(async () => run.finish({ ok: true }));
-		expect(words(await sheet())).toContain("Advanced protection is on");
+		expect(words(await sheet())).toContain("Keep your recovery key off");
 	});
 });
 
@@ -807,27 +905,3 @@ it("has words for every reason a run ends for, in every language", () => {
 		expect(new Set(Object.values(reason)).size).toBe(reasons.length);
 	}
 });
-
-it.each([
-	[false, true],
-	[true, false],
-	[undefined, false],
-])(
-	"sendsEmail %s: the confirm step claims the key is a way back only where it is one",
-	async (sendsEmail, warns) => {
-		world.api = {
-			protection: {},
-			platform: {
-				me: readMe,
-				serverInfo: async () => ({ features: { sendsEmail } }),
-			},
-		} as never;
-		const tree = await open("on");
-		await flush();
-		const said = words(tree);
-		expect(said.includes("This server sends no email")).toBe(warns);
-		expect(said.includes("your recovery key is the only way back.")).toBe(
-			!warns,
-		);
-	},
-);

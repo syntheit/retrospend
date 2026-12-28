@@ -19,9 +19,9 @@ interface MigrationResult {
  * any address, so doing this for an unverified account would hand a stranger
  * the guest's or ghost's history and project memberships.
  *
- * Call it whenever `emailVerified` becomes true: at signup when no SMTP is
- * configured (emails are auto-verified), on email verification, when an admin
- * marks the email verified, and when an email change is confirmed. The
+ * Call it whenever `emailVerified` becomes true: on email verification, when an
+ * admin marks the email verified (the only way on a server without email, but
+ * for its first account), and when an email change is confirmed. The
  * migration is idempotent, so calling it again is harmless.
  *
  * Best-effort: failures are logged and swallowed so the triggering action

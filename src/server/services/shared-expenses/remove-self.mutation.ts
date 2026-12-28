@@ -5,6 +5,7 @@
  * runs the same removeSelfIn.
  */
 import { TRPCError } from "@trpc/server";
+import { withLiveCategories } from "~/server/services/category/existing";
 import { SHARED_FIGURES } from "~/server/services/entry/shared.mutation";
 import type { MoneyMutation } from "~/server/services/preview/types";
 import type { SplitParticipant } from "~prisma";
@@ -123,22 +124,9 @@ export const restoreSelfMutation: MoneyMutation<
 				message: "You are on this expense again.",
 			});
 		// A category deleted since leaves the share without one, as a delete would have.
-		const kept = new Set(
-			(
-				await tx.category.findMany({
-					where: {
-						id: {
-							in: input.removed.flatMap((r) =>
-								r.categoryId ? [r.categoryId] : [],
-							),
-						},
-					},
-					select: { id: true },
-				})
-			).map((c) => c.id),
-		);
+		const removed = await withLiveCategories(tx, input.removed);
 		await tx.splitParticipant.createMany({
-			data: input.removed.map((r) => ({
+			data: removed.map((r) => ({
 				id: r.id,
 				transactionId: input.transactionId,
 				participantType: r.participantType,
@@ -150,10 +138,8 @@ export const restoreSelfMutation: MoneyMutation<
 				verifiedAt: r.verifiedAt ? new Date(r.verifiedAt) : null,
 				rejectionReason: r.rejectionReason,
 				hasUnseenChanges: r.hasUnseenChanges,
-				categoryId:
-					r.categoryId && kept.has(r.categoryId) ? r.categoryId : null,
-				categorySource:
-					r.categoryId && kept.has(r.categoryId) ? r.categorySource : null,
+				categoryId: r.categoryId,
+				categorySource: r.categorySource,
 			})),
 		});
 		// Locked while it is read: an edit that commits after this check but before

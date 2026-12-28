@@ -113,6 +113,8 @@ const ENV = "src/server/services/envelope";
 const EXPECTED: Readonly<Record<string, readonly Tag[]>> = {
 	// ensureMonthsClosed's closeAndRevise: createMany of new closes, update of revised ones.
 	[`${ENV}/month-revise.ts`]: ["close-write"],
+	// fillClosedProjects: adds where projects counted to a close that does not say it.
+	[`${ENV}/closed-projects.service.ts`]: ["close-write"],
 	// acknowledgeMonth: the one person's write on a close.
 	[`${ENV}/summary.service.ts`]: ["close-write"],
 	// Deleting the book cascades to its closes and PLAN_FUND rows.

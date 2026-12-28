@@ -278,8 +278,8 @@
 			"plan": "Plano"
 		},
 		"summary": {
-			"you": "você",
 			"split": "Dividido por {count}, {name} pagou",
+			"splitYou": "Dividido por {count}, você pagou",
 			"justYou": "Só você",
 			"excluded": "Excluído"
 		},
@@ -377,7 +377,7 @@
 		"waiting": "Aguardando sincronização"
 	},
 	"connect": {
-		"title": "Conecte-se a um servidor",
+		"title": "Conectar servidor",
 		"intro": "Use o retrospend.app ou o endereço de um servidor próprio.",
 		"urlLabel": "Endereço do servidor",
 		"submit": "Conectar",
@@ -413,6 +413,8 @@
 			"invalidCredentials": "O e-mail e a senha não conferem.",
 			"invalidCode": "Esse código não está certo. Tente de novo.",
 			"emailNotVerified": "Verifique seu e-mail primeiro e depois entre.",
+			"tries": "Tentativas demais. Tente mais tarde ou redefina sua senha.",
+			"triesNewDevice": "Tentativas demais de dispositivos novos. Entre onde você já entrou antes ou redefina sua senha.",
 			"rateLimited": "Muitas tentativas. Aguarde um minuto e tente de novo.",
 			"protectionRefused": "A resposta do servidor sobre esta conta parece errada. Nada foi enviado. Fale com a pessoa que administra este servidor.",
 			"serverTooOld": "Este servidor é antigo demais para este app. Peça à pessoa que o administra para atualizá-lo.",
@@ -425,7 +427,7 @@
 		"emailBody": "Digite seu e-mail e enviaremos um código.",
 		"sendCode": "Enviar código",
 		"sending": "Enviando",
-		"codeBody": "Se este e-mail puder usar uma chave de recuperação, enviamos um código para ele.",
+		"codeBody": "Se sua conta tiver uma chave de recuperação, enviamos um código para você.",
 		"code": "Código",
 		"checking": "Verificando",
 		"expired": "Esse código expirou. Peça um novo.",
@@ -460,7 +462,10 @@
 		"admin": "Administração",
 		"feedbackInbox": "Caixa de feedback",
 		"newCount": "{count} novos",
-		"title": "Conta"
+		"title": "Conta",
+		"signOutAsk": "Sair?",
+		"needPassword": "Para voltar a entrar, você precisa da sua senha.",
+		"needPasswordOrKey": "Para voltar a entrar, você precisa da sua senha ou da chave de recuperação."
 	},
 	"activity": {
 		"title": "Atividade",
@@ -553,7 +558,9 @@
 		"errorDetail": "Verifique sua conexão e tente de novo.",
 		"noBudget": "Ainda não há orçamento",
 		"noBudgetDetail": "Crie um para planejar seu dinheiro em envelopes.",
-		"inspector": { "empty": "Escolha um envelope" },
+		"inspector": {
+			"empty": "Escolha um envelope"
+		},
 		"paused": "Seu orçamento está pausado",
 		"pausedDetail": "Nada é contado enquanto está pausado.",
 		"month": {
@@ -765,6 +772,7 @@
 			"leftOf": "Resta em {name}",
 			"leftOfIn": "Resta em {name} em {month}",
 			"envelopeFallback": "Envelope",
+			"closedMonths": "Os meses fechados continuam como estão.",
 			"notAvailable": "Indisponível (sem cotação ainda)",
 			"targetOf": "Meta de {name}",
 			"needOf": "Necessário para {name}",
@@ -2460,7 +2468,9 @@
 					"desktop": "App para desktop",
 					"mcp": "Cliente MCP",
 					"device": "Dispositivo aprovado"
-				}
+				},
+				"askProtected": "Desconectar {name}?",
+				"stays": "Ele não recebe nada novo. O que já tem pode ficar nele."
 			},
 			"protection": "Proteção avançada"
 		},
@@ -2477,6 +2487,7 @@
 				"wealth": "CSV"
 			},
 			"preparing": "Preparando",
+			"inEverything": "Incluídas em Tudo",
 			"failed": "Não foi possível exportar. Tente de novo."
 		},
 		"display": "Exibição",

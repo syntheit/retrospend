@@ -42,6 +42,15 @@ export async function arsUser(): Promise<TestUser> {
 	return u;
 }
 
+/** The account has verified its address, so it can be found and added by it. */
+export async function verified(u: TestUser): Promise<TestUser> {
+	await adminDb.user.update({
+		where: { id: u.user.id },
+		data: { emailVerified: true },
+	});
+	return u;
+}
+
 /** `payer` paid `amount`; `debtor` owes all of it. */
 export async function seedShare(
 	payer: ParticipantRef,

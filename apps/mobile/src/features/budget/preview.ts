@@ -47,3 +47,8 @@ export function changesAnything(preview: BudgetPreview): boolean {
 		figureLines(preview, hiddenFor(moves)).changes.length > 0
 	);
 }
+
+/** Whether the write says it leaves closed months as they are (a combine; a server older than contract 1.29.0 says nothing). */
+export const keepsClosedMonths = (preview: BudgetPreview | null): boolean =>
+	(preview?.detail as { result?: { closedMonths?: unknown } } | undefined)
+		?.result?.closedMonths === "kept";

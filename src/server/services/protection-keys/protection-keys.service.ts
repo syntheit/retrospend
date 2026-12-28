@@ -34,6 +34,8 @@ export type KeySet = {
 	publicKey: Uint8Array;
 	version: number;
 	createdAt: Date;
+	/** When the recovery key that counts now was made: its wrap is replaced, never edited. */
+	recoveryMadeAt: Date | null;
 };
 
 /** A copy that is a plain Uint8Array, whether the driver hands back a Buffer or not. */
@@ -50,8 +52,10 @@ export async function getKeySet(
 	userId: string,
 ): Promise<KeySet | null> {
 	const [row] = await tx.$queryRaw<KeySet[]>`
-		SELECT "kdfSalt", "kdfMemoryKiB", "kdfPasses", "publicKey", "version", "createdAt"
-		FROM "protection_key_set" WHERE "userId" = ${userId}`;
+		SELECT "kdfSalt", "kdfMemoryKiB", "kdfPasses", "publicKey", "version", "createdAt",
+		       (SELECT w."createdAt" FROM "protection_key_wrap" w
+		        WHERE w."userId" = s."userId" AND w."role" = 'ak-recovery') AS "recoveryMadeAt"
+		FROM "protection_key_set" s WHERE "userId" = ${userId}`;
 	if (!row) return null;
 	return {
 		kdfSalt: plain(row.kdfSalt),
@@ -60,6 +64,7 @@ export async function getKeySet(
 		publicKey: plain(row.publicKey),
 		version: row.version,
 		createdAt: row.createdAt,
+		recoveryMadeAt: row.recoveryMadeAt,
 	};
 }
 

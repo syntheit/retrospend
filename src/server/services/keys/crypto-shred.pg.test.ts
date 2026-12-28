@@ -231,6 +231,11 @@ describe("crypto-shred on account deletion", () => {
 
 	it("keeps the key when the deletion fails after the key destroy", async () => {
 		const id = (await createTestUser()).user.id;
+		// The guest cleanup runs for a proven address only.
+		await adminDb.user.update({
+			where: { id },
+			data: { emailVerified: true },
+		});
 		const sealed = await sealFor(id);
 		const boom = new Error("guest cleanup failed");
 

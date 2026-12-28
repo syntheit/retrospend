@@ -16,7 +16,7 @@ import {
 	type EnableBody,
 	type KeyFlowError,
 	type PasswordUnlock,
-	prepareEnable,
+	prepareKeys,
 	signInSecretFor,
 } from "@retrospend/crypto/client";
 import { loadWebSodium } from "@retrospend/crypto/web";
@@ -54,13 +54,14 @@ beforeAll(async () => {
 	argon2id.mockImplementation(real.argon2id);
 	p = { ...real, argon2id: argon2id as unknown as Primitives["argon2id"] };
 	const enable = async () => {
-		const made = await prepareEnable(
+		const made = await prepareKeys(
 			{ primitives: async () => p },
-			{ userId: ANA.userId, password: PASSWORD },
+			{ userId: ANA.userId },
 			{ params: ARGON2_DEFAULT },
 		);
+		const { body } = await made.withPassword(PASSWORD);
 		made.wipe();
-		return made.body;
+		return body;
 	};
 	body = await enable();
 	otherBody = await enable();
@@ -405,6 +406,16 @@ describe("the keys go with the session", () => {
 		fail.read = true;
 		await start().keepOnly(null);
 		expect(items.size).toBe(1);
+	});
+
+	it("a wipe takes the password's proof with it", async () => {
+		const p = phone();
+		const slot = p.start();
+		slot.proved(ANA, "typed");
+		expect(slot.takeProof(h.idOf(ANA))).toBe("typed");
+		slot.proved(ANA, "typed");
+		await slot.wipe(null);
+		expect(slot.takeProof(h.idOf(ANA))).toBeNull();
 	});
 
 	it("keys used after a wipe throw instead of handing out zeros", async () => {

@@ -5,6 +5,7 @@ import type { PreviewResult } from "@retrospend/api-contract";
 import type {
 	Progress,
 	Refused,
+	Settled,
 	TurnResult,
 	WithoutPreview,
 } from "@retrospend/device-account/turn";
@@ -14,6 +15,7 @@ import { createContext, useContext } from "react";
 
 export type {
 	Progress,
+	Settled,
 	TurnOnStep,
 	TurnResult,
 	WithoutPreview,
@@ -41,6 +43,17 @@ export interface ProtectionLifecycle {
 		signal: AbortSignal,
 	): Promise<TurnResult>;
 	resumable(): Promise<null | "on" | "off">;
+	/**
+	 * The direction of a switch that was sent, may still land and is not known to
+	 * have. Until that is settled the server's word that the account is not there
+	 * yet proves nothing. Rejects when nobody can tell.
+	 */
+	unsettled(): Promise<null | "on" | "off">;
+	/**
+	 * Tries to settle that, and switches nothing. `retry`: no answer, or not now.
+	 * `password`: only a run can, for which the person types it.
+	 */
+	settle(): Promise<Settled>;
 	/** What turning off without the lost records changes, or why that can't be said. Writes nothing. */
 	previewWithout?(): Promise<{ ok: true; preview: WithoutPreview } | Refused>;
 	/** After the person saw that (`seen`: its digest) and typed the password. */

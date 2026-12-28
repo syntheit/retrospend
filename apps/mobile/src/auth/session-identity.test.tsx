@@ -71,6 +71,23 @@ async function stayed() {
 	expect(held(OTHER)).toEqual([]);
 }
 
+it("the session's own read cache keeps no answer of a protected account, and those of another one", async () => {
+	const homes = () =>
+		held(MINE, "cache").filter((key) => key.endsWith(":home"));
+	const write = () => live.local?.cache.write("home", 1, { title: "Bread" });
+	await newPhone();
+	secrets().set(TOKEN, "t");
+	// An account no other test had protected: the state is kept for the file.
+	const plain = accountScope(BASE, "plain-cache");
+	says({ ...ME, id: "plain-cache" });
+	await launch();
+	await write();
+	expect(held(plain, "cache").some((key) => key.endsWith(":home"))).toBe(true);
+	await protectedPhone();
+	await write();
+	expect(homes()).toEqual([]);
+});
+
 describe("a server that names another account, with protection off, for the session there is", () => {
 	it("at a start: the phone stays on its account, offline, with the keys", async () => {
 		await protectedPhone();
@@ -354,6 +371,22 @@ describe("a server that ends the session and names another account at the sign-i
 		});
 		await full.learn(scope, { protection: "ON" });
 		expect(await full.loadTagged(accountTag(scope))).toBe("protected");
+	});
+
+	it("also when what was noted of the first one cannot be told any more", async () => {
+		const ana = await phoneOf("OFF");
+		await ended();
+		// The keystore lost the item, and no run of the app remembers it.
+		secrets().set(
+			[...secrets()].find(
+				([, value]) => value === accountTag(ana.scope),
+			)?.[0] as string,
+			accountTag(accountScope(BASE, "somebody-unknown")),
+		);
+		const other = another();
+		says(other.me);
+		await signIn();
+		expect(protectionState.peek(other.scope)).toBe("protected");
 	});
 
 	it("nothing it keeps after a sign-out names the account or the address", async () => {

@@ -2,69 +2,93 @@
 	"row": {
 		"title": "Advanced protection",
 		"off": "Off",
-		"keysReady": "Keys ready",
 		"foreignKeys": "Make new keys on this phone",
 		"turnOn": "Turn on",
 		"inApp": "Turn it on in the phone app",
 		"makeNewKey": "Make new key",
 		"verifyEmailFirst": "Verify your email first",
+		"askAdminToVerify": "Ask an admin to verify your email",
 		"loadFailed": "Couldn't load",
 		"retry": "Try again",
-		"on": "On"
+		"checkAgain": "Check again",
+		"on": "On",
+		"notFinished": "Off. Not finished.",
+		"finish": "Finish"
 	},
 	"enable": {
 		"back": "Back",
-		"making": "Making your keys",
 		"what": {
 			"title": "Turn on Advanced protection",
-			"body": "Your budgets, Wealth and expenses that are not shared or in a project are sealed with a key only your devices hold.",
 			"continue": "Continue",
 			"shared": "Projects, even ones only you are in, and shared expenses stay visible to the server and the people in them.",
-			"backups": "Older server backups keep a copy until they expire, 30 days by default.",
 			"noEmail": "This server sends no email, so a forgotten password can't be recovered, even with your recovery key.",
-			"features": "Some features turn off.",
 			"seeWhich": "See which",
-			"unchanged": "Your data and figures."
+			"sealedTitle": "The server can no longer read",
+			"sealed": "Your budgets, Wealth and expenses, unless shared or in a project.",
+			"openTitle": "The server can still read",
+			"open": "Projects, even ones only you are in, and shared expenses. Older backups keep a copy, 30 days by default.",
+			"webTitle": "The website shows nothing",
+			"web": "You see your data only in the app.",
+			"featuresTitle": "Some features stop",
+			"youDo": "You save a recovery key and choose a new password",
+			"oldKeyTitle": "Your current recovery key stops working",
+			"oldKey": "You get a new one here.",
+			"offTitle": "You can turn it off again",
+			"off": "The server can then read your data again."
 		},
 		"newPassword": {
-			"title": "Set a new password",
-			"body": "This password unlocks your data, and we cannot reset it. Use one you have never used here.",
-			"continue": "Continue"
+			"title": "Choose a new password",
+			"body": "It replaces your password when you turn this on, and can't be reset by email. Use one you have never used in Retrospend.",
+			"again": "New password again",
+			"choose": "Choose another password",
+			"chooseTitle": "Choose another password?",
+			"chooseBody": "You get a new recovery key. The one you saved won't work."
 		},
-		"methods": {
-			"title": "Add a way to get back in",
-			"continue": "Continue"
+		"working": "Checking your password",
+		"finish": {
+			"title": "Finish turning it on",
+			"body": "Your recovery key is saved. The website shows nothing once this is on.",
+			"password": "Your new password"
 		},
-		"confirmYou": {
-			"title": "Confirm it's you",
-			"body": "Enter your current password, not the new one.",
-			"continue": "Save keys"
-		},
-		"notice": "Your keys are ready. Turning on seals your data outside projects and shared expenses."
+		"yourPassword": "Your password",
+		"close": {
+			"title": "Stop here?",
+			"nothing": "Nothing has changed.",
+			"key": "Nothing has changed. The key you saved won't work.",
+			"maybe": "Your password may have changed. Keep both passwords and the key.",
+			"keep": "Keep going",
+			"stop": "Stop"
+		}
 	},
 	"recoveryKey": {
 		"saveTitle": "Save your recovery key",
-		"saveBody": "Without this key or your password, nobody can open your sealed data, including us.",
+		"saveBody": "Without this key or your password, nobody can open your protected data, not even the server.",
 		"copy": "Copy",
 		"copied": "Copied",
+		"fileSaved": "Key saved",
 		"download": "Download",
 		"print": "Print",
 		"saveFiles": "Save to Files",
 		"saveDevice": "Save to device",
 		"saved": "I saved it",
-		"confirmTitle": "Confirm your key",
+		"confirmTitle": "Check your key",
 		"confirmBody": "Type group {first} and group {second}.",
 		"mismatch": "Does not match",
 		"group": "Group {number}",
 		"label": "Recovery key",
 		"fileTitle": "Retrospend recovery key",
 		"fileAccount": "Account",
-		"fileMade": "Made"
+		"fileMade": "Made",
+		"use": {
+			"yes": "If you forget your password, this key opens your data. Lose both and nobody can, not even the server.",
+			"no": "This server sends no email, so this key can't bring you back yet if you forget your password. Keep both.",
+			"unknown": "This key opens your data. Keep it somewhere safe."
+		}
 	},
 	"recover": {
 		"enterTitle": "Use your recovery key",
 		"enterBody": "Enter the 9 groups, or paste the whole key.",
-		"newPasswordTitle": "Set a new password",
+		"newPasswordTitle": "Choose a new password",
 		"newPasswordBody": "Your recovery key opened your data. Choose a new password.",
 		"unlock": "Sign in",
 		"apiKeysRemoved": "Your API keys were removed.",
@@ -85,7 +109,7 @@
 		},
 		"errors": {
 			"typo": "Check the key for a typo.",
-			"wrongKey": "That is not this account's recovery key.",
+			"wrongKey": "This isn't your current key. Look for the file with the newest date.",
 			"unavailable": "This account has no recovery key.",
 			"linkExpired": "This link has expired or was already used.",
 			"keysChanged": "Your keys changed. Start again.",
@@ -97,7 +121,10 @@
 			"unconfirmed": "We couldn't confirm it. Try again."
 		},
 		"checking": "Checking your key",
-		"signInNew": "Sign in with your new password."
+		"signInNew": "Sign in with your new password.",
+		"passwordChanged": "Password changed. Sign in with the new one.",
+		"saveAndSignIn": "Save and sign in",
+		"changed": "Password changed"
 	},
 	"newKey": {
 		"title": "Make new key",
@@ -105,7 +132,9 @@
 		"making": "Making your key",
 		"saving": "Saving your key",
 		"continue": "Continue",
-		"save": "Save key"
+		"save": "Save key",
+		"oldTitle": "Your old key no longer works",
+		"fileTitle": "The new file"
 	},
 	"methods": {
 		"device": "Another device",
@@ -121,8 +150,7 @@
 	},
 	"errors": {
 		"wrongPassword": "Wrong password",
-		"samePassword": "Your new password must differ from the current one.",
-		"recoveryKeyVoid": "The recovery key you saved no longer counts.",
+		"samePassword": "Choose a password that is not your current one.",
 		"notMoved": "Sign in once on the web, then try again.",
 		"serverTooOld": "This server is too old for this app. Ask the person who runs it to update.",
 		"answerRefused": "The server's answer about this account looks wrong. Nothing was sent. Contact the person who runs this server.",
@@ -131,10 +159,15 @@
 		"notOffered": "Advanced protection is not available here.",
 		"failed": "Couldn't finish. Try again.",
 		"checkFailed": "Your new password is set, but your keys couldn't be checked.",
-		"deviceRecordNotSaved": "Your new password is set, so sign in again on this device."
+		"deviceRecordNotSaved": "Your new password is set, so sign in again on this device.",
+		"passwordFixed": "This new password was already sent with your key. Enter the same one, or choose another below.",
+		"blocked": "This can't be turned on right now.",
+		"triesSpent": "Too many tries. Try again in an hour.",
+		"unreachable": "Can't reach the server.",
+		"nothingChanged": "Nothing has changed.",
+		"mayHaveChanged": "Your password may have changed. Try again to find out."
 	},
 	"toast": {
-		"keysSaved": "Keys saved",
 		"newKeySaved": "New recovery key saved"
 	},
 	"unlock": {
@@ -155,23 +188,34 @@
 		"locked": "Not available while Advanced protection is on."
 	},
 	"turnOn": {
-		"title": "Before you turn it on",
-		"deleted": "At the end, the server's readable copy is deleted, except for projects and shared expenses.",
-		"web": "The web app shows only a notice.",
-		"key": "Without your password, your recovery key is the only way back.",
 		"confirm": "Turn on",
 		"running": "Protecting your data",
 		"done": "Advanced protection is on",
-		"named": "Someone else's entry uses one of your categories, accounts or envelopes."
+		"named": "Someone else's entry uses one of your categories, accounts or envelopes.",
+		"newPassword": "Your new password is in use",
+		"elsewhere": "Your other devices are signed out. Sign in there with it.",
+		"samePassword": "Your password stays the same",
+		"signIn": "Your other devices are signed out. Sign in there again.",
+		"keepKey": "Keep your recovery key off this phone",
+		"lostPhone": "If you lose the phone, you may need it.",
+		"oldKey": "Your old recovery key no longer works",
+		"deleteOldKey": "Delete its file or paper.",
+		"offTitle": "Protection is off",
+		"dataAsBefore": "Your data is as it was",
+		"alreadyNew": "Your new password is already in use",
+		"alreadyKey": "So is your recovery key."
 	},
 	"turnOff": {
 		"title": "Turn off Advanced protection",
-		"readable": "The server can read your budgets, Wealth, and your expenses outside projects and shared costs again.",
-		"keptData": "Your data, figures and shared projects.",
-		"keptSignIn": "Your password, recovery key and two-factor.",
+		"readable": "Your budgets, Wealth, and your expenses outside projects.",
 		"confirm": "Turn off",
 		"running": "Turning off protection",
-		"done": "Advanced protection is off"
+		"done": "Advanced protection is off",
+		"readTitle": "The server can read again",
+		"web": "The website shows your data again",
+		"keptTitle": "What stays the same",
+		"kept": "Your data, your password and your recovery key.",
+		"keptSignIn": "Your password, recovery key and two-factor."
 	},
 	"without": {
 		"title": "Turn off without the lost records",
@@ -194,10 +238,10 @@
 	},
 	"run": {
 		"reading": "Reading your data",
-		"sealing": "Sealing records",
-		"unsealing": "Unsealing records",
+		"sealing": "Locking your data",
+		"unsealing": "Unlocking your data",
 		"verifying": "Checking your figures",
-		"switchingOn": "Switching on",
+		"switchingOn": "Turning it on",
 		"switchingOff": "Switching off",
 		"count": "{done} of {total}",
 		"keepOpen": "Keep Retrospend open until this finishes.",
@@ -207,12 +251,15 @@
 		"stopped": "Stopped.",
 		"protected": "Protection is on.",
 		"unprotected": "Protection is off.",
+		"notTurnedOn": "Protection was not turned on.",
+		"notTurnedOff": "Protection was not turned off.",
 		"unknown": "We couldn't confirm whether protection is on.",
 		"sending": "Sending changes"
 	},
 	"reason": {
 		"unsent_changes": "Some changes have not reached the server yet.",
-		"offline": "You're offline.",
+		"offline": "Can't reach the server.",
+		"no_answer": "The server didn't answer in time.",
 		"changed": "Your data changed while this ran.",
 		"figures_differ": "Your figures did not match.",
 		"no_recovery_key": "Save a recovery key first.",
@@ -252,20 +299,24 @@
 		"full": "Your account is full, so new changes stay on this phone.",
 		"issues": "Sync issues",
 		"export": "Export your data",
+		"exported": "Data exported",
 		"exportFailed": "Couldn't export.",
 		"exportTitle": "Export a readable copy?",
 		"exportBody": "Anyone who has the file can read it.",
 		"exportPartialBody": "It may be missing records, and anyone who has the file can read it.",
-		"exportConfirm": "Export"
+		"exportConfirm": "Export",
+		"keyMade": "Made {date}"
 	},
 	"locked": {
 		"reason": "Off while protected",
-		"title": "Not available while protected",
+		"title": "Off while protected",
 		"import": "CSV and AI import",
 		"exports": "Project and person exports",
 		"webhooks": "Webhooks",
 		"categories": "Your categories in project totals",
-		"categoriesValue": "Counted as No category"
+		"categoriesValue": "Shown as \"No category\"",
+		"works": "Still works",
+		"exportHere": "Made on this phone"
 	},
 	"issues": {
 		"change": "A change",

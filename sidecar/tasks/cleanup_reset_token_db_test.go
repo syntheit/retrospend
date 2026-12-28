@@ -89,3 +89,58 @@ func TestRetentionCleanupPurgesExpiredResetLinks(t *testing.T) {
 		t.Fatalf("links left = %v, want only the two live ones", left)
 	}
 }
+
+// TestRetentionCleanupPurgesExpiredEmailUndo: the address a person left goes
+// once the way back to it has ended, and not before.
+func TestRetentionCleanupPurgesExpiredEmailUndo(t *testing.T) {
+	url := os.Getenv("SIDECAR_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("SIDECAR_TEST_DATABASE_URL not set")
+	}
+	if !strings.Contains(url, "/retrospend_test") {
+		t.Fatalf("SIDECAR_TEST_DATABASE_URL must name a retrospend_test database")
+	}
+	ctx := context.Background()
+	database, err := db.Connect(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+
+	const userID = "undo-purge-user"
+	cleanup := func() {
+		database.Pool.Exec(ctx, `DELETE FROM "user" WHERE id = $1`, userID)
+	}
+	cleanup()
+	t.Cleanup(cleanup)
+	if _, err := database.Pool.Exec(ctx,
+		`INSERT INTO "user" (id, name, username, email) VALUES ($1, 'Undo purge', 'undo_purge_user', 'undo-purge@pg-test.invalid')`,
+		userID,
+	); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	for token, expires := range map[string]time.Time{
+		"undo-expired": now.Add(-time.Minute),
+		"undo-live":    now.Add(time.Hour),
+	} {
+		if _, err := database.Pool.Exec(ctx,
+			`INSERT INTO email_change_undo ("tokenHash", "userId", "previousEmail", "expiresAt") VALUES ($1, $2, 'old@pg-test.invalid', $3)`,
+			token, userID, expires,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := RunDataRetentionCleanup(database); err != nil {
+		t.Fatal(err)
+	}
+	var left string
+	if err := database.Pool.QueryRow(ctx,
+		`SELECT string_agg("tokenHash", ',') FROM email_change_undo WHERE "userId" = $1`, userID,
+	).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != "undo-live" {
+		t.Fatalf("rows left = %q, want only the live one", left)
+	}
+}

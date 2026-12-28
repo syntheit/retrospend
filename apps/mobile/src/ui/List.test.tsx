@@ -221,6 +221,21 @@ describe("a row that opens nothing", () => {
 		]);
 	});
 
+	it("draws the same views with a control in it and without, so that Android moves none of them", () => {
+		const control = <View testID="turn-on" {...{ onPress: () => undefined }} />;
+		const kept = [control, undefined].map((end) => {
+			const root = render(<ListRow end={end} sub="Off" title="Protection" />);
+			// The row and its words: what is one element of the two changes.
+			return hosts(root, (n) => n.props.collapsable === false).map(
+				(n) => texts(n).length,
+			);
+		});
+		expect(kept).toEqual([
+			[2, 2],
+			[2, 2],
+		]);
+	});
+
 	it("leaves a control inside it reachable, beside its words", () => {
 		const root = render(
 			<ListRow

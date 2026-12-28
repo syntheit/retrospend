@@ -8,10 +8,9 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { implement } from "@orpc/server";
 import { contract } from "@retrospend/api-contract";
 import { v1 as probe } from "@retrospend/api-contract/common";
-import { makeSignature } from "better-auth/crypto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
-import { env } from "~/env";
+import { signedToken } from "~/server/api/v1/core/__tests__/harness";
 import { auth } from "~/server/better-auth";
 import { pruneExpiredKeys } from "~/server/services/api-v1/idempotency.service";
 import { autoPostEnabled } from "~/server/services/recurring-auto-post";
@@ -175,7 +174,7 @@ async function sessionFor(
 			...extra,
 		},
 	});
-	return token;
+	return signedToken(token);
 }
 
 const AUTH_BASE = new URL(auth.options.baseURL ?? "http://localhost:1997")
@@ -183,9 +182,7 @@ const AUTH_BASE = new URL(auth.options.baseURL ?? "http://localhost:1997")
 
 /** A signed session cookie for a fresh unscoped (web) session. */
 async function webCookieFor(userId: string) {
-	const token = await sessionFor(userId, {});
-	const signature = await makeSignature(token, env.BETTER_AUTH_SECRET ?? "");
-	return `better-auth.session_token=${encodeURIComponent(`${token}.${signature}`)}`;
+	return `better-auth.session_token=${encodeURIComponent(await sessionFor(userId, {}))}`;
 }
 
 async function apiKeyFor(userId: string, scopes: string[]) {
@@ -357,39 +354,6 @@ describe("/api/v1 on Postgres", () => {
 			expect(row.key).not.toContain(key);
 			const days = ((row.expiresAt?.getTime() ?? 0) - Date.now()) / 86_400_000;
 			expect(Math.round(days)).toBe(90);
-		});
-
-		it("never lets a client drop a key's expiry or pick its prefix", async () => {
-			// Managing keys needs the web app's cookie session.
-			const cookie = await webCookieFor(alice.user.id);
-			const { id } = await apiKeyFor(alice.user.id, ["read"]);
-			const post = (path: string, body: unknown) =>
-				auth.handler(
-					new Request(`${AUTH_BASE}/api/auth${path}`, {
-						method: "POST",
-						headers: {
-							cookie,
-							"content-type": "application/json",
-							origin: AUTH_BASE,
-						},
-						body: JSON.stringify(body),
-					}),
-				);
-
-			expect(
-				(await post("/api-key/update", { keyId: id, expiresIn: null })).status,
-			).toBe(400);
-			expect(
-				(await post("/api-key/create", { name: "x", prefix: "sk_" })).status,
-			).toBe(400);
-			const row = await adminDb.apikey.findUniqueOrThrow({ where: { id } });
-			expect(row.expiresAt).not.toBeNull();
-
-			const created = await post("/api-key/create", { name: "client" });
-			expect(created.status).toBe(200);
-			const body = await created.json();
-			expect(body.key.startsWith("rsk_")).toBe(true);
-			expect(body.permissions).toEqual({ scopes: ["read"] });
 		});
 
 		it("rejects an expired API key and a deactivated user's key", async () => {

@@ -17,6 +17,7 @@ import {
 	type MigrationReport,
 	migrateLegacyBudget,
 } from "./legacy-migrate.service";
+import { describeError } from "~/server/error-code";
 
 type Client = Pick<PrismaClient, "$transaction" | "budgetBook" | "budget">;
 
@@ -76,7 +77,7 @@ export async function ensureLegacyBook(
 		else notMoved.set(userId, { at: now.getTime(), wait: RETRY_NO_RATE_MS });
 		return report;
 	} catch (error) {
-		console.error("legacy budget move failed", userId, error);
+		console.error("legacy budget move failed", userId, describeError(error));
 		notMoved.set(userId, { at: now.getTime(), wait: RETRY_ERROR_MS });
 		return {
 			...emptyReport(userId, "ERROR"),

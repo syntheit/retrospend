@@ -1,3 +1,4 @@
+import { loadMessages } from "@/lib/i18n";
 import type { ScheduledReminder } from "@/push/platform";
 import { raiseReminders, remindersOf } from "./reminders";
 
@@ -100,7 +101,8 @@ it("P46: on iOS they are scheduled ahead, with the words of the server's push, a
 			},
 		},
 	]);
-	expect(mockScheduled[0]?.[0]?.title).not.toMatch(/^push\./);
+	const { title, body } = loadMessages("en").push.recurringDueIn;
+	expect(mockScheduled[0]?.[0]).toMatchObject({ title, body });
 	expect(JSON.stringify(mockScheduled)).not.toContain("Secret");
 });
 

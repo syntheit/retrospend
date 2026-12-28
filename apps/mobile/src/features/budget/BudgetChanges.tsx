@@ -9,7 +9,7 @@ import { saidOf, useFailureText } from "@/lib/failure";
 import { ChangeList, type ChangeRow } from "@/ui/ChangeList";
 import { Text } from "@/ui/Text";
 import { type EditLine, editIn } from "./envelopePreview";
-import { envelopeMoves, hiddenFor } from "./preview";
+import { envelopeMoves, hiddenFor, keepsClosedMonths } from "./preview";
 import { type BudgetMonth, type BudgetPreview, envelopeById } from "./source";
 
 /**
@@ -160,8 +160,16 @@ export function BudgetChanges({
 		data,
 		envelopeName,
 	);
+	const t = useTranslations("mobile.budget.preview");
 	return (
 		<ChangeList
+			afterChanges={
+				keepsClosedMonths(preview) ? (
+					<Text tone="fg3" variant="meta">
+						{t("closedMonths")}
+					</Text>
+				) : null
+			}
 			changes={rows}
 			status={status}
 			stays={stays}

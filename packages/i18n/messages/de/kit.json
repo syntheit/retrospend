@@ -39,7 +39,8 @@
 		"you": "Du",
 		"paid": "Hat bezahlt",
 		"someAndMore": "{first}, {second} und {count} weitere",
-		"paidBy": "{names}. Bezahlt von {payer}"
+		"paidBy": "{names}. Bezahlt von {payer}",
+		"paidByYou": "{names}. Von dir bezahlt"
 	},
 	"tabs": {
 		"pages": "Seiten in diesem Bereich"

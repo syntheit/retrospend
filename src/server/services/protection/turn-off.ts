@@ -36,7 +36,7 @@ import { COMMIT_TIMEOUT_MS, lockUser, lockVault, runCommit } from "./commit";
 import { digestOf } from "./digest";
 import { ProtectionSwitchError, TurnOffRunningError } from "./errors";
 import { insertBatches } from "./insert-batches";
-import { restoreLinks } from "./links";
+import { restoreLinks, takeLinkedRows } from "./links";
 import { requireOwnRows } from "./own-rows";
 import {
 	dropPictures,
@@ -247,6 +247,7 @@ async function commitOff(
 	await withOwnerRole(tx, async () => {
 		await lockUser(tx, userId, "ON");
 		await lockVault(tx, userId, body.head);
+		await takeLinkedRows(tx, records);
 	});
 	await requireStaged(tx, userId, new Date(), ready.mark);
 	if (ready.onlySettings && !body.nothingToRestore)

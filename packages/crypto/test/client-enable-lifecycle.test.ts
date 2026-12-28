@@ -51,7 +51,6 @@ describe("closing and unmounting", () => {
 	it("wipes a draft once, however many exits follow", async () => {
 		const d = draft("one");
 		const { life } = await holding(d);
-		life.back("methods");
 		life.closed();
 		life.unmounted();
 		expect(d.wipe).toHaveBeenCalledTimes(1);
@@ -63,27 +62,7 @@ describe("closing and unmounting", () => {
 		expect(() => {
 			life.closed();
 			life.unmounted();
-			life.back("methods");
 		}).not.toThrow();
-	});
-});
-
-describe("Back", () => {
-	it("from the methods wipes the keys made for the old password", async () => {
-		const d = draft("one");
-		const { life } = await holding(d);
-		life.back("methods");
-		expect(d.wipe).toHaveBeenCalledTimes(1);
-		expect(life.draft).toBeNull();
-	});
-
-	it("from every other step keeps the draft", async () => {
-		const d = draft("one");
-		const { life } = await holding(d);
-		for (const step of ["newPassword", "saveKey", "confirmKey", "confirmYou"])
-			life.back(step);
-		expect(d.wipe).not.toHaveBeenCalled();
-		expect(life.draft).toBe(d);
 	});
 });
 

@@ -101,6 +101,16 @@ async function setMode(mode: Mode) {
 	}
 }
 
+/** Only an address the account has proven names the guests a deletion removes. */
+async function provenUser() {
+	const { user } = await createTestUser();
+	await adminDb.user.update({
+		where: { id: user.id },
+		data: { emailVerified: true },
+	});
+	return user;
+}
+
 let creator: Awaited<ReturnType<typeof createTestUser>>;
 beforeAll(async () => {
 	await resetInstanceKey();
@@ -267,7 +277,7 @@ describe.each(["sealed", "plain"] as const)("guest email, %s", (mode) => {
 
 	it("an account deletion removes the sessions of its address and no other", async () => {
 		const l = await link();
-		const { user } = await createTestUser();
+		const user = await provenUser();
 		const mine = await created(l.id, user.email);
 		const other = await created(l.id, address("other"));
 		await anonymizeAndDeleteUser(db, user.id, user.email.toUpperCase(), null);
@@ -329,7 +339,7 @@ describe.each(["sealed", "plain"] as const)("guest email, %s", (mode) => {
 		const u = stem();
 		const mine = await created(l.id, `${u}john_doe@example.com`);
 		const other = await created(l.id, `${u}johnxdoe@example.com`);
-		const { user } = await createTestUser();
+		const user = await provenUser();
 		await anonymizeAndDeleteUser(db, user.id, `${u}john_doe@example.com`, null);
 		expect(await exists(mine)).toBe(false);
 		expect(await exists(other)).toBe(true);
@@ -339,7 +349,7 @@ describe.each(["sealed", "plain"] as const)("guest email, %s", (mode) => {
 		const l = await link();
 		const u = stem();
 		const guest = await created(l.id, `${u}xyz@example.com`);
-		const { user } = await createTestUser();
+		const user = await provenUser();
 		await anonymizeAndDeleteUser(db, user.id, `${u}%@example.com`, null);
 		expect(await exists(guest)).toBe(true);
 	});
@@ -481,7 +491,7 @@ describe("sealed rows", () => {
 
 	it("an account deletion with the instance key lost still deletes, skips the by-address match and logs the code", async () => {
 		const l = await link();
-		const { user } = await createTestUser();
+		const user = await provenUser();
 		const guestId = await created(l.id, user.email);
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		await withoutInstanceKey(async () => {

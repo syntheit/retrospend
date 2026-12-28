@@ -169,22 +169,27 @@ describe("book sync routes: who may call them", () => {
 	);
 
 	it.each(Object.entries(ROUTES))(
-		"%s answers the web app's cookie session",
+		"%s answers the phone app's session, and no web cookie",
 		async (_name, { path }) => {
-			const res = await call(path, {
-				headers: { ...OWN_IP, ...(await webCookieFor(userId)) },
-			});
-			expect(res.status, await res.text()).toBe(200);
+			const read = async (who: Record<string, string>) =>
+				call(path, { headers: { ...OWN_IP, ...who } });
+			const phone = await read(await asMobile(userId));
+			expect(phone.status, await phone.text()).toBe(200);
+			await expectProblem(
+				await read(await webCookieFor(userId)),
+				403,
+				"missing_scope",
+			);
 		},
 	);
 
-	it("still refuses a protected account's web session", async () => {
+	it("refuses a protected account's phone session", async () => {
 		const protectedId = (await createTestUser()).user.id;
 		await adminDb.user.update({
 			where: { id: protectedId },
 			data: { protectionState: "ON" },
 		});
-		const headers = { ...OWN_IP, ...(await webCookieFor(protectedId)) };
+		const headers = { ...OWN_IP, ...(await asMobile(protectedId)) };
 		for (const path of Object.values(ROUTES).map((r) => r.path)) {
 			await expectProblem(
 				await call(path, { headers }),

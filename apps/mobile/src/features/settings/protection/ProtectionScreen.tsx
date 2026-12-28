@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useFormatter, useTranslations } from "use-intl";
+import { useSession } from "@/auth/session";
 import { useProtectionIssues } from "@/features/entry/ProtectedIssues";
 import { SyncIssues } from "@/features/entry/SyncIssues";
 import {
@@ -18,10 +19,12 @@ import { ElsewhereSheet } from "./ElsewhereSheet";
 import { LockedList } from "./LockedList";
 import { RunSheet } from "./RunSheet";
 import { protectionRun } from "./run";
+import { TurnOnSheet } from "./TurnOnSheet";
 import { useDoubt } from "./useDoubt";
 import { useNewKey } from "./useNewKey";
 import { useProtectedExport } from "./useProtectedExport";
 import { useProtectionRun } from "./useProtectionRun";
+import { useProtectionStatus } from "./useProtectionStatus";
 import { useTurnedOffElsewhere, useWayOut } from "./useTurnedOffElsewhere";
 
 /** The phone's sync status, read again whenever the lifecycle says it changed. */
@@ -75,10 +78,19 @@ function IssuesRow({ lifecycle }: { lifecycle: ProtectionLifecycle }) {
  * Whether protection is on, with the way to change it. After a run whose end
  * nobody knows it says neither until the server has answered again.
  */
-function StateRow({ known }: { known: boolean }) {
+function StateRow({
+	known,
+	isUnfinished,
+	inDoubt,
+}: {
+	known: boolean;
+	/** Its keys are saved and it was never turned on with them: the words of the Security row. */
+	isUnfinished: boolean;
+	inDoubt: ReturnType<typeof useDoubt>;
+}) {
 	const t = useTranslations("protection");
 	const { scope } = useProtectionRun();
-	const { doubt, asking } = useDoubt();
+	const { doubt, asking, next, check, isUnread } = inDoubt;
 	const elsewhere = useTurnedOffElsewhere() !== null;
 	const isAgain = useWayOut() === "again";
 	if (elsewhere)
@@ -98,11 +110,21 @@ function StateRow({ known }: { known: boolean }) {
 				title={t("row.title")}
 			/>
 		);
+	// Known on is known; nobody says Off before it was looked at.
+	if (isUnread && !known)
+		return (
+			<ListRow
+				sub={<Skeleton shape="line" width="33%" />}
+				title={t("row.title")}
+			/>
+		);
 	if (doubt)
 		return (
 			<ListRow
 				end={
-					asking ? undefined : (
+					asking ? undefined : next === "check" ? (
+						<TextAction label={t("row.checkAgain")} onPress={check} />
+					) : (
 						<TextAction
 							label={t("row.retry")}
 							onPress={() => protectionRun.show(scope, doubt.direction)}
@@ -121,16 +143,21 @@ function StateRow({ known }: { known: boolean }) {
 				title={t("row.title")}
 			/>
 		);
+	const [says, does] = known
+		? ([t("row.on"), t("turnOff.confirm")] as const)
+		: isUnfinished
+			? ([t("row.notFinished"), t("row.finish")] as const)
+			: ([t("row.off"), t("turnOn.confirm")] as const);
 	return (
 		<ListRow
 			end={
 				<TextAction
-					label={known ? t("turnOff.confirm") : t("turnOn.confirm")}
+					label={does}
 					onPress={() => protectionRun.show(scope, known ? "off" : "on")}
 					tone={known ? "danger" : "brand"}
 				/>
 			}
-			sub={known ? t("row.on") : t("row.off")}
+			sub={says}
 			title={t("row.title")}
 		/>
 	);
@@ -158,7 +185,12 @@ export function ProtectionScreen() {
 	const t = useTranslations("protection");
 	const lifecycle = useLifecycle();
 	const known = useProtected();
-	const newKey = useNewKey();
+	const { api, baseUrl, state } = useSession();
+	const meId = state.status === "signedIn" ? state.me?.id : undefined;
+	const read = useProtectionStatus(api, baseUrl, meId);
+	const newKey = useNewKey(() => void read.reload());
+	const format = useFormatter();
+	const inDoubt = useDoubt();
 	const { scope } = useProtectionRun();
 	const exporter = useProtectedExport();
 	const tp = useTranslations("protection.page");
@@ -170,14 +202,27 @@ export function ProtectionScreen() {
 			<SettingsPage>
 				<Block>
 					<ListGroup>
-						<StateRow known={known} />
-						{newKey.open ? (
+						<StateRow
+							inDoubt={inDoubt}
+							isUnfinished={read.status === "unfinished"}
+							known={known}
+						/>
+						{newKey.open && !inDoubt.isSilent ? (
 							<ListRow
 								end={
 									<TextAction
 										label={t("row.makeNewKey")}
 										onPress={newKey.open}
 									/>
+								}
+								sub={
+									read.keyMadeAt
+										? t("page.keyMade", {
+												date: format.dateTime(new Date(read.keyMadeAt), {
+													dateStyle: "medium",
+												}),
+											})
+										: undefined
 								}
 								title={t("page.recoveryKey")}
 							/>
@@ -211,6 +256,7 @@ export function ProtectionScreen() {
 					<RefusedAfterSending />
 				) : null}
 			</SettingsPage>
+			<TurnOnSheet host="page" onMakeKey={newKey.open} read={read} />
 			<RunSheet onMakeKey={newKey.open} />
 			<ElsewhereSheet
 				host="page"
