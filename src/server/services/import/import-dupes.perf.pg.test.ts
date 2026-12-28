@@ -38,18 +38,19 @@ describe("a large ledger", () => {
 		const u = await user();
 		// 20 days, 40 amounts: every amount bucket holds hundreds of rows.
 		const day = (i: number) => isoDay(daysAgo(5 + (i % 20)));
-		await fixtureDb.expense.createMany({
-			data: Array.from({ length: 20_000 }, (_, i) => ({
-				userId: u,
-				title: `Ledger ${i}`,
-				amount: 1000 + (i % 40) * 100,
-				currency: "ARS",
-				date: new Date(`${day(i)}T15:00:00.000Z`),
-				exchangeRate: 1468,
-				amountInUSD: 1,
-				pricingSource: "MANUAL",
-			})),
-		});
+		const ledger = Array.from({ length: 20_000 }, (_, i) => ({
+			userId: u,
+			title: `Ledger ${i}`,
+			amount: 1000 + (i % 40) * 100,
+			currency: "ARS",
+			date: new Date(`${day(i)}T15:00:00.000Z`),
+			exchangeRate: 1468,
+			amountInUSD: 1,
+			pricingSource: "MANUAL" as const,
+		}));
+		// In parts: sealed, all of them take longer than one transaction may.
+		for (let at = 0; at < ledger.length; at += 4000)
+			await fixtureDb.expense.createMany({ data: ledger.slice(at, at + 4000) });
 		// Every 10th row is a ledger row typed in (exact); the rest only share amounts.
 		const rows = Array.from({ length: 5000 }, (_, i) => ({
 			title: i % 10 === 0 ? `Ledger ${i}` : `Bank ${i}`,
