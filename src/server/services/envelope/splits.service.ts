@@ -4,7 +4,7 @@
  *
  * - setShareCategory (D19): your own category for your share of a split.
  * - setProjectRouting (D31): count your shares in a project by category,
- *   in one envelope, or not in the budget.
+ *   in one envelope, or not in the budget (project-routes.ts writes it).
  * - forgive (C14): let a balance go. Written like a payment (one FINALIZED
  *   row per project scope, oldest debt first, by the payments allocator)
  *   with kind FORGIVE and no cash; the budget releases what it held and
@@ -31,11 +31,12 @@ import type {
 	ShareCategoryResult,
 	UnforgiveInput,
 } from "~/lib/schemas/envelope";
+import { isOwnCategory } from "~/server/services/category/own";
 import type { Prisma } from "~prisma";
 import { lockSettledSplits, relockPair } from "../corrections/locks";
-import { lockPair } from "../payments/locks.sql";
 import { allocatePayment } from "../payments/allocate";
 import { ledgerLines, payerLines } from "../payments/ledger";
+import { lockPair } from "../payments/locks.sql";
 import { logAudit } from "../shared-expenses/audit-log";
 import { computePairLedger } from "../shared-expenses/balance";
 import type { ParticipantRef } from "../shared-expenses/types";
@@ -43,8 +44,8 @@ import { userTimeZone } from "../user-time-zone";
 import { findPersonalBook, loadBook } from "./inputs";
 import { forgetMonthViews, owedInputOf } from "./month-read";
 import { lockedSnapshot } from "./movement-state";
+import { beforeRouteChange, changeRoutes } from "./project-routes";
 import type { UnsavedChoice } from "./splits-input";
-import { isOwnCategory } from "~/server/services/category/own";
 
 type Tx = Prisma.TransactionClient;
 
@@ -96,7 +97,10 @@ export async function setProjectRouting(
 	tx: Tx,
 	userId: string,
 	input: SetProjectRoutingInput,
+	now: Date,
+	past: "kept" | "rewritten" = "kept",
 ): Promise<ProjectRoutingResult> {
+	await beforeRouteChange(tx, userId, now);
 	const member = await tx.projectParticipant.findFirst({
 		where: {
 			projectId: input.projectId,
@@ -113,14 +117,18 @@ export async function setProjectRouting(
 		if (!envelope || envelope.archivedAt)
 			throw new EnvelopeError("NOT_FOUND", "no such envelope");
 	}
-	await tx.projectParticipant.update({
-		where: { id: member.id },
-		data: {
-			budgetRouting: input.routing,
-			budgetEnvelopeId: input.envelopeId,
-		},
-	});
-	forgetMonthViews(tx);
+	const closedMonths = await changeRoutes(
+		tx,
+		userId,
+		[
+			{
+				members: [member.id],
+				routing: input.routing,
+				envelopeId: input.envelopeId,
+			},
+		],
+		past,
+	);
 	return {
 		projectId: input.projectId,
 		participantId: member.id,
@@ -130,6 +138,7 @@ export async function setProjectRouting(
 			routing: member.budgetRouting,
 			envelopeId: member.budgetEnvelopeId,
 		},
+		closedMonths,
 	};
 }
 

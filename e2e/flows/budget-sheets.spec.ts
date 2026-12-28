@@ -640,6 +640,9 @@ test("Combine envelopes: E2E Gym into Groceries, preview, save, undo", async ({
 	await expect(
 		sheet.getByRole("region", { name: "What this changes" }),
 	).toBeVisible();
+	await expect(
+		sheet.getByText("Closed months stay as they are."),
+	).toBeVisible();
 	expect(await bannedOutputOn(page), "banned output").toEqual([]);
 	await untilSaved(page, "envelope.mergeEnvelopes", () =>
 		sheet.getByRole("button", { name: "Combine", exact: true }).click(),

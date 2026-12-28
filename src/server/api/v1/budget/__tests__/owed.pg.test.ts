@@ -7,20 +7,12 @@
 import { randomUUID } from "node:crypto";
 import { contract } from "@retrospend/api-contract";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { readUndo } from "~/server/services/api-v1/undo";
 import { getOwed } from "~/server/services/envelope/read.service";
 import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
 import { Prisma } from "~prisma";
-import {
-	call,
-	expectBody,
-	expectProblem,
-} from "../../core/__tests__/harness";
-import {
-	bookedUser,
-	mobileFrom,
-	toV1,
-	withoutStamps,
-} from "./fixtures";
+import { call, expectBody, expectProblem } from "../../core/__tests__/harness";
+import { bookedUser, mobileFrom, toV1, withoutStamps } from "./fixtures";
 
 const asMobile = mobileFrom("198.51.100.84");
 
@@ -318,6 +310,10 @@ describe("/api/v1/budget owed and splits", () => {
 		expect(withoutStamps(first.result)).toEqual(
 			withoutStamps(preview.detail?.result),
 		);
+		// The token says it moved no closed month, so its undo moves none.
+		expect(
+			readUndo(userId, "budget", first.undo as string).input,
+		).toMatchObject({ args: { routesKept: true } });
 		const second = await expectBody<Write>(
 			await post("/budget/project-routing", {
 				projectId: project,

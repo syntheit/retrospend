@@ -2,7 +2,10 @@
 // confirmed rows with the pending actions run on top. `base` is the confirmed
 // rows alone, one rollback away.
 import { SEALED_COLUMNS } from "@retrospend/api-contract/protection-inventory";
-import type { WireRecord } from "@retrospend/api-contract/protection-rows";
+import {
+	completeRecord,
+	type WireRecord,
+} from "@retrospend/api-contract/protection-rows";
 import { withSharedLinks } from "@retrospend/api-contract/protection-shared-links";
 import type { SharedRow } from "@retrospend/api-contract/protection-shared-rows";
 import type { ActionLog } from "./action-log";
@@ -20,7 +23,7 @@ const rowOf = (record: Held | undefined): FullRow | null => {
 		? {
 				table: place.table,
 				id: place.rowId,
-				row: record.p.row as FullRow["row"],
+				row: completeRecord(record.p as unknown as WireRecord).row,
 			}
 		: null;
 };

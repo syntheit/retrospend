@@ -767,6 +767,7 @@
 			"leftOf": "Resta em {name}",
 			"leftOfIn": "Resta em {name} em {month}",
 			"envelopeFallback": "Envelope",
+			"closedMonths": "Os meses fechados continuam como estão.",
 			"notAvailable": "Indisponível (sem cotação ainda)",
 			"targetOf": "Meta de {name}",
 			"needOf": "Necessário para {name}",

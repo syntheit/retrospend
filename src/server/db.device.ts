@@ -10,6 +10,8 @@ export const setRlsUser: typeof sql.setRlsUser = async () => {};
 
 export const lockName: typeof sql.lockName = async () => {};
 
+export const holdAccount: typeof sql.holdAccount = async () => {};
+
 export const inSavepoint: typeof sql.inSavepoint = async (
 	tx,
 	_name,

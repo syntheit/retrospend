@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Prisma, type PrismaClient } from "~prisma";
+import { deviceAccess } from "./client";
 import { createDeviceDb, type DeviceDb, fullRow, LEAST_TIMEOUT_MS } from "./db";
+import { put } from "./triggers";
 
 let db: DeviceDb;
 let client: PrismaClient;
@@ -326,6 +328,31 @@ describe("triggers", () => {
 			data: { title: "x", updatedAt: at },
 		});
 		expect(updatedAt.getTime()).toBe(at.getTime() + 1);
+	});
+
+	it("takes a write without a stamp of a JSON value that changed inside", async () => {
+		await client.budgetBook.create({ data: book("b") });
+		const write = (leftProjects: object) =>
+			client.$transaction(async (tx) =>
+				deviceAccess(tx).write((view) => {
+					const row = view.table("BudgetBook").rows.get("b");
+					if (row)
+						view.statement(() =>
+							put(view, "BudgetBook", row, { leftProjects }),
+						);
+				}),
+			);
+		const read = () =>
+			client.budgetBook.findUniqueOrThrow({
+				where: { id: "b" },
+				select: { leftProjects: true, updatedAt: true },
+			});
+		const { updatedAt } = await read();
+		for (const envelopeId of ["one", "two"]) {
+			const seen = { m: { projectId: "p", envelopeId } };
+			await write({ seen });
+			expect(await read()).toEqual({ leftProjects: { seen }, updatedAt });
+		}
 	});
 
 	it("moves an account's version for an edit and not for its balance", async () => {

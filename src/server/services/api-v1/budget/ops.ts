@@ -107,6 +107,7 @@ export const budgetOps = {
 				projectId: i.projectId,
 				routing: v.previous.routing,
 				envelopeId: v.previous.envelopeId,
+				routesKept: true,
 			},
 			guard: { table: "projectParticipant", id: v.participantId },
 		}),

@@ -706,6 +706,7 @@
 		"toast": "{count, plural, one {# enveloppe fusionnée dans {name}} other {# enveloppes fusionnées dans {name}}}",
 		"dropped": "{count, plural, one {# objectif n'a pas pu être additionné et est écarté} other {# objectifs n'ont pas pu être additionnés et sont écartés}}",
 		"payoff": "Ton plan de remboursement suit l'enveloppe que tu gardes.",
+		"closedMonths": "Les mois clôturés restent tels quels.",
 		"summed": "Objectifs",
 		"summedCount": "{count} additionnés",
 		"rules": "Règles de revenus",

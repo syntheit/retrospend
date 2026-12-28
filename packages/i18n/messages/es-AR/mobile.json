@@ -767,6 +767,7 @@
 			"leftOf": "Queda en {name}",
 			"leftOfIn": "Queda en {name} en {month}",
 			"envelopeFallback": "Sobre",
+			"closedMonths": "Los meses cerrados quedan como están.",
 			"notAvailable": "No disponible (todavía sin cotización)",
 			"targetOf": "Objetivo de {name}",
 			"needOf": "Necesario para {name}",

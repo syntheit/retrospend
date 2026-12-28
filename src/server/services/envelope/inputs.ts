@@ -22,7 +22,12 @@ import type { MonthKey } from "@retrospend/domain/envelope/types";
 import { parseDateOnlyIn } from "@retrospend/domain/time-zone";
 import type { Prisma } from "~prisma";
 import { sha256 } from "./checkpoint";
-import { type CloseRow, loadCloseRows, loadDirtyMarks } from "./close-rows";
+import {
+	type CloseRow,
+	leftProjectsOf,
+	loadCloseRows,
+	loadDirtyMarks,
+} from "./close-rows";
 import { loadDedicatedAccounts } from "./dedicated-goal";
 import { prismaBudgetInputs } from "./inputs-source";
 import { freezeValues, frozenValues, markDirtyFrom } from "./load-state";
@@ -51,11 +56,17 @@ const BOOK_INCLUDE = {
 export type BookRow = NonNullable<Awaited<ReturnType<typeof findPersonalBook>>>;
 
 /** The user's personal book (one per user, D33), or null for "Just track". */
-export function findPersonalBook(tx: Tx, userId: string) {
-	return tx.budgetBook.findFirst({
+export async function findPersonalBook(tx: Tx, userId: string) {
+	const row = await tx.budgetBook.findFirst({
 		where: { createdById: userId, isPersonal: true },
 		include: BOOK_INCLUDE,
 	});
+	return (
+		row && {
+			...row,
+			leftProjects: leftProjectsOf(row.leftProjects).months ?? null,
+		}
+	);
 }
 
 export type { LoadContext };

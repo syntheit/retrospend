@@ -5,17 +5,18 @@
  */
 import { TRPCError } from "@trpc/server";
 import { env } from "~/env";
-import { userTransaction } from "~/server/db-tx";
+import { userTransaction, WRITE_TRANSACTION } from "~/server/db-tx";
 import { describeError } from "~/server/error-code";
-import { renderNoticeEmail } from "~/server/services/notice-email";
 import { sendEmail } from "~/server/mailer";
+import { keepClosesOf } from "~/server/services/envelope/project-routes";
+import { renderNoticeEmail } from "~/server/services/notice-email";
 import { buildNoticeText } from "~/server/services/notification-text";
 import {
 	createNotification,
 	resolveParticipantName,
 } from "~/server/services/notifications";
 import { logAudit } from "~/server/services/shared-expenses/audit-log";
-import type { PrismaClient } from "~prisma";
+import type { Prisma, PrismaClient } from "~prisma";
 import { defaultJoinedOn } from "./join-date";
 import { fromIsoDate, type IsoDate } from "./membership";
 import { badDates } from "./membership.service";
@@ -425,7 +426,9 @@ export async function removeParticipant(
 			message: "Only an Owner can remove another Owner",
 		});
 	}
-	await userTransaction(db, userId, async (tx) => {
+	const remove = async (tx: Prisma.TransactionClient) => {
+		if (participantType === "user")
+			await keepClosesOf(tx, userId, participantId, projectId, new Date());
 		await tx.projectParticipant.delete({ where: { id: target.id } });
 		await logAudit(tx, {
 			actor: { participantType: "user", participantId: userId },
@@ -435,6 +438,7 @@ export async function removeParticipant(
 			changes: { participantType, participantId },
 			projectId,
 		});
-	});
+	};
+	await userTransaction(db, userId, remove, WRITE_TRANSACTION);
 	return { success: true };
 }

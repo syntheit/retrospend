@@ -434,6 +434,9 @@ model BudgetBook {
   planFundFrom             Int?
   // What the last style switch changed; its undo reads this, never the client.
   styleUndo                Json?
+  // zod: leftProjectsSchema. Where projects the person was taken off counted in
+  // finished months that had not closed: those close with it (closed-projects.ts).
+  leftProjects             Json?
   // How often you get paid, asked at setup; VARIES (or null) has no next pay.
   payFrequency             PayFrequency?
   // A pay date the cycle counts from (the next pay when it was typed).
