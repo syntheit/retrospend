@@ -357,6 +357,10 @@ export function reasonAgainst(
 		if (!now !== !then) return `${short(nameIn(row))} came or went since`;
 		if (now && then && apart(row.table, then, now).length > 0)
 			return `${short(nameIn(row))} was changed since`;
+		// Somebody wrote it once more, and it says the same.
+		const isTouched = now && then && !same(then.updatedAt, now.updatedAt);
+		if (isTouched && code === "changed_since")
+			return `${short(nameIn(row))} was written since`;
 	}
 	if (isOthers && code === "changed_since")
 		return "the other phone kept it too";

@@ -146,6 +146,8 @@ interface Kept extends KeptChoice {
 	undo: string;
 	/** Nobody else wrote while it was kept, so `before` is what an undo at once leaves. */
 	isAlone: boolean;
+	/** The restores there were before it. */
+	restores: number;
 	/** It was taken back, or may have been: the app died in that. */
 	isOver?: true;
 }
@@ -773,7 +775,12 @@ async function takeBack(
 		const mayStay = (rowId: string) =>
 			isPartial ||
 			r.keeps.some((k) => k !== kept && k.by === phone && isChosen(k, rowId));
+		// Nor is an entry that a restore brought back since, whose leg nobody could read.
+		const isHurt = (rowId: string) =>
+			r.restores > kept.restores &&
+			[...r.hurt].some((id) => rowsAbout(r, id).includes(rowId));
 		const isKept = (rowId: string) =>
+			isHurt(rowId) ||
 			r.keeps.some(
 				(k) => k !== kept && k.by === phone && !k.isOver && isChosen(k, rowId),
 			);
@@ -1029,6 +1036,7 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 					before,
 					after,
 					isAlone: naps === r.naps,
+					restores: r.restores,
 				}
 			: undefined;
 		if (kept) r.keeps.push(kept);
@@ -1116,8 +1124,12 @@ async function mourn(r: Round) {
 		const isHere = actions.has(key) || rows.some((all) => wrote(all, id) > 0);
 		if (!isHere && !isSetAside(id)) one.letGo = true;
 		// Nor can the word that it was undone, when a restore brought it back.
+		// One nobody can read is there all the same.
+		const isThere = ["Expense", "Transfer"].some((table) =>
+			r.lineage.isThere(recordId(p, r.w.keys, table, id)),
+		);
 		const isKnown =
-			wrote(onServer, id) === 0 ||
+			(wrote(onServer, id) === 0 && !isThere) ||
 			deleted.has(id) ||
 			undoneBy.some((u) => actions.has(u.key));
 		if (undoneBy.length > 0 && !isKnown && !isSetAside(id)) one.kept = true;

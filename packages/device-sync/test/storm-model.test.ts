@@ -585,6 +585,14 @@ it("the undo of a Keep may only be refused for what can be seen in the rows", ()
 	expect(reasonAgainst(halfGone, [taxi], cannot)).toBe(
 		"AssetAccount:jar is gone since",
 	);
+	// Written once more by somebody, with nothing new in it.
+	const again = now.map((x) =>
+		x.row.id === "taxi" ? { ...x, row: { ...x.row, updatedAt: "later" } } : x,
+	);
+	const changed = { ...how, code: "changed_since" };
+	expect(reasonAgainst(kept, now, changed)).toBeNull();
+	expect(reasonAgainst(kept, again, changed)).toContain("written since");
+	expect(reasonAgainst(kept, again, cannot)).toBeNull();
 	const unread = { ...how, code: "record_unreadable" };
 	expect(reasonAgainst(kept, now, unread)).toBeNull();
 	expect(reasonAgainst(kept, now, { ...unread, isPartial: true })).toBe(
