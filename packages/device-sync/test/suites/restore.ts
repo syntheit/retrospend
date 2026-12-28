@@ -1603,19 +1603,26 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await money()).toEqual(["60, 10 counted", "900, 200 counted"]);
 		return { id, backups, money };
 	}
-	const ordersOf = <T>(all: readonly T[]): T[][] =>
-		all.length === 0
-			? [[]]
-			: all.flatMap((one, i) =>
-					ordersOf(all.toSpliced(i, 1)).map((rest) => [one, ...rest]),
-				);
+	/** Every order of the numbers below `n`. */
+	const ordersOf = (n: number): number[][] => {
+		let orders: number[][] = [[]];
+		for (let one = 0; one < n; one++)
+			orders = orders.flatMap((order) =>
+				[...order, one].map((_, at) => [
+					...order.slice(0, at),
+					one,
+					...order.slice(at),
+				]),
+			);
+		return orders.sort((a, b) => (a.join() < b.join() ? -1 : 1));
+	};
 
 	it.each([0, 1, 2, 3])(
 		"an account counts what it did once all that a restore took is kept, in whatever order, and what the server had once that is undone (%i steps before it)",
 		async (step) => {
 			const lost = 4 - step;
 			// Of 24 orders every fifth will do: each of the four comes first and last in one.
-			const orders = ordersOf([...Array(lost).keys()]);
+			const orders = ordersOf(lost);
 			for (const order of orders.filter((_, n) => lost < 4 || n % 5 === 0)) {
 				const w = await newWorld();
 				const [a] = await w.phones(1);
