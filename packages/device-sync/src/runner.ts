@@ -8,7 +8,6 @@ import {
 import type { WireRow } from "@retrospend/api-contract/protection-rows";
 import { canonicalJson, rowPrint } from "@retrospend/crypto";
 import type { ActionLog, Entry } from "./action-log";
-import type { CountedCopy } from "./counted";
 import { LEG_MOVES } from "./derived";
 import {
 	editOf,
@@ -29,6 +28,7 @@ import {
 	turnedAround,
 } from "./keep";
 import { runOnWhatIsLeft } from "./left";
+import { otherKeeps, putInBefore, withoutNeeded } from "./other-keeps";
 import { type Payload, rowIdOf } from "./records";
 import type { Rows } from "./rows";
 import type { Action, Clash, FullRow, Host, Outcome, RowChange } from "./types";
@@ -343,6 +343,8 @@ export function createRunner(
 		const standIns = isOwn ? [] : await standIn(input, undoes);
 		db.load(standIns);
 		const kept = keepInputOf(action.route, input);
+		const others = isOwn ? otherKeeps(log, entry, records.idOf) : null;
+		if (others && kept.isUndo) kept.rows = withoutNeeded(kept.rows, others);
 		const {
 			outcome: done,
 			clashes,
@@ -372,10 +374,15 @@ export function createRunner(
 			tx.commit();
 			return stopped(refuse("record_unreadable", 409));
 		}
-		const outcome: Outcome =
-			done.ok && isKeep(action.route)
-				? { ok: true, value: { undo: undoOf(action.key, changes, counts) } }
-				: done;
+		let outcome: Outcome = done;
+		if (done.ok && others && isKeep(action.route)) {
+			const also = await putInBefore(db, kept.rows, others);
+			const undo = turnedAround(changes, idOf, counts ?? []);
+			undo.rows.push(...also);
+			// Named, as two that found nothing to do would have the same one.
+			const token = JSON.stringify({ kept: action.key, ...undo });
+			outcome = { ok: true, value: { undo: token } };
+		}
 		tx.commit();
 		if (!outcome.ok && told && (await isTakenBack(entry))) return stopped(told);
 		const {
@@ -396,13 +403,6 @@ export function createRunner(
 			times,
 		};
 	}
-
-	/** `kept`: the token names its Keep, as two that found nothing to do would have the same one. */
-	const undoOf = (
-		kept: string,
-		changes: readonly RowChange[],
-		counts: CountedCopy[] = [],
-	) => JSON.stringify({ kept, ...turnedAround(changes, idOf, counts) });
 
 	/** Runs a step again, on a new database, when a stored action broke off: it is refused the next time. */
 	async function startingOver<T>(work: () => Promise<T>): Promise<T> {

@@ -209,6 +209,10 @@ function tablesOf(db: DeviceDb) {
 }
 type Tables = ReturnType<typeof tablesOf>;
 
+/** The row as the database has it now, if it does. */
+export const findRow = (db: DeviceDb, table: Table, key: Row) =>
+	tablesOf(db).find(table, key);
+
 /** Whether every one of these rows is there. */
 export async function areThere(
 	db: DeviceDb,

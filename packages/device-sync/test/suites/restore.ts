@@ -1652,6 +1652,100 @@ export function restoreSuite(newWorld: NewWorld) {
 		},
 	);
 
+	it("an account that came back with its transfer and was kept by itself too goes with the undo of the last of the two", async () => {
+		for (const how of ["transfer first", "account first", "at once"]) {
+			const isTransferFirst = how !== "account first";
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const backup = await w.pulled();
+			const { id } = await make(a, "accounts.create", {
+				name: "Jar",
+				balance: "15",
+			});
+			await a.sync();
+			const some = { from: w.id.cash, to: id, amount: "20" };
+			await make(a, "transfers.create", some);
+			await a.sync();
+			await w.restore(backup);
+			await a.sync();
+			// The transfer brings the account, and then that is kept as well.
+			const all = await choices(a);
+			all.sort((x) => (x.rows.length > 1 ? -1 : 1));
+			expect(all.map((x) => x.rows.length)).toEqual([3, 1]);
+			const undos: string[] = [];
+			for (const one of all)
+				undos.push(ok<{ undo: string }>(await a.retry(one.id)).undo);
+			if (how !== "at once") await a.sync();
+			expect(await balanceOf(a, id)).toBe("35");
+			const [transfer, account] = undos as [string, string];
+			const order = isTransferFirst ? [transfer, account] : [account, transfer];
+			ok(await a.do("sync.undo", { token: order[0] }));
+			await a.sync();
+			const left = await row(await w.fresh(), id);
+			expect(left?.balance, how).toBe(isTransferFirst ? "15" : "35");
+			ok(await a.do("sync.undo", { token: order[1] }));
+			await a.sync();
+			expect(await row(await w.fresh(), id)).toBeUndefined();
+			// Listed as before, and good to keep again.
+			for (const one of await choices(a)) ok(await a.retry(one.id));
+			const fresh = await agree(w, { [id]: 15 }, a, b);
+			expect(await balanceOf(fresh, id)).toBe("35");
+		}
+	});
+
+	it("a choice that is kept after the undo of the one that brought its account can be undone too", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		const jar = { name: "Jar", balance: "15" };
+		const { id } = await make(a, "accounts.create", jar);
+		await a.sync();
+		const some = { from: w.id.cash, to: id, amount: "20" };
+		await make(a, "transfers.create", some);
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const all = await choices(a);
+		all.sort((x) => (x.rows.length > 1 ? -1 : 1));
+		const keep = async (choice: Choice | undefined) =>
+			ok<{ undo: string }>(await a.retry(choice?.id as string)).undo;
+		// All three in one upload, in this order.
+		ok(await a.do("sync.undo", { token: await keep(all[0]) }));
+		const token = await keep(all[1]);
+		await a.sync();
+		expect(await balanceOf(a, id)).toBe("15");
+		ok(await a.do("sync.undo", { token }));
+		await a.sync();
+		expect(await row(await w.fresh(), id)).toBeUndefined();
+	});
+
+	it("the undo of a Keep that found a part of its choice there leaves that part to whoever put it in", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await make(a, "accounts.updateBalance", { id: w.id.cash, balance: "1285" });
+		await a.sync();
+		await b.sync();
+		await w.restore(backup);
+		// The day gets a newer balance, so of the choice only the leg goes in.
+		const c = await w.fresh();
+		const same = { id: w.id.cash, balance: "1000" };
+		await make(c, "accounts.updateBalance", same);
+		await c.sync();
+		await a.sync();
+		await b.sync();
+		ok(await b.retry((await choices(b))[0]?.id as string));
+		await b.sync();
+		await a.sync();
+		const [choice] = await choices(a);
+		const { undo } = ok<{ undo: string }>(await a.retry(choice?.id as string));
+		await a.sync();
+		ok(await a.do("sync.undo", { token: undo }));
+		await a.sync();
+		expect(await balanceOf(await w.fresh(), w.id.cash)).toBe("1285");
+		expect((await choices(a)).map((x) => x.rows)).toEqual([choice?.rows]);
+	});
+
 	it("a transfer that is kept before the income it took units from leaves the same units as after it", async () => {
 		for (const isIncomeFirst of [true, false]) {
 			const w = await newWorld();
