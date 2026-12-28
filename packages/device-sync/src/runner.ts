@@ -8,7 +8,7 @@ import {
 import type { WireRow } from "@retrospend/api-contract/protection-rows";
 import { canonicalJson, rowPrint } from "@retrospend/crypto";
 import type { ActionLog, Entry } from "./action-log";
-import { MADE_AGAIN } from "./aside";
+
 import { LEG_MOVES } from "./derived";
 import {
 	editOf,
@@ -29,7 +29,7 @@ import {
 } from "./keep";
 import { areThere, isAnyThere } from "./keep-tables";
 import { runOnWhatIsLeft } from "./left";
-import { nameOf as nameOfRow } from "./namers";
+import { MADE_AGAIN, nameOf as nameOfRow } from "./namers";
 import { chosenIn, rowsOfToken, standingKeeps } from "./other-keeps";
 import { type Payload, rowIdOf } from "./records";
 import type { Rows } from "./rows";

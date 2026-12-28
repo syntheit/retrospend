@@ -26,6 +26,14 @@ export type IsUnknown = (table: string, key: Row) => boolean;
 export const missing = (isUnknown: IsUnknown, table: string, key: Row) =>
 	new CannotKeep(isUnknown(table, key) ? "record_unreadable" : "not_found");
 
+/** What a check of the database wants beside a column that is empty: no envelope sweeps to nowhere. */
+const BESIDE_NONE: Readonly<Record<string, Row>> = {
+	leftoverSweepToId: { leftoverRule: "CARRY" },
+};
+/** The values of a row that names nothing in these columns for now, as rows that name each other go in and out one by one. */
+export const emptied = (columns: readonly string[]): Row =>
+	Object.assign({}, ...columns.map((c) => ({ [c]: null, ...BESIDE_NONE[c] })));
+
 export function tablesOf(db: DeviceDb) {
 	const client = db.client as Client;
 	const call = (table: Table, name: string, args: Args) => {

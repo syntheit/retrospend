@@ -13,9 +13,15 @@
 //   missing, and one of them might use it. What is left then is an account or a
 //   category nobody uses, which the person had before the restore and can
 //   delete. The other way round an entry would lose its category, or its money,
-//   without a word. Not of what a chosen row is part of, the expense of a lone
-//   leg: that is no bystander. It goes as a chosen row does, or half of it would
-//   be left, an expense that moves no money.
+//   without a word.
+// - BROUGHT ALONG, BUT NO BYSTANDER: what a chosen row is part of, as the expense
+//   of a lone leg, and what itself uses a chosen row, as the main envelope of a
+//   group. It goes as a chosen row does: half of it would be left otherwise, an
+//   expense that moves no money, or it would keep the chosen row here for good.
+//   It also goes when the run that lists did not see it: the Keep may bring it
+//   in only as it is sent, over somebody's deletion. The listing has its copy, so
+//   the next Keep brings it once more. When another Keep that stands has it as a
+//   chosen row, it stays with that one: what goes from it is listed.
 //
 //   On an account with a record that was given up, records are missing for good,
 //   so what a Keep brings along stays, a recurring expense that goes on posting
@@ -23,8 +29,8 @@
 //
 // Rows that name each other go together, and what the app makes again by itself
 // uses nothing (namers.ts). The run on the view writes what is listed again. The
-// run that sends it may see other rows, so it takes out only what was listed:
-// one row too many in a list is told, one too few is a silent loss.
+// run that sends it may see other rows, so of the bystanders it takes out only what
+// was listed: one row too many in a list is told, one too few is a silent loss.
 import { columnsApart, wholesOf } from "./aside";
 import {
 	CannotKeep,
@@ -69,6 +75,30 @@ async function usesAfter(
 	return uses;
 }
 
+/**
+ * The rows that go with the chosen ones whatever else there is: the chosen ones,
+ * what one of them is part of, and what came along and uses one of them, which
+ * would keep it here for good. Not what another Keep that stands has as chosen.
+ */
+function withChosen(
+	out: readonly SetAsideRow[],
+	isChosen: Undoing["isChosen"],
+): Set<string> {
+	const must = new Set(out.filter((r) => !r.brought).map(nameIn));
+	const along = out.filter((r) => r.brought && !isChosen(nameIn(r)));
+	for (let had = -1; had !== must.size; ) {
+		had = must.size;
+		const wholes = out.filter((r) => must.has(nameIn(r))).flatMap(wholesOf);
+		for (const row of along)
+			if (
+				wholes.includes(nameIn(row)) ||
+				usedBy(row.table, row.was as Row).some((name) => must.has(name))
+			)
+				must.add(nameIn(row));
+	}
+	return must;
+}
+
 /** What of the token's `rows` goes, in the order of `out`, the ones it put in; throws why it cannot. */
 export async function whatGoes(
 	tables: Tables,
@@ -79,7 +109,7 @@ export async function whatGoes(
 ): Promise<Going> {
 	const chosen: SetAsideRow[] = [];
 	const brought: SetAsideRow[] = [];
-	const wholes = new Set(out.flatMap((r) => (r.brought ? [] : wholesOf(r))));
+	const must = withChosen(out, isChosen);
 	for (const row of out) {
 		const { table, was } = row;
 		const now = await tables.find(table, was as Row);
@@ -89,11 +119,13 @@ export async function whatGoes(
 		if (!now) continue;
 		const isChanged = columnsApart(table, now, was as Row).length > 0;
 		const name = nameIn(row);
-		const mayGo = !isChosen(name) && (!took || took.includes(name));
-		if (!row.brought || (mayGo && wholes.has(name))) {
+		if (must.has(name)) {
 			if (isChanged) throw new CannotKeep("changed_since");
 			chosen.push(row);
-		} else if (mayGo && !isChanged && !isIncomplete) brought.push(row);
+			continue;
+		}
+		const mayGo = !isChosen(name) && (!took || took.includes(name));
+		if (mayGo && !isChanged && !isIncomplete) brought.push(row);
 	}
 
 	const users = await usersOf(tables, [...chosen, ...brought]);

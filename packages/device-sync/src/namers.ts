@@ -13,11 +13,21 @@ import {
 	ROW_IDS,
 } from "@retrospend/api-contract/protection-row-ids";
 import type { WireRow } from "@retrospend/api-contract/protection-rows";
-import { MADE_AGAIN, namedBy } from "./aside";
 import type { Row, Table, Tables } from "./keep-tables";
 import { rowIdOf } from "./records";
 
 export const nameOf = (table: string, rowId: string) => `${table}:${rowId}`;
+
+/** Rows made from other rows when a budget is read or a month closes: the phones make them again. */
+export const MADE_AGAIN: readonly string[] = ["MonthClose", "BudgetRowValue"];
+
+/** The rows a row names, by column. */
+export const namedBy = (table: string, row: Row) =>
+	Object.entries(recordSpec(table as Table).refs).flatMap(([column, to]) =>
+		typeof row[column] === "string" && to !== "User"
+			? [{ column, table: to, id: row[column] }]
+			: [],
+	);
 
 /**
  * Every table whose rows can use another. Not the rows the app makes again by
@@ -71,4 +81,44 @@ export async function usersOf(
 		}
 	}
 	return found;
+}
+
+/**
+ * The new rows among these that use each other, by however many rows between
+ * them, as pairs: a budget has a default envelope, that may be in a group, and
+ * the group names its main one.
+ */
+export function inRings(
+	rows: readonly {
+		table: Table;
+		rowId: string;
+		change: string;
+		mine: Row | null;
+	}[],
+): [string, string][] {
+	const uses = new Map<string, readonly string[]>();
+	for (const { table, rowId, change, mine } of rows)
+		if (change === "added" && mine)
+			uses.set(nameOf(table, rowId), usedBy(table, mine));
+	// What uses none of them, or is used by none, is in no ring. Few are left.
+	for (let left = -1; left !== uses.size; ) {
+		left = uses.size;
+		const used = new Set([...uses.values()].flat());
+		for (const [name, to] of uses)
+			if (!used.has(name) || !to.some((one) => uses.has(one)))
+				uses.delete(name);
+	}
+	const reach = new Map(
+		[...uses].map(([name, to]) => {
+			const seen = new Set(to);
+			for (const one of seen)
+				for (const next of uses.get(one) ?? []) seen.add(next);
+			return [name, seen] as const;
+		}),
+	);
+	return [...reach].flatMap(([name, to]) =>
+		[...to].flatMap((other): [string, string][] =>
+			other !== name && reach.get(other)?.has(name) ? [[name, other]] : [],
+		),
+	);
 }

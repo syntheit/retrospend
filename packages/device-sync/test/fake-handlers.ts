@@ -628,6 +628,11 @@ const ROUTES: Record<string, (call: Call) => Promise<unknown>> = {
 		await db.envelope.update({ where: { id }, data });
 		return {};
 	},
+	"budget.nameGroup": async ({ db, input, at }) => {
+		const data = { name: text(input.name), updatedAt: at };
+		await db.envelopeGroup.update({ where: { id: text(input.id) }, data });
+		return {};
+	},
 	/** A new envelope with money in it. */
 	"budget.addEnvelope": async ({ db, input, userId, at, id }) => {
 		const bookId = text(input.bookId);

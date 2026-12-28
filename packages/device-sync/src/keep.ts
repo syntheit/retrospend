@@ -9,13 +9,7 @@ import {
 	SEALED_MODELS,
 } from "@retrospend/api-contract/protection-inventory";
 import type { WireRow } from "@retrospend/api-contract/protection-rows";
-import {
-	type Aside,
-	balanceBefore,
-	columnsApart,
-	MADE_AGAIN,
-	namedBy,
-} from "./aside";
+import { type Aside, balanceBefore, columnsApart } from "./aside";
 import {
 	type CountedCopy,
 	countAgain,
@@ -33,6 +27,7 @@ import {
 } from "./keep-money";
 import {
 	CannotKeep,
+	emptied,
 	type IsUnknown,
 	missing,
 	type Row,
@@ -40,7 +35,7 @@ import {
 	type Tables,
 	tablesOf,
 } from "./keep-tables";
-import { nameOf, usedBy } from "./namers";
+import { MADE_AGAIN, namedBy, nameOf, usedBy } from "./namers";
 import { rowIdOf } from "./records";
 import type {
 	Clash,
@@ -220,7 +215,7 @@ export async function keepRows(
 		try {
 			const input = { rows: left, parents, ...(isUndo && { isUndo }) };
 			const kept = await keepOnce(db, input, at, checks);
-			const isExact = isUndo || left.some(isBudgetGoing);
+			const isExact = left.some(isBudgetGoing);
 			if (isExact && kept.outcome.ok && takesMore(db.changesSince(tx), left)) {
 				tx.rollback();
 				return refused("changed_since");
@@ -260,16 +255,11 @@ export async function keepRows(
 
 /**
  * Whether the database deleted rows along that the choice does not name. Not
- * the rows the app makes by itself, which it makes again. Asked of what may take
- * nothing else out:
- *
- * - the undo of a Keep: what uses a row keeps it there (undo-keep.ts), so this
- *   only holds should the database know of a user the inventory does not.
- * - a kept deletion of a budget: an envelope somebody added since goes with it,
- *   and its money. The app itself deletes no budget that is in use.
- *
- * Any other kept deletion takes along what the app's own delete does: a category
- * its links, an expense its parts.
+ * the rows the app makes by itself, which it makes again. Asked of a kept deletion
+ * of a budget: an envelope somebody added since goes with it, and its money, and
+ * the app itself deletes no budget that is in use. Any other kept deletion takes
+ * along what the app's own delete does: a category its links, an expense its
+ * parts. Of the undo of a Keep what uses a row keeps it there (undo-keep.ts).
  */
 function takesMore(
 	changes: readonly RowChange[],
@@ -462,8 +452,9 @@ async function putOut(
 				: [],
 		);
 		if (columns.length === 0) continue;
-		const none = Object.fromEntries(columns.map((column) => [column, null]));
-		await tables.write(other.table, { ...other.was, ...none }, columns, at);
+		const none = emptied(columns);
+		const row = { ...other.was, ...none };
+		await tables.write(other.table, row, Object.keys(none), at);
 	}
 	await remove(tables, table, now, at);
 }
@@ -513,10 +504,10 @@ function adder(
 			const copy = copies.get(to);
 			const isLater = !!copy && isOptional(table, ref.column) && isAfter(to);
 			if (under.has(to) || isLater) {
-				const { column } = ref;
-				row[column] = null;
+				const none = emptied([ref.column]);
+				Object.assign(row, none);
 				const whole = { ...row, ...copies.get(name) };
-				const fill = () => tables.write(table, whole, [column], at);
+				const fill = () => tables.write(table, whole, Object.keys(none), at);
 				waiting.set(to, [...(waiting.get(to) ?? []), fill]);
 				if (copy && isLater) next.push({ table: ref.table, copy });
 			} else if (copy) await put(ref.table as Table, copy);

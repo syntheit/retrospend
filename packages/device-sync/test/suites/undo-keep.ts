@@ -1384,4 +1384,311 @@ export function undoKeepSuite(newWorld: NewWorld) {
 			]);
 		}
 	});
+
+	const stamps = { createdAt: AT, updatedAt: AT };
+	const envelope = (
+		w: World,
+		id: string,
+		more: object = {},
+	): [string, { id: string }] => {
+		const own = { bookId: w.id.book, name: id, sortOrder: 5 };
+		return ["Envelope", { id, ...own, ...stamps, ...more }];
+	};
+	const there = async (phone: Phone, ...ids: string[]) => {
+		const all = (await shown(phone)).map(({ row }) => row.id);
+		return ids.filter((id) => all.includes(id));
+	};
+
+	it("an envelope and the movement its limit made are taken back in any order, though the copy for the limit's own undo names the movement", async () => {
+		for (const order of [
+			["gym", "fund"],
+			["fund", "gym"],
+		] as const)
+			for (const first of [0, 1] as const) {
+				const w = await newWorld();
+				const [a] = await w.phones(1);
+				const backup = await w.pulled();
+				const limitUndo = {
+					previousTarget: { targetAmount: null },
+					leftover: null,
+					month: 202612,
+					scope: "FROM_NOW_ON",
+					movementId: "fund",
+				};
+				const fund = {
+					id: "fund",
+					bookId: w.id.book,
+					month: 202612,
+					toEnvelopeId: "gym",
+					amount: "100",
+					kind: "ASSIGN",
+					actorUserId: w.userId,
+					createdAt: AT,
+				};
+				await put(w, envelope(w, "gym", { limitUndo }), [
+					"BudgetMovement",
+					fund,
+				]);
+				await a.sync();
+				await w.restore(backup);
+				await a.sync();
+				const tokens: string[] = [];
+				for (const id of order) tokens.push(await keep(a, id));
+				const [one, other] = [tokens[first], tokens[1 - first]] as string[];
+				const how = `${order} ${first}`;
+				expect(await there(a, "gym", "fund"), how).toHaveLength(2);
+				// The movement's money needs its envelope, so that one waits for it.
+				const isEnvelopeFirst = order[first] === "gym";
+				expect(await undo(a, one as string), how).toBe(
+					isEnvelopeFirst ? "still_used" : "ok",
+				);
+				expect(await undo(a, other as string), how).toBe("ok");
+				if (isEnvelopeFirst) expect(await undo(a, one as string)).toBe("ok");
+				const fresh = await agree(w, {}, a);
+				expect(await there(fresh, "gym", "fund"), how).toEqual([]);
+			}
+	});
+
+	it("no copy for the app's own undo of a step holds on to a kept row", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const book = w.rows.find((r) => r.row.id === w.id.book)?.row as {
+			id: string;
+		};
+		const loan = { name: "Loan", balance: "500", type: "LIABILITY_LOAN" };
+		const copies: [string, string, [string, { id: string }][]][] = [
+			[
+				"payoff",
+				"AssetAccount",
+				[
+					[
+						"PayoffPlan",
+						{
+							id: "plan",
+							bookId: w.id.book,
+							strategy: "SNOWBALL",
+							extraMonthly: "0",
+							undo: { plan: { customOrder: ["ID"] }, target: null },
+							...stamps,
+						} as { id: string },
+					],
+				],
+			],
+			[
+				"style",
+				"Envelope",
+				[
+					[
+						"BudgetBook",
+						{
+							...book,
+							styleUndo: {
+								previous: { rules: [{ envelopeId: "ID", rule: "CARRY" }] },
+								adjustmentId: null,
+							},
+						} as { id: string },
+					],
+				],
+			],
+			[
+				"log",
+				"Envelope",
+				[
+					[
+						"EnvelopeChange",
+						{
+							id: "log",
+							bookId: w.id.book,
+							envelopeId: "ID",
+							kind: "UPDATE",
+							before: {},
+							actorUserId: w.userId,
+							createdAt: AT,
+						} as { id: string },
+					],
+				],
+			],
+		];
+		for (const [what, table, rows] of copies) {
+			const backup = await w.pulled();
+			let id = `new-${what}`;
+			if (table === "Envelope") await put(w, envelope(w, id));
+			else id = (await make(a, "accounts.create", loan)).id;
+			await a.sync();
+			await w.restore(backup);
+			await a.sync();
+			const token = await keep(a, id);
+			await a.sync();
+			const text = JSON.stringify(rows).replaceAll('"ID"', JSON.stringify(id));
+			await put(w, ...(JSON.parse(text) as typeof rows));
+			await a.sync();
+			expect(await undo(a, token), what).toBe("ok");
+			await a.sync();
+			expect(await there(await w.fresh(), id), what).toEqual([]);
+			await a.discard((await choiceOf(a, id)).id);
+		}
+	});
+
+	it("rows that name each other are one choice, by however many rows between them, and go and come as one", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		const trip = { ownerUserId: w.userId, createdById: w.userId };
+		const book = w.rows.find((r) => r.row.id === w.id.book)?.row;
+		// A budget, its default envelope, the group that is in, and its main one.
+		const ring = ["trip", "daily", "group", "jar"];
+		const of = { bookId: "trip" };
+		const group = {
+			id: "group",
+			...of,
+			name: "Group",
+			mainEnvelopeId: "jar",
+			sortOrder: 0,
+			...stamps,
+		};
+		await put(
+			w,
+			[
+				"BudgetBook",
+				{
+					...book,
+					...trip,
+					id: "trip",
+					isPersonal: false,
+					defaultEnvelopeId: "daily",
+					...stamps,
+				},
+			],
+			envelope(w, "daily", { ...of, groupId: "group" }),
+			["EnvelopeGroup", group],
+			envelope(w, "jar", of),
+			// These name the ring, and nothing in it names them: one alone, and two
+			// that name each other.
+			envelope(w, "alone", { ...of, groupId: "group" }),
+			[
+				"EnvelopeGroup",
+				{ ...group, id: "second", mainEnvelopeId: "car" } as { id: string },
+			],
+			envelope(w, "car", { ...of, groupId: "second" }),
+		);
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		expect((await choices(a)).map(({ rows }) => rows.length).sort()).toEqual([
+			1, 2, 4,
+		]);
+		const token = await keep(a, "jar");
+		await a.sync();
+		await b.sync();
+		expect(await there(b, ...ring, "alone", "car")).toEqual(ring);
+		expect(await undo(a, token)).toBe("ok");
+		expect(await there(await agree(w, {}, a, b), ...ring)).toEqual([]);
+		await keep(a, "group");
+		expect(await there(await agree(w, {}, a, b), ...ring)).toEqual(ring);
+	});
+
+	it("envelopes whose leftovers go to one another are kept and undone, whichever comes first", async () => {
+		const to = (id: string) => ({
+			leftoverRule: "SWEEP",
+			leftoverSweepToId: id,
+		});
+		const at = (time: string) => ({ times: { row: time } });
+		for (const jar of [{}, to("daily")])
+			for (const ids of [
+				["daily", "jar"],
+				["jar", "daily"],
+			]) {
+				const w = await newWorld();
+				const [a, b] = await w.phones(2);
+				const backup = await w.pulled();
+				const all: Record<string, object> = { daily: to("jar"), jar };
+				// One action made both, as the set-up of a budget does.
+				await w.put(
+					Object.fromEntries(
+						ids.map((id) => [
+							recordId(p, w.keys, "Envelope", id),
+							{
+								table: "Envelope",
+								row: wholeRow(...envelope(w, id, all[id])).row,
+								...at(AT),
+							} as never,
+						]),
+					),
+				);
+				await a.sync();
+				await w.restore(backup);
+				await a.sync();
+				const how = `${ids} ${JSON.stringify(jar)}`;
+				const token = await keep(a, "daily");
+				await a.sync();
+				for (const id of ids)
+					expect(await rowOn(a, id), how).toMatchObject(all[id] as object);
+				expect(await undo(a, token), how).toBe("ok");
+				expect(await there(await agree(w, {}, a, b), ...ids), how).toEqual([]);
+				await keep(a, "jar");
+				const fresh = await agree(w, {}, a, b);
+				for (const id of ids)
+					expect(await rowOn(fresh, id), how).toMatchObject(all[id] as object);
+			}
+	});
+
+	it("a new name of a group and one of its main envelope are two choices: both rows are there", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const group = {
+			id: "group",
+			bookId: w.id.book,
+			name: "Group",
+			mainEnvelopeId: "jar",
+			sortOrder: 0,
+			...stamps,
+		};
+		await put(
+			w,
+			["EnvelopeGroup", group],
+			envelope(w, "jar", { groupId: "group" }),
+		);
+		await a.sync();
+		const backup = await w.pulled();
+		await make(a, "budget.name", { id: "jar", name: "Food" });
+		await make(a, "budget.nameGroup", { id: "group", name: "Needs" });
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		expect((await choices(a)).map(tablesOf).sort()).toEqual([
+			["Envelope"],
+			["EnvelopeGroup"],
+		]);
+	});
+
+	it("the undo of a kept leg takes its expense out also when somebody deleted that before either was sent", async () => {
+		// By hand: cash 1000, and 900 with the taxi of 100.
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const cash = recordId(p, w.keys, "AssetAccount", w.id.cash);
+		const old = (await w.pulled()).filter((r) => r.id === cash);
+		const { expense } = await buy(w, a, "Taxi", { amount: "100" });
+		await a.sync();
+		const leg = Object.entries(await a.rows()).find(
+			([, { row }]) => row.expenseId === expense.id,
+		)?.[0];
+		// The disk of the server lost the leg, and has the account of before it.
+		const lost = [leg, cash, headId(p, w.keys)];
+		const left = (await w.pulled()).filter((r) => !lost.includes(r.id));
+		await w.restore([...left, ...old]);
+		await a.sync();
+		const token = await keep(a, "AccountLeg");
+		expect(await undo(a, token)).toBe("ok");
+		await b.sync();
+		ok(await b.do("expenses.delete", { params: { id: expense.id } }));
+		await b.sync();
+		let fresh = await agree(w, {}, a, b);
+		expect(await there(fresh, expense.id)).toEqual([]);
+		expect(await money(fresh, w.id.cash)).toEqual(["1000/0"]);
+		// It is listed, and the next Keep brings both.
+		await keep(a, "AccountLeg");
+		fresh = await agree(w, {}, a, b);
+		expect(await there(fresh, expense.id)).toEqual([expense.id]);
+		expect(await money(fresh, w.id.cash)).toEqual(["900/0"]);
+	});
 }

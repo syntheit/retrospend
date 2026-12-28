@@ -9,7 +9,6 @@
 // - A choice carries a copy of every row it names, so it can be kept when its
 //   account or category is gone too.
 import {
-	recordSpec,
 	SEALED_COLUMNS,
 	type SealedColumns,
 } from "@retrospend/api-contract/protection-inventory";
@@ -27,6 +26,7 @@ import type { CountedCopy, Entries } from "./counted";
 import { follows, LEG_MOVES } from "./derived";
 import { deletedAt, ROW, type Times, timeOf } from "./edits";
 import { mendedIn } from "./mended";
+import { inRings, MADE_AGAIN, namedBy, nameOf } from "./namers";
 import { isGivenUp, type Payload, placeOf } from "./records";
 import type { FullRow, SetAsideRow } from "./types";
 
@@ -47,8 +47,6 @@ export interface Aside {
 	asks?: string[];
 }
 
-/** Rows made from other rows when a budget is read or a month closes: the phones make them again. */
-export const MADE_AGAIN: readonly string[] = ["MonthClose", "BudgetRowValue"];
 /** Rows that stand by themselves: one that only names such a row is not part of it. */
 const STANDS_ALONE: readonly string[] = [
 	"User",
@@ -160,15 +158,6 @@ export function lostOf(
 		: null;
 }
 
-/** The rows a row names, by column. */
-export const namedBy = (table: string, row: Row) =>
-	Object.entries(recordSpec(table as SetAsideRow["table"]).refs).flatMap(
-		([column, to]) =>
-			typeof row[column] === "string" && to !== "User"
-				? [{ column, table: to, id: row[column] }]
-				: [],
-	);
-
 /** The rows it is part of. */
 export function wholesOf({
 	table,
@@ -184,7 +173,11 @@ export function wholesOf({
 		.map((ref) => `${ref.table}:${ref.id}`);
 }
 
-/** The lost rows in choices. A row that is made again goes with the one it was made of, or not at all. */
+/**
+ * The lost rows in choices. A row that is made again goes with the one it was
+ * made of, or not at all. Rows that name each other are one choice, as a group
+ * and its main envelope: neither stands or goes without the other.
+ */
 export function choicesOf(lost: readonly SetAsideRow[]): SetAsideRow[][] {
 	const parent = new Map<string, string>();
 	const top = (name: string): string => {
@@ -192,17 +185,18 @@ export function choicesOf(lost: readonly SetAsideRow[]): SetAsideRow[][] {
 		return up === name ? name : top(up);
 	};
 	const join = (a: string, b: string) => void parent.set(top(a), top(b));
-	const nameOf = (r: SetAsideRow) => `${r.table}:${r.rowId}`;
-	const names = new Set(lost.map(nameOf));
+	const nameIn = (r: SetAsideRow) => nameOf(r.table, r.rowId);
+	const names = new Set(lost.map(nameIn));
 	for (const row of lost) {
 		const wholes = wholesOf(row);
 		if (!MADE_AGAIN.includes(row.table))
-			for (const at of row.madeAt) if (at) join(nameOf(row), `at:${at}`);
-		for (const whole of wholes) if (names.has(whole)) join(nameOf(row), whole);
+			for (const at of row.madeAt) if (at) join(nameIn(row), `at:${at}`);
+		for (const whole of wholes) if (names.has(whole)) join(nameIn(row), whole);
 	}
+	for (const [a, b] of inRings(lost)) join(a, b);
 	const groups = new Map<string, SetAsideRow[]>();
 	for (const row of lost) {
-		const name = top(nameOf(row));
+		const name = top(nameIn(row));
 		groups.set(name, [...(groups.get(name) ?? []), row]);
 	}
 	return [...groups.values()].filter((rows) =>

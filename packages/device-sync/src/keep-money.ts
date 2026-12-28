@@ -62,9 +62,7 @@ export async function isMovedAlready(
 	if (!accountId || (!transferId && !expenseId)) return false;
 	const legs = await tables.all("AccountLeg", { transferId, expenseId });
 	const other = legs.find(
-		(one) =>
-			one.id !== leg.id &&
-			(expenseId || one.accountId === accountId),
+		(one) => one.id !== leg.id && (expenseId || one.accountId === accountId),
 	);
 	if (!other) return false;
 	const isSame =
