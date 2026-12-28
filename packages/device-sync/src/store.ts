@@ -9,8 +9,15 @@ import { canConfirm } from "./check";
 import { Locked, openCore } from "./core";
 import { editOf, fieldsNow } from "./edits";
 import { type Held, isApart } from "./held";
-import { isKeep, isUndoKeep, KEEP_ROUTE, type KeepInput } from "./keep";
+import {
+	isKeep,
+	isUndoKeep,
+	KEEP_ROUTE,
+	type KeepInput,
+	keepInputOf,
+} from "./keep";
 import { DiscardRefused, isAsking } from "./mend";
+import { broughtAlong, otherKeeps, withoutNeeded } from "./other-keeps";
 import { EMPTY_PLAN, fits, planned } from "./plan";
 import { TOO_LARGE } from "./prepare";
 import { BrokenRun, refuse } from "./runner";
@@ -305,8 +312,14 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		if (!isUndoKeep(action.route) || !undoes) return null;
 		const kept = log.entries.get(undoes.key);
 		if (!kept || !isKeep(kept.action.route)) return null;
-		const { rows: lost, parents, counts } = kept.action.input as KeepInput;
+		const { rows: mine, parents, counts } = kept.action.input as KeepInput;
 		const { key: id, at } = action;
+		// With what it brought: a choice of its own that was dropped as back by then.
+		const taken = withoutNeeded(
+			keepInputOf(action.route, action.input).rows,
+			otherKeeps(log, { action, undoes }, core.idOf),
+		);
+		const lost = [...mine, ...broughtAlong(taken, mine)];
 		const known = counts && { counts };
 		return { id, at, undone: true, rows: lost, parents, ...known };
 	}

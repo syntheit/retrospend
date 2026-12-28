@@ -1683,6 +1683,10 @@ export function restoreSuite(newWorld: NewWorld) {
 			await a.sync();
 			const left = await row(await w.fresh(), id);
 			expect(left?.balance, how).toBe(isTransferFirst ? "15" : "35");
+			// What stays is not listed.
+			expect((await choices(a)).flatMap(tablesOf), how).toEqual(
+				isTransferFirst ? ["AccountLeg", "AccountLeg", "Transfer"] : [],
+			);
 			ok(await a.do("sync.undo", { token: order[1] }));
 			await a.sync();
 			expect(await row(await w.fresh(), id)).toBeUndefined();
@@ -1691,6 +1695,40 @@ export function restoreSuite(newWorld: NewWorld) {
 			const fresh = await agree(w, { [id]: 15 }, a, b);
 			expect(await balanceOf(fresh, id)).toBe("35");
 		}
+	});
+
+	it("an account that a kept transfer brought back is listed with it again by the undo, as its own choice went when it was back", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		const jar = { name: "Jar", balance: "15" };
+		const { id } = await make(a, "accounts.create", jar);
+		await a.sync();
+		const some = { from: w.id.cash, to: id, amount: "20" };
+		await make(a, "transfers.create", some);
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const transfer = (await choices(a)).find((c) => c.rows.length > 1);
+		const { undo } = ok<{ undo: string }>(
+			await a.retry(transfer?.id as string),
+		);
+		await a.sync();
+		expect(await choices(a)).toEqual([]);
+		ok(await a.do("sync.undo", { token: undo }));
+		await a.sync();
+		expect(await row(await w.fresh(), id)).toBeUndefined();
+		const [again, ...others] = await choices(a);
+		expect(others).toEqual([]);
+		expect(tablesOf(again as Choice)).toEqual([
+			"AccountLeg",
+			"AccountLeg",
+			"AssetAccount",
+			"Transfer",
+		]);
+		ok(await a.retry(again?.id as string));
+		const fresh = await agree(w, { [id]: 15 }, a, b);
+		expect(await balanceOf(fresh, id)).toBe("35");
 	});
 
 	it("a choice that is kept after the undo of the one that brought its account can be undone too", async () => {

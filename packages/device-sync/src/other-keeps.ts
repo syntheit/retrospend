@@ -67,3 +67,16 @@ export async function putInBefore(
 	}
 	return found;
 }
+
+/** What a Keep put in beside its choice, the account of a transfer, as rows of the choice that its undo lists again. */
+export const broughtAlong = (
+	taken: readonly SetAsideRow[],
+	choice: readonly SetAsideRow[],
+): SetAsideRow[] => {
+	const own = new Set(choice.map(({ record }) => record));
+	return taken.flatMap((row): SetAsideRow[] =>
+		row.change === "removed" && !own.has(row.record)
+			? [{ ...row, change: "added", mine: row.was, was: null }]
+			: [],
+	);
+};
