@@ -537,6 +537,8 @@ async function act(
 		if (!out.ok) return;
 		await told((out.value ?? {}) as Parameters<Draft["told"]>[0], id ?? "");
 		const one = kind === "expense" && id ? r.saved.get(id) : undefined;
+		// It did not die in the write, and nobody would notice if it did in this look.
+		phone.faults.crashIn = undefined;
 		if (one) one.rate = (await shown(store(), one.id)) ?? undefined;
 		return;
 	}
@@ -808,14 +810,14 @@ async function mourn(r: Round) {
 		if (undoneBy.length > 0 && !isKnown && !isSetAside(id)) one.kept = true;
 		// The known limit: the phone that made it was never told that it is stored,
 		// and sends it again, over a deletion the restore took.
-		const isSentAgain =
-			(actions.has(key) || keptAgain.has(id)) &&
-			!undoneBy.some((u) => actions.has(u.key));
-		if (undoneBy.length > 0 && isSentAgain && wrote(onServer, id) === 0) {
-			one.kept = true;
-			r.watch.wantsBack(id);
-			r.tally.limits.push("a deletion that was lost");
-		}
+		const isSentAgain = actions.has(key) || keptAgain.has(id);
+		if (undoneBy.length === 0 || !isSentAgain || wrote(onServer, id) > 0)
+			continue;
+		r.watch.wantsBack(id);
+		// Then the deletion comes again as well.
+		if (undoneBy.some((u) => actions.has(u.key))) continue;
+		one.kept = true;
+		r.tally.limits.push("a deletion that was lost");
 	}
 }
 const isWhole = async (phone: Phone) =>
@@ -1267,9 +1269,11 @@ async function verdict(r: Round): Promise<string | null> {
 	for (const one of r.saved.values()) {
 		if (about.has(one.id)) continue;
 		// Nor can an undo put back the leg of an account that a restore took.
+		const isPutBack = r.restored && one.undoneBy.some(({ back }) => back);
 		const isCut = one.accounts.some(
 			(id) =>
-				!wrote(rows, id) || r.opened.some((x) => x.id === id && x.isDeleted),
+				!wrote(rows, id) ||
+				r.opened.some((x) => x.id === id && (x.isDeleted || isPutBack)),
 		);
 		const isLegless = legless.has(one.id);
 		const said = wrongWith(one, rows, issues, refused, { isLegless, isCut });

@@ -495,7 +495,8 @@ export function createBalances(w: World) {
 					: !!bad);
 			for (const [id, r] of held) if (isWaitingFor(id, r)) return null;
 			// Under a head it cannot read it may hold half of an upload, and says so.
-			if (await phone.store.isUnsure()) return null;
+			// (An app that just died says nothing.)
+			if (await phone.store.isUnsure().catch(() => true)) return null;
 			const isWaiting = (await phone.actions.entries("action:")).some(
 				([, text]) => {
 					const { action, sentAt } = JSON.parse(text);
