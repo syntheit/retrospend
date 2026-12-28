@@ -9,18 +9,19 @@ import { findRow, isKeep, isUndoKeep, type KeepInput } from "./keep";
 import { rowIdOf } from "./records";
 import type { DeviceDb, FullRow, SetAsideRow } from "./types";
 
+/** Rows by table and id: there may be hundreds of Keeps, and the name of a record takes a hash. */
 export interface OtherKeeps {
-	/** The records their choices name as lost, or need for that. */
+	/** What their choices name as lost, or need for that. */
 	wanted: ReadonlySet<string>;
-	/** The records of what they put in, also for a row of theirs. */
+	/** What of that they put in themselves. */
 	made: ReadonlySet<string>;
 }
+const nameOf = (table: string, rowId: string) => `${table}:${rowId}`;
 
 /** The Keeps that ran before this action and stand, but for the one it takes back. */
 export function otherKeeps(
 	log: Pick<ActionLog, "entries">,
 	{ action, undoes }: Pick<Entry, "action" | "undoes">,
-	idOf: (table: string, rowId: string) => string,
 ): OtherKeeps {
 	const { n = Number.POSITIVE_INFINITY } = log.entries.get(action.key) ?? {};
 	const before = [...log.entries.values()].filter((e) => e.n < n);
@@ -34,11 +35,11 @@ export function otherKeeps(
 	for (const { action: keep, made: rows = [] } of before) {
 		if (!isKeep(keep.route) || isOver.has(keep.key)) continue;
 		const { rows: lost, parents } = keep.input as KeepInput;
-		for (const { record, change } of lost)
-			if (change === "added") wanted.add(record);
-		for (const { table, id } of parents) wanted.add(idOf(table, id));
+		for (const { table, rowId, change } of lost)
+			if (change === "added") wanted.add(nameOf(table, rowId));
+		for (const { table, id } of parents) wanted.add(nameOf(table, id));
 		for (const { table, key } of rows)
-			made.add(idOf(table, rowIdOf(table as RecordModel, key as WireRow)));
+			made.add(nameOf(table, rowIdOf(table as RecordModel, key as WireRow)));
 	}
 	return { wanted, made };
 }
@@ -46,11 +47,11 @@ export function otherKeeps(
 /** What the undo of a Keep takes out: not what another one still needs. */
 export const withoutNeeded = (
 	rows: readonly SetAsideRow[],
-	{ wanted, made }: OtherKeeps,
+	{ wanted }: OtherKeeps,
 ): SetAsideRow[] =>
 	rows.filter(
-		({ change, record }) =>
-			change !== "removed" || !(wanted.has(record) || made.has(record)),
+		({ change, table, rowId }) =>
+			change !== "removed" || !wanted.has(nameOf(table, rowId)),
 	);
 
 /** What a choice needs and another Keep had put in already, as what the undo takes out once that one is undone. */
@@ -62,11 +63,13 @@ export async function putInBefore(
 ): Promise<SetAsideRow[]> {
 	const found = new Map<string, SetAsideRow>();
 	const look = async (table: string, rowId: string, key: FullRow["row"]) => {
-		const record = idOf(table, rowId);
-		if (!made.has(record)) return;
+		const name = nameOf(table, rowId);
+		if (!made.has(name)) return;
 		const was = await findRow(db, table as RecordModel, key);
-		const row = { record, table: table as RecordModel, rowId, was, madeAt: [] };
-		if (was) found.set(record, { ...row, change: "removed", mine: null });
+		if (!was) return;
+		const base = { record: idOf(table, rowId), table: table as RecordModel };
+		const more = { rowId, mine: null, was, madeAt: [] };
+		found.set(name, { ...base, ...more, change: "removed" });
 	};
 	for (const { table, id, row } of parents) await look(table, id, row);
 	for (const { change, table, rowId, mine } of rows)

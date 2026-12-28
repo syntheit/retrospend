@@ -345,7 +345,7 @@ export function createRunner(
 		const standIns = isOwn ? [] : await standIn(input, undoes);
 		db.load(standIns);
 		const kept = keepInputOf(action.route, input);
-		const others = isOwn ? otherKeeps(log, entry, records.idOf) : null;
+		const others = isOwn ? otherKeeps(log, entry) : null;
 		if (others && kept.isUndo) kept.rows = withoutNeeded(kept.rows, others);
 		const {
 			outcome: done,

@@ -324,7 +324,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		// With what it brought: a choice of its own that was dropped as back by then.
 		const taken = withoutNeeded(
 			keepInputOf(action.route, action.input).rows,
-			otherKeeps(log, { action, undoes }, core.idOf),
+			otherKeeps(log, { action, undoes }),
 		);
 		const lost = [...mine, ...broughtAlong(taken, mine)];
 		return { ...more, id, at, undone: true, rows: lost };
