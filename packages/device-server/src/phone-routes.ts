@@ -2,6 +2,7 @@
  * What the router asks of the phone's rows beside the contract: the person's
  * own links on shared rows, which the server never sees. `setLinks` is an
  * action like any other (stored, replayed, sealed); `links` reads them back.
+ * `projects` and `keepProjects` are for a project somebody took the person off.
  * And the export, which the server only makes for accounts it can read.
  */
 import { deviceAccess, put } from "@retrospend/device-db";
@@ -15,6 +16,7 @@ import {
 	ownCategoryWhere,
 } from "~/server/services/category/own";
 import { findPersonalBook } from "~/server/services/envelope/inputs";
+import { keepGoneProjects } from "~/server/services/envelope/project-routes";
 import { exportAccountZip } from "~/server/services/export/account-zip";
 import type { Category, Prisma } from "~prisma";
 import type { LinksInput, OwnCategory, OwnLinks, SetLinks } from "./links";
@@ -131,6 +133,35 @@ async function links(
 	};
 }
 
+const projectsSchema = z.object({
+	projects: z.array(
+		z.object({
+			projectId: z.string(),
+			budgetRouting: z.enum(["CATEGORY", "ENVELOPE", "NOT_IN_BUDGET"]),
+			budgetEnvelopeId: z.string().nullable(),
+		}),
+	),
+});
+
+/** Where each project the person is on counts in their budget. */
+async function projects({ db, principal }: V1User) {
+	return projectsSchema.parse({
+		projects: await db.projectParticipant.findMany({
+			where: { participantType: "user", participantId: principal.userId },
+			orderBy: { projectId: "asc" },
+		}),
+	});
+}
+
+/** Finished months keep where these projects counted, which the person is not on any more. */
+async function keepProjects({ db, principal }: V1User, input: unknown) {
+	const { projects: gone } = projectsSchema.parse(input);
+	await userTransaction(db, principal.userId, (tx) =>
+		keepGoneProjects(tx, principal.userId, gone, new Date()),
+	);
+	return { ok: true };
+}
+
 const RECORDS_FILE = "records.json";
 /** Two tables of the server's export that stay in plain sight there, and no phone holds: its copy has no file for them. */
 const NOT_HERE = { findMany: async () => [] };
@@ -166,5 +197,7 @@ export const phoneRoutes: Readonly<
 > = {
 	"phone.setLinks": setLinks,
 	"phone.links": links,
+	"phone.projects": projects,
+	"phone.keepProjects": keepProjects,
 	"phone.export": exportZip,
 };
