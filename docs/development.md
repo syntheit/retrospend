@@ -62,9 +62,9 @@ Or use Nix: `nix develop` provides all of the above, plus the Prisma schema engi
 
 | A change of | Runs | About |
 |---|---|---|
-| Docs, `*.md`, texts in the message catalogs | `words` (`pnpm test:words` and the phone's catalog test); the sidecar too for `docs/self-hosting.md`, whose recovery steps two database tests follow | 2 to 3 min |
-| Keys added to, removed from or renamed in a catalog | check, mobile | 8 min |
-| An English text that stands in `e2e/` | `words`, e2e, e2e-sealed | 16 min |
+| Docs, `*.md`, texts in the German, Spanish, French, Portuguese and Russian catalogs | `words` (`pnpm test:words` and the phone's catalog test); the sidecar too for `docs/self-hosting.md`, whose recovery steps two database tests follow | 2 to 3 min |
+| English or Argentine Spanish texts, which tests hold word for word, and keys added, removed or renamed in any catalog | check, mobile | 8 min |
+| Such a text of which a piece stands in `e2e/` | check, mobile, e2e, e2e-sealed | 16 min |
 | `apps/mobile` | check, mobile, both app builds | 23 min |
 | Only tests or Maestro flows in `apps/mobile` | check, mobile | 8 min |
 | `sidecar` | check, sidecar, docker | 10 min |

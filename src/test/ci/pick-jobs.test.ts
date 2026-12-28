@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+	copyFileSync,
 	existsSync,
 	mkdtempSync,
 	readFileSync,
@@ -8,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parse } from "@formatjs/icu-messageformat-parser";
 import { describe, expect, it, vi } from "vitest";
 import {
 	catalogChange,
@@ -37,6 +39,18 @@ const tracked = execFileSync("git", ["ls-files", "-z"], {
 	.filter(Boolean);
 const nothing: ReadonlySet<string> = new Set();
 const read = (file: string) => readFileSync(join(root, file), "utf8");
+/** The texts of a catalog under their keys. */
+function textsAt(path: string): Record<string, string> {
+	const walk = (tree: object, prefix: string): [string, string][] =>
+		Object.entries(tree).flatMap(([key, value]) =>
+			typeof value === "string"
+				? [[prefix + key, value] as [string, string]]
+				: walk(value, `${prefix}${key}.`),
+		);
+	return Object.fromEntries(
+		walk(JSON.parse(read(`packages/i18n/messages/${path}`)), ""),
+	);
+}
 
 describe("a file of this repository", () => {
 	it("has a rule, so that a new folder at the top is noticed", () => {
@@ -333,65 +347,127 @@ describe("server code that is built into the phone app", () => {
 });
 
 describe("a change of message catalogs", () => {
-	const EN = "packages/i18n/messages/en/budget.json";
-	const ES = "packages/i18n/messages/es/budget.json";
-	const page = 'await page.getByRole("button", { name: "Save the plan" })';
-	const change = (path: string, before: unknown, after: unknown) =>
-		catalogChange(
-			[
-				{
-					path,
-					before: before ? JSON.stringify(before) : null,
-					after: after ? JSON.stringify(after) : null,
-				},
-			],
-			page,
+	const at = (path: string) => `packages/i18n/messages/${path}`;
+	const browserTests = tracked
+		.filter((file) => /^e2e\/.*\.ts$/.test(file))
+		.map(read)
+		.join("\n");
+	/** One text of a real catalog, by its key, changed. */
+	const change = (
+		path: string,
+		key: string,
+		text: string,
+		parser: Parameters<typeof catalogChange>[2] = (message) =>
+			parse(message) as ReturnType<NonNullable<typeof parser>>,
+	) => {
+		const before = read(at(path));
+		const tree = JSON.parse(before);
+		const parts = key.split(".");
+		const last = parts.pop() as string;
+		const group = parts.reduce((node, part) => node[part], tree);
+		expect(typeof group[last]).toBe("string");
+		group[last] = text;
+		return catalogChange(
+			[{ path: at(path), before, after: JSON.stringify(tree) }],
+			browserTests,
+			parser,
 		);
+	};
+	const local = ["check", "mobile"];
+	const browser = ["e2e", "e2e-sealed"];
 
-	it("runs the words alone when only texts changed that no browser test holds", () => {
-		expect(change(EN, { a: { b: "Old" } }, { a: { b: "New" } })).toEqual([]);
-		expect(pick([EN, ES], nothing, []).jobs).toEqual(["words"]);
+	it.each(["de", "es", "fr", "pt-BR", "ru"])(
+		"runs the words alone for texts in %s",
+		(locale) => {
+			expect(
+				change(`${locale}/mobile.json`, "common.storeError", "Otro"),
+			).toEqual([]);
+			expect(pick([at(`${locale}/mobile.json`)], nothing, []).jobs).toEqual([
+				"words",
+			]);
+		},
+	);
+
+	it("runs check and the phone's tests for an English text, which they hold", () => {
+		const { common } = JSON.parse(read(at("en/mobile.json")));
+		expect(read("apps/mobile/src/auth/StoreNotOpen.test.tsx")).toContain(
+			common.storeError,
+		);
+		const jobs = change("en/mobile.json", "common.storeError", "Other words");
+		expect(jobs).toEqual(expect.arrayContaining(local));
+		expect(pick([at("en/mobile.json")], nothing, jobs).jobs).toEqual(
+			expect.arrayContaining(local),
+		);
 	});
 
 	it.each([
-		["came", { a: "A" }, { a: "A", b: "B" }],
-		["went", { a: "A", b: "B" }, { a: "A" }],
-		["has another name", { a: "A" }, { b: "A" }],
+		["taken out", { a: "A", b: "B" }, { a: "A" }],
+		["added", { a: "A" }, { a: "A", b: "B" }],
+		["renamed", { a: "A" }, { b: "A" }],
 		["moved into a group", { a: "A" }, { a: { a: "A" } }],
-		["came with a new file", null, { a: "A" }],
-		["went with its file", { a: "A" }, null],
-	])("runs check and the phone's tests when a key %s", (_, before, after) => {
-		expect(change(ES, before, after)).toEqual(["check", "mobile"]);
-		expect(pick([ES], nothing, ["check", "mobile"]).jobs).toEqual([
-			"check",
-			"mobile",
-		]);
+		["in a new file", null, { a: "A" }],
+		["in a file that went", { a: "A" }, null],
+	])("runs them in every language for a key %s", (_, before, after) => {
+		const text = (tree: object | null) => tree && JSON.stringify(tree);
+		expect(
+			catalogChange(
+				[{ path: at("fr/a.json"), before: text(before), after: text(after) }],
+				browserTests,
+				null,
+			),
+		).toEqual(local);
 	});
 
-	it("runs the browser tests when they hold the English text that is gone", () => {
-		const browser = ["e2e", "e2e-sealed"];
-		expect(change(EN, { a: "Save the plan" }, { a: "Keep it" })).toEqual(
-			browser,
+	it("runs the browser tests for a text they look for inside a plural", () => {
+		const text =
+			"Move {count, plural, one {# expense} other {# expenses}} to {name}";
+		expect(Object.values(textsAt("en/activity.json"))).toContain(text);
+		expect(read("e2e/flows/bulk-categorize.spec.ts")).toContain(
+			"Move 2 expenses to",
 		);
-		expect(change(EN, { a: "save the plan {n}" }, { a: "Keep" })).toEqual(
-			browser,
+		const moved = (page: string) =>
+			catalogChange(
+				[
+					{
+						path: at("en/activity.json"),
+						before: JSON.stringify({ a: text }),
+						after: JSON.stringify({ a: "{count} {name}" }),
+					},
+				],
+				page,
+				(message) => parse(message) as never,
+			);
+		expect(moved(browserTests)).toEqual([...local, ...browser]);
+		// Each branch by itself, and never the words of the syntax.
+		expect(moved("getByText(/2 expenses/)")).toEqual([...local, ...browser]);
+		expect(moved("the plural of count and other names")).toEqual(local);
+	});
+
+	it("runs them for a text of the person who uses Argentine Spanish", () => {
+		expect(read("e2e/flows/corrections.spec.ts")).toContain(
+			JSON.parse(read(at("es-AR/corrections.json"))).read.cancel,
 		);
-		expect(change(EN, { a: "Save the plan" }, {})).toEqual([
-			"check",
-			"mobile",
-			...browser,
-		]);
-		// A new text cannot be looked for yet, and a page in Spanish is not walked.
-		expect(change(EN, { a: "Keep it" }, { a: "Save the plan" })).toEqual([]);
-		expect(change(ES, { a: "Save the plan" }, { a: "Guardar" })).toEqual([]);
+		expect(
+			change("es-AR/corrections.json", "read.cancel", "Otra cosa"),
+		).toEqual([...local, ...browser]);
+	});
+
+	it("leaves them out for a text they do not hold", () => {
+		const gone = (parser: Parameters<typeof catalogChange>[2]) =>
+			catalogChange(
+				[{ path: at("en/a.json"), before: '{"a":"Qwxz"}', after: '{"a":"B"}' }],
+				browserTests,
+				parser,
+			);
+		expect(gone((message) => parse(message) as never)).toEqual(local);
+		// Nobody could read the pieces: then they might.
+		expect(gone(null)).toEqual([...local, ...browser]);
 	});
 
 	it("runs all it could need when nobody read the catalogs", () => {
-		expect(pick([ES], nothing).jobs).toEqual([
-			"check",
-			"mobile",
-			"e2e",
-			"e2e-sealed",
+		expect(pick([at("es/a.json")], nothing).jobs).toEqual([
+			...local,
+			...browser,
 		]);
 	});
 });
@@ -527,10 +603,14 @@ describe("the choice on a real history", () => {
 		});
 		return { dir, commits };
 	}
-	const choose = (dir: string, args: string[]) => {
+	const asked = (dir: string) =>
+		/^ask_packages=(.*)$/m.exec(
+			readFileSync(join(dir, ".git", "out"), "utf8"),
+		)?.[1];
+	const choose = (dir: string, args: string[], by = script) => {
 		const out = join(dir, ".git", "out");
 		writeFileSync(out, "");
-		execFileSync("node", [script, "pick", ...args], {
+		execFileSync("node", [by, "pick", ...args], {
 			cwd: dir,
 			stdio: "pipe",
 			env: {
@@ -641,9 +721,23 @@ describe("the choice on a real history", () => {
 				git("checkout", "-q", commits[at + 1] as string);
 				return choose(dir, ["--base", commits[at] as string]);
 			};
-			expect(from(0)).toEqual(["words"]);
-			expect(from(1)).toEqual(["words", "e2e", "e2e-sealed"]);
+			expect(from(0)).toEqual(["check", "mobile"]);
+			expect(from(1)).toEqual(["check", "mobile", "e2e", "e2e-sealed"]);
 			expect(from(2)).toEqual(["check", "mobile"]);
+			// As on GitHub before the install: more jobs, and it asks for the packages.
+			const alone = join(dir, ".git", "pick-jobs.mjs");
+			copyFileSync(script, alone);
+			git("checkout", "-q", commits[1] as string);
+			const first = ["--base", commits[0] as string];
+			expect(choose(dir, first, alone)).toEqual([
+				"check",
+				"mobile",
+				"e2e",
+				"e2e-sealed",
+			]);
+			expect(asked(dir)).toBe("true");
+			choose(dir, first);
+			expect(asked(dir)).toBe("false");
 		} finally {
 			rmSync(dir, { recursive: true });
 		}

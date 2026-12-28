@@ -39,7 +39,7 @@ jobs:
       # Only satisfies prisma.config.ts for generate; nothing connects.
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
     outputs:
-      # Without the bundler's answer the phones are built: the safe side.
+      # Without the second answer more is picked: the safe side.
       jobs: ${{ steps.bundled.outputs.jobs || steps.paths.outputs.jobs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -69,20 +69,21 @@ jobs:
           node .github/scripts/pick-jobs.mjs pick "${compare[@]}"
           printf 'COMPARE=%s\n' "${compare[*]}" >>"$GITHUB_ENV"
 
-      # Server code went in, and only the bundler knows whether it is part of the
-      # phone app. A failure here leaves the first answer, which builds the phones.
+      # Server code went in, and only the phone's bundler knows whether it is part
+      # of the app; or a text did, and the ICU parser reads its pieces. A failure
+      # here leaves the first answer, which picks more.
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        if: steps.paths.outputs.ask_bundler == 'true'
+        if: steps.paths.outputs.ask_packages == 'true'
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: steps.paths.outputs.ask_bundler == 'true'
+        if: steps.paths.outputs.ask_packages == 'true'
         with:
           node-version: 24
           cache: pnpm
 
       - name: Ask the phone's bundler what it takes in
         id: ask
-        if: steps.paths.outputs.ask_bundler == 'true'
+        if: steps.paths.outputs.ask_packages == 'true'
         continue-on-error: true
         run: |
           pnpm install --frozen-lockfile

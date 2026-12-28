@@ -108,8 +108,13 @@ export function nearEncryption(path) {
 
 const isCatalog = (/** @type {string} */ path) =>
 	path.startsWith("packages/i18n/messages/");
-const isEnglish = (/** @type {string} */ path) =>
-	/^packages\/i18n\/messages\/en(\/|\.json$)/.test(path);
+/**
+ * The languages whose texts tests hold word for word: English everywhere, and
+ * Argentine Spanish in the browser tests, where one person uses it.
+ */
+const HELD = /^packages\/i18n\/messages\/(en|es-AR)(\/|\.json$)/;
+/** @param {string} path */
+export const isHeld = (path) => HELD.test(path);
 
 /** Every text of a catalog under its key. @param {unknown} tree @param {string} at @returns {[string, string][]} */
 const textsOf = (tree, at = "") =>
@@ -119,37 +124,51 @@ const textsOf = (tree, at = "") =>
 			)
 		: [[at, String(tree)]];
 
+/** @typedef {{ type: number; value?: unknown; children?: Node[]; options?: Record<string, { value: Node[] }> }} Node of a parsed message */
+
+/** What a message puts on the page as it stands: each piece, of every branch. @param {Node[]} nodes @returns {string[]} */
+const literals = (nodes) =>
+	nodes.flatMap(({ type, value, children, options }) => [
+		...(type === 0 ? [String(value)] : []),
+		...literals(children ?? []),
+		...Object.values(options ?? {}).flatMap((branch) => literals(branch.value)),
+	]);
+
 /**
  * What a change of message catalogs reaches beyond the catalogs. A key that
- * came or went is looked up by code: check and the phone's tests. An English
- * text that is gone and stands in the browser tests, whole or up to its first
- * placeholder's edge, is what they look for on the page: the browser jobs. The
- * phone's flows hold no text of ours (apps/mobile/test/maestro-flows.test.ts).
+ * came or went is looked up by code, and a text in a language that tests hold
+ * is in one of them: check and the phone's tests. When such a text is gone and
+ * a piece of it stands in the browser tests, they look for it on the page: the
+ * browser jobs. The phone's flows hold no text of ours
+ * (apps/mobile/test/maestro-flows.test.ts).
  * @param {readonly { path: string; before: string | null; after: string | null }[]} catalogs null: no such file
  * @param {string} browserTests the source of e2e/
+ * @param {((message: string) => Node[]) | null} parse the ICU parser; null
+ *   before the packages are there, and then any text might stand in them
  * @returns {Job[]}
  */
-export function catalogChange(catalogs, browserTests) {
+export function catalogChange(catalogs, browserTests, parse) {
 	/** @type {Set<Job>} */
 	const jobs = new Set();
 	const page = browserTests.toLowerCase();
+	/** @param {string} text */
+	const stands = (text) =>
+		!parse ||
+		literals(parse(text))
+			.map((piece) => piece.trim().toLowerCase())
+			.some((piece) => /\p{L}/u.test(piece) && page.includes(piece));
 	for (const { path, before, after } of catalogs) {
 		const was = new Map(textsOf(JSON.parse(before ?? "{}")));
 		const is = new Map(textsOf(JSON.parse(after ?? "{}")));
-		if (was.size !== is.size || [...was.keys()].some((key) => !is.has(key)))
-			for (const job of /** @type {const} */ (["check", "mobile"]))
-				jobs.add(job);
-		if (!isEnglish(path)) continue;
-		for (const [key, text] of was) {
-			if (is.get(key) === text) continue;
-			const [longest = ""] = text
-				.split(/[{}]/)
-				.map((part) => part.trim().toLowerCase())
-				.sort((a, b) => b.length - a.length);
-			if (longest && page.includes(longest))
-				for (const job of /** @type {const} */ (["e2e", "e2e-sealed"]))
-					jobs.add(job);
-		}
+		if (
+			isHeld(path) ||
+			was.size !== is.size ||
+			[...was.keys()].some((key) => !is.has(key))
+		)
+			jobs.add("check").add("mobile");
+		if (!isHeld(path)) continue;
+		if ([...was].some(([key, text]) => is.get(key) !== text && stands(text)))
+			jobs.add("e2e").add("e2e-sealed");
 	}
 	return [...jobs];
 }
@@ -266,7 +285,7 @@ export function pick(files, bundled = null, catalog = null) {
 		if (isCatalog(file))
 			need(
 				catalog ?? ["check", "mobile", "e2e", "e2e-sealed"],
-				"a key or an English text of a catalog that is used elsewhere",
+				`${file} (a key, or a text that tests hold)`,
 			);
 	}
 	const already = why.has("phones") && why.has("mobile");
@@ -369,8 +388,18 @@ function readGreen(file) {
 		: [];
 }
 
-/** @param {readonly string[]} files @param {string} base */
-function readCatalogs(files, base) {
+/** The app's own ICU parser, once the packages are installed. */
+const icuParser = () =>
+	import("@formatjs/icu-messageformat-parser").then(
+		({ parse }) =>
+			/** @param {string} message */
+			(message) =>
+				/** @type {Node[]} */ (parse(message)),
+		() => null,
+	);
+
+/** @param {readonly string[]} files @param {string} base @param {Parameters<typeof catalogChange>[2]} parse */
+function readCatalogs(files, base, parse) {
 	const catalogs = files.filter(isCatalog);
 	if (catalogs.length === 0) return [];
 	/** @param {string} commit @param {string} path */
@@ -389,10 +418,11 @@ function readCatalogs(files, base) {
 			.filter(Boolean)
 			.map((file) => readFileSync(file, "utf8"))
 			.join("\n"),
+		parse,
 	);
 }
 
-function runPick() {
+async function runPick() {
 	const green = optionOf("--green");
 	const base = green ? standsOn(readGreen(green), "HEAD") : optionOf("--base");
 	const list = optionOf("--bundled");
@@ -400,8 +430,9 @@ function runPick() {
 		? new Set(readFileSync(list, "utf8").split("\n").filter(Boolean))
 		: null;
 	const files = base ? changed(base, "HEAD") : [];
+	const parse = files.some(isHeld) ? await icuParser() : null;
 	const picked = base
-		? pick(files, bundled, readCatalogs(files, base))
+		? pick(files, bundled, readCatalogs(files, base, parse))
 		: {
 				jobs: [...EVERYTHING],
 				why: Object.fromEntries(EVERYTHING.map((job) => [job, "a full run"])),
@@ -412,11 +443,13 @@ function runPick() {
 		tell(
 			`- ${job}: ${picked.why[job] ? `because of ${picked.why[job]}` : "not needed"}`,
 		);
+	// The bundler and the parser can say more, and both need the install.
+	const ask = picked.askBundler || (!parse && files.some(isHeld));
 	const out = process.env.GITHUB_OUTPUT;
 	if (out)
 		appendFileSync(
 			out,
-			`jobs=${JSON.stringify(picked.jobs)}\nask_bundler=${picked.askBundler}\n`,
+			`jobs=${JSON.stringify(picked.jobs)}\nask_packages=${ask}\n`,
 		);
 }
 
@@ -435,7 +468,7 @@ if (
 	import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
 	const [command] = process.argv.slice(2);
-	if (command === "pick") runPick();
+	if (command === "pick") await runPick();
 	else if (command === "verdict") runVerdict();
 	else throw new Error("usage: pick-jobs.mjs pick|verdict");
 }
