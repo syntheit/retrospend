@@ -123,6 +123,11 @@ export type TurnResult =
 			/** With `rows_invalid`: the person's own rows it is about, as the server named them. */
 			rows?: { table: string; id: string }[];
 	  };
+/**
+ * What trying to settle a switch without an answer came to. `retry`: no answer.
+ * `password`: not without the keys, which this phone does not have open.
+ */
+export type Settled = "settled" | "retry" | "password";
 export type Refused = Extract<TurnResult, { ok: false }>;
 
 /** What the person is shown before they say yes. */

@@ -5,10 +5,20 @@
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { signInSecret } from "@retrospend/crypto";
 import { describe, expect, it, vi } from "vitest";
 import { handleV1Request } from "~/server/api/v1/handler";
-import { secretOf } from "~/server/services/protection/switch-test-support";
+import { resetPasswordHash } from "~/server/services/account-security.service";
+import { keyedCredential } from "~/server/services/auth/credential";
+import {
+	addKeys,
+	secretOf,
+} from "~/server/services/protection/switch-test-support";
+import {
+	lockCredential,
+	removeKeySet,
+} from "~/server/services/protection-keys/password-writes";
 import { holdLock } from "~/test/locks";
 import { turnOn } from "../../../packages/device-account/src/switch";
 import type { TurnResult } from "../../../packages/device-account/src/turn";
@@ -22,7 +32,13 @@ import {
 } from "../../server/api/v1/protection/__tests__/switch-phone";
 import { protectedSmall } from "../../server/api/v1/protection/__tests__/switch-small";
 import { adminDb, openTransactionsEnded } from "../pg-harness";
-import { hostFor, type Net, openPhone, remote } from "./phone-kit";
+import {
+	freeRequests,
+	hostFor,
+	type Net,
+	openPhone,
+	remote,
+} from "./phone-kit";
 import {
 	on,
 	sessionOf,
@@ -111,6 +127,112 @@ describe("turning on", () => {
 		expect(answer.status).toBe(409);
 		expect(await stateOf(w.userId)).toBe("OFF");
 	}, 300_000);
+
+	describe("a turn-on that was lost on the way, and nobody wants to turn on any more", () => {
+		/** The run is over, the connection is back and its commit is still under way. */
+		async function lost() {
+			const w = await world();
+			let late: Request | undefined;
+			w.net.before = (request) => {
+				if (request.url.endsWith("/me/protection/on")) late ??= request.clone();
+				if (late) throw new TypeError("Network request failed");
+			};
+			expect(await w.on()).toEqual({ ok: false, reason: "offline" });
+			expect(await w.settleOn()).toBe("retry");
+			expect(w.marker()).toMatchObject({
+				flow: "on",
+				head: expect.any(Number),
+				salt: expect.any(String),
+			});
+			w.net.before = undefined;
+			w.net.sent.length = 0;
+			const arrives = () =>
+				handleV1Request((late as unknown as Request).clone());
+			return { w, arrives };
+		}
+		/** It comes to nothing when it arrives, and nothing on the phone waits for it. */
+		async function isOver({ w, arrives }: Awaited<ReturnType<typeof lost>>) {
+			expect(w.marker()).toBeNull();
+			const answer = await arrives();
+			expect(answer.status).toBeGreaterThanOrEqual(400);
+			expect(answer.status).toBeLessThan(500);
+			expect(await stateOf(w.userId)).toBe("OFF");
+			return answer;
+		}
+		const hash = () => keyedCredential(signInSecret(randomBytes(32)));
+
+		it("with the keys: the head is moved, nothing else is sent, and turning on works later", async () => {
+			const it = await lost();
+			expect(await it.w.settleOn()).toBe("settled");
+			expect(it.w.net.sent.filter((r) => !r.startsWith("GET"))).toEqual([
+				"POST /api/v1/vault/writes",
+			]);
+			expect((await isOver(it)).status).toBe(409);
+			expect(await it.w.on()).toEqual({ ok: true });
+		}, 300_000);
+
+		it("after a password reset by email took the keys: without them, and with no write", async () => {
+			const it = await lost();
+			const { userId } = it.w;
+			expect(await it.w.settleOn({ locked: true })).toBe("password");
+			await resetPasswordHash({
+				userId,
+				hashed: hash(),
+				by: { kind: "email" },
+				whenNoCredential: "not_found",
+			});
+			await it.w.signInAgain();
+			it.w.net.sent.length = 0;
+			expect(await it.w.settleOn({ locked: true })).toBe("settled");
+			expect(it.w.net.sent.every((r) => r.startsWith("GET"))).toBe(true);
+			await isOver(it);
+		}, 300_000);
+
+		it("after another phone made new keys: without them, and with no write", async () => {
+			const it = await lost();
+			const { userId } = it.w;
+			// What enable does with `replace`, over the same functions.
+			await adminDb.$transaction(async (tx) => {
+				await lockCredential(tx, userId);
+				await removeKeySet(tx, userId);
+				await tx.account.deleteMany({ where: { userId } });
+			});
+			await addKeys(userId);
+			it.w.net.sent.length = 0;
+			expect(await it.w.settleOn({ locked: true })).toBe("settled");
+			expect(it.w.net.sent.every((r) => r.startsWith("GET"))).toBe(true);
+			await isOver(it);
+		}, 300_000);
+
+		it("with a vault that is gone, as after another phone turned it on and off", async () => {
+			const it = await lost();
+			await adminDb.vaultRecord.deleteMany({ where: { userId: it.w.userId } });
+			expect(await it.w.settleOn()).toBe("settled");
+			await isOver(it);
+		}, 300_000);
+
+		it("that landed meanwhile is followed: no word of the vault is lost", async () => {
+			const { w, arrives } = await lost();
+			expect((await arrives()).status).toBeLessThan(300);
+			expect(await w.settleOn()).toBe("settled");
+			expect(w.marker()).not.toBeNull();
+			expect(w.net.sent).toEqual(["GET /api/v1/me"]);
+			// Even when it lands between the look and the write.
+			const other = await lost();
+			other.w.net.before = async (request) => {
+				if (request.url.includes("/vault/writes"))
+					expect((await other.arrives()).status).toBeLessThan(300);
+			};
+			expect(await other.w.settleOn()).toBe("settled");
+			expect(other.w.marker()).not.toBeNull();
+			other.w.net.before = undefined;
+			await openTransactionsEnded();
+			await freeRequests();
+			const phone = await openPhone(other.w.input);
+			expect((await phone.store.sync()).status).toBe("ok");
+			expect(await phone.store.issues()).toEqual([]);
+		}, 400_000);
+	});
 
 	it("another phone turned it on first: that one's session ends and its next try ends well; over the same session, the first does", async () => {
 		const w = await world();

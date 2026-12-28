@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Marker } from "./durable-part";
-import { type OnParts, turnOn } from "./switch";
+import { type OnParts, settleOn, turnOn } from "./switch";
 
 // The period of a turn-on (device-sync's uploadAll): which one each run seals
 // under. The upload itself is a stand-in, as the app has to stop inside it.
@@ -9,6 +9,12 @@ const uploads: { period?: string; kept: Marker | null }[] = [];
 /** The periods this phone keeps as begun. */
 const began: object[] = [];
 let onBegin = async () => {};
+/** The versions a head was moved away from. */
+const moved: unknown[] = [];
+let onMove = async () => {};
+/** The account's key set on the server, by its salt; null is none. */
+let salt: string | null = "salt1";
+let hasKeys = true;
 const ACTIONS = {};
 let marker: Marker | null = null;
 let onUpload: () => Promise<unknown>;
@@ -19,6 +25,10 @@ vi.mock("@retrospend/device-sync", () => ({
 	uploadAll: async (_host: unknown, _rows: unknown, options: object) => {
 		uploads.push({ ...options, kept: marker });
 		return onUpload();
+	},
+	moveHead: async (_host: unknown, from: unknown) => {
+		moved.push(from);
+		await onMove();
 	},
 	beginPeriod: async (_host: unknown, actions: unknown, of: object) => {
 		began.push({ actions, ...of });
@@ -36,7 +46,7 @@ let keys = 0;
 let commit: () => Promise<unknown>;
 /** What the server says the account is; null is no answer. */
 let state: "ON" | "OFF" | null = "OFF";
-const run = () => {
+const parts = () => {
 	const api = {
 		platform: {
 			me: async () => {
@@ -45,11 +55,20 @@ const run = () => {
 			},
 		},
 		protection: {
+			keys: async () => {
+				if (state === null) throw LOST;
+				if (salt === null)
+					throw Object.assign(new Error("x"), {
+						status: 404,
+						code: "not_found",
+					});
+				return { kdf: { salt } };
+			},
 			exportRows: async () => ({ rows: [], nextCursor: null }),
 			turnOn: () => commit(),
 		},
 	};
-	return turnOn({
+	return {
 		api,
 		timed: {
 			short: (call: (o: object) => unknown) => call({}),
@@ -57,7 +76,7 @@ const run = () => {
 		},
 		host: {
 			crypto: { randomBytes: () => new Uint8Array([++made]) },
-			keys: () => ({}),
+			keys: () => (hasKeys ? {} : null),
 			rows: { shared: async () => [] },
 			vault: {},
 			savedZone: () => "UTC",
@@ -80,8 +99,10 @@ const run = () => {
 		newKey: () => `key${++keys}`,
 		onProgress: () => undefined,
 		signal: new AbortController().signal,
-	} as unknown as OnParts);
+	} as unknown as OnParts;
 };
+const run = () => turnOn(parts());
+const settle = () => settleOn(parts());
 beforeEach(() => {
 	uploads.length = 0;
 	marker = null;
@@ -89,6 +110,10 @@ beforeEach(() => {
 	isForeign = () => false;
 	state = "OFF";
 	began.length = 0;
+	moved.length = 0;
+	onMove = async () => {};
+	salt = "salt1";
+	hasKeys = true;
 	onBegin = async () => {};
 });
 
@@ -119,7 +144,12 @@ it("is not used again once a commit was sent: it may have ended since", async ()
 		throw LOST;
 	};
 	expect(await run()).toMatchObject({ reason: "offline" });
-	expect(marker).toEqual({ flow: "on", sent: "key1", head: 1 });
+	expect(marker).toEqual({
+		flow: "on",
+		sent: "key1",
+		head: 1,
+		salt: "salt1",
+	});
 	await run();
 	expect(uploads[1]?.period).not.toBe(uploads[0]?.period);
 });
@@ -175,7 +205,7 @@ it("does not begin with a commit that was refused or never answered", async () =
 });
 
 describe("a turn-on that was sent and never answered", () => {
-	const SENT = { flow: "on", sent: "key1", head: 1 };
+	const SENT = { flow: "on", sent: "key1", head: 1, salt: "salt1" };
 	const refuse = async () => {
 		throw Object.assign(new Error("x"), {
 			status: 400,
@@ -227,7 +257,7 @@ describe("a turn-on that was sent and never answered", () => {
 				return refuse();
 			};
 			expect(await run()).toMatchObject({ reason: "password" });
-			expect(atCommit).toEqual({ flow: "on", sent: "key2", head: now });
+			expect(atCommit).toEqual({ ...SENT, sent: "key2", head: now });
 			expect(marker).toBeNull();
 		},
 	);
@@ -256,7 +286,7 @@ describe("a turn-on that was sent and never answered", () => {
 			expect(await run()).toMatchObject({ ok: false, reason });
 			// Nor does this run send another commit over the same head.
 			expect(tries).toBe(2);
-			expect(marker).toEqual({ flow: "on", sent: "key2", head: 1 });
+			expect(marker).toEqual({ ...SENT, sent: "key2" });
 			state = null;
 			expect(await run()).toEqual({ ok: false, reason: "offline" });
 		},
@@ -283,5 +313,82 @@ describe("a turn-on that was sent and never answered", () => {
 		};
 		expect(await run()).toEqual({ ok: true });
 		expect(second).not.toHaveBeenCalled();
+	});
+
+	it("does not hold up a run with a new key set whose head has the same number", async () => {
+		salt = "salt2";
+		onUpload = copyAt(1);
+		commit = async () => ({});
+		expect(await run()).toEqual({ ok: true });
+	});
+
+	describe("settled without turning anything on", () => {
+		it("by a head that is moved from the version it named, and OFF after that", async () => {
+			expect(await settle()).toBe("settled");
+			expect(moved).toEqual([1]);
+			expect(marker).toBeNull();
+			expect(uploads).toHaveLength(1);
+			// With nothing left there is nothing to do.
+			expect(await settle()).toBe("settled");
+			expect(moved).toEqual([1]);
+		});
+
+		it.each([
+			["the key set is gone", null],
+			["another one took its place", "salt2"],
+		])("without the keys, and with no write, when %s", async (_, now) => {
+			salt = now;
+			hasKeys = false;
+			expect(await settle()).toBe("settled");
+			expect(moved).toEqual([]);
+			expect(marker).toBeNull();
+		});
+
+		it("not without the keys while the set is the same, or the marker names none", async () => {
+			hasKeys = false;
+			expect(await settle()).toBe("password");
+			expect(marker).toEqual(SENT);
+			salt = "salt2";
+			marker = { flow: "on", sent: "key1", head: 1 };
+			expect(await settle()).toBe("password");
+			expect(marker).not.toBeNull();
+			// No set at all is proof for any of them.
+			salt = null;
+			expect(await settle()).toBe("settled");
+		});
+
+		it("not while the head could not be moved", async () => {
+			for (const [error, end] of [
+				[LOST, "retry"],
+				[Object.assign(new Error("x"), { status: 503 }), "retry"],
+				[new Error("The head cannot be read"), "password"],
+			] as const) {
+				onMove = async () => {
+					throw error;
+				};
+				expect(await settle()).toBe(end);
+				expect(marker).toEqual(SENT);
+			}
+		});
+
+		it("not with no word from the server, before or after", async () => {
+			onMove = async () => {
+				state = null;
+			};
+			expect(await settle()).toBe("retry");
+			expect(marker).toEqual(SENT);
+			expect(await settle()).toBe("retry");
+			expect(moved).toEqual([1]);
+		});
+
+		it("and keeps the marker for the phone to follow when it did happen", async () => {
+			onMove = async () => {
+				state = "ON";
+			};
+			expect(await settle()).toBe("settled");
+			expect(marker).toEqual(SENT);
+			expect(await settle()).toBe("settled");
+			expect(moved).toEqual([1]);
+		});
 	});
 });

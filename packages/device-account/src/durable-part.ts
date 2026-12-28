@@ -36,7 +36,7 @@ export function notesPart(store: HostNotes, accountScope: string): HostNotes {
  * commit's key once that may have been sent. That stays through later runs until
  * it is proven that this commit can never land any more (switch.ts, `run`).
  * `head`: the version of the vault's head that commit named, which the server
- * holds it to. `period`: the secret of a turn-on that has not come that far, for
+ * holds it to. `salt`: of the key set it proved itself to. `period`: the secret of a turn-on that has not come that far, for
  * the run that goes on with it. Once its commit may have happened the period may
  * have ended too, and is not used again.
  */
@@ -44,6 +44,7 @@ export interface Marker {
 	flow: "on" | "off";
 	sent?: string;
 	head?: number;
+	salt?: string;
 	period?: string;
 }
 export interface MarkerStore {
