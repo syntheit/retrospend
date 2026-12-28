@@ -175,6 +175,7 @@ Minimums are iOS 16.4 and Android 8 (API 26).
   - The bearer token is stored in the Keychain or Keystore, keyed by server origin.
   - A signed-in account's client is made in one place (`src/auth/account-api.ts`), for the app and both background tasks.
   - `src/protection/` owns the account's encryption keys on the phone (`key-holder.ts`) and whether Advanced protection is on (`state.ts`).
+  - Turning it on is one sheet (`src/features/settings/protection/TurnOnSheet.tsx`): the recovery key first, then the passwords, then one button that saves the keys and turns it on. The order of what is sent, and what may be sent again, is in `packages/crypto/src/client/enable-flow.ts` alone.
 - **Offline first:**
   - Each account has two encrypted files and one key of its own (`src/data/device-store.ts`): `durable` for what only the phone has, `cache` for what the server can answer again. Whoever writes a row picks the file. Leaving (`src/auth/leave.ts`) destroys the key; a session the server ended keeps it.
   - Reads go through a cache (`src/data/cache.ts`) versioned by schema and build.
