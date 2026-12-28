@@ -287,7 +287,9 @@ async function undoStartingMoney(
 		where: { id: bookId },
 		data: { startingBalanceExpenseId: null, startingMoneyConfirmedAt: null },
 	});
-	if (b.expenseId) await tx.expense.delete({ where: { id: b.expenseId } });
+	// Already gone is as it should be.
+	if (b.expenseId)
+		await tx.expense.deleteMany({ where: { id: b.expenseId, userId } });
 	if (b.adjustmentId) await removeAdjustment(tx, userId, b.adjustmentId);
 	forgetMonthViews(tx);
 }
@@ -316,6 +318,9 @@ export async function undoChange(
 		await assertEnvelopeVersion(tx, envelopeId, input.expectedVersion);
 	const need = () => {
 		if (!envelopeId) throw new EnvelopeError("INVALID", "no envelope to undo");
+		// Gone since: a protected phone may take it out with the undo of a Keep.
+		if (!ownEnvelopes(s).has(envelopeId))
+			throw new EnvelopeError("NOT_FOUND", "no such envelope");
 		return envelopeId;
 	};
 	await requireOwnBefore(tx, s, row.before);
