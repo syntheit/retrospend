@@ -880,8 +880,11 @@ const isHurt = async (phone: Phone) =>
 	(await phone.cache().entries("record:")).some(
 		([, text]) => JSON.parse(text).bad === "altered",
 	);
+/** All is here, under a head it has: without its cache a phone may be given an older one only, which waits for the person's word. */
 const isReady = async (phone: Phone) =>
-	(await isWhole(phone)) && !(await phone.store.isUnsure());
+	(await isWhole(phone)) &&
+	!(await phone.store.isUnsure()) &&
+	!(await phone.issues()).some((i) => i.kind === "older");
 /** The same of one that was told as done, and refused when it was sent. */
 async function mayRefuseLater(r: Round, phone: Phone, issue: Issue) {
 	if (issue.kind !== "refused") return;

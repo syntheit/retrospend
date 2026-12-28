@@ -1390,6 +1390,83 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await balanceOf(b, w.id.cash)).toBe("1000");
 	});
 
+	it("an entry that goes back over its damaged deletion brings its leg, asks about the account, and goes whole with whoever deleted it (seed 13300904)", async () => {
+		// By hand: cash 1000, and 900 with the taxi. Its balance went back to 1000
+		// with the deletion, so it is asked about while the taxi is there again.
+		for (const does of ["nothing", "has a Keep on its way"]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const backup = await w.pulled();
+			const id = await buy(w, b, "Taxi", "100");
+			await b.sync();
+			if (does !== "nothing") {
+				const keep = async () => {
+					const [choice] = await b.issues();
+					return ok<{ undo: string }>(await b.retry(`${choice?.id}`)).undo;
+				};
+				await w.restore(backup);
+				await b.sync();
+				const token = await keep();
+				await b.sync();
+				// Taken back and kept once more, and neither is sent before the deletion.
+				ok(await b.do("sync.undo", { token }));
+				await keep();
+			}
+			await a.sync();
+			ok(await a.do("expenses.delete", { params: { id } }));
+			await a.sync();
+			await w.backend.damage(recordId(p, w.keys, "Expense", id));
+			await b.sync();
+			const legs = async (phone: Phone) =>
+				Object.values(await phone.rows()).filter(
+					({ table, row }) => table === "AccountLeg" && row.expenseId === id,
+				).length;
+			expect(await titles(b), does).toEqual(["Lunch", "Taxi"]);
+			expect(await legs(b), does).toBe(1);
+			expect(await kinds(b), does).toContain("check_balance");
+			await a.sync();
+			await b.sync();
+			for (const phone of [a, b, await w.fresh()]) {
+				expect(await titles(phone), does).toEqual(["Lunch"]);
+				expect(await legs(phone), does).toBe(0);
+				expect(await balanceOf(phone, w.id.cash), does).toBe("1000");
+			}
+		}
+	});
+
+	it("a leg that went by itself stays away when its entry goes back over a damaged version", async () => {
+		for (const how of ["its account is gone", "the entry has another"]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const more = { name: "Old card", balance: "500" };
+			const card = ok<{ id: string }>(await a.do("accounts.create", more)).id;
+			const taxi = { ...spend(w, "Taxi", "100"), accountId: card };
+			const made = await a.do("expenses.create", taxi);
+			const { id } = ok<{ expense: { id: string } }>(made).expense;
+			await a.sync();
+			await b.sync();
+			ok(await a.do("expenses.update", { ...taxi, id, title: "Cab" }));
+			if (how === "its account is gone")
+				ok(await a.do("accounts.delete", { id: card }));
+			else {
+				const gone = await a.do("expenses.delete", { params: { id } });
+				const { undo: token } = ok<{ undo: string }>(gone);
+				ok(await a.do("expenses.undo", { token }));
+			}
+			await a.sync();
+			await w.backend.damage(recordId(p, w.keys, "Expense", id));
+			await b.sync();
+			const rows = Object.values(await b.rows());
+			const legs = rows.filter((r) => r.table === "AccountLeg");
+			const isGone = how === "its account is gone";
+			expect(legs, how).toHaveLength(isGone ? 0 : 1);
+			expect(await titles(b), how).toEqual(["Lunch", "Taxi"]);
+			const own = await books(b, { [card]: 500 });
+			for (const [stored, byLegs] of Object.values(own))
+				expect(stored, how).toBe(byLegs);
+		}
+	});
+
 	it("an account somebody deleted stays deleted when the title of an expense from it is kept", async () => {
 		const w = await newWorld();
 		const phones = (await w.phones(2)) as [Phone, Phone];
