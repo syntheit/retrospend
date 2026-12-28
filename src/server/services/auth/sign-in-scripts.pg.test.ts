@@ -4,15 +4,24 @@
  * sign-out of every browser.
  */
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { rowToken, sessionFor } from "~/server/api/v1/core/__tests__/harness";
-import { accepts, signsIn } from "~/test/credentials";
+import {
+	accepts,
+	authPost,
+	freshIp,
+	madeCredential,
+	signsIn,
+} from "~/test/credentials";
 import { approvedDeviceCode, deviceCodeRows } from "~/test/device-codes";
 import { adminDb, createTestUser } from "~/test/pg-harness";
 import { endsWithProtectionOff } from "~/test/protected-accounts";
+import { stayInWindow } from "~/test/rate-window";
 import { issueLinkFor } from "~/test/reset-links";
 import { REPO_ROOT } from "~/test/uiRules/paths";
-import { formOf, oldCredential } from "./credential";
+import { formOf, newCredential, oldCredential } from "./credential";
+import { SIGN_IN_TRIES } from "./sign-in-tries";
 
 endsWithProtectionOff();
 
@@ -181,5 +190,82 @@ describe("scripts/end-browser-sessions.ts", () => {
 		expect(await left()).toEqual([phone, cli].map(rowToken).sort());
 		expect(await deviceCodeRows(a.id)).toBe(1);
 		expect(await adminDb.session.count({ where: { clientId: null } })).toBe(0);
+	}, 60_000);
+
+	/** An account signed in on the web from these addresses, whose password is known here. */
+	async function signedInFrom(...from: { ip: string | null; ms?: number }[]) {
+		const a = await account();
+		const { secret, text } = madeCredential();
+		await adminDb.account.updateMany({
+			where: { userId: a.id },
+			data: { password: newCredential(text) },
+		});
+		for (const { ip, ms = 86_400_000 } of from)
+			await adminDb.session.create({
+				data: {
+					userId: a.id,
+					token: randomBytes(16).toString("hex"),
+					expiresAt: new Date(Date.now() + ms),
+					ipAddress: ip,
+				},
+			});
+		const signIn = async (address: string, password = secret) =>
+			(
+				await authPost(
+					"/sign-in/email",
+					{ email: a.email, password },
+					{ "x-forwarded-for": address },
+				)
+			).status;
+		return { ...a, signIn };
+	}
+
+	it("leaves the addresses people were signed in from known, though strangers guess", async () => {
+		stayInWindow(SIGN_IN_TRIES.password.windowMs);
+		const [home, mapped, old] = [
+			"203.0.113.21",
+			"203.0.113.22",
+			"203.0.113.23",
+		];
+		const a = await signedInFrom(
+			{ ip: home },
+			{ ip: `::ffff:${mapped}` },
+			{ ip: "2001:0db8:0021:0001:0000:0000:0000:0000" },
+			{ ip: old, ms: -1_000 },
+			{ ip: null },
+			{ ip: "not an address" },
+		);
+		const done = run("scripts/end-browser-sessions.ts", "--apply");
+		expect(done.status, done.text).toBe(0);
+		expect(done.text).toContain("Live ones without an address: 2.");
+		expect(await adminDb.session.count({ where: { userId: a.id } })).toBe(0);
+		for (let i = 0; i <= SIGN_IN_TRIES.password.stranger; i++)
+			await a.signIn(freshIp()["x-forwarded-for"], madeCredential().secret);
+
+		for (const known of [old, "203.0.113.24", "unknown"])
+			expect(await a.signIn(known), known).toBe(429);
+		for (const known of [home, mapped, "2001:db8:21:1::7"]) {
+			expect(await a.signIn(known), known).toBe(200);
+			await adminDb.session.deleteMany({ where: { userId: a.id } });
+		}
+	}, 60_000);
+
+	it("ends nothing when it cannot keep the addresses", async () => {
+		const a = await signedInFrom({ ip: "203.0.113.31" });
+		await adminDb.$executeRawUnsafe(
+			`CREATE FUNCTION refuse_limit_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no limit'; END $$`,
+		);
+		await adminDb.$executeRawUnsafe(
+			`CREATE TRIGGER refuse_limit_test BEFORE INSERT ON "api_rate_limit" FOR EACH ROW EXECUTE FUNCTION refuse_limit_test()`,
+		);
+		try {
+			const out = run("scripts/end-browser-sessions.ts", "--apply");
+			expect(out.status, out.text).toBe(1);
+		} finally {
+			await adminDb.$executeRawUnsafe(
+				`DROP FUNCTION refuse_limit_test() CASCADE`,
+			);
+		}
+		expect(await adminDb.session.count({ where: { userId: a.id } })).toBe(1);
 	}, 60_000);
 });

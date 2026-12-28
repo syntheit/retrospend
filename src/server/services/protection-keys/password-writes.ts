@@ -206,20 +206,6 @@ export async function endSessions(
 }
 
 /**
- * Ends every browser session of everyone: a session with no client id. The
- * phone app's and the device sessions carry one and stay, and so do device
- * codes. Not for a security reason, so not `endSessions`: a script runs it once,
- * at the release that moves old accounts at their next web sign-in
- * (scripts/end-browser-sessions.ts).
- */
-export async function endBrowserSessions(
-	db: Pick<PrismaClient, "session">,
-): Promise<number> {
-	const ended = await db.session.deleteMany({ where: { clientId: null } });
-	return ended.count;
-}
-
-/**
  * The one write of a password hash that follows a check. For the person's own
  * change, the turn-on of protection keys and the rotation the check is the
  * current password; for the recovery commit it is the reset token and the
