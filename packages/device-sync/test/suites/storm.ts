@@ -127,8 +127,8 @@ interface Kept {
 	by: Phone;
 	rows: SetAsideRow[];
 	undo: string;
-	/** The accounts as they were shown before it. */
-	before: SealedRow[];
+	/** The accounts as they were shown before it, for an undo at once: later what was spent since says otherwise. */
+	before?: SealedRow[];
 }
 interface Round {
 	/** Balances that were typed, with the undo of each. */
@@ -596,7 +596,7 @@ async function takeBack(
 		if (out.ok && !isListed) throw new Error("A choice undone is not listed");
 		isRefused = !out.ok;
 		if (isRefused) return;
-		const said = r.units.undone(shown, await ledgerOn(phone));
+		const said = shown && r.units.undone(shown, await ledgerOn(phone));
 		if (said) throw new Error(`The undo of a keep: ${said}`);
 		r.watch.owesAgain(phone, rows);
 		for (const { rowId } of rows) delete r.saved.get(rowId)?.goneBy;
@@ -702,8 +702,9 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 			}
 		// A discard the app died in may have gone through.
 		if (issue.kind !== "set_aside") continue;
-		const kept = undo && { by: phone, rows: issue.rows, undo, before };
-		if (kept && r.dice.chance(0.3)) if (await takeBack(r, kept)) continue;
+		const kept = undo && { by: phone, rows: issue.rows, undo };
+		if (kept && r.dice.chance(0.3))
+			if (await takeBack(r, { ...kept, before })) continue;
 		if (kept) r.keeps.push(kept);
 		const isGone = !(await phone.issues()).some((i) => i.id === issue.id);
 		for (const { rowId, change, mine } of isGone ? issue.rows : []) {
@@ -842,7 +843,12 @@ async function restore(r: Round, { wires, server }: Backup) {
 	// A restored server has no transaction open.
 	await r.release?.();
 	r.release = null;
-	for (const phone of r.phones) await r.units.beforeLoss(phone);
+	// Nor is a task still at it, which may take in what the restore then takes.
+	await Promise.all(r.tasks.splice(0));
+	for (const phone of r.phones) {
+		await look(r, phone);
+		await r.units.beforeLoss(phone);
+	}
 	await r.w.restore(wires);
 	r.lineage.restored(server);
 	r.restored = true;
@@ -1374,7 +1380,9 @@ function wrongWith(
 	const row = Object.values(rows).find((r) => r.row.id === id)?.row;
 	if (row && rate && row.exchangeRate !== rate)
 		return `shown at ${rate}, stored at ${row.exchangeRate}`;
-	if (there && refused.has(key)) return "stored, and listed as refused";
+	// A transfer whose account is gone comes back in part, by a Keep elsewhere.
+	if (there && refused.has(key) && !isCut)
+		return "stored, and listed as refused";
 	if (one.letGo || one.unsure) return null;
 	if (one.loose) return null;
 	const deletes = one.undoneBy.filter(({ key }) => !refused.has(key));

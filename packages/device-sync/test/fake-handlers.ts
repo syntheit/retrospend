@@ -189,6 +189,21 @@ async function transfer({ db, input, userId, at, id }: Call) {
 			createdAt: at,
 		},
 	});
+	// What the budget counts already moves first, as the real one does it: the
+	// legs then hold it to the balance.
+	const counted = Number(input.counted ?? 0);
+	for (const [row, by] of [
+		[source, -counted],
+		[target, counted],
+	] as const)
+		if (counted)
+			await db.assetAccount.update({
+				where: { id: row.id },
+				data: {
+					countedUnits: Math.max(0, Number(row.countedUnits) + by),
+					updatedAt: at,
+				},
+			});
 	for (const [row, sign] of [
 		[source, "-"],
 		[target, ""],
@@ -206,19 +221,6 @@ async function transfer({ db, input, userId, at, id }: Call) {
 				createdAt: at,
 			},
 		});
-	// What the budget counts already moves with the money, as the real one does it.
-	for (const [accountId, sign] of [
-		[source.id, "decrement"],
-		[target.id, "increment"],
-	] as const)
-		if (input.counted)
-			await db.assetAccount.update({
-				where: { id: accountId },
-				data: {
-					countedUnits: { [sign]: text(input.counted) },
-					updatedAt: at,
-				},
-			});
 	return { id: transferId };
 }
 
