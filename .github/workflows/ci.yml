@@ -373,9 +373,8 @@ jobs:
       - name: Typecheck
         run: pnpm --filter @retrospend/mobile typecheck
 
-      # What jest made of the sources: without it most of a run is compiling, and
-      # one file takes six minutes. Kept by content, so an old one is never wrong.
-      # Only main saves, as with Next's cache above.
+      # The sources as jest compiled them (105 MB). Kept by content, so an old one
+      # is never wrong. Only main saves, as with Next's cache above.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/jest
