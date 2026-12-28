@@ -4,7 +4,7 @@
  * Amounts are worked out by hand, in ARS.
  */
 import { expect, it } from "vitest";
-import { recordId } from "../../src/records";
+import { headId, recordId } from "../../src/records";
 import type { Issue, SetAsideRow } from "../../src/types";
 import { wholeRow } from "../fake-db";
 import { books, spend } from "../ledger";
@@ -333,6 +333,53 @@ export function undoKeepSuite(newWorld: NewWorld) {
 			expect(tablesOf(await choiceOf(a, "Taxi")), how).not.toContain(
 				"Category",
 			);
+		}
+	});
+
+	it("an expense that a kept leg brought back goes with it, also while records are missing, and not without it once it was changed (seed 13002198)", async () => {
+		for (const how of ["as it was", "changed"]) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const { expense } = await buy(w, a, "Taxi", { amount: "100" });
+			await a.sync();
+			// The disk of the server lost the leg, and somebody deletes the expense.
+			const leg = Object.entries(await a.rows()).find(
+				([, { row }]) => row.expenseId === expense.id,
+			)?.[0];
+			const lost = [leg, headId(p, w.keys)];
+			await w.restore((await w.pulled()).filter((r) => !lost.includes(r.id)));
+			await a.sync();
+			const lunch = recordId(p, w.keys, "Expense", w.id.lunch);
+			await w.backend.damage(lunch);
+			await a.wipeCache();
+			await a.sync();
+			await make(a, "expenses.delete", { params: { id: expense.id } });
+			await a.sync();
+			expect(await filed(a)).toEqual([]);
+			const before = await money(a, w.id.cash);
+			const token = await keep(a, "AccountLeg");
+			await a.sync();
+			expect(await filed(a)).toEqual(["Taxi in none"]);
+			if (how === "changed") {
+				await make(a, "expenses.update", {
+					id: expense.id,
+					title: "Cab",
+					amount: "100",
+					currency: "ARS",
+					date: "2026-12-24",
+				});
+				expect(await undo(a, token)).toBe("changed_since");
+				expect(await filed(a)).toEqual(["Cab in none"]);
+				continue;
+			}
+			expect(await undo(a, token)).toBe("ok");
+			await a.sync();
+			expect(await filed(a)).toEqual([]);
+			expect(await money(a, w.id.cash)).toEqual(before);
+			expect(tablesOf(await choiceOf(a, expense.id))).toEqual([
+				"AccountLeg",
+				"Expense",
+			]);
 		}
 	});
 

@@ -13,7 +13,9 @@
 //   missing, and one of them might use it. What is left then is an account or a
 //   category nobody uses, which the person had before the restore and can
 //   delete. The other way round an entry would lose its category, or its money,
-//   without a word.
+//   without a word. Not of what a chosen row is part of, the expense of a lone
+//   leg: that is no bystander. It goes as a chosen row does, or half of it would
+//   be left, an expense that moves no money.
 //
 //   On an account with a record that was given up, records are missing for good,
 //   so what a Keep brings along stays, a recurring expense that goes on posting
@@ -23,7 +25,7 @@
 // uses nothing (namers.ts). The run on the view writes what is listed again. The
 // run that sends it may see other rows, so it takes out only what was listed:
 // one row too many in a list is told, one too few is a silent loss.
-import { columnsApart } from "./aside";
+import { columnsApart, wholesOf } from "./aside";
 import {
 	CannotKeep,
 	type IsUnknown,
@@ -77,6 +79,7 @@ export async function whatGoes(
 ): Promise<Going> {
 	const chosen: SetAsideRow[] = [];
 	const brought: SetAsideRow[] = [];
+	const wholes = new Set(out.flatMap((r) => (r.brought ? [] : wholesOf(r))));
 	for (const row of out) {
 		const { table, was } = row;
 		const now = await tables.find(table, was as Row);
@@ -85,15 +88,12 @@ export async function whatGoes(
 			throw new CannotKeep("record_unreadable");
 		if (!now) continue;
 		const isChanged = columnsApart(table, now, was as Row).length > 0;
-		if (!row.brought) {
+		const name = nameIn(row);
+		const mayGo = !isChosen(name) && (!took || took.includes(name));
+		if (!row.brought || (mayGo && wholes.has(name))) {
 			if (isChanged) throw new CannotKeep("changed_since");
 			chosen.push(row);
-			continue;
-		}
-		const name = nameIn(row);
-		const isListed = !took || took.includes(name);
-		if (!isChanged && !isIncomplete && !isChosen(name) && isListed)
-			brought.push(row);
+		} else if (mayGo && !isChanged && !isIncomplete) brought.push(row);
 	}
 
 	const users = await usersOf(tables, [...chosen, ...brought]);
@@ -111,6 +111,6 @@ export async function whatGoes(
 	if (chosen.map(nameIn).some(isUsed)) throw new CannotKeep("still_used");
 	return {
 		rows: out.filter((row) => going.has(nameIn(row))),
-		took: brought.map(nameIn).filter((name) => going.has(name)),
+		took: out.filter((r) => r.brought && going.has(nameIn(r))).map(nameIn),
 	};
 }
