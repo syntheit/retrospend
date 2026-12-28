@@ -1,17 +1,26 @@
 name: CI
 
+# `pick` asks .github/scripts/pick-jobs.mjs which jobs the change needs, and
+# `ci`, the last job, checks that exactly those passed. It is the one to
+# require for a merge: it always runs, so nothing here may filter on paths.
+#
 # Pushes only to the branches that integrate: a pull request from a branch in
 # this repo would otherwise run everything twice (push and pull_request).
 on:
   push:
     branches: [main, "segment/**"]
   pull_request:
+  # Every night all of it, on main: what a rule left out by mistake shows up the
+  # next morning, and the caches of main stay fresh.
+  schedule:
+    - cron: "23 5 * * *"
+  # By hand: all of it.
   workflow_dispatch:
 
-# A newer push to a branch cancels its older run, but every main commit is
-# tested to the end.
+# A newer push to a branch cancels its older run. A run on main shares its group
+# with nothing: GitHub also drops a run that waits for another of its group.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # No job writes to the repo.
@@ -19,7 +28,115 @@ permissions:
   contents: read
 
 jobs:
+  pick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # Reads which commits had a green run.
+      actions: read
+    env:
+      # Only satisfies prisma.config.ts for generate; nothing connects.
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+    outputs:
+      # Without the bundler's answer the phones are built: the safe side.
+      jobs: ${{ steps.bundled.outputs.jobs || steps.paths.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # A pull request is compared with the branch it goes into. A push is
+      # compared with the last commit whose run was green, so a red or cancelled
+      # run hides nothing from the next one, and a merge of a branch that
+      # was green here runs only what the merge adds. Pull requests do not count
+      # as green: a fork names its branches as it likes.
+      - name: Pick the jobs
+        id: paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          compare=()
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              # The checkout is the merge of the two; its first parent is the base.
+              if git rev-parse -q --verify HEAD^2 >/dev/null; then compare=(--base HEAD^1); fi ;;
+            push)
+              gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?status=success&per_page=100" \
+                --jq '.workflow_runs[] | select(.event != "pull_request") | .head_sha' >"$RUNNER_TEMP/green" \
+                || : >"$RUNNER_TEMP/green"
+              compare=(--green "$RUNNER_TEMP/green") ;;
+          esac
+          node .github/scripts/pick-jobs.mjs pick "${compare[@]}"
+          printf 'COMPARE=%s\n' "${compare[*]}" >>"$GITHUB_ENV"
+
+      # Server code went in, and only the bundler knows whether it is part of the
+      # phone app. A failure here leaves the first answer, which builds the phones.
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        if: steps.paths.outputs.ask_bundler == 'true'
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.paths.outputs.ask_bundler == 'true'
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Ask the phone's bundler what it takes in
+        id: ask
+        if: steps.paths.outputs.ask_bundler == 'true'
+        continue-on-error: true
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec prisma generate
+          pnpm --silent --filter @retrospend/device-server inputs >"$RUNNER_TEMP/bundled"
+          grep -qx 'src/server/db.device.ts' "$RUNNER_TEMP/bundled"
+
+      - name: Pick again with the answer
+        id: bundled
+        if: steps.ask.outcome == 'success'
+        run: |
+          read -ra compare <<<"$COMPARE"
+          node .github/scripts/pick-jobs.mjs pick "${compare[@]}" --bundled "$RUNNER_TEMP/bundled"
+
+  # The part of `check` that reads docs and message catalogs, for a change of
+  # nothing else.
+  words:
+    needs: pick
+    if: contains(fromJSON(needs.pick.outputs.jobs), 'words')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      BETTER_AUTH_SECRET: ci-only-placeholder-secret-not-used-for-anything
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The UI ratchet compares its baseline with the merge base on main.
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Prisma generate
+        run: pnpm exec prisma generate
+
+      # A key that went out of a catalog is a type error where it is used.
+      - name: Typecheck
+        run: pnpm exec tsc --noEmit
+
+      - name: Test
+        run: pnpm test:words
+
   check:
+    needs: pick
+    if: contains(fromJSON(needs.pick.outputs.jobs), 'check')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -58,11 +175,14 @@ jobs:
         run: pnpm test
 
   pg:
+    needs: pick
+    if: contains(fromJSON(needs.pick.outputs.jobs), 'pg')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
+        # Split by measured time, src/test/pg-shards.ts.
         shard: ["1/4", "2/4", "3/4", "4/4"]
     services:
       postgres:
@@ -106,6 +226,8 @@ jobs:
   # The same suite with user text sealed on write, failing a file that leaves
   # plaintext in a mapped column (src/test/sealed-sweep.ts).
   pg-sealed:
+    needs: pick
+    if: contains(fromJSON(needs.pick.outputs.jobs), 'pg-sealed')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -150,6 +272,8 @@ jobs:
         run: pnpm test:pg:sealed --shard=${{ matrix.shard }}
 
   build:
+    needs: pick
+    if: contains(fromJSON(needs.pick.outputs.jobs), 'build')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -190,6 +314,8 @@ jobs:
   # The production images build (nothing is pushed), so a broken Dockerfile
   # shows up here and not at release time.
   docker:
+    needs: pick
+    if: contains(fromJSON(needs.pick.outputs.jobs), 'docker')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -217,6 +343,8 @@ jobs:
 
   # The Expo app (apps/mobile). Biome covers it through `pnpm lint` in check.
   mobile:
+    needs: pick
+    if: contains(fromJSON(needs.pick.outputs.jobs), 'mobile')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -245,11 +373,28 @@ jobs:
       - name: Typecheck
         run: pnpm --filter @retrospend/mobile typecheck
 
+      # What jest made of the sources: without it most of a run is compiling, and
+      # one file takes six minutes. Kept by content, so an old one is never wrong.
+      # Only main saves, as with Next's cache above.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/jest
+          key: jest-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: jest-${{ hashFiles('pnpm-lock.yaml') }}-
+
       # Includes the golden money vectors and the Google-free npm guard.
       - name: Test
-        run: pnpm --filter @retrospend/mobile test
+        run: pnpm --filter @retrospend/mobile test --cacheDirectory="$RUNNER_TEMP/jest"
+
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: ${{ runner.temp }}/jest
+          key: jest-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
 
   sidecar:
+    needs: pick
+    if: contains(fromJSON(needs.pick.outputs.jobs), 'sidecar')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # The tasks' *_db_test.go run the real jobs (autopay writes money) against
@@ -314,6 +459,8 @@ jobs:
   # The Playwright suite on a seeded database (e2e/fixtures/seed.ts). The
   # helpers' unit tests run in the check job.
   e2e:
+    needs: pick
+    if: contains(fromJSON(needs.pick.outputs.jobs), 'e2e')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # One worker per job (the specs share one seeded ledger), so the suite is
@@ -341,6 +488,10 @@ jobs:
       # The suite's own default (e2e/constants.ts); prisma.config.ts needs it too.
       DATABASE_URL: postgresql://postgres:testpassword@127.0.0.1:5436/retrospend_test_e2e
       E2E_DATABASE_URL: postgresql://postgres:testpassword@127.0.0.1:5436/retrospend_test_e2e
+      # How many tests each part gets, so that the three end together: measured
+      # 2026-12-27, when the last third took twice as long per test. Playwright
+      # reads it (not in its docs); without it the parts are even in number.
+      PWTEST_SHARD_WEIGHTS: "65:67:43"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -384,11 +535,10 @@ jobs:
   # The same suite with DATA_KEYS_WRITE on and a throwaway master key
   # (E2E_SEALED=1, e2e/constants.ts): user text is sealed on write, every
   # /api response is checked for ciphertext, and e2e/flows/zz-sealing.spec.ts
-  # checks the database. Pushes to main and segment/** only: the workflow
-  # triggers on no other branch, and the condition keeps pull requests and
-  # manual runs on other branches out.
+  # checks the database.
   e2e-sealed:
-    if: github.event_name == 'push'
+    needs: pick
+    if: contains(fromJSON(needs.pick.outputs.jobs), 'e2e-sealed')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # One worker per job (the specs share one seeded ledger), so the suite is
@@ -417,6 +567,8 @@ jobs:
       DATABASE_URL: postgresql://postgres:testpassword@127.0.0.1:5436/retrospend_test_e2e
       E2E_DATABASE_URL: postgresql://postgres:testpassword@127.0.0.1:5436/retrospend_test_e2e
       E2E_SEALED: "1"
+      # As in e2e.
+      PWTEST_SHARD_WEIGHTS: "65:67:43"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -461,6 +613,8 @@ jobs:
   # committed baselines. The browser runs in the pinned Playwright image,
   # the same renderer that drew the baselines (e2e/visual/run.sh).
   visual:
+    needs: pick
+    if: contains(fromJSON(needs.pick.outputs.jobs), 'visual')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -508,3 +662,40 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
+
+  # Both apps, built and started (mobile.yml).
+  phones:
+    needs: pick
+    if: contains(fromJSON(needs.pick.outputs.jobs), 'phones')
+    uses: ./.github/workflows/mobile.yml
+
+  # The one result to look at, and to require: every job that was picked passed,
+  # and every other one was skipped by the rules. Cancelled or missing is red.
+  ci:
+    if: always()
+    needs:
+      [
+        pick,
+        words,
+        check,
+        pg,
+        pg-sealed,
+        build,
+        docker,
+        mobile,
+        sidecar,
+        e2e,
+        e2e-sealed,
+        visual,
+        phones,
+      ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Every picked job passed
+        env:
+          PICKED: ${{ needs.pick.outputs.jobs }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: node .github/scripts/pick-jobs.mjs verdict
