@@ -415,6 +415,12 @@ export interface SetAsideRow {
 	columns?: string[];
 	/** When the actions ran whose work is lost here, in order. */
 	madeAt: string[];
+	/**
+	 * Nobody chose it: a Keep brought it along because a row of the choice names
+	 * it, and the undo of that took it out again. Keeping the choice once more
+	 * brings it along in the same way (undo-keep.ts).
+	 */
+	brought?: true;
 }
 
 /** Fields two phones both changed, as the contract names them. The later change stays. A deleted row is `{deleted: true}`. */

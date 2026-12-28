@@ -8,7 +8,16 @@ import {
 	createWatch,
 	type Lineage,
 } from "./suites/storm-model";
-import { Crash, newWorld, ok, type Phone, p, type World } from "./world";
+import { reasonAgainst, wrongUndo } from "./suites/storm-undo";
+import {
+	Crash,
+	newWorld,
+	ok,
+	type Phone,
+	p,
+	type SealedRow,
+	type World,
+} from "./world";
 
 const choiceOn = async (phone: Phone) => {
 	const [issue] = await phone.issues();
@@ -292,4 +301,81 @@ it("an account that a Keep gives back what it had is held to what it counted the
 	expect(units.undone(before, before)).toBeNull();
 	expect(units.undone(before, ledger("900", "5"))).toContain("counts 5");
 	expect(units.undone(before, ledger("950", "5"))).toBeNull();
+});
+
+/** Taxi was kept and brought the category Trips along; Hotel is in it too. */
+function keptTaxi() {
+	const at = (table: string, row: SealedRow["row"]) => ({ table, row });
+	const trips = at("Category", { id: "trips", name: "Trips" });
+	const taxi = at("Expense", {
+		id: "taxi",
+		title: "Taxi",
+		categoryId: "trips",
+	});
+	const hotel = (categoryId: string | null) =>
+		at("Expense", { id: "hotel", title: "Hotel", categoryId });
+	const lost = (table: "Expense" | "Category", id: string, mine: object) => ({
+		record: id,
+		table,
+		rowId: id,
+		change: "added" as const,
+		mine: mine as SealedRow["row"],
+		was: null,
+		madeAt: [],
+	});
+	const own = lost("Expense", "taxi", taxi.row);
+	const brought = {
+		...lost("Category", "trips", trips.row),
+		brought: true as const,
+	};
+	const kept = { rows: [own], before: [], after: [trips, taxi] };
+	return { trips, taxi, hotel, own, brought, kept };
+}
+
+it("the undo of a Keep is wrong when it leaves what was chosen, changes another row, or takes one without listing it", () => {
+	const { trips, taxi, hotel, own, brought, kept } = keptTaxi();
+	const how = {
+		listed: [own],
+		isAtOnce: false,
+		isOthers: () => false,
+		mayStay: () => false,
+	};
+	const all = [trips, taxi, hotel("trips")];
+	const said = (after: SealedRow[], more: object = {}) =>
+		wrongUndo(kept, all, after, { ...how, ...more });
+	expect(said([trips, hotel("trips")])).toBeNull();
+	expect(said(all)).toContain("leaves Expense:taxi");
+	expect(said(all, { isOthers: () => true })).toBeNull();
+	const listed = [own, brought];
+	expect(said([hotel(null)], { listed })).toContain("changes categoryId");
+	expect(said([trips], { listed: [own] })).toContain("takes Expense:hote");
+	const alone = (after: SealedRow[], more: object) =>
+		wrongUndo(kept, [trips, taxi], after, { ...how, ...more });
+	expect(alone([], { listed })).toBeNull();
+	expect(alone([], { listed: [own] })).toContain("takes Category:trip");
+	const { brought: _mark, ...plain } = brought;
+	expect(alone([], { listed: [own, plain] })).toContain("marks Category:trip");
+	expect(alone([trips], { isAtOnce: true })).toContain("leaves Category:trip");
+	const mayStay = () => true;
+	expect(alone([trips], { isAtOnce: true, mayStay })).toBeNull();
+});
+
+it("the undo of a Keep may only be refused for what can be seen in the rows", () => {
+	const { trips, taxi, hotel, kept } = keptTaxi();
+	const how = { code: "changed_since", isPartial: false };
+	const now = [trips, taxi, hotel("trips")];
+	// Hotel uses what came along, which is no reason to keep Taxi.
+	expect(reasonAgainst(kept, now, how)).toBeNull();
+	const edited = { ...taxi, row: { ...taxi.row, title: "Cab" } };
+	expect(reasonAgainst(kept, [trips, edited], how)).toContain("changed");
+	const leg = {
+		table: "AccountLeg",
+		row: { id: "leg", accountId: "cash", expenseId: "taxi" },
+	};
+	expect(reasonAgainst(kept, [...now, leg], how)).toContain("uses");
+	const unread = { ...how, code: "record_unreadable" };
+	expect(reasonAgainst(kept, now, unread)).toBeNull();
+	expect(reasonAgainst(kept, now, { ...unread, isPartial: true })).toBe(
+		"unreadable",
+	);
 });

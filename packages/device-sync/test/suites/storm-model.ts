@@ -16,14 +16,14 @@ import { START_BALANCE } from "../ledger";
 import { type Phone, p, type World } from "../world";
 
 /** Columns nobody types: they follow from other rows, or say when it was written. */
-const UNTYPED: Readonly<Record<string, readonly string[]>> = {
+export const UNTYPED: Readonly<Record<string, readonly string[]>> = {
 	AssetAccount: ["balance", "countedUnits"],
 	AssetSnapshot: ["balance", "balanceInUSD"],
 	BudgetBook: ["dirtyFromMonth", "lastOpenedAt"],
 };
-const STAMPS: readonly string[] = ["createdAt", "updatedAt", "version"];
+export const STAMPS: readonly string[] = ["createdAt", "updatedAt", "version"];
 /** The phones make these again from other rows. */
-const MADE_AGAIN: readonly unknown[] = ["MonthClose", "BudgetRowValue"];
+export const MADE_AGAIN: readonly unknown[] = ["MonthClose", "BudgetRowValue"];
 
 type Row = Record<string, Json>;
 type Times = Record<string, string>;
@@ -317,10 +317,18 @@ export function createWatch(w: World, lineage: Lineage) {
 			wanted.delete(rowId);
 			if (keptRows.has(rowId)) goneAgain.add(rowId);
 		},
-		/** Of a row this phone just listed as lost: whether somebody who had it deleted it since, which is no loss. */
-		async isNeedless(phone: Phone, { record, table, mine }: Rows[number]) {
+		/**
+		 * Of a row this phone just listed as lost: whether somebody who had it
+		 * deleted it since, which is no loss. Not of a change of one: a delete that
+		 * waited here goes out in the same sync, after the change was listed.
+		 */
+		async isNeedless(
+			phone: Phone,
+			{ record, table, mine, change }: Rows[number],
+		) {
 			const now = (await heldBy(phone))?.get(record);
-			if (!mine || !now?.p?.deleted || now.p.givenUp || now.bad) return false;
+			if (change !== "added" || !mine) return false;
+			if (!now?.p?.deleted || now.p.givenUp || now.bad) return false;
 			const { at } = (now.p.mended ?? {}) as { at?: number };
 			const had = { table, row: mine } as Payload;
 			return at !== now.v && lineage.covers(record, had, now.p);
@@ -337,9 +345,10 @@ export function createWatch(w: World, lineage: Lineage) {
 				if (!isKept || change !== "added") continue;
 				for (const known of [wanted, keptRows]) known.add(rowId);
 				goneAgain.delete(rowId);
-				// It brings the accounts its entries are in, though they were deleted.
-				const { accountId, fromAccountId, toAccountId } = mine ?? {};
-				for (const id of [accountId, fromAccountId, toAccountId])
+				// It brings the accounts its entries are in, and its category, though they were deleted.
+				const { accountId, fromAccountId, toAccountId, categoryId } =
+					mine ?? {};
+				for (const id of [accountId, fromAccountId, toAccountId, categoryId])
 					if (id) wanted.add(id);
 			}
 			const owed = owedBy(phone);

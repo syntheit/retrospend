@@ -5,6 +5,7 @@
  * from the action's seed and times from its clock, as the real ones will.
  */
 import { createHash } from "node:crypto";
+import { SEALED_MODELS } from "@retrospend/api-contract/protection-inventory";
 import type { PrismaClient } from "~prisma";
 import type { Handlers, Outcome } from "../src/types";
 import { fullRow } from "./fake-db";
@@ -55,11 +56,17 @@ async function accountOf(db: PrismaClient, id: unknown) {
 	return row;
 }
 
+/** A category an entry is filed under has to be there (category-id-validators.ts). */
+const isCategory = async (db: PrismaClient, id: unknown) =>
+	(await db.category.findUnique({ where: { id: text(id) } })) !== null;
+
 async function createExpense({ db, input, userId, at, id }: Call) {
 	const expenseId = orNull(input.id) ?? id();
 	if (await db.expense.findUnique({ where: { id: expenseId } }))
 		throw new Refused("id_taken", 409);
 	if (input.accountId) await accountOf(db, input.accountId);
+	if (input.categoryId && !(await isCategory(db, input.categoryId)))
+		throw new Refused("not_found", 404);
 	await db.expense.create({
 		data: {
 			id: expenseId,
@@ -99,6 +106,8 @@ async function updateExpense({ db, input, at }: Call) {
 	const expected = input.expectedUpdatedAt;
 	if (expected && row.updatedAt.toISOString() !== expected)
 		throw new Refused("expense_changed", 409);
+	if (input.categoryId && !(await isCategory(db, input.categoryId)))
+		throw new Refused("not_found", 404);
 	await db.expense.update({
 		where: { id },
 		data: { ...fields(input), updatedAt: at },
@@ -112,21 +121,87 @@ async function removeExpense({ db, userId, at, id: newId }: Call, id: string) {
 	const expense = await db.expense.findUnique({ where: { id } });
 	if (!expense) throw new Refused("not_found", 404);
 	const legs = await db.accountLeg.findMany({ where: { expenseId: id } });
-	const stash = newId();
+	const stash = await putStash(
+		{ db, userId, at, id: newId },
+		{ expense, legs },
+	);
+	await db.accountLeg.deleteMany({ where: { expenseId: id } });
+	await db.expense.delete({ where: { id } });
+	return token("restore", { stash });
+}
+
+/** Keeps what a delete took, as undo-stash.ts does. */
+async function putStash(
+	{ db, userId, at, id }: Omit<Call, "input">,
+	body: object,
+): Promise<string> {
+	const stash = id();
 	await db.idempotencyKey.create({
 		data: {
 			id: stash,
 			userId,
 			key: `undo:${stash}`,
 			requestHash: "undo-stash",
-			responseBody: JSON.parse(JSON.stringify({ expense, legs })),
+			responseBody: JSON.parse(JSON.stringify(body)),
 			createdAt: at,
 			expiresAt: new Date(at.getTime() + 86_400_000),
 		},
 	});
-	await db.accountLeg.deleteMany({ where: { expenseId: id } });
-	await db.expense.delete({ where: { id } });
-	return token("restore", { stash });
+	return stash;
+}
+/** And gives it out once, for a day. */
+async function takeStash<T>({ db, at }: Call, id: unknown): Promise<T> {
+	const where = { id: text(id) };
+	const kept = await db.idempotencyKey.findUnique({ where });
+	if (!kept || kept.expiresAt <= at) throw new Refused("undo_not_valid", 400);
+	await db.idempotencyKey.delete({ where });
+	return kept.responseBody as T;
+}
+
+/** Deletes a category: what is filed under it stays, with none (merge.mutation.ts and its holders). */
+async function removeCategory(call: Call) {
+	const { db, input, at } = call;
+	const { id } = input.params as { id: string };
+	const category = await db.category.findUnique({ where: { id } });
+	if (!category) throw new Refused("not_found", 404);
+	const [where, data] = [
+		{ categoryId: id },
+		{ categoryId: null, updatedAt: at },
+	];
+	const select = { id: true };
+	const expenses = await db.expense.findMany({ where, select });
+	const templates = await db.recurringTemplate.findMany({ where, select });
+	await db.expense.updateMany({ where, data });
+	await db.recurringTemplate.updateMany({ where, data });
+	const held = { category, expenses, templates, at };
+	const stash = await putStash(call, held);
+	await db.category.delete({ where: { id } });
+	return { id, undo: token("category", { stash }) };
+}
+/** Takes that back: only the rows that are still as it left them are filed again. */
+async function restoreCategory(call: Call) {
+	const { db, input, at } = call;
+	const { value } = JSON.parse(text(input.token)) as { value: Input };
+	type Held = Record<"expenses" | "templates", { id: string }[]> & {
+		category: { id: string };
+		at: string;
+	};
+	const held = await takeStash<Held>(call, value.stash);
+	const { id } = held.category;
+	if (await isCategory(db, id)) throw new Refused("id_taken", 409);
+	await db.category.create({ data: held.category as never });
+	const data = { categoryId: id, updatedAt: at };
+	const asLeft = (rows: { id: string }[]) => ({
+		id: { in: rows.map((r) => r.id) },
+		categoryId: null,
+		updatedAt: new Date(held.at),
+	});
+	await db.expense.updateMany({ where: asLeft(held.expenses), data });
+	await db.recurringTemplate.updateMany({
+		where: asLeft(held.templates),
+		data,
+	});
+	return { id };
 }
 
 async function undo(call: Call) {
@@ -146,16 +221,14 @@ async function undo(call: Call) {
 		});
 		return { id: expense.id, redo };
 	}
-	const where = { id: text(value.stash) };
-	const kept = await db.idempotencyKey.findUnique({ where });
-	// As undo-stash.ts has it: the copy is good for a day.
-	if (!kept || kept.expiresAt <= call.at)
-		throw new Refused("undo_not_valid", 400);
-	const { expense, legs } = kept.responseBody as unknown as {
-		expense: { id: string };
+	const { expense, legs } = await takeStash<{
+		expense: { id: string; categoryId: string | null };
 		legs: object[];
-	};
-	await db.idempotencyKey.delete({ where });
+	}>(call, value.stash);
+	const { categoryId } = expense;
+	// Nor is it filed under a category that is gone by then.
+	if (categoryId && !(await isCategory(db, categoryId)))
+		expense.categoryId = null;
 	await db.expense.create({ data: expense as never });
 	// The leg of an account that is gone went with it.
 	for (const leg of legs as { accountId: string }[])
@@ -467,6 +540,8 @@ const ROUTES: Record<string, (call: Call) => Promise<unknown>> = {
 		await db.category.create({ data: { ...data, color: "blue" } });
 		return { id: data.id };
 	},
+	"categories.delete": removeCategory,
+	"categories.undo": restoreCategory,
 	"transfers.create": transfer,
 	"budget.move": moveMoney,
 	/** A budget taken back whole, as the undo of its setup does. */
@@ -543,15 +618,19 @@ const ROUTES: Record<string, (call: Call) => Promise<unknown>> = {
 				where: { id: text(input.id) },
 			})
 		).balance.toFixed(),
-	/** Every account with its entries, for a test of what a phone shows. */
+	/** Every sealed row, for a test of what a phone shows. */
 	"test.ledger": async ({ db }) => {
-		const all = async (table: string, rows: Promise<object[]>) =>
-			(await rows).map((row) => ({ table, row: fullRow(table, row as never) }));
-		return [
-			...(await all("AssetAccount", db.assetAccount.findMany())),
-			...(await all("AccountLeg", db.accountLeg.findMany())),
-			...(await all("Transfer", db.transfer.findMany())),
-		];
+		const tables = db as unknown as Record<
+			string,
+			{ findMany(): Promise<object[]> } | undefined
+		>;
+		const all: { table: string; row: object }[] = [];
+		for (const table of SEALED_MODELS) {
+			const of = tables[`${table[0]?.toLowerCase()}${table.slice(1)}`];
+			for (const row of (await of?.findMany()) ?? [])
+				all.push({ table, row: fullRow(table, row as never) });
+		}
+		return all;
 	},
 	"test.rates": async ({ db }) =>
 		(await db.exchangeRate.findMany({ orderBy: { date: "asc" } })).map((r) =>

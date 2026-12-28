@@ -1,0 +1,185 @@
+/**
+ * What the random rounds hold the undo of a Keep to, by the rows a phone shows
+ * before and after it and by nothing the product says of them:
+ *
+ * - One that is told as done takes out what the choice put in, lists every row
+ *   that went, and changes no other row: an expense typed since keeps its
+ *   category. Right after the Keep all is as it was before it.
+ * - One that is refused has a reason that can be seen in the rows: something
+ *   else uses what the choice put in, somebody changed it, or nobody can read it.
+ */
+import { recordSpec } from "@retrospend/api-contract/protection-inventory";
+import type { WireRow } from "@retrospend/api-contract/protection-rows";
+import { canonicalJson, type Json } from "@retrospend/crypto";
+import { rowIdOf } from "../../src/records";
+import type { SetAsideRow } from "../../src/types";
+import type { SealedRow } from "../world";
+import { MADE_AGAIN, STAMPS, UNTYPED } from "./storm-model";
+
+type Row = SealedRow["row"];
+type Shown = readonly SealedRow[];
+type ByName = ReadonlyMap<string, SealedRow>;
+
+/** A choice that was kept, and what the phone showed before and after. */
+export interface KeptChoice {
+	rows: readonly SetAsideRow[];
+	before: Shown;
+	after: Shown;
+}
+
+const short = (name: string) => name.replace(/(:.{4}).*/, "$1");
+const nameOf = ({ table, row }: SealedRow) =>
+	`${table}:${rowIdOf(table as SetAsideRow["table"], row as WireRow)}`;
+const byName = (all: Shown): ByName =>
+	new Map(
+		all
+			.filter(({ table }) => !MADE_AGAIN.includes(table))
+			.map((one) => [nameOf(one), one]),
+	);
+const nameIn = ({ table, rowId }: SetAsideRow) => `${table}:${rowId}`;
+const idIn = (name: string) => name.slice(name.indexOf(":") + 1);
+
+const same = (a: unknown, b: unknown) =>
+	canonicalJson((a ?? null) as Json) === canonicalJson((b ?? null) as Json);
+/** The columns somebody typed in which two rows differ. */
+function apart(table: string, a: Row, b: Row): string[] {
+	const skip = [...STAMPS, ...(UNTYPED[table] ?? [])];
+	return Object.keys(a).filter((c) => !skip.includes(c) && !same(a[c], b[c]));
+}
+const namesIn = ({ table, row }: SealedRow): string[] =>
+	Object.entries(recordSpec(table as SetAsideRow["table"]).refs).flatMap(
+		([column, to]) => (row[column] ? [`${to}:${row[column]}`] : []),
+	);
+
+/** The rows a Keep put in, as the phone showed it. */
+const putIn = ({ before, after }: KeptChoice): string[] => {
+	const had = byName(before);
+	return [...byName(after).keys()].filter((name) => !had.has(name));
+};
+/** The rows of the choice that were lost, but for the ones that only came along with an earlier Keep of it: `wrongUndo` holds that mark to be true. */
+export const chosenIn = ({ rows }: Pick<KeptChoice, "rows">) =>
+	rows
+		.filter(({ change, brought }) => change === "added" && !brought)
+		.map(nameIn);
+
+/** What is wrong with an undo that was told as done, or null. */
+export function wrongUndo(
+	kept: KeptChoice,
+	before: Shown,
+	after: Shown,
+	{
+		listed,
+		isAtOnce,
+		isOthers,
+		mayStay,
+	}: {
+		/** The choice as it is listed again. */
+		listed: readonly SetAsideRow[];
+		/** Nothing happened between the Keep and this. */
+		isAtOnce: boolean;
+		/** Another phone put this row there as well. */
+		isOthers(rowId: string): boolean;
+		/** A row that only came along is held by another choice, or records are missing. */
+		mayStay(rowId: string): boolean;
+	},
+): string | null {
+	const [had, has] = [byName(before), byName(after)];
+	const again = new Set(listed.map(nameIn));
+	const chosen = new Map(kept.rows.map((row) => [nameIn(row), row]));
+	const [first, then] = [byName(kept.before), byName(kept.after)];
+	for (const [name, { table, row }] of had) {
+		const now = has.get(name)?.row;
+		if (!now) {
+			if (!again.has(name)) return `takes ${short(name)} and does not list it`;
+			continue;
+		}
+		const choice = chosen.get(name);
+		// What the Keep changed goes back, also in a row that only named the one it
+		// deleted, unless somebody wrote over that since.
+		const isKept = (c: string) =>
+			(choice?.change === "added" || choice?.columns?.includes(c)) &&
+			same(row[c], choice.mine?.[c]);
+		const isAsBefore = (c: string) => {
+			const [had, was] = [first.get(name)?.row, then.get(name)?.row];
+			return !!had && !!was && same(row[c], was[c]) && same(now[c], had[c]);
+		};
+		const changed = apart(table, row, now).filter(
+			(c) => !isKept(c) && !isAsBefore(c),
+		);
+		if (changed.length > 0) return `changes ${changed} of ${short(name)}`;
+	}
+	for (const name of has.keys())
+		if (!had.has(name) && chosen.get(name)?.change !== "removed")
+			return `puts ${short(name)} in`;
+	const lost = new Set(chosenIn(kept));
+	const own = kept.rows.filter((row) => !row.brought).map(nameIn);
+	for (const row of listed)
+		if (!!row.brought === own.includes(nameIn(row)))
+			return `marks ${short(nameIn(row))} wrongly`;
+	for (const name of own)
+		if (!again.has(name)) return `does not list ${short(name)}`;
+	for (const name of putIn(kept)) {
+		const isLeft = lost.has(name) && has.has(name);
+		if (isLeft && !isOthers(idIn(name))) return `leaves ${short(name)}`;
+	}
+	if (!isAtOnce) return null;
+	for (const [name, { table, row }] of first) {
+		const now = has.get(name)?.row;
+		// One an earlier Keep brought may go with the last that uses it.
+		if (!now && !again.has(name)) return `leaves no ${short(name)}`;
+		const other = now ? apart(table, row, now) : [];
+		// The day keeps the newer record; what that says of the balance went back.
+		if (other.some((c) => `${table}.${c}` !== "AssetSnapshot.recordedAt"))
+			return `leaves ${short(name)} other than it was: ${other}`;
+	}
+	for (const name of has.keys())
+		if (!first.has(name) && !mayStay(idIn(name)))
+			return `leaves ${short(name)}`;
+	return null;
+}
+
+/** Why an undo may be refused, by the rows the phone shows; null when nothing in them says so. */
+export function reasonAgainst(
+	kept: KeptChoice,
+	now: Shown,
+	{
+		code,
+		isPartial,
+	}: {
+		code: string;
+		/** The phone says that rows may be missing. */
+		isPartial: boolean;
+	},
+): string | null {
+	const is = byName(now);
+	const was = byName(kept.after);
+	const chosen = new Set(chosenIn(kept));
+	if (code === "record_unreadable") return isPartial ? "unreadable" : null;
+	const own = kept.rows.map(nameIn);
+	// A Keep that came to nothing when it ran again has no undo.
+	if (own.every((name) => !is.has(name) === !byName(kept.before).has(name)))
+		if (own.some((name) => is.has(name) !== was.has(name)))
+			return "the keep did not go through";
+	for (const [name, one] of is) {
+		if (chosen.has(name)) continue;
+		const used = namesIn(one).find((to) => chosen.has(to) && is.has(to));
+		if (used) return `${short(name)} uses ${short(used)}`;
+	}
+	for (const row of kept.rows) {
+		const [now, then] = [is.get(nameIn(row))?.row, was.get(nameIn(row))?.row];
+		if (!now !== !then) return `${short(nameIn(row))} came or went since`;
+		if (now && then && apart(row.table, then, now).length > 0)
+			return `${short(nameIn(row))} was changed since`;
+	}
+	// What it deleted, or changed, names a row that is gone since.
+	const needs = kept.rows.flatMap((row) => {
+		const had = byName(kept.before).get(nameIn(row));
+		return had && row.change !== "added" ? namesIn(had) : [];
+	});
+	const isNamed = (to: string) => !/^(User|ExchangeRate):/.test(to);
+	const gone = needs.find((to) => isNamed(to) && !is.has(to));
+	if (gone && !own.includes(gone)) return `${short(gone)} is gone since`;
+	// Money that was moved may have been moved on.
+	const isMove = kept.rows.some(({ table }) => table === "BudgetMovement");
+	return isMove && code !== "changed_since" ? "the budget says no" : null;
+}
