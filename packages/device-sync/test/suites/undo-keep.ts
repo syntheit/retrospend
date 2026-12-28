@@ -1676,6 +1676,40 @@ export function undoKeepSuite(newWorld: NewWorld) {
 		]);
 	});
 
+	it("the old and the new leg of an entry that was deleted and taken back are one choice, so it never ends without one (seed 9300463)", async () => {
+		// By hand: cash 1000 less 100 for the taxi, whatever is chosen.
+		for (const chooses of ["keep", "drop", "undo"]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const { expense } = await buy(w, a, "Taxi", { amount: "100" });
+			await a.sync();
+			const backup = await w.pulled();
+			const params = { id: expense.id };
+			const { undo: token } = await make(a, "expenses.delete", { params });
+			await a.sync();
+			w.wait(60_000);
+			await make(a, "expenses.undo", { token });
+			await a.sync();
+			await w.restore(backup);
+			await a.sync();
+			const [choice, ...more] = await choices(a);
+			expect(more, chooses).toEqual([]);
+			expect(choice?.rows.map((r) => r.change).sort()).toEqual([
+				"added",
+				"removed",
+			]);
+			if (chooses === "drop") await a.discard(`${choice?.id}`);
+			else {
+				const out = await a.retry(`${choice?.id}`);
+				const { undo: back } = ok<{ undo: string }>(out);
+				if (chooses === "undo") expect(await undo(a, back)).toBe("ok");
+			}
+			const fresh = await agree(w, {}, a, b);
+			expect(await money(fresh, w.id.cash), chooses).toEqual(["900/0"]);
+			expect(await filed(fresh), chooses).toEqual(["Taxi in none"]);
+		}
+	});
+
 	it("the undo of a kept leg takes its expense out also when somebody deleted that before either was sent", async () => {
 		// By hand: cash 1000, and 900 with the taxi of 100.
 		const w = await newWorld();

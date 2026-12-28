@@ -191,7 +191,11 @@ export function choicesOf(lost: readonly SetAsideRow[]): SetAsideRow[][] {
 		const wholes = wholesOf(row);
 		if (!MADE_AGAIN.includes(row.table))
 			for (const at of row.madeAt) if (at) join(nameIn(row), `at:${at}`);
-		for (const whole of wholes) if (names.has(whole)) join(nameIn(row), whole);
+		// The legs of an entry the server still has too: one that was deleted and
+		// taken back has another leg since, and nobody can want just one half of that.
+		for (const whole of wholes)
+			if (names.has(whole) || row.table === "AccountLeg")
+				join(nameIn(row), whole);
 	}
 	for (const [a, b] of inRings(lost)) join(a, b);
 	const groups = new Map<string, SetAsideRow[]>();

@@ -94,6 +94,8 @@ interface Saved {
 	letGo?: true;
 	/** The person chose between two versions of it. */
 	judged?: true;
+	/** Told as refused when it was sent, as a restore took what it needs. When that is back it goes in, at the price of that day. */
+	wasRefused?: true;
 	/** The app died before it answered, and nobody asked again. */
 	unsure?: true;
 	/** Deleted and put back, and then a restore: either is right. */
@@ -852,7 +854,8 @@ async function mayNotKeep(
 			const [table = "", rowId = ""] = name.split(/:(.*)/);
 			const text = held.get(`record:${recordId(p, r.w.keys, table, rowId)}`);
 			const { bad, fix, p: payload } = text ? JSON.parse(text) : {};
-			return (!!bad && !fix) || (!isShown && payload?.givenUp === true);
+			if (!isShown) return !!bad || payload?.givenUp === true;
+			return !!bad && !fix;
 		},
 	});
 	if (said) return note(r, phone, `  as ${said}`);
@@ -1206,6 +1209,9 @@ async function sync(r: Round, phone: Phone) {
 				await isOfUse(r, phone, issue.rows);
 		for (const issue of listed) {
 			if (!known.has(issue.id)) await mayRefuseLater(r, phone, issue);
+			for (const one of r.saved.values())
+				if (issue.kind === "refused" && one.key === issue.id)
+					one.wasRefused = true;
 			// It could not be kept by the time it was sent, and waits to be decided.
 			for (const kept of r.keeps)
 				if (kept.by === phone && kept.id === issue.id) kept.isOver = true;
@@ -1895,7 +1901,7 @@ function wrongWith(
 	if (isCut ? legs > whole : legs !== whole)
 		return `stored ${there} times with ${legs} legs`;
 	const row = Object.values(rows).find((r) => r.row.id === id)?.row;
-	if (row && rate && row.exchangeRate !== rate)
+	if (row && rate && !one.wasRefused && row.exchangeRate !== rate)
 		return `shown at ${rate}, stored at ${row.exchangeRate}`;
 	// A transfer whose account is gone comes back in part, by a Keep elsewhere.
 	if (there && refused.has(key) && !isCut)
@@ -1937,6 +1943,7 @@ async function countsIncome(w: World) {
 				id: "income",
 				userId: w.userId,
 				accountId: w.id.cash,
+				expenseId: w.id.lunch,
 				currency: "ARS",
 				amount: "100000",
 				countedUnits: String(COUNTED),
