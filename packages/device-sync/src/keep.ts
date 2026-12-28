@@ -29,7 +29,7 @@ import {
 	type Tables,
 	tablesOf,
 } from "./keep-tables";
-import { MADE_AGAIN, namedBy, nameOf, usedBy } from "./namers";
+import { MADE_AGAIN, namedBy, nameOf, placeIn, usedBy } from "./namers";
 import { rowIdOf } from "./records";
 import type {
 	Clash,
@@ -475,7 +475,7 @@ function adder(
 	/** Whether this row can't go in before one that is on its way: a budget has a main envelope, and no envelope is without a budget. */
 	function isAfter(name: string, seen: readonly string[] = []): boolean {
 		const row = copies.get(name);
-		const table = name.slice(0, name.indexOf(":")) as Table;
+		const table = placeIn(name)[0] as Table;
 		if (!row || seen.includes(name)) return false;
 		return namedBy(table, row).some((ref) => {
 			const to = nameOf(ref.table, String(ref.id));

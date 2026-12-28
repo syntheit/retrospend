@@ -22,6 +22,7 @@ import {
 	type Merged,
 	onServer,
 } from "./held";
+import { placeIn } from "./namers";
 import { type Payload, placeOf } from "./records";
 import type { FullRow, SetAsideRow } from "./types";
 
@@ -216,8 +217,7 @@ export function createRestore(core: Core) {
 	): boolean {
 		return wholesOf({ table: table as "AccountLeg", mine, was: null }).some(
 			(name) => {
-				const at = name.indexOf(":");
-				const whole = now(idOf(name.slice(0, at), name.slice(at + 1)));
+				const whole = now(idOf(...placeIn(name)));
 				return !!whole && isApart(whole) && isGone(whole);
 			},
 		);

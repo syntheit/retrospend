@@ -17,6 +17,11 @@ import type { Row, Table, Tables } from "./keep-tables";
 import { rowIdOf } from "./records";
 
 export const nameOf = (table: string, rowId: string) => `${table}:${rowId}`;
+/** The table and the id in such a name. */
+export const placeIn = (name: string): [table: string, rowId: string] => {
+	const at = name.indexOf(":");
+	return [name.slice(0, at), name.slice(at + 1)];
+};
 
 /** Rows made from other rows when a budget is read or a month closes: the phones make them again. */
 export const MADE_AGAIN: readonly string[] = ["MonthClose", "BudgetRowValue"];

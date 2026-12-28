@@ -21,6 +21,7 @@ import {
 	sameContent,
 } from "./held";
 import { gapAfter, gapIn, originOf, standing, withGap } from "./mended";
+import { placeIn } from "./namers";
 import { isGivenUp, type Payload, sealWrite } from "./records";
 import type { Discarding, FullRow, Issue } from "./types";
 
@@ -137,10 +138,7 @@ export function createMend(core: Core) {
 			table: table as "AccountLeg",
 			mine: row as Row,
 			was: null,
-		}).map((name) => {
-			const at = name.indexOf(":");
-			return idOf(name.slice(0, at), name.slice(at + 1));
-		});
+		}).map((name) => idOf(...placeIn(name)));
 
 	/**
 	 * The other way round: when the deletion of an entry can't be read and this
@@ -162,9 +160,9 @@ export function createMend(core: Core) {
 				const { p, fix } = now(whole) ?? {};
 				return fix === "put_back" && !!p?.row;
 			});
+			if (!isBack) continue;
 			const account = now(idOf("AssetAccount", String(leg.accountId)));
-			const isApart = account?.p?.deleted === true || hasOther(leg, after);
-			if (!isBack || isApart) continue;
+			if (account?.p?.deleted === true || hasOther(leg, after)) continue;
 			const { v = 0 } = held.records.get(id) ?? {};
 			const theirs = has.theirs ?? has.p;
 			changed.set(id, { v, s: has.s, p: mine, theirs, fix: "put_back" });
