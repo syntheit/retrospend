@@ -655,6 +655,46 @@ export function restoreSuite(newWorld: NewWorld) {
 		]);
 	});
 
+	it("the undo of a Keep whose rows a second restore took lists the whole choice again, with the recorded balance the Keep had no use for (seed 10000201)", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		await make(a, "accounts.updateBalance", { id: w.id.cash, balance: "1285" });
+		await a.sync();
+		await w.restore(backup);
+		// The day gets a newer one, so the kept one does not go in.
+		const same = { id: w.id.cash, balance: "1000" };
+		await make(b, "accounts.updateBalance", same);
+		await b.sync();
+		await a.sync();
+		const [choice] = await choices(a);
+		expect(tablesOf(choice as Choice).sort()).toEqual([
+			"AccountLeg",
+			"AssetSnapshot",
+		]);
+		const { undo } = ok<{ undo: string }>(await a.retry(choice?.id as string));
+		await a.sync();
+		ok(await a.do("sync.undo", { token: undo }));
+		await w.restore(backup);
+		await a.sync();
+		const again = (await choices(a)).find((c) => c.rows.length === 2);
+		expect(again?.rows).toEqual(choice?.rows);
+		expect((await a.issues()).filter((i) => i.kind === "refused")).toEqual([]);
+		// All of it kept, the day says 1285 as it did, and the leg is booked once.
+		ok(await a.retry(again?.id as string));
+		for (const { id } of await choices(a)) ok(await a.retry(id));
+		await a.sync();
+		expect(await a.issues()).toEqual([]);
+		const rows = Object.values(await (await w.fresh()).rows());
+		const cash = rows.flatMap(({ table, row }) =>
+			table === "AssetSnapshot" ||
+			(table === "AssetAccount" && row.id === w.id.cash)
+				? [`${table} ${row.balance}`]
+				: [],
+		);
+		expect(cash.sort()).toEqual(["AssetAccount 1285", "AssetSnapshot 1285"]);
+	});
+
 	it("of two choices whose Keep had nothing to do, the undo of one lists that one again", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);

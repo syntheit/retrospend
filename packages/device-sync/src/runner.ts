@@ -378,6 +378,10 @@ export function createRunner(
 			clashes: more,
 			changedSince,
 		} = compared(entry, changes, pass);
+		// The undo of a Keep finds nothing to take out and does nothing: done as well.
+		const isNothing = outcome.ok && changes.length === 0;
+		if (isNothing && changedSince && told && (await isTakenBack(entry)))
+			return stopped(told);
 		return {
 			outcome:
 				outcome.ok && changedSince ? refuse("changed_since", 409) : outcome,
