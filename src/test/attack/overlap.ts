@@ -68,6 +68,19 @@ export const openGates = () =>
 	});
 export const closeGates = () => withClient(drop);
 
+/**
+ * How many requests wait for a lock right now. The client's transaction is
+ * open, and Postgres would answer from what it read first in it: since when a
+ * request waits, and who is connected at all.
+ */
+async function waiting(client: Client, and = ""): Promise<number> {
+	await client.query("SELECT pg_stat_clear_snapshot()");
+	const { rows } = await client.query<{ n: number }>(`
+		SELECT count(*)::int AS n FROM pg_stat_activity
+		WHERE datname = current_database() AND wait_event_type = 'Lock' ${and}`);
+	return rows[0]?.n ?? 0;
+}
+
 /** How a request got on: over, or waiting for a lock as the `n`th of this database. */
 async function overOrWaiting(
 	client: Client,
@@ -81,12 +94,10 @@ async function overOrWaiting(
 	run.then(ended, ended);
 	const deadline = Date.now() + 15_000;
 	while (!over) {
-		const { rows } = await client.query<{ n: number }>(`
-			SELECT count(*)::int AS n FROM pg_stat_activity
-			WHERE datname = current_database() AND wait_event_type = 'Lock'`);
-		if ((rows[0]?.n ?? 0) >= n) return "waits";
+		const now = await waiting(client);
+		if (now >= n) return "waits";
 		if (Date.now() > deadline)
-			throw new Error(`neither over nor waiting: ${rows[0]?.n} of ${n} wait`);
+			throw new Error(`neither over nor waiting: ${now} of ${n} wait`);
 	}
 	return "over";
 }
@@ -138,13 +149,8 @@ export const lookForDeadlocksAfter = (ms: typeof DEADLOCK_MS | null) =>
 
 /** Waits until every waiting request has had its look for a deadlock: whoever asks for a lock next is the one that finds it. */
 async function looked(client: Client): Promise<void> {
-	for (;;) {
-		const { rows } = await client.query<{ n: number }>(`
-			SELECT count(*)::int AS n FROM pg_stat_activity
-			WHERE datname = current_database() AND wait_event_type = 'Lock'
-			  AND clock_timestamp() - query_start < interval '${2 * DEADLOCK_MS} ms'`);
-		if (rows[0]?.n === 0) return;
-	}
+	const fresh = `AND clock_timestamp() - query_start < interval '${2 * DEADLOCK_MS} ms'`;
+	while ((await waiting(client, fresh)) > 0);
 }
 
 /**
