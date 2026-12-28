@@ -362,6 +362,7 @@ export function createRunner(
 			clashes,
 			counts,
 			took = [],
+			over = [],
 		} = isOwn
 			? await keepRows(db, kept, action.at, {
 					isUnknown,
@@ -384,6 +385,7 @@ export function createRunner(
 					clashes: fit.clashes,
 					counts: undefined,
 					took: undefined,
+					over: undefined,
 				};
 		db.unload(standIns);
 		const changes = done.ok ? db.changesSince(tx) : [];
@@ -405,6 +407,7 @@ export function createRunner(
 				records.isAsked(records.idOf(table, id)) ? [id] : [],
 			);
 			if (asks.length > 0) undo.asks = asks;
+			if (over.length > 0) undo.over = over;
 			undo.rows.push(...found);
 			// Named, as two that found nothing to do would have the same one.
 			const token = JSON.stringify({ kept: action.key, ...undo });

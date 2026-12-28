@@ -32,6 +32,8 @@ export interface CountedCopy {
 	units: string;
 }
 
+/** The tables whose rows say what they moved in an account. */
+export const ENTRIES: readonly string[] = ["AccountLeg", "Transfer"];
 /** The entries of each account: its legs, and the transfers from it and to it. */
 export interface Entries {
 	legs: ReadonlyMap<string, readonly Row[]>;
@@ -178,19 +180,25 @@ const copyOf = (
 /**
  * Counts each account again whose entries these changes moved, or that they
  * wrote anew. Answers what the undo of them has to know of the accounts.
+ * `isCounted`: this entry goes in over a record that was given up, or out again
+ * after that. The account counted it all along, as only the entry was lost.
  */
 export async function countAgain(
 	ledger: Ledger,
 	changes: readonly RowChange[],
 	copies: readonly CountedCopy[],
 	at: string,
+	isCounted: (change: RowChange) => boolean,
 ): Promise<CountedCopy[]> {
-	const side = (which: "before" | "after") =>
-		changes.flatMap((change) => {
-			const row = change[which];
-			return row ? [{ table: change.table, row }] : [];
-		});
-	const [out, into] = [entriesOf(side("before")), entriesOf(side("after"))];
+	const side = (which: "before" | "after", of: readonly RowChange[]) =>
+		entriesOf(
+			of.flatMap((change) => {
+				const row = change[which];
+				return row ? [{ table: change.table, row }] : [];
+			}),
+		);
+	const news = changes.filter((change) => !isCounted(change));
+	const [out, into] = [side("before", news), side("after", news)];
 	const accounts = new Map(
 		changes.flatMap((change) => {
 			const row = change.before ?? change.after;
@@ -200,7 +208,10 @@ export async function countAgain(
 		}),
 	);
 	const ids = new Set(
-		[out, into].flatMap((e) => [...e.legs.keys(), ...e.transfers.keys()]),
+		[side("before", changes), side("after", changes)].flatMap((e) => [
+			...e.legs.keys(),
+			...e.transfers.keys(),
+		]),
 	);
 	for (const [id, { before, after }] of accounts)
 		if (!before || !after) ids.add(id);

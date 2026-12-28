@@ -979,6 +979,89 @@ export function undoKeepSuite(newWorld: NewWorld) {
 		expect(await filed(fresh)).toEqual(["Supper in none", "Taxi in none"]);
 	});
 
+	it("a transfer that is kept over its own given up record moves no units a second time, whatever was spent since (seed 12800034)", async () => {
+		// By hand: cash 1000 with 300 counted, less 9 of which 5 were counted, is
+		// 991/295, and the bank 1009/5. What is spent since takes no units.
+		for (const spent of [0, 40]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const cash = recordId(p, w.keys, "AssetAccount", w.id.cash);
+			const row = w.rows.find((r) => r.row.id === w.id.cash)?.row;
+			const counts = { ...row, countedUnits: "300" };
+			await w.put({ [cash]: { table: "AssetAccount", row: counts } as never });
+			await a.sync();
+			const some = { from: w.id.cash, to: w.id.bank, amount: "9" };
+			const made = await make(a, "transfers.create", { ...some, counted: "5" });
+			await a.sync();
+			const all = async (phone: Phone) => money(phone, w.id.cash, w.id.bank);
+			expect(await all(a)).toEqual(["991/295", "1009/5"]);
+			// Of the transfer only its legs can be read after a restore.
+			await w.restore(await w.pulled());
+			const record = recordId(p, w.keys, "Transfer", made.id);
+			await w.backend.damage(record);
+			const other = await w.fresh();
+			await other.discard(record);
+			await other.sync();
+			await a.sync();
+			const amount = String(spent);
+			if (spent > 0) await buy(w, a, "Shoes", { amount });
+			await a.sync();
+			const left = [`${991 - spent}/295`, "1009/5"];
+			expect(await all(a)).toEqual(left);
+			await keep(a, "9");
+			expect(await all(a), amount).toEqual(left);
+			expect(await all(await agree(w, {}, a, b)), amount).toEqual(left);
+		}
+	});
+
+	it("a leg that is kept over its own given up record counts its units once, and the undo of that takes none away", async () => {
+		// By hand: 1000 came into cash with 300 of it counted: 2000/300. The balance
+		// moves once more with the leg, which is asked about, and back with the undo.
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const row = w.rows.find((r) => r.row.id === w.id.cash)?.row;
+		const counts = { ...row, balance: "2000", countedUnits: "300" };
+		const at = "2026-12-20T00:00:00.000Z";
+		const leg = wholeRow("AccountLeg", {
+			id: "income",
+			userId: w.userId,
+			accountId: w.id.cash,
+			expenseId: w.id.lunch,
+			currency: "ARS",
+			amount: "1000",
+			countedUnits: "300",
+			source: "INCOME",
+			date: at,
+			createdAt: at,
+		}).row;
+		const record = recordId(p, w.keys, "AccountLeg", "income");
+		await w.put({
+			[record]: { table: "AccountLeg", times: { row: at }, row: leg },
+			[recordId(p, w.keys, "AssetAccount", w.id.cash)]: {
+				table: "AssetAccount",
+				row: counts,
+			},
+		} as never);
+		await a.sync();
+		await w.restore(await w.pulled());
+		await w.backend.damage(record);
+		const other = await w.fresh();
+		await other.discard(record);
+		await other.sync();
+		await a.sync();
+		await buy(w, a, "Shoes", { amount: "40" });
+		await a.sync();
+		expect(await money(a, w.id.cash)).toEqual(["1960/300"]);
+		const token = await keep(a, "AccountLeg");
+		expect(await money(a, w.id.cash)).toEqual(["2960/300"]);
+		await a.sync();
+		expect((await a.issues()).map((i) => i.kind)).toContain("check_balance");
+		expect(await undo(a, token)).toBe("ok");
+		expect(await money(a, w.id.cash)).toEqual(["1960/300"]);
+		await a.sync();
+		expect(await money(await w.fresh(), w.id.cash)).toEqual(["1960/300"]);
+	});
+
 	it("an account that stays counts the units its entries say, whichever of three kept choices brought it (150 with 100 counted)", async () => {
 		// By hand: cash 1000 with 300 counted; New opened at 0, 100 in with all of it
 		// counted, 90 spent, 50 in with none counted: 60, and never more counted than
