@@ -383,6 +383,106 @@ export function undoKeepSuite(newWorld: NewWorld) {
 		}
 	});
 
+	it("a day's balance that a kept change writes anew is what the person chose, and is listed once after the undo (seed 13100037)", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const none = await w.pulled();
+		const { undo: typed } = await make(a, "accounts.updateBalance", {
+			id: w.id.cash,
+			balance: "1072",
+		});
+		await a.sync();
+		const day = await w.pulled();
+		await make(a, "accounts.undoBalance", { token: typed });
+		await a.sync();
+		await w.restore(day);
+		await a.sync();
+		const [choice] = await choices(a);
+		const of = ({ rows }: Choice) =>
+			rows.map((r) => `${r.change} ${r.table} ${r.brought ?? ""}`).sort();
+		const two = ["edited AssetSnapshot ", "removed AccountLeg "];
+		expect(of(choice as Choice)).toEqual(two);
+		// Then the server has nothing of that day at all.
+		await w.restore(none);
+		await a.sync();
+		const { undo: token } = ok<{ undo: string }>(
+			await a.retry(choice?.id as string),
+		);
+		await a.sync();
+		const days = async () =>
+			(await shown(a)).filter(({ table }) => table === "AssetSnapshot").length;
+		expect(await days()).toBe(1);
+		expect(await undo(a, token)).toBe("ok");
+		expect(await days()).toBe(0);
+		expect((await choices(a)).map(of)).toContainEqual(two);
+	});
+
+	it("the undo of a kept new name leaves the category to the Keep that brought it", async () => {
+		const { w, a, b, id } = await tripsLost();
+		await keep(a, "Taxi");
+		await a.sync();
+		const old = await w.pulled();
+		await make(a, "categories.update", { id, name: "Travel" });
+		await a.sync();
+		await w.restore(old);
+		await a.sync();
+		const renamed = (await choices(a)).find(({ rows }) =>
+			rows.some((r) => r.table === "Category" && r.change === "edited"),
+		);
+		const { undo: token } = ok<{ undo: string }>(
+			await a.retry(renamed?.id as string),
+		);
+		await a.sync();
+		expect(await filed(a)).toEqual(["Taxi in Travel", "Travel"]);
+		expect(await undo(a, token)).toBe("ok");
+		expect(await filed(await agree(w, {}, a, b))).toEqual([
+			"Taxi in Trips",
+			"Trips",
+		]);
+	});
+
+	it("a choice that files under a category and renames it gives the name back with its undo, when an earlier Keep brought the category", async () => {
+		const { w, a, b, id } = await tripsLost();
+		await keep(a, "Taxi");
+		await a.sync();
+		const old = await w.pulled();
+		// One action: the category has a new name, and Dinner is in it.
+		const at = "2026-12-24T18:00:00.000Z";
+		const lunch = w.rows.find((r) => r.row.id === w.id.lunch)?.row;
+		const trips = await rowOn(a, id);
+		const of = (table: string, row: object, more: object = {}) =>
+			({ table, times: { row: at, ...more }, row }) as never;
+		const dinner = { ...lunch, id: "dinner", title: "Dinner", categoryId: id };
+		await w.put({
+			[recordId(p, w.keys, "Category", id)]: of(
+				"Category",
+				{ ...trips, name: "Travel" },
+				{ name: at },
+			),
+			[recordId(p, w.keys, "Expense", "dinner")]: of("Expense", dinner),
+		});
+		await a.sync();
+		await w.restore(old);
+		await a.sync();
+		const choice = await choiceOf(a, "Dinner");
+		expect(choice.rows.map((r) => `${r.change} ${r.table}`).sort()).toEqual([
+			"added Expense",
+			"edited Category",
+		]);
+		const token = await keep(a, "Dinner");
+		await a.sync();
+		expect(await filed(a)).toEqual([
+			"Dinner in Travel",
+			"Taxi in Travel",
+			"Travel",
+		]);
+		expect(await undo(a, token)).toBe("ok");
+		expect(await filed(await agree(w, {}, a, b))).toEqual([
+			"Taxi in Trips",
+			"Trips",
+		]);
+	});
+
 	it("a category that came along and was renamed since stays under its new name, and the undo is done all the same", async () => {
 		const { w, a, b, id } = await tripsLost();
 		const token = await keep(a, "Taxi");

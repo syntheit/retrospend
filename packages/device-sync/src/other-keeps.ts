@@ -25,16 +25,16 @@ import type { DeviceDb, FullRow, Outcome, RowChange } from "./types";
 /** A Keep that ran before an action and is not taken back. */
 export interface Standing {
 	at: string;
-	/** The rows its choice lists as lost. */
+	/** The rows its choice put in or changed. */
 	chosen: ReadonlySet<string>;
 	/** The rows it put in, or found there from an earlier one, by its newest run. */
 	put: ReadonlySet<string>;
 }
 
-/** The rows the person chose, of a choice: not what an earlier Keep of it brought along. */
+/** The rows the person chose, of a choice: the ones it wants there, new or changed, and not what an earlier Keep of it brought along. */
 export const chosenIn = ({ rows }: Pick<KeepInput, "rows">): string[] =>
 	rows.flatMap(({ table, rowId, change, brought }) =>
-		change === "added" && !brought ? [nameOf(table, rowId)] : [],
+		change !== "removed" && !brought ? [nameOf(table, rowId)] : [],
 	);
 
 /** `cameTo`: what an action came to last. */
@@ -90,9 +90,13 @@ export async function rowsOfToken(
 	const chosen = new Set(chosenIn(input));
 	const needed = new Map<string, FullRow>();
 	for (const row of input.parents) needed.set(nameOf(row.table, row.id), row);
-	for (const { table, rowId, mine } of input.rows)
-		if (chosen.has(nameOf(table, rowId)) && mine)
-			needed.set(nameOf(table, rowId), { table, id: rowId, row: mine });
+	for (const { table, rowId, mine, change, brought } of input.rows) {
+		const name = nameOf(table, rowId);
+		if (change === "added" && !brought && mine)
+			needed.set(name, { table, id: rowId, row: mine });
+		// Of one it only changes, the change goes back, and the row stays.
+		else if (change === "edited") needed.delete(name);
+	}
 	const found: KeepInput["rows"] = [];
 	for (const [name, { table: to, id: rowId, row }] of needed) {
 		const record = records.idOf(to, rowId);
