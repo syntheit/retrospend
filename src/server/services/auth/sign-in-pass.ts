@@ -6,21 +6,24 @@
  *
  * The pass is good for one right password, from anywhere, and is spent by it.
  * It is looked at before anything is counted, so somebody guessing without end
- * has each guess held against it. That gives them nothing:
+ * has each guess held against a live pass. That gives them nothing:
  * - It stands only for a password the server made, 96 random bits
  *   (`ServerMadeCredential`). A million guesses a second for all 7 days find it
  *   with a chance below 1 in 10^17.
  * - It names the stored row it was left with. Any other password, above all one
- *   a person chose, leaves it dead, whoever wrote it.
+ *   a person chose, leaves it dead, whoever wrote it. With no live pass no
+ *   guess is held against the row at all: checked past the count, a password a
+ *   person chose could be found by the time its refusal takes.
  * - A wrong guess is counted and refused as before, so the answers do not say
- *   that there is a pass.
+ *   that there is a pass. The time could, by one SHA-256; it would say that the
+ *   operator set this password, which brings nobody closer to it.
  */
 import { createHash } from "node:crypto";
 import { isSignInSecret } from "@retrospend/crypto";
 import { db } from "~/server/db";
 import type { Prisma } from "~prisma";
 import { normalizeEmail } from "../protection-keys/prelogin";
-import { formOf, type ServerMadeCredential, verify } from "./credential";
+import { type ServerMadeCredential, verify } from "./credential";
 
 const PASS_MS = 7 * 24 * 60 * 60_000;
 
@@ -58,15 +61,15 @@ export async function spendSignInPass(
 	});
 	if (!account?.password) return null;
 	const row = account.password;
-	// Any other row or text costs a slow hash, and a pass goes with neither.
-	if (formOf(row) !== "argon2id" || !isSignInSecret(password)) return null;
+	const live = {
+		identifier: nameOf(account.userId),
+		value: markOf(row),
+		expiresAt: { gt: new Date() },
+	};
+	if (!(await db.verification.findFirst({ where: live }))) return null;
+	// Typed text costs a slow hash, and never opens a row a pass goes with.
+	if (!isSignInSecret(password)) return null;
 	if (!(await verify({ hash: row, password }))) return null;
-	const { count } = await db.verification.deleteMany({
-		where: {
-			identifier: nameOf(account.userId),
-			value: markOf(row),
-			expiresAt: { gt: new Date() },
-		},
-	});
+	const { count } = await db.verification.deleteMany({ where: live });
 	return count > 0 ? account.userId : null;
 }

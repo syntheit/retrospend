@@ -1,30 +1,37 @@
 /**
- * What the pass of an operator's password costs a server that is guessed at
- * (what it lets through is in better-auth/sign-in-door.pg.test.ts).
+ * What a guess past the limit makes the server do (what a pass lets through is
+ * in better-auth/sign-in-door.pg.test.ts). Whatever is checked there takes time
+ * a stranger can measure, as often as they like.
  */
-import { describe, expect, it, vi } from "vitest";
-import { madeCredential } from "~/test/credentials";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { authPost, madeCredential } from "~/test/credentials";
 import { adminDb, createTestUser } from "~/test/pg-harness";
-import {
-	newCredential,
-	oldCredential,
-	type StoredCredential,
-} from "./credential";
-import { spendSignInPass } from "./sign-in-pass";
+import { stayInWindow } from "~/test/rate-window";
+import { newCredential } from "./credential";
+import { setOneTimePassword } from "./one-time-password";
+import { SIGN_IN_TRIES } from "./sign-in-tries";
 
-const slow = vi.hoisted(() => ({ hashes: 0 }));
-vi.mock("better-auth/crypto", async (original) => {
-	const actual = await original<typeof import("better-auth/crypto")>();
-	const counted =
-		<A extends unknown[], R>(run: (...args: A) => R) =>
-		(...args: A): R => {
-			slow.hashes++;
-			return run(...args);
-		};
+// Real implementations, counted.
+const calls = vi.hoisted(() => ({ verify: 0, slowHash: 0 }));
+vi.mock("~/server/services/auth/credential", async (original) => {
+	const actual =
+		await original<typeof import("~/server/services/auth/credential")>();
 	return {
 		...actual,
-		hashPassword: counted(actual.hashPassword),
-		verifyPassword: counted(actual.verifyPassword),
+		verify: (input: Parameters<typeof actual.verify>[0]) => {
+			calls.verify++;
+			return actual.verify(input);
+		},
+	};
+});
+vi.mock("better-auth/crypto", async (original) => {
+	const actual = await original<typeof import("better-auth/crypto")>();
+	return {
+		...actual,
+		hashPassword: (password: string) => {
+			calls.slowHash++;
+			return actual.hashPassword(password);
+		},
 	};
 });
 vi.mock("next/headers", () => ({
@@ -32,29 +39,63 @@ vi.mock("next/headers", () => ({
 	cookies: async () => ({ get: () => undefined }),
 }));
 
-async function emailWith(password: StoredCredential) {
+const { password: PASSWORD } = SIGN_IN_TRIES;
+
+const signIn = async (email: string, password: string) =>
+	(await authPost("/sign-in/email", { email, password })).status;
+
+/** An account whose count for strangers is used up, and its password. */
+async function usedUp(handedOver: boolean) {
 	const { user } = await createTestUser();
+	const { secret, text } = madeCredential();
 	await adminDb.account.create({
 		data: {
 			userId: user.id,
 			accountId: user.id,
 			providerId: "credential",
-			password,
+			password: newCredential(text),
 		},
 	});
-	return user.email;
+	if (handedOver)
+		await setOneTimePassword({ email: user.email, form: "argon2id" });
+	for (let i = 0; i < PASSWORD.stranger; i++)
+		expect(await signIn(user.email, madeCredential().secret)).toBe(401);
+	calls.verify = 0;
+	calls.slowHash = 0;
+	return { id: user.id, email: user.email, secret };
 }
 
-describe("spendSignInPass", () => {
-	// A slow hash here would tell an account from none by the time a refusal takes.
-	it("runs no slow hash for typed text or for an account of the old form", async () => {
-		const old = await emailWith(await oldCredential("Correct horse 1"));
-		const derived = await emailWith(newCredential(madeCredential().text));
-		expect(slow.hashes).toBe(1);
-		for (const email of [old, derived, "nobody@pg-test.invalid"])
-			for (const password of ["Correct horse 1", madeCredential().secret])
-				expect(await spendSignInPass(email, password)).toBeNull();
-		// The one that made the old row.
-		expect(slow.hashes).toBe(1);
+beforeEach(() => stayInWindow(PASSWORD.windowMs));
+
+describe("a guess past the limit", () => {
+	it("is held against nothing when the account has no pass, right or wrong", async () => {
+		const a = await usedUp(false);
+		for (const password of [a.secret, madeCredential().secret, "typed text"])
+			expect(await signIn(a.email, password)).toBe(429);
+		expect(calls).toEqual({ verify: 0, slowHash: 0 });
+	});
+
+	it("is held against nothing when the pass was for an earlier password", async () => {
+		const a = await usedUp(true);
+		await adminDb.account.updateMany({
+			where: { userId: a.id },
+			data: { password: newCredential(madeCredential().text) },
+		});
+		expect(
+			await adminDb.verification.count({
+				where: { identifier: `sign-in-pass:${a.id}` },
+			}),
+		).toBe(1);
+		expect(await signIn(a.email, a.secret)).toBe(429);
+		expect(calls).toEqual({ verify: 0, slowHash: 0 });
+	});
+
+	it("costs no slow hash when there is a pass, so typed text does not show it", async () => {
+		const a = await usedUp(true);
+		expect(await signIn(a.email, "typed text")).toBe(429);
+		expect(calls).toEqual({ verify: 0, slowHash: 0 });
+		// The pass is live: this one is checked.
+		expect(await signIn(a.email, a.secret)).toBe(429);
+		expect(calls).toEqual({ verify: 1, slowHash: 0 });
 	});
 });
