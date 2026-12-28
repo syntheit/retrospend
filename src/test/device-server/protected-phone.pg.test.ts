@@ -568,6 +568,24 @@ describe("a protected account on two phones", () => {
 		});
 	}, 60_000);
 
+	it("previews an edit that takes me off a cost whose share I filed, and leaves nothing of it here", async () => {
+		const { id } = await costOnServer();
+		const { api, sync } = await phone();
+		await sync();
+		const [category] = (await api.categories.list({})).items;
+		await api.budget.setShareCategory({
+			transactionId: id,
+			categoryId: category?.id as string,
+		});
+		const him = { type: "user" as const, id: bob };
+		const without = { ...bus({ paidBy: him, splitWith: [him] }), id };
+		// By hand: half of 200.00 was mine, and he owed me his half.
+		for (let time = 0; time < 2; time++)
+			expect(
+				deltas(await api["shared-expenses"].previewUpdate(without)),
+			).toMatchObject({ "spent ARS": -10_000, "owed.owedToYou ARS": -10_000 });
+	}, 60_000);
+
 	it("previews an edit from the amounts and the day the server has, when somebody else changed the expense", async () => {
 		const { id } = await costOnServer();
 		const { api, sync } = await phone();

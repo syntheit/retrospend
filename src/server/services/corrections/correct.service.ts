@@ -21,7 +21,7 @@ import { TRPCError } from "@trpc/server";
 import type { CorrectInput, CorrectResult } from "~/lib/schemas/corrections";
 import { userTimeZone } from "~/server/services/user-time-zone";
 import type { Prisma } from "~prisma";
-import { existingCategoryIds } from "../category/existing";
+import { existingCategoryIds } from "../category/existing.sql";
 import { assertSharedRowCategory } from "../category/own";
 import { forgetMonthViews } from "../envelope/month-read";
 import { logAudit } from "../shared-expenses/audit-log";
