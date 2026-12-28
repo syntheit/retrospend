@@ -251,7 +251,7 @@ it("a row the person said stays is a loss when an old deletion takes it without 
 	expect(rows.map((r) => r.change)).toEqual(["removed"]);
 	await b.discard(name);
 	watch.decide(b, rows, false);
-	watch.stays(b, id);
+	watch.stays(b, id, recordId(p, w.keys, "Expense", id));
 	await b.sync();
 	expect(await watch.look(b)).toBeNull();
 	await restore();

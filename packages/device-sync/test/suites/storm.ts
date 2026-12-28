@@ -629,12 +629,16 @@ async function isAskedBack(r: Round, one: Saved): Promise<boolean> {
 	return false;
 }
 
-/** Whether something about this row waits to be sent, on any phone: that may be a deletion. */
-async function isOnItsWay(r: Round, rowId: string): Promise<boolean> {
+/** Whether something about one of these rows waits to be sent, on any phone: that may be a deletion. */
+async function isOnItsWay(
+	r: Round,
+	rows: readonly SetAsideRow[],
+): Promise<boolean> {
 	for (const phone of r.phones)
 		for (const [, text] of await phone.actions.entries("action:")) {
 			const { action, sentAt } = JSON.parse(text);
-			if (action && !sentAt && text.includes(rowId)) return true;
+			if (action && !sentAt && rows.some((x) => text.includes(x.rowId)))
+				return true;
 		}
 	return false;
 }
@@ -675,10 +679,12 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 		if (isRefused && !isKept) continue;
 		if (issue.kind === "set_aside" && !isRefused) {
 			r.watch.decide(phone, issue.rows, isKept);
-			for (const { rowId, change } of issue.rows) {
+			// An expense that is deleted takes its leg along without naming it.
+			const isGoing = await isOnItsWay(r, issue.rows);
+			for (const { rowId, record, change } of issue.rows) {
 				if (change !== "removed") continue;
 				if (isKept) r.watch.goes(rowId);
-				else if (!(await isOnItsWay(r, rowId))) r.watch.stays(phone, rowId);
+				else if (!isGoing) r.watch.stays(phone, rowId, record);
 			}
 		}
 		note(
@@ -858,11 +864,11 @@ interface Backup {
 	server: ReturnType<Lineage["backup"]>;
 }
 async function restore(r: Round, { wires, server }: Backup) {
-	// A restored server has no transaction open.
+	// No task is still at it, which may take in what the restore then takes.
+	await Promise.all(r.tasks.splice(0));
+	// Nor has a restored server a transaction open.
 	await r.release?.();
 	r.release = null;
-	// Nor is a task still at it, which may take in what the restore then takes.
-	await Promise.all(r.tasks.splice(0));
 	for (const phone of r.phones) {
 		await look(r, phone);
 		await r.units.beforeLoss(phone);

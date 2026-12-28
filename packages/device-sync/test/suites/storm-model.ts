@@ -112,6 +112,9 @@ export function createLineage() {
 		restored(before: Map<string, string>) {
 			server = new Map(before);
 		},
+		/** Whether the server has a row there now, readable or not. */
+		isThere: (id: string) =>
+			!(server.get(id) ?? '"row":null').includes('"row":null'),
 		/** Whether a row with this content was made from `had`: who has it has all that `had` says. */
 		isFrom: (id: string, row: Payload, had: Payload): boolean =>
 			made.get(`${id}:${contentOf(row)}`)?.has(contentOf(had)) ?? false,
@@ -197,6 +200,14 @@ export function createWatch(w: World, lineage: Lineage) {
 	const staying = new Map<Phone, Set<unknown>>();
 	/** Rows somebody deleted, or deleted again, since the last such word. */
 	const goingSince = new Set<unknown>();
+	/** Rows that were kept, and the ones of them that somebody deleted after that: both may go in one upload, which then says nothing of the row. */
+	const keptRows = new Set<unknown>();
+	const goneAgain = new Set<unknown>();
+	const isGoneAgain = (row: Row | null) =>
+		!!row &&
+		[row.id, row.expenseId, row.transferId, row.accountId].some((id) =>
+			goneAgain.has(id),
+		);
 	/** Whatever somebody knew of it: a deletion from before that word does not take it. */
 	const isTaken = (
 		phone: Phone,
@@ -282,7 +293,9 @@ export function createWatch(w: World, lineage: Lineage) {
 			seen.set(phone, now);
 			const listed = await asidesOf(phone);
 			for (const [name, lost] of owed) {
-				if (isCovered(phone, lost, now.get(lost.id))) owed.delete(name);
+				const is = now.get(lost.id);
+				const isAsAsked = !rowOf(is) && isGoneAgain(rowOf(lost.had));
+				if (isAsAsked || isCovered(phone, lost, is)) owed.delete(name);
 				else if (isListed(listed, lost)) continue;
 				else if (isDeciding) {
 					decided.add(name);
@@ -296,16 +309,23 @@ export function createWatch(w: World, lineage: Lineage) {
 		/** The person took the deletion of this row back. */
 		wantsBack: (rowId: string) => void wanted.add(rowId),
 		/** Somebody deletes this row now, or keeps a deletion of it. */
-		goes: (rowId: string) => void goingSince.add(rowId),
-		/** The person lets go of a lost deletion. Not when another one is on its way already. */
-		stays(phone: Phone, rowId: string): void {
+		goes(rowId: string): void {
+			goingSince.add(rowId);
+			if (keptRows.has(rowId)) goneAgain.add(rowId);
+		},
+		/** The person lets go of a lost deletion. Not when another one is on its way already, or stored by now. */
+		stays(phone: Phone, rowId: string, record: string): void {
+			if (!lineage.isThere(record)) return;
 			goingSince.delete(rowId);
 			staying.set(phone, (staying.get(phone) ?? new Set()).add(rowId));
 		},
 		/** The person kept or dropped these rows. */
 		decide(phone: Phone, rows: Rows, isKept: boolean): void {
-			for (const { rowId, change } of rows)
-				if (isKept && change === "added") wanted.add(rowId);
+			for (const { rowId, change } of rows) {
+				if (!isKept || change !== "added") continue;
+				for (const known of [wanted, keptRows]) known.add(rowId);
+				goneAgain.delete(rowId);
+			}
 			const owed = owedBy(phone);
 			for (const [name, { id }] of owed)
 				if (rows.some((r) => r.record === id)) owed.delete(name);
