@@ -176,6 +176,23 @@ export function createWatch(w: World, lineage: Lineage) {
 	 * and the person said so already.
 	 */
 	const going = new Map<Phone, Set<string>>();
+	/**
+	 * Recorded balances that were kept. A Keep leaves the day a newer one it has
+	 * by then (keep.ts), also when the phone still had the row as it was kept.
+	 */
+	const keptDays = new Set<string>();
+	const isNewerDay = (had: Row, row: Row | null) =>
+		!!row &&
+		row.accountId === had.accountId &&
+		row.date === had.date &&
+		String(row.recordedAt) >= String(had.recordedAt);
+	const gaveWay = (lost: Lost, now: ReadonlyMap<string, Payload>) => {
+		const had = rowOf(lost.had);
+		if (!had || !keptDays.has(nameOf(lost))) return false;
+		return [...now.values()].some(
+			(x) => x.table === "AssetSnapshot" && isNewerDay(had, rowOf(x)),
+		);
+	};
 	/** Contents the person let go of, or wants back, whoever asked them. */
 	const decided = new Set<string>();
 	/**
@@ -237,6 +254,7 @@ export function createWatch(w: World, lineage: Lineage) {
 				const isBackAsAsked = !rowOf(had) && isWanted(rowOf(has));
 				if (isBackAsAsked || lineage.covers(id, had, has)) continue;
 				const name = nameOf({ id, had });
+				if (gaveWay({ id, had }, now)) continue;
 				if (!going.get(phone)?.delete(name)) owed.set(name, { id, had });
 			}
 			seen.set(phone, now);
@@ -270,6 +288,7 @@ export function createWatch(w: World, lineage: Lineage) {
 				const listed = `${id}:${contentOf(mine && ({ table, row: mine } as Payload))}`;
 				decided.add(listed);
 				if (isKept) goes.delete(listed);
+				if (isKept && table === "AssetSnapshot") keptDays.add(listed);
 				const had = seen.get(phone)?.get(id);
 				if (!had || !saysAll(row, { id, had })) continue;
 				const name = nameOf({ id, had });
@@ -287,6 +306,7 @@ export function createWatch(w: World, lineage: Lineage) {
 				wanted.delete(rowId);
 				owedBy(phone).set(nameOf({ id, had }), { id, had });
 				decided.delete(nameOf({ id, had }));
+				keptDays.delete(nameOf({ id, had }));
 				going.get(phone)?.delete(nameOf({ id, had }));
 			}
 		},

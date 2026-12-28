@@ -25,6 +25,17 @@ function follow(w: World, lineage: Lineage) {
 	};
 }
 
+/** The app dies in a sync that has set rows aside, and taken nothing in. */
+async function diesOnceAsideIsSet(a: Phone) {
+	a.faults.nap = async () => {
+		if ((await a.actions.entries("aside:")).length === 0) return;
+		a.faults.nap = undefined;
+		a.faults.crashIn = 0;
+	};
+	await expect(a.sync()).rejects.toThrow(Crash);
+	await a.restart();
+}
+
 /** A transfer a restore took, set aside by a sync that then died, so the phone still has it. */
 async function halfwayThere() {
 	const w = await newWorld(await memoryBackend());
@@ -37,13 +48,7 @@ async function halfwayThere() {
 	const watch = createWatch(w, createLineage());
 	expect(await watch.look(a)).toBeNull();
 	await w.restore(backup);
-	a.faults.nap = async () => {
-		if ((await a.actions.entries("aside:")).length === 0) return;
-		a.faults.nap = undefined;
-		a.faults.crashIn = 0;
-	};
-	await expect(a.sync()).rejects.toThrow(Crash);
-	await a.restart();
+	await diesOnceAsideIsSet(a);
 	const isHere = async () =>
 		Object.values(await a.rows()).some(({ row }) => row.id === id);
 	expect(await isHere()).toBe(true);
@@ -176,5 +181,37 @@ it("a row that was sent again with an edit after a restore, and then deleted, is
 		const said = await watch.look(b);
 		if (isKnown) expect(said).toBeNull();
 		else expect(said).toContain("lost without a word");
+	}
+});
+
+it("a recorded balance the person kept while the phone still had it gives way to a newer one of its day, and to nothing else (seed 10201341)", async () => {
+	for (const isNewer of [true, false]) {
+		const w = await newWorld(await memoryBackend());
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		const type = async (phone: Phone, balance: string) =>
+			ok(await phone.do("accounts.updateBalance", { id: w.id.cash, balance }));
+		await type(a, "1285");
+		await a.sync();
+		await a.restart();
+		const watch = createWatch(w, createLineage());
+		expect(await watch.look(a)).toBeNull();
+		await w.restore(backup);
+		// The leg is of no matter here: it goes in again.
+		await type(b, "1000");
+		if (isNewer) await b.sync();
+		await diesOnceAsideIsSet(a);
+		const { id, rows } = await choiceOn(a);
+		ok(await a.retry(id));
+		watch.decide(a, rows, true);
+		await a.sync();
+		if (!isNewer)
+			for (const [record, { table }] of Object.entries(await a.rows()))
+				if (table === "AssetSnapshot")
+					await a.cache().commit([[`record:${record}`, null]]);
+		await a.restart();
+		const said = await watch.look(a);
+		if (isNewer) expect(said).toBeNull();
+		else expect(said).toContain("AssetSnapshot");
 	}
 });
