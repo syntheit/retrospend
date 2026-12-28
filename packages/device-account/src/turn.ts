@@ -1,5 +1,6 @@
 // How turning protection on or off goes on and ends, for the flow and the screens.
 import type { PreviewResult } from "@retrospend/api-contract";
+import type { ProtectionSwitchReason } from "@retrospend/api-contract/errors";
 import type { Issue } from "@retrospend/device-sync/types";
 
 export type TurnOnStep =
@@ -49,6 +50,22 @@ export const STOP_REASONS = [
 	"failed",
 ] as const;
 export type Reason = (typeof STOP_REASONS)[number];
+
+/** What a refused commit means to the person, and what GET /me/protection says is in the way of one. */
+export const REFUSALS: Readonly<Record<ProtectionSwitchReason, Reason>> = {
+	recovery_missing: "no_recovery_key",
+	shared_budget: "shared_budget",
+	import_waiting: "import_waiting",
+	// `run` looks where the account is first.
+	wrong_state: "changed",
+	stale: "changed",
+	nothing_staged: "changed",
+	receipt_mismatch: "changed",
+	rows_invalid: "rows_invalid",
+	receipts_full: "too_many_switches",
+	// No row of a vault comes to this: a vault holds less.
+	rows_full: "failed",
+};
 
 /** What this phone's own code says a run stopped at, beside the store's issues, the tables and the routes. */
 export const STOP_WORDS = [

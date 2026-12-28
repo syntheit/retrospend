@@ -5,11 +5,11 @@
 export { makeCredential, type NewCredential } from "./credential";
 export {
 	type EnableBody,
-	type EnableInput,
 	type EnableOptions,
 	type EnableWrap,
 	type PreparedEnable,
-	prepareEnable,
+	type PreparedKeys,
+	prepareKeys,
 } from "./enable";
 export {
 	EnableFailure,
@@ -26,6 +26,8 @@ export {
 	type EnablePorts,
 	type EnableRequest,
 	type EnableSignInStep,
+	type EnableTyped,
+	KEPT_SECRET_MS,
 } from "./enable-flow";
 export {
 	createEnableLifecycle,

@@ -1,4 +1,4 @@
-// prepareEnable (src/client/enable.ts) with the F3 vectors: a scripted source
+// prepareKeys and withPassword (src/client/enable.ts) with the F3 vectors: a scripted source
 // of randomness makes the salt and the recovery key the vectors' own, so the
 // sign-in secret, the recovery proof and the recovery text are known answers
 // from a generator that shares no code with the package.
@@ -22,7 +22,7 @@ import {
 	type EnableBody,
 	KeyFlowError,
 	NEW_PASSWORD_PARAMS,
-	prepareEnable,
+	prepareKeys,
 } from "../src/client";
 import { createWebPrimitives } from "../src/web";
 import vectors from "../vectors/keys.vectors.json";
@@ -49,17 +49,17 @@ beforeAll(async () => {
 
 /**
  * A source of randomness that hands out the vectors' bytes in the order
- * prepareEnable asks for them: salt, account key, recovery key, collection key
- * id and key, matched by size. Everything else (the wraps' nonces) is real.
+ * the two steps ask for them: account key, recovery key, collection key id and
+ * key, salt, matched by size. Everything else (the wraps' nonces) is real.
  * Every scripted array it hands out is kept, to see them wiped.
  */
 function scripted(base: Primitives = p) {
 	const queue = [
-		fromHex(MASTER?.salt as string),
 		AK,
 		fromHex(RK?.recoveryKey as string),
 		KEY_ID,
 		COLLECTION,
+		fromHex(MASTER?.salt as string),
 	].map((b) => Uint8Array.from(b));
 	const handed: Uint8Array[] = [];
 	const prims: Primitives = {
@@ -80,6 +80,21 @@ const ports = (prims: Primitives) => ({
 	primitives: vi.fn(async () => prims),
 	paint: vi.fn(async () => {}),
 });
+
+/** Both steps, one after the other, as a turn-on takes them. */
+async function prepareEnable(
+	at: Parameters<typeof prepareKeys>[0],
+	{ userId, password }: { userId: string; password: string },
+	options?: Parameters<typeof prepareKeys>[2],
+) {
+	const keys = await prepareKeys(at, { userId }, options);
+	try {
+		return { ...keys, ...(await keys.withPassword(password)) };
+	} catch (error) {
+		keys.wipe();
+		throw error;
+	}
+}
 
 const wrapOf = (body: EnableBody, role: string) =>
 	body.wraps.find((w) => w.role === role);
@@ -258,6 +273,65 @@ describe("prepareEnable", () => {
 		);
 	});
 
+	it("one set of keys takes any password, each under a salt of its own, and the recovery key stays the one saved", async () => {
+		const argon = vi.fn(p.argon2id);
+		const keys = await prepareKeys(
+			ports({ ...p, argon2id: argon }),
+			{ userId: USER_ID },
+			OPTIONS,
+		);
+		// The person saves the key before there is a password.
+		expect(argon).not.toHaveBeenCalled();
+		const a = await keys.withPassword(PASSWORD);
+		const b = await keys.withPassword("Another password 2");
+		expect(a.body.kdf.salt).not.toBe(b.body.kdf.salt);
+		expect(a.body.authKey).not.toBe(b.body.authKey);
+		const opened = [a, b].map(({ body }) =>
+			toHex(
+				unwrapKey(
+					p,
+					recoverySubkeys(p, parseRecoveryKey(keys.recoveryKeyText)).wrapKey,
+					"ak-recovery",
+					USER_ID,
+					bytesOf(wrapOf(body, "ak-recovery")?.wrapped ?? ""),
+				),
+			),
+		);
+		expect(opened[0]).toBe(opened[1]);
+		const viaPassword = masterSubkeys(
+			p,
+			deriveMasterKey(
+				p,
+				"Another password 2",
+				bytesOf(b.body.kdf.salt),
+				b.body.kdf,
+			),
+		).wrapKey;
+		expect(
+			toHex(
+				unwrapKey(
+					p,
+					viaPassword,
+					"ak-password",
+					USER_ID,
+					bytesOf(wrapOf(b.body, "ak-password")?.wrapped ?? ""),
+				),
+			),
+		).toBe(opened[0]);
+	});
+
+	it("wraps for no password once the keys are wiped, also when that came while it waited to paint", async () => {
+		const t = ports(p);
+		const keys = await prepareKeys(t, { userId: USER_ID }, OPTIONS);
+		t.paint.mockImplementationOnce(async () => keys.wipe());
+		await expect(keys.withPassword(PASSWORD)).rejects.toMatchObject({
+			code: "failed",
+		});
+		await expect(keys.withPassword(PASSWORD)).rejects.toMatchObject({
+			code: "failed",
+		});
+	});
+
 	describe("before sending: nothing that does not open is returned", () => {
 		/** Seals as p does, but damages what `damage` says for the wrap whose AAD names `role`. */
 		const damaged = (
@@ -351,15 +425,14 @@ describe("prepareEnable", () => {
 		});
 
 		it("refuses a recovery proof that the written-down key does not make", async () => {
-			// kdfDerive runs: password auth, password wrap, recovery wrap,
-			// recovery auth, then the same two from the written text. Damage the
-			// recovery auth key that is sent (the fourth).
+			// kdfDerive runs: recovery wrap, recovery auth, then the same two from
+			// the written text. Damage the recovery auth key that is sent (the second).
 			let n = 0;
 			const prims: Primitives = {
 				...scripted().prims,
 				kdfDerive: (...args) => {
 					const out = p.kdfDerive(...args);
-					if (++n === 4) out[0] = (out[0] ?? 0) ^ 1;
+					if (++n === 2) out[0] = (out[0] ?? 0) ^ 1;
 					return out;
 				},
 			};
@@ -384,7 +457,7 @@ describe("prepareEnable", () => {
 				{ userId: USER_ID, password: PASSWORD },
 				OPTIONS,
 			);
-			const [salt, ak, rk, keyId, collection] = s.handed;
+			const [ak, rk, keyId, collection, salt] = s.handed;
 			expect(allZero([salt, rk, collection] as Uint8Array[])).toBe(true);
 			// The read-back needs the account key until the flow ends.
 			expect(ak?.some((x) => x !== 0)).toBe(true);
@@ -411,7 +484,7 @@ describe("prepareEnable", () => {
 					OPTIONS,
 				),
 			).rejects.toMatchObject({ code: "malformed" });
-			const ak = s.handed[1] as Uint8Array;
+			const ak = s.handed[0] as Uint8Array;
 			expect(allZero([ak])).toBe(true);
 		});
 
@@ -449,7 +522,7 @@ describe("prepareEnable", () => {
 				);
 				if (refuse) await expect(run).rejects.toBeInstanceOf(KeyFlowError);
 				const prepared = refuse ? null : await run;
-				expect(kept.length).toBeGreaterThan(4);
+				expect(kept.length).toBeGreaterThan(refuse ? 2 : 4);
 				expect(allZero(kept)).toBe(true);
 				// The private key is the one thing kept, until the draft is wiped.
 				if (prepared) {

@@ -41,6 +41,12 @@ export type KeyFlowCode =
 	| "wrongPassword"
 	/** The new password is the current one, which the server may know as typed. Nothing was sent. */
 	| "samePassword"
+	/** Another new password than the one these keys were sent with: it takes new keys. */
+	| "passwordFixed"
+	/** Something the server names stands in the way (`detail`). Nothing was sent. */
+	| "blocked"
+	/** No sign-in to this account is taken from here for an hour. */
+	| "triesSpent"
 	/** The two-factor code was refused, or one is required and was not sent. */
 	| "wrongCode"
 	/** The server wants a sign-in made in the last minutes before it changes the keys. */
@@ -76,7 +82,11 @@ export type KeyFlowCode =
 
 /** Fixed text only: nothing typed, derived or stored ever lands in a message. */
 export class KeyFlowError extends Error {
-	constructor(readonly code: KeyFlowCode) {
+	constructor(
+		readonly code: KeyFlowCode,
+		/** What `blocked` is about: a name, never a text of the server. */
+		readonly detail?: string,
+	) {
 		super(code);
 		this.name = "KeyFlowError";
 	}

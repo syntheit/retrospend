@@ -1,9 +1,9 @@
 // The enable sheet's callbacks over a scripted server (src/client/enable-flow.ts):
-// what is sent, the read-back that follows and its digest check, signing in
-// again for an old session, the words each failure gets, and what a draft keeps
+// what has to hold before anything is sent, the one body of a draft, the read-back
+// that follows and its digest check, signing in to prove the current password, the words each failure gets, and what a draft keeps
 // and wipes. The server here answers what it stored, so each test spoils one
 // thing in the answer.
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
 	ARGON2_DEFAULT,
 	fromBase64Url,
@@ -17,13 +17,14 @@ import {
 	createEnableCallbacks,
 	createEnableLifecycle,
 	deriveSignInSecret,
+	type EnableDraft,
 	type EnablePorts,
 	type EnableRequest,
 	type EnableSignInStep,
-	enableFailureFor,
 	FAILURE_CODES,
 	failureCode,
 	isFinalFailure,
+	KEPT_SECRET_MS,
 	type KeyDraft,
 	type KeyFlowCode,
 	KeyFlowError,
@@ -143,6 +144,8 @@ function setup(
 		replaces: vi.fn(() => over.replaces === true),
 		remember: vi.fn(async (_made: MadeSet) => {}),
 		adopt: vi.fn(async (_keys: AccountKeys) => {}),
+		inTheWay: vi.fn(async (): Promise<string | null> => null),
+		proved: vi.fn((_authKey: string) => {}),
 		newKey: (() => {
 			let n = 0;
 			return () => `key-${++n}`;
@@ -157,7 +160,11 @@ function setup(
 	return { ports, callbacks, sent, wiped, accountKey, commit };
 }
 
-const INPUT = { password: "old password 1", code: null };
+const INPUT = {
+	next: "new password 1A",
+	current: "old password 1",
+	code: null as string | null,
+};
 const failsWith = async (run: Promise<unknown>, code: string) => {
 	const error = await run.then(
 		() => null,
@@ -169,7 +176,7 @@ const failsWith = async (run: Promise<unknown>, code: string) => {
 describe("a draft wiped while the record of the keys is read", () => {
 	it("sends nothing: the sheet that made it is gone", async () => {
 		const s = setup();
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		s.ports.records.keys.get.mockImplementationOnce(async () => {
 			draft.wipe();
 			return null;
@@ -182,11 +189,12 @@ describe("a draft wiped while the record of the keys is read", () => {
 describe("makeKeys", () => {
 	it("makes keys once, shows the key text and sends nothing", async () => {
 		const s = setup();
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		expect(draft.keyText.length).toBeGreaterThan(40);
 		expect(s.ports.enable).not.toHaveBeenCalled();
 		expect(s.ports.open).not.toHaveBeenCalled();
-		expect(s.ports.paint).toHaveBeenCalledTimes(1);
+		// No Argon2id run either: the recovery key does not depend on a password.
+		expect(s.ports.paint).not.toHaveBeenCalled();
 	});
 
 	it("rejects with an EnableFailure and holds no keys when the parameters are refused", async () => {
@@ -194,13 +202,13 @@ describe("makeKeys", () => {
 		const bad = createEnableCallbacks(s.ports, {
 			params: { memoryKiB: 1024, passes: 1 },
 		});
-		await failsWith(bad.makeKeys("new password 1A"), "answerRefused");
+		await failsWith(bad.makeKeys(), "answerRefused");
 	});
 
 	it("wipes only its own draft's keys: another draft still saves and reads back", async () => {
 		const s = setup();
-		const a = await s.callbacks.makeKeys("new password 1A");
-		const b = await s.callbacks.makeKeys("new password 1A");
+		const a = await s.callbacks.makeKeys();
+		const b = await s.callbacks.makeKeys();
 		a.wipe();
 		await failsWith(s.callbacks.save(a, INPUT), "failed");
 		await s.callbacks.save(b, INPUT);
@@ -210,16 +218,21 @@ describe("makeKeys", () => {
 describe("save", () => {
 	it("sends the body with the current sign-in secret, and the code only when there is one", async () => {
 		const s = setup();
-		const draft = await s.callbacks.makeKeys("new password 1A");
-		await s.callbacks.save(draft, { password: "old password 1", code: null });
+		const draft = await s.callbacks.makeKeys();
+		await s.callbacks.save(draft, {
+			...INPUT,
+			current: "old password 1",
+			code: null,
+		});
 		const first = s.sent[0]?.body as EnableRequest;
 		expect(first.currentPassword).toBe(secret);
 		expect("totpCode" in first).toBe(false);
 		expect(first.wraps).toHaveLength(4);
 		const again = setup();
-		const d2 = await again.callbacks.makeKeys("new password 1A");
+		const d2 = await again.callbacks.makeKeys();
 		await again.callbacks.save(d2, {
-			password: "old password 1",
+			...INPUT,
+			current: "old password 1",
 			code: "123456",
 		});
 		expect(again.sent[0]?.body.totpCode).toBe("123456");
@@ -227,12 +240,13 @@ describe("save", () => {
 
 	it("never sends either password or the recovery key text", async () => {
 		const s = setup();
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
+		const { keyText } = draft;
 		await s.callbacks.save(draft, INPUT);
 		const wire = JSON.stringify(s.sent[0]?.body);
-		expect(wire).not.toContain("new password 1A");
-		expect(wire).not.toContain(INPUT.password);
-		expect(wire).not.toContain(draft.keyText);
+		expect(wire).not.toContain(INPUT.next);
+		expect(wire).not.toContain(INPUT.current);
+		expect(wire).not.toContain(keyText);
 	});
 
 	it("sends each attempt under its own Idempotency-Key, and a new key for the next draft", async () => {
@@ -246,13 +260,13 @@ describe("save", () => {
 				s.commit(body, key);
 			},
 		});
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		await failsWith(s.callbacks.save(draft, INPUT), "wrongPassword");
 		refuse = false;
 		await s.callbacks.save(draft, INPUT);
 		// Another device, which knows of no keys.
 		s.ports.records.state.keys = null;
-		const other = await s.callbacks.makeKeys("new password 1A");
+		const other = await s.callbacks.makeKeys();
 		await s.callbacks.save(other, INPUT);
 		// A refusal stored nothing, so the draft's second try is the same send; the next draft is its own.
 		expect(s.sent.map((x) => x.key)).toEqual(["key-1", "key-1", "key-2"]);
@@ -260,7 +274,7 @@ describe("save", () => {
 
 	it("reads the keys back with the new sign-in secret and says nothing when they match", async () => {
 		const s = setup();
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		await s.callbacks.save(draft, INPUT);
 		expect(s.ports.open).toHaveBeenCalledWith({
 			authKey: s.sent[0]?.body.authKey,
@@ -269,7 +283,7 @@ describe("save", () => {
 
 	it("records the account as keyed once the server has the keys, even if the read-back then fails", async () => {
 		const s = setup({ spoil: (a) => (a.recoveryWrapDigest = null) });
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		await failsWith(s.callbacks.save(draft, INPUT), "checkFailed");
 		expect(s.ports.records.keys.set).toHaveBeenCalledTimes(1);
 		const refused = setup({
@@ -277,7 +291,7 @@ describe("save", () => {
 				throw new KeyFlowError("wrongPassword");
 			},
 		});
-		const d2 = await refused.callbacks.makeKeys("new password 1A");
+		const d2 = await refused.callbacks.makeKeys();
 		await failsWith(refused.callbacks.save(d2, INPUT), "wrongPassword");
 		expect(refused.ports.records.keys.set).not.toHaveBeenCalled();
 	});
@@ -285,7 +299,7 @@ describe("save", () => {
 	it("is final when this device cannot save that the account is keyed, and the keys are not sent again", async () => {
 		const s = setup();
 		s.ports.records.keys.set.mockRejectedValue(new Error("storage"));
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		const error = await s.callbacks.save(draft, INPUT).then(
 			() => null,
 			(e: unknown) => e,
@@ -296,20 +310,36 @@ describe("save", () => {
 		expect(s.ports.enable).toHaveBeenCalledTimes(1);
 	});
 
-	it("does not wipe the draft: the sheet does, when it closes", async () => {
+	it("wipes the draft's keys and its recovery key once the device has them, and never sends with it again", async () => {
 		const s = setup();
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		let atHandover = false;
+		s.ports.adopt.mockImplementation(async () => {
+			atHandover = s.accountKey().some((x) => x !== 0);
+		});
+		const draft = await s.callbacks.makeKeys();
 		await s.callbacks.save(draft, INPUT);
-		expect(s.accountKey().some((x) => x !== 0)).toBe(true);
-		draft.wipe();
+		expect(atHandover).toBe(true);
 		expect(s.accountKey().every((x) => x === 0)).toBe(true);
+		expect(draft.keyText).toBe("");
+		await failsWith(s.callbacks.save(draft, INPUT), "failed");
+		expect(s.ports.enable).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps the draft's keys while the read-back has no answer", async () => {
+		const s = setup();
+		s.ports.open.mockRejectedValueOnce(new KeyFlowError("unavailable"));
+		const draft = await s.callbacks.makeKeys();
+		await failsWith(s.callbacks.save(draft, INPUT), "unreachable");
+		expect(s.accountKey().some((x) => x !== 0)).toBe(true);
+		await s.callbacks.save(draft, INPUT);
+		expect(s.ports.enable).toHaveBeenCalledTimes(1);
 	});
 
 	it("refuses a draft it did not make and one that was wiped, before sending anything", async () => {
 		const s = setup();
 		const stranger: KeyDraft = { keyText: "x", wipe: () => {} };
 		await failsWith(s.callbacks.save(stranger, INPUT), "failed");
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		draft.wipe();
 		await failsWith(s.callbacks.save(draft, INPUT), "failed");
 		expect(s.ports.enable).not.toHaveBeenCalled();
@@ -323,7 +353,7 @@ describe("the record of a set this phone made", () => {
 		s.ports.adopt.mockImplementation(async () => {
 			kept = s.ports.remember.mock.calls.length;
 		});
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		expect(s.ports.remember).not.toHaveBeenCalled();
 		await s.callbacks.save(draft, INPUT);
 		expect(s.ports.remember.mock.calls).toEqual([
@@ -340,7 +370,7 @@ describe("the record of a set this phone made", () => {
 
 	it("is not written for keys that do not read back", async () => {
 		const s = setup({ spoil: (a) => (a.recoveryWrapDigest = null) });
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		await failsWith(s.callbacks.save(draft, INPUT), "checkFailed");
 		expect(s.ports.remember).not.toHaveBeenCalled();
 	});
@@ -348,7 +378,7 @@ describe("the record of a set this phone made", () => {
 	it("that cannot be written ends the flow, with the keys not handed over", async () => {
 		const s = setup();
 		s.ports.remember.mockRejectedValue(new Error("full"));
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		await failsWith(s.callbacks.save(draft, INPUT), "deviceRecordNotSaved");
 		expect(s.ports.adopt).not.toHaveBeenCalled();
 	});
@@ -358,7 +388,7 @@ describe("new keys in the place of a set this phone did not make", () => {
 	it("are sent as a replacement, though the device knows the account by its keys", async () => {
 		const s = setup({ replaces: true });
 		s.ports.records.state.keys = NOW.salt;
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		await s.callbacks.save(draft, INPUT);
 		expect(s.sent[0]?.body.replace).toBe(true);
 		expect(s.sent[0]?.body.currentPassword).toBe(secret);
@@ -368,23 +398,13 @@ describe("new keys in the place of a set this phone did not make", () => {
 
 	it("are never sent as one otherwise, and a device that knows the keys still refuses", async () => {
 		const s = setup();
-		await s.callbacks.save(
-			await s.callbacks.makeKeys("new password 1A"),
-			INPUT,
-		);
+		await s.callbacks.save(await s.callbacks.makeKeys(), INPUT);
 		expect("replace" in (s.sent[0]?.body ?? {})).toBe(false);
 		const known = setup();
 		known.ports.records.state.keys = NOW.salt;
-		const draft = await known.callbacks.makeKeys("new password 1A");
+		const draft = await known.callbacks.makeKeys();
 		await failsWith(known.callbacks.save(draft, INPUT), "answerRefused");
 		expect(known.ports.enable).not.toHaveBeenCalled();
-	});
-
-	it("may not have the current password either", async () => {
-		const s = setup({ replaces: true });
-		const draft = await s.callbacks.makeKeys(INPUT.password);
-		await failsWith(s.callbacks.save(draft, INPUT), "samePassword");
-		expect(s.ports.enable).not.toHaveBeenCalled();
 	});
 
 	it("are sent again after a send that got lost on the way: the old set refuses the new secret", async () => {
@@ -401,8 +421,8 @@ describe("new keys in the place of a set this phone did not make", () => {
 			if (s.sent.length === 0) throw new KeyFlowError("wrongPassword");
 			return open(body);
 		});
-		const draft = await s.callbacks.makeKeys("new password 1A");
-		await failsWith(s.callbacks.save(draft, INPUT), "failed");
+		const draft = await s.callbacks.makeKeys();
+		await failsWith(s.callbacks.save(draft, INPUT), "unreachable");
 		lost = false;
 		await s.callbacks.save(draft, INPUT);
 		expect(s.sent.map((x) => x.key)).toEqual(["key-2"]);
@@ -410,58 +430,345 @@ describe("new keys in the place of a set this phone did not make", () => {
 });
 
 describe("the account's current password as the new one", () => {
-	it("is refused before anything is sent: the server may know it as typed", async () => {
-		const s = setup();
-		const draft = await s.callbacks.makeKeys(INPUT.password);
-		await failsWith(s.callbacks.save(draft, INPUT), "samePassword");
-		await failsWith(s.callbacks.save(draft, INPUT), "samePassword");
-		expect(s.ports.enable).not.toHaveBeenCalled();
-		expect(s.ports.open).not.toHaveBeenCalled();
-		expect(s.ports.records.keys.set).not.toHaveBeenCalled();
-		// Nor with a wrong one in between: the server is the one that says so.
-		s.ports.enable.mockRejectedValueOnce(new KeyFlowError("wrongPassword"));
-		await failsWith(
-			s.callbacks.save(draft, { password: "a guess", code: null }),
-			"wrongPassword",
-		);
-		s.ports.enable.mockClear();
-		await failsWith(s.callbacks.save(draft, INPUT), "samePassword");
-		expect(s.ports.enable).not.toHaveBeenCalled();
-		// The way on: new keys, for a password that is a new one.
-		const other = await s.callbacks.makeKeys("new password 1A");
-		await s.callbacks.save(other, INPUT);
-		expect(s.sent).toHaveLength(1);
-	});
+	it.each([
+		["as it is", "old password 1", "old password 1"],
+		// Composed and decomposed: Argon2id gets the same bytes.
+		[
+			"however its letters are composed",
+			"pass\u00e9 parfait 12",
+			"passe\u0301 parfait 12",
+		],
+	])(
+		"is refused before any request, %s: a proof would give the server a value of it",
+		async (_n, next, current) => {
+			const s = setup();
+			const draft = await s.callbacks.makeKeys();
+			const typed = { next, current, code: null };
+			await failsWith(s.callbacks.save(draft, typed), "samePassword");
+			for (const port of ["prelogin", "inTheWay", "signIn", "enable", "open"])
+				expect(s.ports[port as "signIn"]).not.toHaveBeenCalled();
+			expect(isFinalFailure("samePassword")).toBe(false);
+		},
+	);
 
-	it("typed by mistake costs nothing: the same draft then goes with the current one", async () => {
+	it("costs nothing: the same draft then goes with another one", async () => {
 		const s = setup();
-		const draft = await s.callbacks.makeKeys("new password 1A");
-		await failsWith(
-			s.callbacks.save(draft, { password: "new password 1A", code: null }),
-			"samePassword",
-		);
-		expect(s.ports.enable).not.toHaveBeenCalled();
-		expect(s.ports.signIn).not.toHaveBeenCalled();
+		const draft = await s.callbacks.makeKeys();
+		const slip = { ...INPUT, current: INPUT.next };
+		await failsWith(s.callbacks.save(draft, slip), "samePassword");
+		expect(draft.hasLeft()).toBe(false);
 		await s.callbacks.save(draft, INPUT);
 		expect(s.sent.map((x) => x.key)).toEqual(["key-1"]);
 	});
+});
 
-	it("is the same password however its letters are composed", async () => {
+describe("before anything is sent", () => {
+	const NOTHING = ["enable", "open", "remember", "adopt", "proved"] as const;
+	const nothingSent = (s: ReturnType<typeof setup>) => {
+		for (const port of NOTHING) expect(s.ports[port]).not.toHaveBeenCalled();
+	};
+
+	it("what is in the way is named, and stops the proof too", async () => {
 		const s = setup();
-		const draft = await s.callbacks.makeKeys("pass\u00e9 parfait 12");
+		s.ports.inTheWay.mockResolvedValue("import_waiting");
+		const draft = await s.callbacks.makeKeys();
+		const error = await s.callbacks.save(draft, INPUT).then(
+			() => null,
+			(e: unknown) => e,
+		);
+		expect(error).toMatchObject({ code: "blocked", detail: "import_waiting" });
+		expect(s.ports.signIn).not.toHaveBeenCalled();
+		nothingSent(s);
+		s.ports.inTheWay.mockResolvedValue(null);
+		await s.callbacks.save(draft, INPUT);
+	});
+
+	it("no answer to that stops it as well", async () => {
+		const s = setup();
+		s.ports.inTheWay.mockRejectedValue(new KeyFlowError("unavailable"));
+		const draft = await s.callbacks.makeKeys();
+		await failsWith(s.callbacks.save(draft, INPUT), "unreachable");
+		expect(s.ports.signIn).not.toHaveBeenCalled();
+		nothingSent(s);
+	});
+
+	it("the current password is proved: a wrong one costs neither the keys nor the new password", async () => {
+		const s = setup();
+		s.ports.signIn.mockResolvedValueOnce({
+			status: "error",
+			kind: "rejected",
+		});
+		const draft = await s.callbacks.makeKeys();
 		await failsWith(
-			s.callbacks.save(draft, {
-				password: "passe\u0301 parfait 12",
-				code: null,
-			}),
+			s.callbacks.save(draft, { ...INPUT, current: "a slip" }),
+			"wrongPassword",
+		);
+		nothingSent(s);
+		expect(draft.hasLeft()).toBe(false);
+		// Any other new password still goes with these keys.
+		const other = { ...INPUT, next: "another new one 2B" };
+		await s.callbacks.save(draft, other);
+		expect(s.sent).toHaveLength(1);
+	});
+
+	it("wraps the keys for no password before that proof", async () => {
+		const s = setup();
+		const draft = await s.callbacks.makeKeys();
+		s.ports.paint.mockClear();
+		let runs = 0;
+		s.ports.signIn.mockImplementationOnce(async () => {
+			runs = s.ports.paint.mock.calls.length;
+			return { status: "error", kind: "unreachable" };
+		});
+		await failsWith(s.callbacks.save(draft, INPUT), "unreachable");
+		// One Argon2id run, for the current password.
+		expect(runs).toBe(1);
+		expect(s.ports.paint).toHaveBeenCalledTimes(1);
+	});
+
+	it("proves with the secret, not what was typed, and with the code where the account has one", async () => {
+		const s = setup({ signIn: async () => ({ status: "twoFactor" }) });
+		const draft = await s.callbacks.makeKeys();
+		await failsWith(s.callbacks.save(draft, INPUT), "wrongCode");
+		expect(s.ports.verifyCode).not.toHaveBeenCalled();
+		await s.callbacks.save(draft, { ...INPUT, code: "123456" });
+		expect(s.ports.signIn.mock.calls).toEqual([[secret], [secret]]);
+		expect(s.ports.verifyCode.mock.calls).toEqual([["123456"]]);
+		// One code for both: the enable call only looks at it.
+		expect(s.sent[0]?.body.totpCode).toBe("123456");
+	});
+
+	describe("a proof is kept, because a second sign-in with the same code is refused", () => {
+		afterEach(() => vi.useRealTimers());
+		const refusedOnce = async () => {
+			const s = setup();
+			s.ports.enable.mockRejectedValueOnce(new KeyFlowError("wrongCode"));
+			const draft = await s.callbacks.makeKeys();
+			await failsWith(s.callbacks.save(draft, INPUT), "wrongCode");
+			expect(s.ports.signIn).toHaveBeenCalledTimes(1);
+			return { s, draft };
+		};
+
+		it("for the next try", async () => {
+			const { s, draft } = await refusedOnce();
+			await s.callbacks.save(draft, { ...INPUT, code: "222222" });
+			expect(s.ports.signIn).toHaveBeenCalledTimes(1);
+		});
+
+		it("five minutes at most, counted from the proof", async () => {
+			vi.useFakeTimers({ toFake: ["Date"] });
+			const { s, draft } = await refusedOnce();
+			vi.setSystemTime(Date.now() + KEPT_SECRET_MS);
+			await s.callbacks.save(draft, INPUT);
+			expect(s.ports.signIn).toHaveBeenCalledTimes(2);
+		});
+
+		it("not once the app left the screen, nor for another password", async () => {
+			const { s, draft } = await refusedOnce();
+			draft.forgetSecrets();
+			s.ports.enable.mockRejectedValueOnce(new KeyFlowError("wrongCode"));
+			await failsWith(s.callbacks.save(draft, INPUT), "wrongCode");
+			expect(s.ports.signIn).toHaveBeenCalledTimes(2);
+			s.ports.signIn.mockResolvedValueOnce({
+				status: "error",
+				kind: "rejected",
+			});
+			await failsWith(
+				s.callbacks.save(draft, { ...INPUT, current: "a slip" }),
+				"wrongPassword",
+			);
+			expect(s.ports.signIn).toHaveBeenCalledTimes(3);
+		});
+	});
+});
+
+describe("a body that left is the draft's only one", () => {
+	it("whatever the server answered, another new password never goes out with these keys", async () => {
+		// The server takes any password at the proof, keeps what it was sent and
+		// refuses it. It knows the person's password from before.
+		const kept: EnableRequest[] = [];
+		const s = setup({
+			enable: async (body) => {
+				kept.push(body);
+				throw new KeyFlowError("wrongPassword");
+			},
+		});
+		const draft = await s.callbacks.makeKeys();
+		const real = "old password 1";
+		await failsWith(
+			s.callbacks.save(draft, { next: real, current: "a slip", code: null }),
+			"wrongPassword",
+		);
+		await failsWith(
+			s.callbacks.save(draft, { next: real, current: real, code: null }),
 			"samePassword",
 		);
-		expect(s.ports.enable).not.toHaveBeenCalled();
+		await failsWith(s.callbacks.save(draft, INPUT), "passwordFixed");
+		expect(kept).toHaveLength(1);
+		expect(draft.hasLeft()).toBe(true);
+		// The way on is a new draft, whose keys that server never had.
+		const other = await s.callbacks.makeKeys();
+		expect(other.keyText).not.toBe(draft.keyText);
+		await failsWith(s.callbacks.save(other, INPUT), "wrongPassword");
+		expect(kept[1]?.publicKey).not.toBe(kept[0]?.publicKey);
 	});
 
-	it("does not end the flow", () => {
-		expect(isFinalFailure("samePassword")).toBe(false);
+	it("goes out again byte for byte, so a first send that lands late is the one that reads back", async () => {
+		const bodies: EnableRequest[] = [];
+		const s = setup({
+			enable: async (body) => {
+				bodies.push(body);
+				throw new KeyFlowError("unavailable");
+			},
+		});
+		const draft = await s.callbacks.makeKeys();
+		await failsWith(s.callbacks.save(draft, INPUT), "unreachable");
+		await failsWith(s.callbacks.save(draft, INPUT), "unreachable");
+		expect(bodies).toHaveLength(2);
+		expect(bodies[1]).toEqual(bodies[0]);
+		s.commit(bodies[0] as EnableRequest, "key-1");
+		await s.callbacks.save(draft, INPUT);
+		expect(bodies).toHaveLength(2);
 	});
+
+	it("leaves the current password and the code to be corrected", async () => {
+		const s = setup();
+		s.ports.enable.mockRejectedValueOnce(new KeyFlowError("wrongCode"));
+		const draft = await s.callbacks.makeKeys();
+		await failsWith(
+			s.callbacks.save(draft, { ...INPUT, current: "x", code: "111111" }),
+			"wrongCode",
+		);
+		await s.callbacks.save(draft, { ...INPUT, code: "222222" });
+		expect(s.sent[0]?.body).toMatchObject({
+			currentPassword: secret,
+			totpCode: "222222",
+		});
+	});
+});
+
+describe("a send that landed after all", () => {
+	/** The first send gets no answer. A read-back finds nothing, and then it lands. */
+	const late = async (over: Parameters<typeof setup>[0] = {}) => {
+		const s = setup(over);
+		let first: [EnableRequest, string] | undefined;
+		s.ports.enable.mockImplementationOnce(async (...send) => {
+			first = send;
+			throw new KeyFlowError("unavailable");
+		});
+		const draft = await s.callbacks.makeKeys();
+		await failsWith(s.callbacks.save(draft, INPUT), "unreachable");
+		const land = () => s.commit(...(first as [EnableRequest, string]));
+		return { s, draft, land };
+	};
+
+	it("is found first on a retry, whatever would stop a new send by now", async () => {
+		const { s, draft, land } = await late();
+		land();
+		// All of these are so once it landed, and none of them may be said.
+		s.ports.inTheWay.mockResolvedValue("import_waiting");
+		s.ports.records.state.keys = NOW.salt;
+		s.ports.signIn.mockResolvedValue({ status: "error", kind: "rejected" });
+		await s.callbacks.save(draft, INPUT);
+		expect(s.ports.enable).toHaveBeenCalledTimes(1);
+		expect(s.ports.remember).toHaveBeenCalledTimes(1);
+	});
+
+	it("and one the server answered goes straight to what is left", async () => {
+		const s = setup();
+		s.ports.open.mockRejectedValueOnce(new KeyFlowError("unavailable"));
+		const draft = await s.callbacks.makeKeys();
+		await failsWith(s.callbacks.save(draft, INPUT), "unreachable");
+		s.ports.inTheWay.mockResolvedValue("import_waiting");
+		s.ports.signIn.mockClear();
+		await s.callbacks.save(draft, INPUT);
+		expect(s.ports.signIn).not.toHaveBeenCalled();
+		expect(s.ports.enable).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		["the proof", true],
+		["the send, of a session grown old", false],
+	])(
+		"is looked for before the current password is called wrong, by %s",
+		async (_n, atProof) => {
+			const { s, draft, land } = await late();
+			if (atProof) draft.forgetSecrets();
+			const wrong: EnableSignInStep = { status: "error", kind: "rejected" };
+			// It lands between the read-back and this.
+			s.ports.signIn.mockImplementationOnce(async () => {
+				land();
+				return wrong;
+			});
+			s.ports.enable.mockRejectedValueOnce(new KeyFlowError("sessionNotFresh"));
+			await s.callbacks.save(draft, INPUT);
+			expect(s.sent).toHaveLength(1);
+			expect(s.ports.remember).toHaveBeenCalledTimes(1);
+		},
+	);
+
+	it("also while it replaces a set, where the server itself calls the password wrong", async () => {
+		const { s, draft, land } = await late({ replaces: true });
+		s.ports.enable.mockImplementationOnce(async () => {
+			land();
+			throw new KeyFlowError("wrongPassword");
+		});
+		await s.callbacks.save(draft, INPUT);
+		expect(s.sent).toHaveLength(1);
+	});
+
+	it("is not there: then the password is wrong, and is called so", async () => {
+		const { s, draft } = await late();
+		draft.forgetSecrets();
+		s.ports.signIn.mockResolvedValueOnce({
+			status: "error",
+			kind: "rejected",
+		});
+		await failsWith(s.callbacks.save(draft, INPUT), "wrongPassword");
+		expect(draft.mayBeStored()).toBe(true);
+	});
+});
+
+describe("the new sign-in secret, for the turn-on that follows", () => {
+	afterEach(() => vi.useRealTimers());
+
+	it("goes to the device only once the keys read back", async () => {
+		const s = setup();
+		s.ports.open.mockRejectedValueOnce(new KeyFlowError("unavailable"));
+		const draft = await s.callbacks.makeKeys();
+		await failsWith(s.callbacks.save(draft, INPUT), "unreachable");
+		expect(draft.prove()).toBe(false);
+		expect(s.ports.proved).not.toHaveBeenCalled();
+		await s.callbacks.save(draft, INPUT);
+		expect(s.ports.proved.mock.calls).toEqual([[s.sent[0]?.body.authKey]]);
+	});
+
+	it.each([
+		["five minutes later", () => vi.setSystemTime(Date.now() + KEPT_SECRET_MS)],
+		["once the app left the screen", (d: EnableDraft) => d.forgetSecrets()],
+		["once the sheet closed", (d: EnableDraft) => d.wipe()],
+	])("can be handed over again, but not %s", async (_n, end) => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		const s = setup();
+		const draft = await s.callbacks.makeKeys();
+		await s.callbacks.save(draft, INPUT);
+		expect(draft.prove()).toBe(true);
+		expect(s.ports.proved).toHaveBeenCalledTimes(2);
+		end(draft);
+		expect(draft.prove()).toBe(false);
+		expect(s.ports.proved).toHaveBeenCalledTimes(2);
+	});
+
+	it.each(["remember", "adopt"] as const)(
+		"is handed to nobody when the sheet closed while it was saved, at %s",
+		async (port) => {
+			const s = setup();
+			const draft = await s.callbacks.makeKeys();
+			s.ports[port].mockImplementation(async () => draft.wipe());
+			await s.callbacks.save(draft, INPUT);
+			expect(s.ports.proved).not.toHaveBeenCalled();
+		},
+	);
 });
 
 describe("read-back", () => {
@@ -536,7 +843,7 @@ describe("read-back", () => {
 		"is a final error when the server answers %s",
 		async (_n, spoil) => {
 			const s = setup({ spoil });
-			const draft = await s.callbacks.makeKeys("new password 1A");
+			const draft = await s.callbacks.makeKeys();
 			const error = await s.callbacks.save(draft, INPUT).then(
 				() => null,
 				(e: unknown) => e,
@@ -549,7 +856,7 @@ describe("read-back", () => {
 	it("is a final error when keys/open answers something that is not a key set", async () => {
 		for (const open of [async () => null, async () => "text"]) {
 			const s = setup({ open });
-			const draft = await s.callbacks.makeKeys("new password 1A");
+			const draft = await s.callbacks.makeKeys();
 			await failsWith(s.callbacks.save(draft, INPUT), "checkFailed");
 		}
 	});
@@ -566,7 +873,7 @@ describe("read-back", () => {
 					throw new KeyFlowError(code);
 				},
 			});
-			const draft = await s.callbacks.makeKeys("new password 1A");
+			const draft = await s.callbacks.makeKeys();
 			await failsWith(s.callbacks.save(draft, INPUT), "checkFailed");
 		}
 	});
@@ -579,12 +886,12 @@ describe("read-back", () => {
 			if (!reached) throw new KeyFlowError("unavailable");
 			return open(body);
 		});
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		const first = await s.callbacks.save(draft, INPUT).then(
 			() => null,
 			(e: unknown) => e,
 		);
-		expect(failureCode(first)).toBe("failed");
+		expect(failureCode(first)).toBe("unreachable");
 		expect(isFinalFailure(failureCode(first))).toBe(false);
 		s.ports.open.mockImplementationOnce(async () => {
 			throw new KeyFlowError("rateLimited");
@@ -604,7 +911,7 @@ describe("read-back", () => {
 				throw new KeyFlowError("notFound");
 			},
 		});
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		await failsWith(s.callbacks.save(draft, INPUT), "checkFailed");
 	});
 });
@@ -627,8 +934,8 @@ describe("a send whose answer was lost", () => {
 
 	it("A: saving again reads the committed keys back and is done, without sending again", async () => {
 		const s = await twice();
-		const draft = await s.callbacks.makeKeys("new password 1A");
-		await failsWith(s.callbacks.save(draft, INPUT), "failed");
+		const draft = await s.callbacks.makeKeys();
+		await failsWith(s.callbacks.save(draft, INPUT), "unreachable");
 		await s.callbacks.save(draft, INPUT);
 		expect(s.ports.enable).toHaveBeenCalledTimes(1);
 		expect(s.ports.records.keys.set).toHaveBeenCalledTimes(1);
@@ -636,13 +943,18 @@ describe("a send whose answer was lost", () => {
 
 	it("B: a retyped code after a lost answer is never sent under the key of the first body", async () => {
 		const s = await twice();
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		await failsWith(
-			s.callbacks.save(draft, { password: "old password 1", code: "111111" }),
-			"failed",
+			s.callbacks.save(draft, {
+				...INPUT,
+				current: "old password 1",
+				code: "111111",
+			}),
+			"unreachable",
 		);
 		await s.callbacks.save(draft, {
-			password: "old password 1",
+			...INPUT,
+			current: "old password 1",
 			code: "222222",
 		});
 		expect(s.sent).toHaveLength(1);
@@ -657,13 +969,18 @@ describe("a send whose answer was lost", () => {
 				if (n++ === 0) throw new KeyFlowError("serverError");
 			},
 		});
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		await failsWith(
-			s.callbacks.save(draft, { password: "old password 1", code: "111111" }),
+			s.callbacks.save(draft, {
+				...INPUT,
+				current: "old password 1",
+				code: "111111",
+			}),
 			"failed",
 		);
 		await s.callbacks.save(draft, {
-			password: "old password 1",
+			...INPUT,
+			current: "old password 1",
 			code: "222222",
 		});
 		expect(s.sent).toHaveLength(1);
@@ -676,7 +993,7 @@ describe("a send whose answer was lost", () => {
 				throw new KeyFlowError("keyReused");
 			},
 		});
-		const d1 = await first.callbacks.makeKeys("new password 1A");
+		const d1 = await first.callbacks.makeKeys();
 		await failsWith(first.callbacks.save(d1, INPUT), "failed");
 		await failsWith(first.callbacks.save(d1, INPUT), "failed");
 		expect(first.ports.enable).toHaveBeenCalledTimes(2);
@@ -691,8 +1008,8 @@ describe("a send whose answer was lost", () => {
 				throw new KeyFlowError("keyReused");
 			},
 		});
-		const d2 = await later.callbacks.makeKeys("new password 1A");
-		await failsWith(later.callbacks.save(d2, INPUT), "failed");
+		const d2 = await later.callbacks.makeKeys();
+		await failsWith(later.callbacks.save(d2, INPUT), "unreachable");
 		await failsWith(later.callbacks.save(d2, INPUT), "failed");
 		await later.callbacks.save(d2, INPUT);
 		expect(later.ports.enable).toHaveBeenCalledTimes(2);
@@ -710,10 +1027,11 @@ describe("a send whose answer was lost", () => {
 				s.commit(body, key);
 			},
 		});
-		const draft = await s.callbacks.makeKeys("new password 1A");
-		await failsWith(s.callbacks.save(draft, INPUT), "failed");
+		const draft = await s.callbacks.makeKeys();
+		await failsWith(s.callbacks.save(draft, INPUT), "unreachable");
 		await s.callbacks.save(draft, {
-			password: "old password 1",
+			...INPUT,
+			current: "old password 1",
 			code: "222222",
 		});
 		expect(s.sent.map((x) => x.key)).toEqual(["key-1", "key-2"]);
@@ -729,7 +1047,7 @@ describe("a send whose answer was lost", () => {
 				throw new KeyFlowError("serverError");
 			},
 		});
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		await failsWith(s.callbacks.save(draft, INPUT), "failed");
 		await failsWith(s.callbacks.save(draft, INPUT), "failed");
 		await failsWith(s.callbacks.save(draft, INPUT), "failed");
@@ -745,10 +1063,10 @@ describe("a send whose answer was lost", () => {
 				throw new KeyFlowError("unavailable");
 			},
 		});
-		const draft = await s.callbacks.makeKeys("new password 1A");
-		await failsWith(s.callbacks.save(draft, INPUT), "failed");
-		await failsWith(s.callbacks.save(draft, INPUT), "failed");
-		await failsWith(s.callbacks.save(draft, INPUT), "failed");
+		const draft = await s.callbacks.makeKeys();
+		await failsWith(s.callbacks.save(draft, INPUT), "unreachable");
+		await failsWith(s.callbacks.save(draft, INPUT), "unreachable");
+		await failsWith(s.callbacks.save(draft, INPUT), "unreachable");
 		expect(s.ports.enable).toHaveBeenCalledTimes(1);
 		expect(s.ports.open).toHaveBeenCalledTimes(2);
 	});
@@ -764,8 +1082,8 @@ describe("a send whose answer was lost", () => {
 				throw new KeyFlowError("wrongPassword");
 			},
 		});
-		const draft = await s.callbacks.makeKeys("new password 1A");
-		await failsWith(s.callbacks.save(draft, INPUT), "failed");
+		const draft = await s.callbacks.makeKeys();
+		await failsWith(s.callbacks.save(draft, INPUT), "unreachable");
 		await failsWith(s.callbacks.save(draft, INPUT), "checkFailed");
 		expect(s.ports.enable).toHaveBeenCalledTimes(1);
 	});
@@ -776,7 +1094,7 @@ describe("a send whose answer was lost", () => {
 				throw new KeyFlowError("conflict");
 			},
 		});
-		const d1 = await first.callbacks.makeKeys("new password 1A");
+		const d1 = await first.callbacks.makeKeys();
 		await failsWith(first.callbacks.save(d1, INPUT), "failed");
 		await failsWith(first.callbacks.save(d1, INPUT), "failed");
 		// A conflict on a first send stored nothing of ours: the next try sends again.
@@ -791,8 +1109,8 @@ describe("a send whose answer was lost", () => {
 				throw new KeyFlowError("conflict");
 			},
 		});
-		const d2 = await later.callbacks.makeKeys("new password 1A");
-		await failsWith(later.callbacks.save(d2, INPUT), "failed");
+		const d2 = await later.callbacks.makeKeys();
+		await failsWith(later.callbacks.save(d2, INPUT), "unreachable");
 		await failsWith(later.callbacks.save(d2, INPUT), "failed");
 		// The conflict after an earlier send: the next save reads back (keys match) and is done.
 		await later.callbacks.save(d2, INPUT);
@@ -804,7 +1122,7 @@ describe("a device that knows the account is keyed", () => {
 	it("sends nothing when it holds the record of the keys", async () => {
 		const s = setup();
 		s.ports.records.state.keys = NOW.salt;
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		await failsWith(s.callbacks.save(draft, INPUT), "answerRefused");
 		expect(s.ports.enable).not.toHaveBeenCalled();
 		expect(s.ports.signIn).not.toHaveBeenCalled();
@@ -813,7 +1131,7 @@ describe("a device that knows the account is keyed", () => {
 	it("sends nothing when the record cannot be read (fails closed)", async () => {
 		const s = setup();
 		s.ports.records.keys.get.mockRejectedValue(new Error("storage"));
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		await failsWith(s.callbacks.save(draft, INPUT), "failed");
 		expect(s.ports.enable).not.toHaveBeenCalled();
 	});
@@ -824,8 +1142,8 @@ describe("a device that knows the account is keyed", () => {
 				throw new KeyFlowError("unavailable");
 			},
 		});
-		const draft = await s.callbacks.makeKeys("new password 1A");
-		await failsWith(s.callbacks.save(draft, INPUT), "failed");
+		const draft = await s.callbacks.makeKeys();
+		await failsWith(s.callbacks.save(draft, INPUT), "unreachable");
 		expect(s.ports.records.keys.get).toHaveBeenCalledTimes(1);
 		s.ports.records.state.keys = NOW.salt;
 		s.ports.open.mockRejectedValue(new KeyFlowError("notFound"));
@@ -838,7 +1156,7 @@ describe("an account that is seen on Argon2id and has no keys", () => {
 	it("turns on: only the record of the keys refuses, not the one of the sign-in", async () => {
 		const s = setup();
 		s.ports.records.state.seen = true;
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		await s.callbacks.save(draft, INPUT);
 		expect(s.ports.records.state.keys).toBe(s.sent[0]?.body.kdf.salt);
 	});
@@ -846,7 +1164,7 @@ describe("an account that is seen on Argon2id and has no keys", () => {
 	it("turns on from a device with the old kind of record, which says nothing", async () => {
 		const s = setup();
 		s.ports.records.state.keys = "1";
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		await s.callbacks.save(draft, INPUT);
 		expect(s.sent).toHaveLength(1);
 	});
@@ -858,7 +1176,7 @@ describe("an account that has not moved", () => {
 		s.ports.prelogin.mockResolvedValueOnce({
 			body: { signIn: "old", kdf: null },
 		});
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		await failsWith(s.callbacks.save(draft, INPUT), "notMoved");
 		expect(s.ports.enable).not.toHaveBeenCalled();
 		expect(s.ports.signIn).not.toHaveBeenCalled();
@@ -874,8 +1192,9 @@ describe("an old session", () => {
 			if (n.v++ === 0) throw new KeyFlowError("sessionNotFresh");
 			s().commit(body, key);
 		};
-	const error = (kind: "rejected" | "rateLimited" | "unreachable" | "other") =>
-		({ status: "error", kind }) as EnableSignInStep;
+	const error = (
+		kind: Extract<EnableSignInStep, { status: "error" }>["kind"],
+	): EnableSignInStep => ({ status: "error", kind });
 	let current: ReturnType<typeof setup>;
 	/** A server whose first send finds the session too old. */
 	const withStale = (over: Parameters<typeof setup>[0]) => {
@@ -885,9 +1204,13 @@ describe("an old session", () => {
 
 	it("signs in again with the secret, not what was typed, and sends the same request again", async () => {
 		const s = withStale({});
-		const draft = await s.callbacks.makeKeys("new password 1A");
-		await s.callbacks.save(draft, { password: "old password 1", code: null });
-		expect(s.ports.signIn.mock.calls).toEqual([[secret]]);
+		const draft = await s.callbacks.makeKeys();
+		await s.callbacks.save(draft, {
+			...INPUT,
+			current: "old password 1",
+			code: null,
+		});
+		expect(s.ports.signIn.mock.calls).toEqual([[secret], [secret]]);
 		expect(s.ports.verifyCode).not.toHaveBeenCalled();
 		expect(s.ports.enable).toHaveBeenCalledTimes(2);
 		const [a, b] = s.ports.enable.mock.calls;
@@ -898,28 +1221,20 @@ describe("an old session", () => {
 		const s = withStale({
 			signIn: async () => ({ status: "twoFactor" }),
 		});
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		await s.callbacks.save(draft, {
-			password: "old password 1",
+			...INPUT,
+			current: "old password 1",
 			code: "123456",
 		});
 		expect(s.ports.verifyCode).toHaveBeenCalledWith("123456");
 	});
 
-	it("reads a missing code as a wrong one, and sends nothing more", async () => {
-		const s = withStale({
-			signIn: async () => ({ status: "twoFactor" }),
-		});
-		const draft = await s.callbacks.makeKeys("new password 1A");
-		await failsWith(s.callbacks.save(draft, INPUT), "wrongCode");
-		expect(s.ports.verifyCode).not.toHaveBeenCalled();
-		expect(s.ports.enable).toHaveBeenCalledTimes(1);
-	});
-
 	it.each([
 		["a rejected password", error("rejected"), undefined, "wrongPassword"],
 		["a rate limit", error("rateLimited"), undefined, "tooMany"],
-		["no answer", error("unreachable"), undefined, "failed"],
+		["an hour's limit", error("triesSpent"), undefined, "triesSpent"],
+		["no answer", error("unreachable"), undefined, "unreachable"],
 		["anything else", error("other"), undefined, "failed"],
 		[
 			"a rejected code",
@@ -934,18 +1249,22 @@ describe("an old session", () => {
 			"failed",
 		],
 	])(
-		"words %s while signing in again as %s and does not send twice",
+		"words %s while signing in, and sends nothing: %#",
 		async (_n, first, then, expected) => {
-			const s = withStale({
+			const s = setup({
 				signIn: async () => first,
 				verifyCode: async () => then ?? { status: "signedIn" },
 			});
-			const draft = await s.callbacks.makeKeys("new password 1A");
+			const draft = await s.callbacks.makeKeys();
 			await failsWith(
-				s.callbacks.save(draft, { password: "old password 1", code: "123456" }),
+				s.callbacks.save(draft, {
+					...INPUT,
+					current: "old password 1",
+					code: "123456",
+				}),
 				expected,
 			);
-			expect(s.ports.enable).toHaveBeenCalledTimes(1);
+			expect(s.ports.enable).not.toHaveBeenCalled();
 			expect(s.ports.open).not.toHaveBeenCalled();
 		},
 	);
@@ -956,9 +1275,10 @@ describe("an old session", () => {
 				throw new KeyFlowError("sessionNotFresh");
 			},
 		});
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		await failsWith(s.callbacks.save(draft, INPUT), "failed");
-		expect(s.ports.signIn).toHaveBeenCalledTimes(1);
+		// The proof, and once more for the session.
+		expect(s.ports.signIn).toHaveBeenCalledTimes(2);
 		expect(s.ports.enable).toHaveBeenCalledTimes(2);
 	});
 });
@@ -970,7 +1290,7 @@ describe("the words a failure gets", () => {
 		["rateLimited", "tooMany"],
 		["notOffered", "notOffered"],
 		["readBackFailed", "checkFailed"],
-		["unavailable", "failed"],
+		["unavailable", "unreachable"],
 		["conflict", "failed"],
 		["failed", "failed"],
 		["malformed", "failed"],
@@ -981,16 +1301,17 @@ describe("the words a failure gets", () => {
 		["notMoved", "notMoved"],
 		["serverTooOld", "serverTooOld"],
 		["downgrade", "answerRefused"],
+		["passwordFixed", "passwordFixed"],
+		["triesSpent", "triesSpent"],
 		["params", "answerRefused"],
 	];
 	it.each(table)("%s reads as %s", async (code, expected) => {
-		expect(enableFailureFor(code)).toBe(expected);
 		const s = setup({
 			enable: async () => {
 				throw new KeyFlowError(code);
 			},
 		});
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		await failsWith(s.callbacks.save(draft, INPUT), expected);
 	});
 
@@ -1000,7 +1321,7 @@ describe("the words a failure gets", () => {
 				throw new TypeError("boom");
 			},
 		});
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		await failsWith(s.callbacks.save(draft, INPUT), "failed");
 		for (const [, line] of table) expect(FAILURE_CODES).toContain(line);
 	});
@@ -1008,7 +1329,7 @@ describe("the words a failure gets", () => {
 
 describe("the draft's keys through the sheet's lifecycle", () => {
 	// The sheet's own controller drives the callbacks, as it does on screen:
-	// the account key stays until the sheet leaves, and every exit wipes it.
+	// the account key stays until the device has it, and every exit wipes it.
 	const sheet = () => {
 		const s = setup({
 			spoil: (a) => (a.recoveryWrapDigest = null),
@@ -1020,24 +1341,12 @@ describe("the draft's keys through the sheet's lifecycle", () => {
 		s: ReturnType<typeof setup>,
 		life: ReturnType<typeof sheet>["life"],
 	) => {
-		const out = await life.makeDraft(() =>
-			s.callbacks.makeKeys("new password 1A"),
-		);
+		const out = await life.makeDraft(() => s.callbacks.makeKeys());
 		if (out.status !== "done") throw new Error("no draft");
 		return out.value;
 	};
 	const alive = (s: ReturnType<typeof setup>) =>
 		s.accountKey().some((x) => x !== 0);
-
-	it("keeps the keys after a saved draft until the sheet closes, then wipes them", async () => {
-		const s = setup();
-		const life = createEnableLifecycle({ reset: () => {} });
-		const draft = await made(s, life);
-		await life.run(() => s.callbacks.save(draft, INPUT));
-		expect(alive(s)).toBe(true);
-		life.closed();
-		expect(alive(s)).toBe(false);
-	});
 
 	it("wipes them when the save failed for good and the sheet then closes", async () => {
 		const { s, life } = sheet();
@@ -1049,28 +1358,26 @@ describe("the draft's keys through the sheet's lifecycle", () => {
 		expect(alive(s)).toBe(false);
 	});
 
-	it("wipes them when the sheet unmounts, and when the person goes back to the password", async () => {
+	it("wipes them when the sheet unmounts", async () => {
 		const gone = setup();
 		const life = createEnableLifecycle({ reset: () => {} });
 		await made(gone, life);
 		life.unmounted();
 		expect(alive(gone)).toBe(false);
-
-		const back = setup();
-		const life2 = createEnableLifecycle({ reset: () => {} });
-		await made(back, life2);
-		life2.back("methods");
-		expect(alive(back)).toBe(false);
 	});
 });
 
 describe("whether the server may hold a draft's keys", () => {
 	it("not before a send, nor after one that was surely refused", async () => {
 		const s = setup();
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		expect(draft.mayBeStored()).toBe(false);
 		await failsWith(
-			s.callbacks.save(draft, { password: "new password 1A", code: null }),
+			s.callbacks.save(draft, {
+				...INPUT,
+				current: "new password 1A",
+				code: null,
+			}),
 			"samePassword",
 		);
 		s.ports.enable.mockRejectedValueOnce(new KeyFlowError("wrongPassword"));
@@ -1082,13 +1389,13 @@ describe("whether the server may hold a draft's keys", () => {
 
 	it("while a send has no answer yet, and after one that never came, also once no keys were found or a later one was refused", async () => {
 		const s = setup();
-		const draft = await s.callbacks.makeKeys("new password 1A");
+		const draft = await s.callbacks.makeKeys();
 		let during: boolean | undefined;
 		s.ports.enable.mockImplementationOnce(async () => {
 			during = draft.mayBeStored();
 			throw new KeyFlowError("unavailable");
 		});
-		await failsWith(s.callbacks.save(draft, INPUT), "failed");
+		await failsWith(s.callbacks.save(draft, INPUT), "unreachable");
 		expect(during).toBe(true);
 		expect(draft.mayBeStored()).toBe(true);
 		// The read-back finds none, and the next send is refused: the first may still land.

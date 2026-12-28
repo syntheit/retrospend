@@ -24,7 +24,7 @@ import {
 	openKeysWith,
 	openKeysWithPassword,
 	type PasswordUnlock,
-	prepareEnable,
+	prepareKeys,
 	prepareNewRecoveryKey,
 	rotatePassword,
 	signInSecretFor,
@@ -51,12 +51,12 @@ beforeAll(async () => {
 	const real = await createWebPrimitives();
 	argon2id.mockImplementation(real.argon2id);
 	p = { ...real, argon2id: argon2id as Primitives["argon2id"] };
-	const made = await prepareEnable(
+	const made = await prepareKeys(
 		{ primitives: async () => p },
-		{ userId: USER, password: PASSWORD },
+		{ userId: USER },
 		{ params: ARGON2_DEFAULT },
 	);
-	body = made.body;
+	({ body } = await made.withPassword(PASSWORD));
 	made.wipe();
 	// The expected keys, opened here step by step from the sent wraps.
 	const wrapped = (role: string) => {
@@ -350,6 +350,7 @@ describe("a flow that holds the account key hands the keys over", () => {
 						),
 					};
 				},
+				inTheWay: async () => null,
 				signIn: async () => ({ status: "signedIn" }),
 				verifyCode: async () => ({ status: "signedIn" }),
 				newKey: () => "k",
@@ -359,8 +360,8 @@ describe("a flow that holds the account key hands the keys over", () => {
 			},
 			{ params: ARGON2_DEFAULT },
 		);
-		const draft = await calls.makeKeys(NEXT);
-		const typed = { password: PASSWORD, code: null };
+		const draft = await calls.makeKeys();
+		const typed = { next: NEXT, current: PASSWORD, code: null };
 		await expect(calls.save(draft, typed)).rejects.toThrow();
 		expect(adopted).toEqual([]);
 		spoil = false;

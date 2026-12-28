@@ -100,6 +100,14 @@ async function phoneTurnsOn(current: string, next = PROTECTED) {
 		if (res.status !== 200) throw new KeyFlowError("failed");
 		return res.json();
 	};
+	const signIn = async (secret: string) => {
+		const res = await authPost(
+			"/sign-in/email",
+			{ email, password: secret },
+			{ "expo-origin": "retrospend://" },
+		);
+		cookie = (res.headers.getSetCookie()[0] ?? "").split(";")[0] ?? "";
+	};
 	const prelogin = async () => ({
 		body: await ask("/auth/prelogin", { email }),
 	});
@@ -116,23 +124,21 @@ async function phoneTurnsOn(current: string, next = PROTECTED) {
 			await ask("/me/protection/enable", body, key);
 		},
 		open: (body) => ask("/me/protection/keys/open", body),
-		signIn: async () => ({ status: "error", kind: "other" }),
+		inTheWay: async () => null,
+		signIn: async (secret) => {
+			await signIn(secret);
+			return { status: "signedIn" };
+		},
 		verifyCode: async () => ({ status: "error", kind: "other" }),
 		newKey: randomUUID,
 		replaces: () => false,
 		remember: none,
 	};
 	const { kdf } = (await prelogin()).body as { kdf: Kdf };
-	const secret = await deriveSignInSecret(ports, current, kdf);
-	const res = await authPost(
-		"/sign-in/email",
-		{ email, password: secret },
-		{ "expo-origin": "retrospend://" },
-	);
-	cookie = (res.headers.getSetCookie()[0] ?? "").split(";")[0] ?? "";
+	await signIn(await deriveSignInSecret(ports, current, kdf));
 	const { makeKeys, save } = createEnableCallbacks(ports);
-	const draft = await makeKeys(next);
-	await save(draft, { password: current, code: null });
+	const draft = await makeKeys();
+	await save(draft, { next, current, code: null });
 	draft.wipe();
 }
 

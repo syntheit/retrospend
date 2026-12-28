@@ -36,7 +36,7 @@ describe("the web's callers of the key routes", () => {
 	it("none makes an account's keys: whoever serves the page could read them", () => {
 		expect(callers("me/protection/enable")).toEqual([]);
 		expect(callers("EnableCallbacks")).toEqual([]);
-		expect(callers("prepareEnable")).toEqual([]);
+		expect(callers("prepareKeys")).toEqual([]);
 	});
 
 	it("keys/open is read by Make new key, nothing else", () => {
