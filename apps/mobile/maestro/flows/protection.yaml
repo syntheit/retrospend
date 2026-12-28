@@ -1,0 +1,121 @@
+# Flow 5. Advanced protection from end to end, on real screens only: turned on
+# with a new password and a recovery key, the app closed and opened again, turned
+# off. Home's figure stays the same throughout. The server needs
+# ADVANCED_PROTECTION_ENABLED=true, and the flow changes the account's password,
+# so it runs on a database of its own. A field is named like the label above it,
+# so it is the second of the two (index 1).
+appId: app.retrospend
+tags:
+  - protection
+env:
+  PASSWORD: Sofia-e2e-2026!
+  NEW_PASSWORD: Sellada-e2e-2027-x
+---
+- runFlow: ../_common/real-sign-in.yaml
+- runFlow: ../_common/spent.yaml
+- evalScript: ${output.before = output.spent}
+
+# The new password.
+- runFlow: ../_common/open-protection.yaml
+- tapOn: Continue
+- tapOn:
+    text: New password
+    index: 1
+- inputText: ${NEW_PASSWORD}
+- tapOn:
+    text: Confirm new password
+    index: 1
+- inputText: ${NEW_PASSWORD}
+- hideKeyboard
+- tapOn: Continue
+
+# The recovery key, written down and proven.
+- extendedWaitUntil:
+    visible: Create key
+    timeout: 60000
+- tapOn: Create key
+- runScript:
+    file: ../_common/recovery-key.js
+    env:
+      STEP: start
+- repeat:
+    times: 9
+    commands:
+      - copyTextFrom:
+          text: "Group ${output.at}, .*"
+      - runScript:
+          file: ../_common/recovery-key.js
+          env:
+            STEP: keep
+- tapOn: I saved it
+- copyTextFrom:
+    text: Type group.*
+- runScript:
+    file: ../_common/recovery-key.js
+    env:
+      STEP: asked
+- tapOn:
+    text: "Group ${output.first}"
+    index: 1
+- inputText: ${output.firstGroup}
+- tapOn:
+    text: "Group ${output.second}"
+    index: 1
+- inputText: ${output.secondGroup}
+- hideKeyboard
+- tapOn: Continue
+- extendedWaitUntil:
+    notVisible: Type group.*
+    timeout: 10000
+- tapOn: Continue
+
+# The keys are made with the old password, protection goes on with the new one.
+- tapOn:
+    text: Password
+    index: 1
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn: Save keys
+- extendedWaitUntil:
+    visible: Your keys are ready.*
+    timeout: 60000
+- tapOn: Continue
+- extendedWaitUntil:
+    visible: Before you turn it on
+    timeout: 15000
+- tapOn:
+    text: Password
+    index: 1
+- inputText: ${NEW_PASSWORD}
+- hideKeyboard
+- tapOn: Turn on
+- extendedWaitUntil:
+    visible: Advanced protection is on
+    timeout: 240000
+- tapOn: Done
+
+# Opened again, the phone reads what only it can.
+- stopApp
+- launchApp
+- runFlow: ../_common/spent.yaml
+- assertTrue: ${output.spent == output.before}
+
+# And off again.
+- runFlow: ../_common/open-protection.yaml
+- tapOn: Turn off
+- extendedWaitUntil:
+    visible: Turn off Advanced protection
+    timeout: 15000
+- tapOn:
+    text: Password
+    index: 1
+- inputText: ${NEW_PASSWORD}
+- hideKeyboard
+- tapOn: Turn off
+- extendedWaitUntil:
+    visible: Advanced protection is off
+    timeout: 240000
+- stopApp
+- launchApp
+- runFlow: ../_common/spent.yaml
+- assertTrue: ${output.spent == output.before}

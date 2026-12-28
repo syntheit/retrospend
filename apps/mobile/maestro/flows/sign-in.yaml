@@ -43,6 +43,7 @@ env:
 - hideKeyboard
 - tapOn:
     id: signIn.submit
+- runFlow: ../_common/not-now.yaml
 - extendedWaitUntil:
     visible:
       id: add.open

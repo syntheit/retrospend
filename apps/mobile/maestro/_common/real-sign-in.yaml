@@ -1,0 +1,43 @@
+# Connects and signs in through the real screens, so it also works on a release
+# build, which has no sign-in link. SERVER comes from the runner's -e.
+appId: app.retrospend
+env:
+  EMAIL: sofia.reyes@example.com
+  PASSWORD: Sofia-e2e-2026!
+---
+- runScript: require-server.js
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- extendedWaitUntil:
+    visible:
+      id: connect.address
+    timeout: 60000
+- tapOn:
+    id: connect.address
+- eraseText
+- inputText: ${SERVER}
+- hideKeyboard
+- tapOn:
+    id: connect.submit
+# The e2e server is plain http: the app asks before it saves it.
+- tapOn:
+    id: connect.continue
+- extendedWaitUntil:
+    visible:
+      id: signIn.email
+    timeout: 15000
+- tapOn:
+    id: signIn.email
+- inputText: ${EMAIL}
+- tapOn:
+    id: signIn.password
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: signIn.submit
+- runFlow: not-now.yaml
+- extendedWaitUntil:
+    visible:
+      id: home.total
+    timeout: 60000

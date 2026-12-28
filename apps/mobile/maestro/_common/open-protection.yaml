@@ -1,0 +1,7 @@
+# From Home to Settings > Security > Advanced protection.
+appId: app.retrospend
+---
+- tapOn: Account
+- tapOn: Settings
+- tapOn: Security.*
+- tapOn: Advanced protection.*
