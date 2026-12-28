@@ -8,13 +8,12 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { fromBase64Url } from "@retrospend/crypto";
 import {
 	createEnableCallbacks,
-	deriveSignInSecret,
 	type EnablePorts,
-	type Kdf,
 	KeyFlowError,
 } from "@retrospend/crypto/client";
 import { createWebPrimitives } from "@retrospend/crypto/web";
 import { TRPCError } from "@trpc/server";
+import { symmetricEncrypt } from "better-auth/crypto";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	type AuthResult,
@@ -30,6 +29,7 @@ import { authRouter } from "~/server/api/routers/auth";
 import { profileRouter } from "~/server/api/routers/profile";
 import { createCallerFactory } from "~/server/api/trpc";
 import { call } from "~/server/api/v1/core/__tests__/harness";
+import { auth } from "~/server/better-auth";
 import { authPost, freshIp, signUpOldAccount } from "~/test/credentials";
 import { adminDb } from "~/test/pg-harness";
 import { issueLinkFor } from "~/test/reset-links";
@@ -81,7 +81,17 @@ type Account = { id: string; email: string };
 const signedIn = async (): Promise<Account> => ({ id: await userId(), email });
 
 /** The person's phone turns protection on: the web makes no keys. The shared flow over the real routes, with a session of its own. */
-async function phoneTurnsOn(current: string, next = PROTECTED) {
+async function phoneTurnsOn(
+	current: string,
+	next = PROTECTED,
+	over: {
+		/** The server stores the keys, and its answer never comes. */
+		isLost?: true;
+		/** The code of the moment, for an account with two-factor. */
+		code?: string;
+	} = {},
+) {
+	const sends: number[] = [];
 	await adminDb.user.update({
 		where: { email },
 		data: { emailVerified: true },
@@ -97,16 +107,24 @@ async function phoneTurnsOn(current: string, next = PROTECTED) {
 			},
 			body,
 		});
+		if (path.endsWith("/enable")) sends.push(res.status);
 		if (res.status !== 200) throw new KeyFlowError("failed");
 		return res.json();
 	};
+	const cookieOf = (res: Response) =>
+		res.headers
+			.getSetCookie()
+			.map((c) => c.split(";")[0])
+			.join("; ");
 	const signIn = async (secret: string) => {
 		const res = await authPost(
 			"/sign-in/email",
 			{ email, password: secret },
 			{ "expo-origin": "retrospend://" },
 		);
-		cookie = (res.headers.getSetCookie()[0] ?? "").split(";")[0] ?? "";
+		cookie = cookieOf(res);
+		const { twoFactorRedirect } = (await res.json()) as Record<string, unknown>;
+		return twoFactorRedirect ? "twoFactor" : "signedIn";
 	};
 	const prelogin = async () => ({
 		body: await ask("/auth/prelogin", { email }),
@@ -122,24 +140,37 @@ async function phoneTurnsOn(current: string, next = PROTECTED) {
 		},
 		enable: async (body, key) => {
 			await ask("/me/protection/enable", body, key);
+			if (over.isLost && sends.length === 1)
+				throw new KeyFlowError("unavailable");
 		},
 		open: (body) => ask("/me/protection/keys/open", body),
 		inTheWay: async () => null,
-		signIn: async (secret) => {
-			await signIn(secret);
+		signIn: async (secret) => ({ status: await signIn(secret) }),
+		verifyCode: async (code) => {
+			const res = await authPost(
+				"/two-factor/verify-totp",
+				{ code },
+				{ cookie, "expo-origin": "retrospend://" },
+			);
+			if (res.status !== 200) return { status: "error", kind: "rejected" };
+			cookie = cookieOf(res);
 			return { status: "signedIn" };
 		},
-		verifyCode: async () => ({ status: "error", kind: "other" }),
 		newKey: randomUUID,
 		replaces: () => false,
 		remember: none,
 	};
-	const { kdf } = (await prelogin()).body as { kdf: Kdf };
-	await signIn(await deriveSignInSecret(ports, current, kdf));
 	const { makeKeys, save } = createEnableCallbacks(ports);
 	const draft = await makeKeys();
-	await save(draft, { next, current, code: null });
+	const typed = { next, current, code: over.code ?? null };
+	if (over.isLost) {
+		await expect(save(draft, typed)).rejects.toMatchObject({
+			code: "unreachable",
+		});
+	}
+	await save(draft, typed);
 	draft.wipe();
+	return sends;
 }
 
 /** One browser: what it stores, its session, and every request it makes. */
@@ -277,6 +308,43 @@ describe("an old account", () => {
 		expect(moves).toBe(1);
 		expect(await a.signIn()).toBe(true);
 		expect(await b.signIn()).toBe(true);
+	});
+});
+
+describe("the phone's turn-on over the real routes", () => {
+	it("whose answer was lost is found on the next try, with the same passwords typed, and sent once", async () => {
+		await browser().signUp();
+		expect(await phoneTurnsOn(PASSWORD, PROTECTED, { isLost: true })).toEqual([
+			200,
+		]);
+		expect(await browser().signIn(PROTECTED)).toBe(true);
+	});
+
+	it("takes one two-factor code for the proof and for the send", async () => {
+		const SECRET = "JBSWY3DPEHPK3PXP";
+		await browser().signUp();
+		const id = await userId();
+		await adminDb.twoFactor.create({
+			data: {
+				id: randomUUID(),
+				userId: id,
+				secret: await symmetricEncrypt({
+					key: (await auth.$context).secretConfig,
+					data: SECRET,
+				}),
+				backupCodes: "[]",
+				verified: true,
+			},
+		});
+		await adminDb.user.update({
+			where: { id },
+			data: { twoFactorEnabled: true },
+		});
+		const { code } = await auth.api.generateTOTP({ body: { secret: SECRET } });
+		expect(await phoneTurnsOn(PASSWORD, PROTECTED, { code })).toEqual([200]);
+		expect(
+			await adminDb.protectionKeySet.count({ where: { userId: id } }),
+		).toBe(1);
 	});
 });
 
