@@ -26,7 +26,12 @@ import { deleteHiddenEvents } from "../events/feed";
 import { PERSONAL_NOTICES } from "../notifications";
 import { endSessions } from "../protection-keys/password-writes";
 import { accountPictures } from "../user-files.service";
-import { type AuditSearch, clearAuditIds, findAuditEntries } from "./audit-ids";
+import {
+	type AuditSearch,
+	clearAuditIds,
+	findAuditEntries,
+	takeAuditEntries,
+} from "./audit-ids";
 import { lockUser, lockVault, runCommit } from "./commit";
 import { digestOf } from "./digest";
 import { ProtectionSwitchError } from "./errors";
@@ -217,7 +222,7 @@ async function commitOn(
 	audit: AuditSearch,
 ): Promise<{ files: string[]; signedOut: number }> {
 	const { userId, sessionId, body } = input;
-	const { owner, held } = await withOwnerRole(tx, async () => {
+	const { owner, held, entries } = await withOwnerRole(tx, async () => {
 		await lockUser(tx, userId, "OFF");
 		await lockVault(tx, userId, body.head);
 		await requireRecoveryKey(tx, userId);
@@ -225,7 +230,9 @@ async function commitOn(
 		await refuseSharedBudget(tx, owner);
 		await refuseWaitingImport(tx, userId);
 		await requireReceiptRoom(tx, userId);
-		return { owner, held: await lockRecords(tx, owner) };
+		const held = await lockRecords(tx, owner);
+		const entries = await takeAuditEntries(tx, owner, audit);
+		return { owner, held, entries };
 	});
 	const records = await readAllRecords(tx, owner);
 	if ((await digestOf(records)) !== body.digest)
@@ -241,7 +248,7 @@ async function commitOn(
 		await requireOwnRows(tx, records, userId);
 		await requireNamedByNoOther(tx, owner);
 		const files = await listPendingFiles(tx, await filesOf(tx, userId));
-		await clearAuditIds(tx, owner, audit);
+		await clearAuditIds(tx, owner, entries);
 		await recordLinks(tx, records, userId);
 		await clearLinks(tx, records);
 		await deleteRows(tx, owner);

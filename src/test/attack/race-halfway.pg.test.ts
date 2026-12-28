@@ -11,12 +11,13 @@ import {
 	turnOn,
 } from "~/server/api/v1/protection/__tests__/switch-phone";
 import { cleanUpKeys } from "~/server/services/protection/switch-test-support";
-import { adminDb } from "~/test/pg-harness";
+import { adminDb, fixtureDb } from "~/test/pg-harness";
 import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { Base } from "./changes";
 import { COPIES } from "./copies";
 import { halfway, lookForDeadlocksAfter } from "./overlap";
 import {
+	type Deed,
 	DEEDS,
 	expectNothingPlain,
 	readyToTurnOn,
@@ -65,6 +66,22 @@ interface Write {
 const said = async (res: Response | null) =>
 	res && { status: res.status, text: await res.text() };
 
+const DELETION = DEEDS["the deletion of his account"] as Deed;
+/** All that is left between them is what he once wrote about her cost, and his friend on another. */
+async function onlyHisFriend(s: Scene): Promise<void> {
+	const friend = await fixtureDb.shadowProfile.create({
+		data: { createdById: s.beto, name: "Caro" },
+	});
+	await adminDb.splitParticipant.updateMany({
+		where: { transactionId: s.hers, participantId: s.beto },
+		data: { participantType: "shadow", participantId: friend.id },
+	});
+	await adminDb.sharedTransaction.deleteMany({
+		where: { id: { in: [s.dinner, s.inProject, s.filed] } },
+	});
+	await adminDb.project.delete({ where: { id: s.project } });
+}
+
 const WRITES: Record<string, Write> = {
 	...Object.fromEntries(
 		Object.entries(DEEDS).map(([what, deed]) => [
@@ -84,6 +101,16 @@ const WRITES: Record<string, Write> = {
 			},
 		]),
 	),
+	// It holds the history he wrote, which names her category, when it comes to
+	// his friend's share and asks for her budget.
+	"the deletion of his account, with a friend of his on a cost she paid": {
+		as: DELETION.as,
+		ready: async (s) => {
+			await onlyHisFriend(s);
+			return async () => said(await DELETION.run(s));
+		},
+	},
+
 };
 
 /** People of their own, and nobody told to come back later for the requests of the last ones. */

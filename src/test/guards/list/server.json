@@ -251,7 +251,7 @@
 		"id": "on.clearAuditIds",
 		"what": "Category and envelope ids leave the shared history",
 		"file": "src/server/services/protection/turn-on.ts",
-		"find": "\t\tawait clearAuditIds(tx, owner, audit);\n",
+		"find": "\t\tawait clearAuditIds(tx, owner, entries);\n",
 		"replace": "",
 		"tests": [
 			"src/server/api/v1/protection/__tests__/turn-on.pg.test.ts :: P40: loses the person's own category and envelope ids, whoever wrote the entry, and nothing else"

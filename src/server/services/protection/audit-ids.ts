@@ -14,6 +14,7 @@
  */
 import { db, type db as globalDb } from "~/server/db";
 import { Prisma } from "~prisma";
+import { takeRows } from "./held-rows";
 import { type Owner, ownerOf } from "./records";
 
 type Tx = Prisma.TransactionClient;
@@ -125,34 +126,57 @@ export async function findAuditEntries(userId: string): Promise<AuditSearch> {
 }
 
 /**
- * Takes the ids out of every entry, on the owner connection, before the
- * categories and envelopes go: the ones the search found, the person's own, and
- * what was written since it began, each read through an index. The set of
- * categories and envelopes is the one the search used, or the digest would have
- * refused. Raw SQL both ways: the sealed text in `changes` stays the
- * ciphertext it is.
+ * Takes every entry that may name one, on the owner connection, before any is
+ * read, and returns their ids: the ones the search found, the person's own, and
+ * what was written since it began, each found through an index. An entry can
+ * name two people, and `clearAuditIds` writes back what it read: without the
+ * lock it would bring back an id that the other one's turn-on just took out. One
+ * that somebody holds ends the attempt (held-rows.ts). Call it under the locks
+ * of `lockRecords`: whoever would write one more that names a row of the
+ * person's waits for one of those. The set of categories and envelopes is the
+ * one the search used, or the digest refuses.
+ */
+export async function takeAuditEntries(
+	tx: Tx,
+	owner: Owner,
+	search: AuditSearch,
+): Promise<string[]> {
+	const own = await ownIds(tx, owner);
+	const since = await tx.$queryRaw<{ id: string }[]>`
+		SELECT "id" FROM "audit_log_entry"
+		WHERE "timestamp" >= ${search.since.toISOString()}::timestamp AND ${names(own)}
+		UNION
+		SELECT "id" FROM "audit_log_entry"
+		WHERE "actorType" = 'user' AND "actorId" = ${owner.userId}`;
+	const ids = [...new Set([...search.entries, ...since.map((r) => r.id)])];
+	await takeRows(
+		tx,
+		Prisma.raw('"audit_log_entry"'),
+		Prisma.sql`"id" = ANY(${ids}::text[])`,
+		"NO KEY UPDATE",
+	);
+	return ids;
+}
+
+/**
+ * Takes the ids out of the entries `takeAuditEntries` holds, on the owner
+ * connection, before the categories and envelopes go. Raw SQL both ways: the
+ * sealed text in `changes` stays the ciphertext it is.
  */
 export async function clearAuditIds(
 	tx: Tx,
 	owner: Owner,
-	search: AuditSearch,
+	ids: readonly string[],
 ): Promise<void> {
 	const { userId } = owner;
 	const own = new Set(await ownIds(tx, owner));
-	const since = await tx.$queryRaw<{ id: string }[]>`
-		SELECT "id" FROM "audit_log_entry"
-		WHERE "timestamp" >= ${search.since.toISOString()}::timestamp AND ${names([...own])}
-		UNION
-		SELECT "id" FROM "audit_log_entry"
-		WHERE "actorType" = 'user' AND "actorId" = ${userId}`;
-	const ids = [...new Set([...search.entries, ...since.map((r) => r.id)])];
 	const entries = await tx.$queryRaw<
 		{ id: string; authored: boolean; changes: Json }[]
 	>`
 		SELECT "id", "changes",
 		       ("actorType" = 'user' AND "actorId" = ${userId}) AS "authored"
 		FROM "audit_log_entry"
-		WHERE "id" = ANY(${ids}::text[]) AND jsonb_typeof("changes") = 'object'`;
+		WHERE "id" = ANY(${[...ids]}::text[]) AND jsonb_typeof("changes") = 'object'`;
 	if (entries.length === 0) return;
 	const namedIn = (node: Json) =>
 		Object.keys(SEALED_KEYS).flatMap((key) => idsOf(node[key]));

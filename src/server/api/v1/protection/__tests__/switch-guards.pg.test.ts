@@ -26,6 +26,7 @@ import { forUser } from "~/server/services/preview";
 import {
 	clearAuditIds,
 	findAuditEntries,
+	takeAuditEntries,
 } from "~/server/services/protection/audit-ids";
 import {
 	addKeys,
@@ -692,7 +693,12 @@ describe("the shared history", () => {
 					return row?.n ?? 0;
 				};
 				const before = await counted();
-				await clearAuditIds(tx, { userId: s.userId, books: [] }, search);
+				const owner = { userId: s.userId, books: [] };
+				await clearAuditIds(
+					tx,
+					owner,
+					await takeAuditEntries(tx, owner, search),
+				);
 				return (await counted()) - before;
 			}),
 		);
