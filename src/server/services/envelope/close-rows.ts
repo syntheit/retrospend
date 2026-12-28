@@ -69,7 +69,18 @@ export type StoredLeft = z.infer<typeof leftProjectsSchema>;
 export const leftProjectsOf = (stored: unknown): StoredLeft =>
 	leftProjectsSchema.nullish().parse(stored) ?? {};
 
-/** Stores one part of it and leaves the other; null when nothing is left. */
+/** The column with one part new and the other as it was; null when nothing is left. */
+export function withLeft(
+	stored: unknown,
+	part: StoredLeft,
+): Prisma.JsonObject | null {
+	const all = { ...leftProjectsOf(stored), ...part };
+	const kept = Object.entries(all).filter(
+		([, value]) => Object.keys(value ?? {}).length > 0,
+	);
+	return kept.length > 0 ? Object.fromEntries(kept) : null;
+}
+
 export async function storeLeft(
 	tx: Tx,
 	bookId: string,
@@ -79,14 +90,10 @@ export async function storeLeft(
 		where: { id: bookId },
 		select: { leftProjects: true },
 	});
-	const all = { ...leftProjectsOf(book?.leftProjects), ...part };
-	const kept = Object.entries(all).filter(
-		([, value]) => Object.keys(value ?? {}).length > 0,
-	);
 	await tx.budgetBook.updateMany({
 		where: { id: bookId },
 		data: {
-			leftProjects: kept.length > 0 ? Object.fromEntries(kept) : Prisma.DbNull,
+			leftProjects: withLeft(book?.leftProjects, part) ?? Prisma.DbNull,
 		},
 	});
 }

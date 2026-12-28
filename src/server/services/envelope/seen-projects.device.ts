@@ -5,8 +5,8 @@
  * when one of them looked last or changed it. By membership and not by project:
  * who is put back on a project is on it with another one.
  */
-import type { StoredLeft } from "./close-rows";
-import { leftProjectsOf, storeLeft } from "./close-rows";
+import { deviceAccess, put } from "@retrospend/device-db";
+import { leftProjectsOf, type StoredLeft, withLeft } from "./close-rows";
 import type * as sql from "./seen-projects.sql";
 
 type Tx = Parameters<typeof sql.seeProjects>[0];
@@ -59,5 +59,15 @@ export const seeProjects: typeof sql.seeProjects = async (
 				before[id]?.projectId === now.projectId &&
 				before[id]?.envelopeId === now.envelopeId,
 		);
-	if (!isSame) await storeLeft(tx, bookId, { seen });
+	if (isSame) return;
+	// Not `update`, which stamps the book: a note of the phone's is no edit of it.
+	deviceAccess(tx).write((view) => {
+		const book = view.table("BudgetBook").rows.get(bookId);
+		if (book)
+			view.statement(() =>
+				put(view, "BudgetBook", book, {
+					leftProjects: withLeft(book.leftProjects, { seen }),
+				}),
+			);
+	});
 };
