@@ -108,7 +108,10 @@ export function createRestore(core: Core) {
 		const lost = withParts(found, now);
 		const mine = {
 			account: (id: string) => mineOf("AssetAccount", id),
-			entries: entriesIn([...held.records.values()].map(({ p }) => p)),
+			// What its accounts hold is without the ones that wait.
+			entries: entriesIn(
+				[...held.records.values()].flatMap(({ p, part }) => (part ? [] : [p])),
+			),
 		};
 		const theirsOf = (record: string) => {
 			const has = now(record);
@@ -194,7 +197,7 @@ export function createRestore(core: Core) {
 			}
 			// The row it waited for is there again since, by somebody's undo.
 			const isOver =
-				isHeldPart(record) &&
+				record.part === true &&
 				!isWithGoneWhole(
 					{ table: p?.table as string, mine: p?.row as Row },
 					now,
@@ -230,10 +233,6 @@ export function createRestore(core: Core) {
 		);
 	}
 
-	/** Held by `holdParts`: no other copy has the server's version above its own. */
-	const isHeldPart = ({ bad, s, v, theirs }: Held) =>
-		bad === "forked" && s > v && theirs?.deleted === true;
-
 	/**
 	 * While nobody can say what the vault is, this phone goes on with its own copy
 	 * of a row the server has another one of, and asks later. A part of such a row
@@ -251,7 +250,8 @@ export function createRestore(core: Core) {
 			if (!isWithGoneWhole(part, now)) continue;
 			const v = held.records.get(id)?.v ?? 0;
 			const theirs = has.p;
-			changed.set(id, { v, s: has.s, p: mine, bad: "forked", theirs });
+			const own = { v, s: has.s, p: mine, part: true } as const;
+			changed.set(id, { ...own, bad: "forked", theirs });
 		}
 	}
 

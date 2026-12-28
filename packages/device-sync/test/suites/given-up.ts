@@ -1434,6 +1434,46 @@ export function givenUpSuite(newWorld: NewWorld) {
 		}
 	});
 
+	it("an account that a second restore took comes back with the balance it had before a leg that waited (seed 13501666)", async () => {
+		for (const isTwice of [false, true]) {
+			// By hand: New is opened with 15 and the taxi takes 14, so it holds 1.
+			const w = await newWorld();
+			const phones = (await w.phones(2)) as [Phone, Phone];
+			const [a, b] = phones;
+			const none = await w.pulled();
+			const more = { name: "New", balance: "15" };
+			const card = ok<{ id: string }>(await a.do("accounts.create", more)).id;
+			const taxi = { ...spend(w, "Taxi", "14"), accountId: card };
+			const made = await a.do("expenses.create", taxi);
+			const { id } = ok<{ expense: { id: string } }>(made).expense;
+			await renamedAndLost(w, phones, id, async () =>
+				ok(await a.do("expenses.delete", { params: { id } })),
+			);
+			await w.restore(none);
+			if (isTwice) {
+				// Heard of under a damaged head first.
+				await w.backend.damage(headId(p, w.keys));
+				await b.sync();
+				await w.restore(none);
+			}
+			await b.sync();
+			const of = async () =>
+				(await b.issues()).flatMap((i) =>
+					i.kind === "set_aside" && i.rows.some((r) => r.rowId === id)
+						? [i]
+						: [],
+				);
+			const [choice, ...others] = await of();
+			expect(others).toEqual([]);
+			ok(await b.retry(`${choice?.id}`));
+			expect(await balanceOf(b, card)).toBe("1");
+			await b.sync();
+			const fresh = await w.fresh();
+			expect(await balanceOf(fresh, card)).toBe("1");
+			expect((await books(fresh, { [card]: 15 }))[card]).toEqual([1, 1]);
+		}
+	});
+
 	it("an edit that a restore took is listed also when others had written the row anew before the head could be read again (seed 13400976)", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
