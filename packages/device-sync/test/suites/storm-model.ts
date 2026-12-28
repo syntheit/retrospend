@@ -8,6 +8,7 @@
  *   or what it was when the person last said that a balance is right. While its
  *   question is open nobody vouches for it.
  */
+import { recordSpec } from "@retrospend/api-contract/protection-inventory";
 import { canonicalJson, type Json } from "@retrospend/crypto";
 import type { Aside } from "../../src/aside";
 import { timeOf } from "../../src/edits";
@@ -341,15 +342,13 @@ export function createWatch(w: World, lineage: Lineage) {
 		},
 		/** The person kept or dropped these rows. */
 		decide(phone: Phone, rows: Rows, isKept: boolean): void {
-			for (const { rowId, change, mine } of rows) {
+			for (const { table, rowId, change, mine } of rows) {
 				if (!isKept || change !== "added") continue;
 				for (const known of [wanted, keptRows]) known.add(rowId);
 				goneAgain.delete(rowId);
-				// It brings the accounts its entries are in, and its category, though they were deleted.
-				const { accountId, fromAccountId, toAccountId, categoryId } =
-					mine ?? {};
-				for (const id of [accountId, fromAccountId, toAccountId, categoryId])
-					if (id) wanted.add(id);
+				// It brings what it names, though that was deleted.
+				for (const column of Object.keys(recordSpec(table).refs))
+					if (mine?.[column]) wanted.add(mine[column]);
 			}
 			const owed = owedBy(phone);
 			for (const [name, { id }] of owed)

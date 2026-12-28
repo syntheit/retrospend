@@ -310,6 +310,18 @@ export async function heldIn(db: PrismaClient, envelopeId: string) {
 	);
 }
 
+/** The person's own budget. */
+const bookOf = async (db: PrismaClient): Promise<string> => {
+	const book = await db.budgetBook.findFirst({ where: { isPersonal: true } });
+	if (!book) throw new Refused("no_book", 409);
+	return book.id;
+};
+async function envelopeOf(db: PrismaClient, id: unknown) {
+	const row = await db.envelope.findUnique({ where: { id: text(id) } });
+	if (!row) throw new Refused("not_found", 404);
+	return row;
+}
+
 async function moveMoney({ db, input, userId, at }: Call) {
 	const from = text(input.fromEnvelopeId);
 	if ((await heldIn(db, from)) < Number(input.amount))
@@ -547,6 +559,70 @@ const ROUTES: Record<string, (call: Call) => Promise<unknown>> = {
 	/** A budget taken back whole, as the undo of its setup does. */
 	"budget.remove": async ({ db, input }) => {
 		await db.budgetBook.delete({ where: { id: text(input.id) } });
+		return {};
+	},
+	/** A group, then an envelope in it, then that as its main one: each by itself, as a person edits them. */
+	"budget.group": async ({ db, input, at, id }) => {
+		const stamps = { createdAt: at, updatedAt: at };
+		const bookId = await bookOf(db);
+		const data = { id: id(), bookId, name: text(input.name), sortOrder: 0 };
+		await db.envelopeGroup.create({ data: { ...data, ...stamps } });
+		return { id: data.id };
+	},
+	"budget.envelope": async ({ db, input, at, id }) => {
+		const groupId = text(input.groupId);
+		if (!(await db.envelopeGroup.findUnique({ where: { id: groupId } })))
+			throw new Refused("not_found", 404);
+		const stamps = { createdAt: at, updatedAt: at };
+		const bookId = await bookOf(db);
+		const data = { id: id(), bookId, groupId, name: text(input.name) };
+		await db.envelope.create({ data: { ...data, sortOrder: 9, ...stamps } });
+		return { id: data.id };
+	},
+	"budget.main": async ({ db, input, at }) => {
+		const envelope = await envelopeOf(db, input.id);
+		if (!envelope.groupId) throw new Refused("not_found", 404);
+		await db.envelopeGroup.update({
+			where: { id: envelope.groupId },
+			data: { mainEnvelopeId: envelope.id, updatedAt: at },
+		});
+		return {};
+	},
+	/** A limit funds the envelope, and leaves the copy its own undo reads (limits.service.ts). */
+	"budget.limit": async ({ db, input, userId, at, id }) => {
+		const envelope = await envelopeOf(db, input.id);
+		const amount = text(input.amount);
+		const movementId = id();
+		await db.budgetMovement.create({
+			data: {
+				id: movementId,
+				bookId: envelope.bookId,
+				month: 202612,
+				toEnvelopeId: envelope.id,
+				amount,
+				kind: "ASSIGN",
+				actorUserId: userId,
+				createdAt: at,
+			},
+		});
+		const { targetMode, targetCadence } = envelope;
+		const limitUndo = {
+			previousTarget: { targetAmount: null, targetMode, targetCadence },
+			leftover: null,
+			month: 202612,
+			scope: "FROM_NOW_ON",
+			movementId,
+		};
+		await db.envelope.update({
+			where: { id: envelope.id },
+			data: { targetAmount: amount, limitUndo, updatedAt: at },
+		});
+		return {};
+	},
+	"budget.name": async ({ db, input, at }) => {
+		const { id } = await envelopeOf(db, input.id);
+		const data = { name: text(input.name), updatedAt: at };
+		await db.envelope.update({ where: { id }, data });
 		return {};
 	},
 	/** A new envelope with money in it. */

@@ -51,6 +51,16 @@ const namesIn = ({ table, row }: SealedRow): string[] =>
 		([column, to]) => (row[column] ? [`${to}:${row[column]}`] : []),
 	);
 
+/** Whether a row uses another, by however many rows between them. */
+function reaches(is: ByName, from: string, to: string): boolean {
+	const seen = new Set([from]);
+	for (const name of seen) {
+		const one = is.get(name);
+		for (const next of one ? namesIn(one) : []) seen.add(next);
+	}
+	return seen.has(to);
+}
+
 /** The rows a Keep put in, as the phone showed it. */
 const putIn = ({ before, after }: KeptChoice): string[] => {
 	const had = byName(before);
@@ -160,12 +170,18 @@ export function reasonAgainst(
 		code,
 		isPartial,
 		isOthers = false,
+		standing = [],
+		rots = false,
 	}: {
 		code: string;
 		/** The phone says that rows may be missing. */
 		isPartial: boolean;
 		/** The other phone kept some of these rows too, which writes them anew. */
 		isOthers?: boolean;
+		/** The other Keeps of this phone that stand. */
+		standing?: readonly KeptChoice[];
+		/** The disk of the server is failing, so two halves may be lost apart. */
+		rots?: boolean;
 	},
 ): string | null {
 	const is = byName(now);
@@ -177,10 +193,20 @@ export function reasonAgainst(
 	if (own.every((name) => !is.has(name) === !byName(kept.before).has(name)))
 		if (own.some((name) => is.has(name) !== was.has(name)))
 			return "the keep did not go through";
-	for (const [name, one] of is) {
-		if (chosen.has(name)) continue;
-		const used = namesIn(one).find((to) => chosen.has(to) && is.has(to));
-		if (used) return `${short(name)} uses ${short(used)}`;
+	if (code === "still_used") {
+		const others = new Set(standing.flatMap(chosenIn));
+		const brought = new Set(putIn(kept));
+		for (const [name, one] of is) {
+			if (chosen.has(name)) continue;
+			// It came along, so it goes with what it uses.
+			if (brought.has(name) && !others.has(name)) continue;
+			const used = namesIn(one).find((to) => chosen.has(to) && is.has(to));
+			// Two that use each other would keep each other for good.
+			const isRing = used && others.has(name) && reaches(is, used, name);
+			if (used && (!isRing || rots))
+				return `${short(name)} uses ${short(used)}`;
+		}
+		return null;
 	}
 	for (const row of kept.rows) {
 		const [now, then] = [is.get(nameIn(row))?.row, was.get(nameIn(row))?.row];

@@ -167,6 +167,9 @@ interface Round {
 	/** The accounts opened in this round. One that somebody deletes may take entries along, on any phone and after any restore. */
 	opened: { id: string; isDeleted?: true }[];
 	categories: Filed[];
+	/** Envelope groups made in this round, and the envelopes in them. */
+	groups: string[];
+	envelopes: string[];
 	/** The accounts that asked for their balance at some time: their legs need not explain it any more. */
 	asked: Set<string>;
 	/** Every record that was damaged. */
@@ -286,6 +289,18 @@ const categoryOf = ({ dice: d, categories }: Round) =>
 		? d.pick(categories.filter(({ isDeleted }) => !isDeleted))?.id
 		: undefined;
 
+/** A write about an envelope of this round. */
+function onEnvelope(
+	{ w, dice: d, envelopes }: Round,
+	what: string,
+	more: object = {},
+): Draft | null {
+	const id = d.pick(envelopes);
+	if (!id) return null;
+	const action = w.action(`budget.${what}`, { id, ...more });
+	return { what: `${what} of ${short(id)}`, action, told: () => {} };
+}
+
 const DRAFTS: Record<
 	string,
 	(r: Round, phone: Phone) => Draft | null | Promise<Draft | null>
@@ -376,6 +391,28 @@ const DRAFTS: Record<
 			told: () => {},
 		};
 	},
+	/** A group of envelopes, and what a person does to one: each a write of its own, so each row is lost by itself. */
+	group({ w, dice: d, groups }) {
+		if (groups.length > 1) return null;
+		return {
+			what: "make a group",
+			action: w.action("budget.group", { name: `g${d.below(99)}` }),
+			told: (_, id) => void groups.push(id),
+		};
+	},
+	envelope({ w, dice: d, groups, envelopes }) {
+		const groupId = d.pick(groups);
+		if (!groupId || envelopes.length > 3) return null;
+		const input = { groupId, name: `e${envelopes.length}` };
+		return {
+			what: `make an envelope in ${short(groupId)}`,
+			action: w.action("budget.envelope", input),
+			told: (_, id) => void envelopes.push(id),
+		};
+	},
+	main: (r) => onEnvelope(r, "main"),
+	limit: (r) => onEnvelope(r, "limit", { amount: `${1 + r.dice.below(20)}` }),
+	name: (r) => onEnvelope(r, "name", { name: `n${r.moves++}` }),
 	/** A category to file under. */
 	file({ w, categories }) {
 		if (categories.length > 2) return null;
@@ -587,6 +624,11 @@ const KINDS = [
 	"file",
 	"unfile",
 	"refile",
+	"group",
+	"envelope",
+	"main",
+	"limit",
+	"name",
 ];
 
 /** The rows this action takes out, by itself or as the undo of what made them. */
@@ -774,6 +816,10 @@ async function mayRefuse(
 		isOthers: r.keeps.some(
 			(k) => k.by !== kept.by && kept.rows.some((x) => namesIn(k, x.rowId)),
 		),
+		standing: r.keeps.filter(
+			(k) => k !== kept && k.by === kept.by && !k.isOver,
+		),
+		rots: r.rots,
 	};
 	const why = reasonAgainst(kept, now, how);
 	const what = kept.rows.map((x) => `${x.change} ${x.table} ${short(x.rowId)}`);
@@ -1182,11 +1228,14 @@ async function loseWhatIsUsed(r: Round, phone: Phone) {
 	const { dice: d } = r;
 	for (const one of r.phones) await sync(r, one);
 	if (r.release) return;
-	const isAccount = d.chance(0.6);
+	const what = d.pick(["account", "account", "category", "group"]);
+	const isAccount = what === "account";
 	const backups = [await backUp(r)];
 	const steps = isAccount
 		? ["open", "transfer", "expense", "transfer"]
-		: ["file", "expense", "expense", "expense"];
+		: what === "category"
+			? ["file", "expense", "expense", "expense"]
+			: ["group", "envelope", "main", "limit", "name"];
 	for (const step of steps) {
 		await act(r, phone, undefined, step);
 		await sync(r, phone);
@@ -1194,7 +1243,8 @@ async function loseWhatIsUsed(r: Round, phone: Phone) {
 		if (d.chance(isAccount ? 0.5 : 0.2)) backups.push(await backUp(r));
 	}
 	const goes = isAccount ? "shut" : "unfile";
-	if (d.chance(isAccount ? 0.4 : 0.2)) {
+	// Nothing here deletes a group.
+	if (what !== "group" && d.chance(isAccount ? 0.4 : 0.2)) {
 		backups.splice(0, backups.length, await backUp(r));
 		await act(r, phone, undefined, goes);
 		await sync(r, phone);
@@ -1205,7 +1255,7 @@ async function loseWhatIsUsed(r: Round, phone: Phone) {
 	await decide(r, phone, 0.9);
 	if (d.chance(0.5)) await sync(r, phone);
 	const next = d.pick(["goes", "goes", "again", "nothing"]);
-	if (next === "goes") await comeAndGo(r, phone, goes);
+	if (next === "goes" && what !== "group") await comeAndGo(r, phone, goes);
 	if (next === "again") {
 		// And once more, so one row is kept twice.
 		await sync(r, phone);
@@ -1857,6 +1907,8 @@ export async function stormRound(
 		units: createUnits(),
 		opened: [],
 		categories: [],
+		groups: [],
+		envelopes: [],
 		restores: 0,
 		since: new Map(),
 		calm: false,

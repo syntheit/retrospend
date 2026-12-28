@@ -425,7 +425,7 @@ it("the undo of a Keep is wrong when it leaves what was chosen, changes another 
 });
 
 it("the undo of a Keep may only be refused for what can be seen in the rows", () => {
-	const { trips, taxi, hotel, kept } = keptTaxi();
+	const { trips, taxi, hotel, own, kept } = keptTaxi();
 	const how = { code: "changed_since", isPartial: false };
 	const now = [trips, taxi, hotel("trips")];
 	// Hotel uses what came along, which is no reason to keep Taxi.
@@ -437,7 +437,30 @@ it("the undo of a Keep may only be refused for what can be seen in the rows", ()
 		table: "AccountLeg",
 		row: { id: "leg", accountId: "cash", expenseId: "taxi" },
 	};
-	expect(reasonAgainst(kept, [...now, leg], how)).toContain("uses");
+	const used = { ...how, code: "still_used" };
+	expect(reasonAgainst(kept, [...now, leg], used)).toContain("uses");
+	expect(reasonAgainst(kept, [...now, leg], how)).toBeNull();
+	expect(reasonAgainst(kept, now, used)).toBeNull();
+	// A group and its main envelope: kept as two they keep each other for good,
+	// and one that came along with the other goes with it.
+	const group = {
+		table: "EnvelopeGroup",
+		row: { id: "group", mainEnvelopeId: "jar" },
+	};
+	const main = { table: "Envelope", row: { id: "jar", groupId: "group" } };
+	const keptOf = (of: SealedRow, more: SealedRow[]) => {
+		const table = of.table as "Envelope";
+		const row = { ...own, table, rowId: `${of.row.id}`, mine: of.row };
+		return { rows: [row], before: [], after: [of, ...more] };
+	};
+	const both = [group, main];
+	const one = keptOf(group, []);
+	expect(reasonAgainst(one, both, used)).toContain("uses");
+	const standing = [keptOf(main, [group])];
+	expect(reasonAgainst(one, both, { ...used, standing })).toBeNull();
+	const rots = true;
+	expect(reasonAgainst(one, both, { ...used, standing, rots })).not.toBeNull();
+	expect(reasonAgainst(keptOf(group, [main]), both, used)).toBeNull();
 	// A kept deletion of an account took a leg: without its expense that cannot come back.
 	const gone = (table: "AssetAccount" | "AccountLeg", row: { id: string }) => ({
 		record: row.id,
