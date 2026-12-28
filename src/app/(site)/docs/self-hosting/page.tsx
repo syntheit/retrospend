@@ -9,8 +9,7 @@ import { DocsNav } from "../_components/docs-nav"
 import { getAdjacentDocs } from "../docs-config"
 export const metadata: Metadata = {
 	title: "Docker Deployment",
-	description:
-		"Deploy Retrospend on your own server using Docker Compose.",
+	description: "Deploy Retrospend on your own server using Docker Compose.",
 }
 
 const slug = "self-hosting"
@@ -309,10 +308,7 @@ export default function SelfHostingPage() {
 			<h3 id="step-3-start" className="mt-8 mb-3 font-semibold text-base scroll-mt-20">
 				Step 3: Start the stack
 			</h3>
-			<CodeBlock
-				code={`docker compose up -d`}
-				lang="bash"
-			/>
+			<CodeBlock code={`docker compose up -d`} lang="bash" />
 			<p className="mt-3 text-muted-foreground text-sm leading-relaxed">
 				The first start will pull images and run database migrations
 				automatically. Check logs with:
@@ -336,11 +332,9 @@ export default function SelfHostingPage() {
 				>
 					Reverse Proxy guide
 				</Link>{" "}
-				for Nginx and Caddy configuration. If you open the port directly, set{" "}
-				<code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
-					TRUSTED_PROXIES=none
-				</code>
-				, so nobody can fake their address to get around rate limits.
+				for Nginx and Caddy configuration. Without a proxy, set
+				TRUSTED_PROXIES=none in your .env, so nobody can fake their address to
+				get around rate limits.
 			</p>
 
 			<h2 id="services" className="mt-10 mb-4 font-semibold text-xl scroll-mt-20">
