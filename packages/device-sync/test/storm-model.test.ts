@@ -561,6 +561,11 @@ it("the undo of a Keep may only be refused for what can be seen in the rows", ()
 	expect(reasonAgainst(deleted, [], cannot)).toBe("Expense:taxi is gone since");
 	const unseen = { ...deleted, before: [] };
 	expect(reasonAgainst(unseen, [], cannot)).toBe("Expense:taxi is gone since");
+	// Nor what the choice deletes when it was gone before the Keep already.
+	const halfGone = { ...deleted, before: before.filter((x) => x.row !== jar) };
+	expect(reasonAgainst(halfGone, [taxi], cannot)).toBe(
+		"AssetAccount:jar is gone since",
+	);
 	const unread = { ...how, code: "record_unreadable" };
 	expect(reasonAgainst(kept, now, unread)).toBeNull();
 	expect(reasonAgainst(kept, now, { ...unread, isPartial: true })).toBe(

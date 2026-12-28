@@ -843,9 +843,12 @@ async function mayNotKeep(
 	now: readonly SealedRow[],
 ): Promise<void> {
 	if (code === "not_ready" && !(await isReady(phone))) return;
-	// Another choice that was kept since the list was read had all of it.
-	if (code === "not_listed" && !(await phone.issues()).some((i) => i.id === id))
-		return;
+	// Decided by something since the list was read: another choice that was kept
+	// had all of it, or the undo that listed it was refused after all.
+	const isThere = (await phone.issues()).some(
+		(i) => i.id === id && i.kind === "set_aside",
+	);
+	if (code === "not_listed" && !isThere) return;
 	const held = new Map(await phone.cache().entries("record:"));
 	const said = reasonAgainstKeep(rows, now, {
 		code,

@@ -339,15 +339,17 @@ export function reasonAgainst(
 	if (isOthers && code === "changed_since")
 		return "the other phone kept it too";
 	// What it deleted, or changed, names a row that is gone since.
+	const first = byName(kept.before);
 	const needs = kept.rows.flatMap((row) => {
 		// By the choice itself when it was kept before the phone showed the row.
-		const shown = byName(kept.before).get(nameIn(row));
+		const shown = first.get(nameIn(row));
 		const had = shown ?? (row.was && { table: row.table, row: row.was });
-		return had && row.change !== "added" ? namesIn(had) : [];
+		const names = had && row.change !== "added" ? namesIn(had) : [];
+		// What the choice took out comes back with it, unless it was gone by then.
+		return names.filter((to) => !own.includes(to) || (shown && !first.has(to)));
 	});
 	const gone = needs.find(
-		(to) =>
-			!/^(User|ExchangeRate):/.test(to) && !own.includes(to) && !is.has(to),
+		(to) => !/^(User|ExchangeRate):/.test(to) && !is.has(to),
 	);
 	if (gone) return `${short(gone)} is gone since`;
 	// Money that was moved may have been moved on.

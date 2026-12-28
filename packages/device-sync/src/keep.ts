@@ -315,7 +315,9 @@ async function keepOnce(
 		const goes = going?.rows ?? [];
 		for (const row of goes.filter((r) => !isLate(r)))
 			await putOut(tables, row, goes, at, checks);
-		for (const row of going ? [] : out) await takeOut(tables, row, at, checks);
+		// All of them first: the database lets go of a row it takes out in others.
+		for (const row of going ? [] : out) await mayTakeOut(tables, row, checks);
+		for (const row of going ? [] : out) await takeOut(tables, row, at);
 		const clashes: Clash[] = [];
 		// A row made anew may be what an edited one names now, so it goes first.
 		const put = adder(tables, rows, parents, at, checks);
@@ -392,23 +394,31 @@ async function checkWhole(tables: Tables, transfer: Row): Promise<void> {
 			throw new CannotKeep("cannot_keep");
 }
 
-/** Deletes a row again for a kept deletion, unless it was changed since: a newer edit is never destroyed. One that nobody here can read is not gone: another phone may put it back. */
-async function takeOut(
+/** Whether a row may be deleted again for a kept deletion: not when it was changed since, as a newer edit is never destroyed. One that nobody here can read is not gone: another phone may put it back. */
+async function mayTakeOut(
 	tables: Tables,
 	{ table, was }: SetAsideRow,
-	at: string,
 	checks: Checks,
 ): Promise<void> {
 	const now = await tables.find(table, was as Row);
 	if (!now && checks.isUnknown(table, was as Row))
 		throw new CannotKeep("record_unreadable");
+	if (now && columnsApart(table, now, was as Row).length > 0)
+		throw new CannotKeep("changed_since");
+}
+
+async function takeOut(
+	tables: Tables,
+	{ table, was }: SetAsideRow,
+	at: string,
+): Promise<void> {
+	const now = await tables.find(table, was as Row);
 	if (!now) return;
 	// Its own legs are out by now: any that is left was made since.
 	const newer =
 		table === "AssetAccount" &&
 		(await tables.all("AccountLeg", { accountId: now.id })).length > 0;
-	if (newer || columnsApart(table, now, was as Row).length > 0)
-		throw new CannotKeep("changed_since");
+	if (newer) throw new CannotKeep("changed_since");
 	await remove(tables, table, now, at);
 }
 

@@ -15,19 +15,23 @@ import type { SetAsideRow } from "../src/types";
 import type { Undoing } from "../src/undo-keep";
 import { newDeviceDb, wholeRow } from "./fake-db";
 import { memoryBackend } from "./memory-vault";
-import { newWorld } from "./world";
+import { newWorld, type SealedRow } from "./world";
 
 const BUDGET: readonly string[] = ["BudgetBook", "Envelope", "BudgetMovement"];
 /** The person's rows in a database, and a run that takes some of them out. */
-async function opened() {
+async function opened(
+	more: (id: Record<string, string>) => SealedRow[] = () => [],
+) {
 	const w = await newWorld(await memoryBackend());
+	const all = [...w.rows, ...more(w.id)];
 	const db = newDeviceDb();
 	db.load(w.shared);
-	db.load(w.rows.map(({ table, row }) => ({ table, id: "", row })));
+	db.load(all.map(({ table, row }) => ({ table, id: "", row })));
 	const client = db.client as unknown as PrismaClient;
-	const out = (tables: readonly string[], how: { isUndo?: true }) => {
-		const rows = w.rows
-			.filter(({ table }) => tables.includes(table))
+	/** `what`: tables, or ids of rows. */
+	const out = (what: readonly string[], how: { isUndo?: true }) => {
+		const rows = all
+			.filter(({ table, row }) => what.some((x) => x === table || x === row.id))
 			.map(
 				({ table, row }): SetAsideRow => ({
 					record: `${table}:${row.id}`,
@@ -84,6 +88,39 @@ describe("taking rows out", () => {
 		expect(await out(["Category"], { isUndo: true })).toMatchObject(USED);
 		expect(await client.envelope.count()).toBe(2);
 		expect(await client.category.count()).toBe(2);
+	});
+
+	it("a lost deletion of a group and its main envelope is kept, though each names the other, and not once one of them was changed", async () => {
+		const at = "2026-12-24T00:00:00.000Z";
+		for (const isChanged of [false, true]) {
+			const { client, out } = await opened(({ book }) => {
+				const more = {
+					bookId: book,
+					sortOrder: 1,
+					createdAt: at,
+					updatedAt: at,
+				};
+				const group = { id: "group", name: "Needs", mainEnvelopeId: "jar" };
+				const jar = { id: "jar", name: "Food", groupId: "group" };
+				return [
+					wholeRow("EnvelopeGroup", { ...group, ...more }),
+					wholeRow("Envelope", { ...jar, ...more }),
+				];
+			});
+			const where = { id: "group" };
+			if (isChanged)
+				await client.envelopeGroup.update({ where, data: { name: "Fun" } });
+			expect(await out(["group", "jar"], {})).toMatchObject(
+				isChanged
+					? { ok: false, error: { code: "changed_since" } }
+					: { ok: true },
+			);
+			const left = [
+				await client.envelopeGroup.count({ where }),
+				await client.envelope.count({ where: { id: "jar" } }),
+			];
+			expect(left).toEqual(isChanged ? [1, 1] : [0, 0]);
+		}
 	});
 
 	it("a lost deletion that is kept takes along what it took the first time", async () => {
