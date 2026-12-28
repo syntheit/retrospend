@@ -1,0 +1,121 @@
+# Flow 5. Advanced protection from end to end, on real screens only: turned on
+# with a new password and a recovery key, the app closed and opened again, turned
+# off. Home's figure stays the same throughout. The server needs
+# ADVANCED_PROTECTION_ENABLED=true, and the flow changes the account's password,
+# so it runs on a database of its own. A field is named like the label above it,
+# so it is the second of the two (index 1).
+appId: app.retrospend
+tags:
+  - protection
+env:
+  PASSWORD: Sofia-e2e-2026!
+  NEW_PASSWORD: Sellada-e2e-2027-x
+---
+- runFlow: ../_common/real-sign-in.yaml
+- runFlow: ../_common/spent.yaml
+- evalScript: ${output.before = output.spent}
+
+# The new password.
+- runFlow: ../_common/open-protection.yaml
+- tapOn: ${output.words.protection.enable.what.continue}
+- tapOn:
+    text: ${output.words.mobile.settings.security.password.new}
+    index: 1
+- inputText: ${NEW_PASSWORD}
+- tapOn:
+    text: ${output.words.mobile.settings.security.password.confirm}
+    index: 1
+- inputText: ${NEW_PASSWORD}
+- hideKeyboard
+- tapOn: ${output.words.protection.enable.newPassword.continue}
+
+# The recovery key, written down and proven.
+- extendedWaitUntil:
+    visible: ${output.words.protection.methods.createKey}
+    timeout: 60000
+- tapOn: ${output.words.protection.methods.createKey}
+- runScript:
+    file: ../_common/recovery-key.js
+    env:
+      STEP: start
+- repeat:
+    times: 9
+    commands:
+      - copyTextFrom:
+          text: "${output.group}, .*"
+      - runScript:
+          file: ../_common/recovery-key.js
+          env:
+            STEP: keep
+- tapOn: ${output.words.protection.recoveryKey.saved}
+- copyTextFrom:
+    text: ${output.words.protection.recoveryKey.confirmBody}
+- runScript:
+    file: ../_common/recovery-key.js
+    env:
+      STEP: asked
+- tapOn:
+    text: ${output.first}
+    index: 1
+- inputText: ${output.firstGroup}
+- tapOn:
+    text: ${output.second}
+    index: 1
+- inputText: ${output.secondGroup}
+- hideKeyboard
+- tapOn: ${output.words.protection.enable.methods.continue}
+- extendedWaitUntil:
+    notVisible: ${output.words.protection.recoveryKey.confirmBody}
+    timeout: 10000
+- tapOn: ${output.words.protection.enable.methods.continue}
+
+# The keys are made with the old password, protection goes on with the new one.
+- tapOn:
+    text: ${output.words.mobile.signIn.password}
+    index: 1
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn: ${output.words.protection.enable.confirmYou.continue}
+- extendedWaitUntil:
+    visible: ${output.words.protection.enable.notice}
+    timeout: 60000
+- tapOn: ${output.words.protection.enable.what.continue}
+- extendedWaitUntil:
+    visible: ${output.words.protection.turnOn.title}
+    timeout: 15000
+- tapOn:
+    text: ${output.words.mobile.signIn.password}
+    index: 1
+- inputText: ${NEW_PASSWORD}
+- hideKeyboard
+- tapOn: ${output.words.protection.turnOn.confirm}
+- extendedWaitUntil:
+    visible: ${output.words.protection.turnOn.done}
+    timeout: 240000
+- tapOn: ${output.words.mobile.common.done}
+
+# Opened again, the phone reads what only it can.
+- stopApp
+- launchApp
+- runFlow: ../_common/spent.yaml
+- assertTrue: ${output.spent == output.before}
+
+# And off again.
+- runFlow: ../_common/open-protection.yaml
+- tapOn: ${output.words.protection.turnOff.confirm}
+- extendedWaitUntil:
+    visible: ${output.words.protection.turnOff.title}
+    timeout: 15000
+- tapOn:
+    text: ${output.words.mobile.signIn.password}
+    index: 1
+- inputText: ${NEW_PASSWORD}
+- hideKeyboard
+- tapOn: ${output.words.protection.turnOff.confirm}
+- extendedWaitUntil:
+    visible: ${output.words.protection.turnOff.done}
+    timeout: 240000
+- stopApp
+- launchApp
+- runFlow: ../_common/spent.yaml
+- assertTrue: ${output.spent == output.before}

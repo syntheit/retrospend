@@ -121,7 +121,7 @@ const emptyPreview = {
 	detail: { kind: "x", result: {} },
 };
 
-function fakeApi() {
+function fakeApi(merged: object = {}) {
 	const calls: { route: string; input: unknown; key?: string }[] = [];
 	const preview = (route: string) => async (input: unknown) => {
 		calls.push({ route, input });
@@ -156,7 +156,10 @@ function fakeApi() {
 					action: null,
 				};
 			},
-			previewMergeEnvelopes: preview("previewMergeEnvelopes"),
+			previewMergeEnvelopes: async (input: unknown) => ({
+				...(await preview("previewMergeEnvelopes")(input)),
+				detail: { kind: "envelope.mergeEnvelopes", result: merged },
+			}),
 			mergeEnvelopes: write("mergeEnvelopes"),
 			undo: async (input: unknown) => {
 				calls.push({ route: "undo", input });
@@ -286,6 +289,36 @@ describe("Combine envelopes", () => {
 		await wait(50);
 		expect(calls.filter((c) => c.route === "mergeEnvelopes")).toHaveLength(1);
 		expect(onClose).toHaveBeenCalled();
+		act(() => tree.unmount());
+	});
+});
+
+describe("Combine envelopes and closed months", () => {
+	it.each([
+		["says they stay when the dry run does", { closedMonths: "kept" }, true],
+		["says nothing when an older server does not", {}, false],
+	])("%s", async (_what, merged, says) => {
+		mockSession.api = fakeApi(merged).api;
+		let tree!: Tree;
+		await act(async () => {
+			tree = create(
+				<MergeSheet
+					data={data}
+					onClose={jest.fn()}
+					onDone={jest.fn()}
+					visible
+				/>,
+			);
+		});
+		press(tree, "The one that stays,");
+		press(tree, "Food,");
+		press(tree, "Combine into it,");
+		press(tree, "Eating out,");
+		await wait(400);
+		const said = tree.root.findAll(
+			(n) => n.props.children === "Closed months stay as they are.",
+		);
+		expect(said.length > 0).toBe(says);
 		act(() => tree.unmount());
 	});
 });

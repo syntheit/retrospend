@@ -12,10 +12,11 @@ import type {
 import type { MonthKey } from "@retrospend/domain/envelope/types";
 import type { z } from "zod";
 import {
+	leftProjectsSchema,
 	type MonthCloseSummary,
 	monthCloseSummarySchema,
 } from "~/lib/schemas/envelope";
-import type { Prisma } from "~prisma";
+import { Prisma } from "~prisma";
 import { readCheckpoint, type StoredCheckpoint } from "./checkpoint";
 
 type Tx = Prisma.TransactionClient;
@@ -59,6 +60,41 @@ export async function loadCloseRows(
 			lateEntries: r.lateEntries,
 			recalc: recalc.success ? recalc.data : null,
 		};
+	});
+}
+
+export type StoredLeft = z.infer<typeof leftProjectsSchema>;
+
+/** `budget_book.leftProjects` of a row. */
+export const leftProjectsOf = (stored: unknown): StoredLeft =>
+	leftProjectsSchema.nullish().parse(stored) ?? {};
+
+/** The column with one part new and the other as it was; null when nothing is left. */
+export function withLeft(
+	stored: unknown,
+	part: StoredLeft,
+): Prisma.JsonObject | null {
+	const all = { ...leftProjectsOf(stored), ...part };
+	const kept = Object.entries(all).filter(
+		([, value]) => Object.keys(value ?? {}).length > 0,
+	);
+	return kept.length > 0 ? Object.fromEntries(kept) : null;
+}
+
+export async function storeLeft(
+	tx: Tx,
+	bookId: string,
+	part: StoredLeft,
+): Promise<void> {
+	const book = await tx.budgetBook.findUnique({
+		where: { id: bookId },
+		select: { leftProjects: true },
+	});
+	await tx.budgetBook.updateMany({
+		where: { id: bookId },
+		data: {
+			leftProjects: withLeft(book?.leftProjects, part) ?? Prisma.DbNull,
+		},
 	});
 }
 

@@ -21,6 +21,7 @@ import type {
 	ShareCategoryResult,
 	UnforgiveInput,
 } from "~/lib/schemas/envelope";
+import type { Prisma } from "~prisma";
 import type { MoneyMutation } from "../preview/types";
 import { DEFAULT_ENVELOPE, FIGURE_HELD_FOR_OTHERS } from "./figures";
 import {
@@ -53,6 +54,23 @@ export const setShareCategoryMutation: MoneyMutation<
 	},
 };
 
+const putRouting = async (
+	tx: Prisma.TransactionClient,
+	userId: string,
+	input: SetProjectRoutingInput,
+	past?: "kept" | "rewritten",
+) => {
+	const value = await setProjectRouting(tx, userId, input, new Date(), past);
+	return {
+		value,
+		undo: {
+			kind: "revert" as const,
+			mutation: "envelope.setProjectRouting",
+			rows: [{ table: "project_participant", id: value.participantId }],
+		},
+	};
+};
+
 export const setProjectRoutingMutation: MoneyMutation<
 	SetProjectRoutingInput,
 	ProjectRoutingResult
@@ -60,17 +78,20 @@ export const setProjectRoutingMutation: MoneyMutation<
 	id: "envelope.setProjectRouting",
 	touches: [...BUDGET, FIGURE_HELD_FOR_OTHERS],
 	scope: (input) => ({ projectId: input.projectId }),
-	run: async (tx, input, actor) => {
-		const value = await setProjectRouting(tx, actor.userId, input);
-		return {
-			value,
-			undo: {
-				kind: "revert",
-				mutation: "envelope.setProjectRouting",
-				rows: [{ table: "project_participant", id: value.participantId }],
-			},
-		};
-	},
+	run: (tx, input, actor) => putRouting(tx, actor.userId, input),
+};
+
+/**
+ * The setting put back from an undo token. A token without `routesKept` is
+ * from before closed months kept the setting, so they go back with it.
+ */
+export const undoProjectRoutingMutation: MoneyMutation<
+	SetProjectRoutingInput & { routesKept?: true },
+	ProjectRoutingResult
+> = {
+	...setProjectRoutingMutation,
+	run: (tx, { routesKept, ...input }, actor) =>
+		putRouting(tx, actor.userId, input, routesKept ? "kept" : "rewritten"),
 };
 
 export const forgiveMutation: MoneyMutation<ForgiveInput, ForgiveResult> = {

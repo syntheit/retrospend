@@ -17,8 +17,8 @@ import { undo as undoMovement } from "~/server/services/envelope/movement.servic
 import { unapplyDraftMutation } from "~/server/services/envelope/plan.mutation";
 import { undoSetupEnvelopeBook } from "~/server/services/envelope/setup-undo.mutation";
 import {
-	setProjectRoutingMutation,
 	setShareCategoryMutation,
+	undoProjectRoutingMutation,
 	unforgiveMutation,
 } from "~/server/services/envelope/splits.mutation";
 import type { MoneyMutation } from "~/server/services/preview/types";
@@ -99,7 +99,7 @@ const INVERSES: Record<UndoOp, AnyMutation> = {
 	"style.revert": revertStyleMutation,
 	"adjustment.remove": removeAdjustmentMutation,
 	"share_category.set": setShareCategoryMutation,
-	"project_routing.set": setProjectRoutingMutation,
+	"project_routing.set": undoProjectRoutingMutation,
 	"forgive.undo": unforgiveMutation,
 	"period.set": setBookPeriodMutation,
 	"group_target.set": v1Mutation(setGroupTargetMutation, fromEngine),

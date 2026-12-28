@@ -22,6 +22,7 @@ import {
 	seedTrip,
 	type Trip,
 } from "../project/__tests__/trip-fixture";
+import { removeParticipant } from "../project/members.service";
 import { SettlementService } from "./settlement.service";
 import { VerificationService } from "./verification.service";
 
@@ -115,11 +116,12 @@ describe("a shared write that waits for a long transaction", () => {
 		expect(await booked("Guest taxi")).toBe(1);
 	});
 
-	it("so do an answer to many shares, and a payment recorded, confirmed, rejected or squared up", async () => {
+	it("so do an answer to many shares, a payment recorded, confirmed, rejected or squared up, and a removal from a project", async () => {
 		// One trip each, so none waits for another.
 		const trips: Trip[] = [];
-		for (let i = 0; i < 5; i++) trips.push(await seedTrip());
-		const [many, record, confirm, reject, square] = trips as [
+		for (let i = 0; i < 6; i++) trips.push(await seedTrip());
+		const [many, record, confirm, reject, square, removal] = trips as [
+			Trip,
 			Trip,
 			Trip,
 			Trip,
@@ -184,6 +186,12 @@ describe("a shared write that waits for a long transaction", () => {
 					{ ...person(square, "ben"), share: "40" },
 				],
 			});
+		// Ben's project, and he takes Ana off it.
+		const bens = await adminDb.project.create({
+			data: { name: "Move", createdById: removal.ben.user.id },
+		});
+		for (const who of ["ana", "ben"] as const)
+			await addMember(bens.id, "user", removal[who].user.id, "ORGANIZER");
 		const writes: Record<string, () => Promise<unknown>> = {
 			many: () =>
 				new VerificationService(
@@ -204,6 +212,13 @@ describe("a shared write that waits for a long transaction", () => {
 					toParticipant: participant(square, "ben"),
 					currency: "UYU",
 				}),
+			remove: () =>
+				removeParticipant(
+					removal.ben.db,
+					{ userId: removal.ben.user.id },
+					"ORGANIZER",
+					{ projectId: bens.id, ...participant(removal, "ana") },
+				),
 		};
 		const started = performance.now();
 		const waited: Record<string, boolean> = {};

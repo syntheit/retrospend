@@ -284,6 +284,8 @@ export async function bookMonthClose(
 			month,
 			currency: loaded.book.currency,
 			events: loaded.splits.events,
+			// A month with a shared cost is refused below, so none has a project.
+			projects: {},
 		});
 	const checkpointOf = (month: MonthKey) =>
 		closeCheckpoint(loaded, state, month);

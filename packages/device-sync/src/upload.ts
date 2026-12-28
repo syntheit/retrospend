@@ -4,6 +4,7 @@
 // what differs, so one that was interrupted, or whose answer was lost, goes on
 // where it stopped. The head goes last.
 import {
+	completeRecord,
 	recordKey,
 	toWireRow,
 	type WireRecord,
@@ -89,7 +90,9 @@ export async function confirmedIn(
 	const payloads = [...held.records.values()].flatMap((h) =>
 		h.p ? [h.p] : [],
 	);
-	const rows = payloads.filter((x) => x.row) as unknown as WireRecord[];
+	const rows = (payloads.filter((x) => x.row) as unknown as WireRecord[]).map(
+		completeRecord,
+	);
 	return {
 		rows,
 		digest: digestOf(p, rows),
@@ -118,7 +121,7 @@ export async function remainingIn(
 	for (const [record, one] of held.records) {
 		if (record === id) continue;
 		if (one.p?.row) {
-			rows.push(one.p as unknown as WireRecord);
+			rows.push(completeRecord(one.p as unknown as WireRecord));
 			if (gapIn(one.p) || isUnread(one)) older++;
 		} else if (!one.p || isGivenUp(one.p)) lost++;
 	}

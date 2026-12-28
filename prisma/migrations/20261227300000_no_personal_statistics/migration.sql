@@ -50,7 +50,7 @@ BEGIN
       ('asset_snapshot', ARRAY['balance', 'balanceInUSD']),
       ('billing_period', ARRAY['label']),
       ('budget', ARRAY['amount', 'rolloverAmount']),
-      ('budget_book', ARRAY['name', 'styleUndo', 'legacyHiddenIds']),
+      ('budget_book', ARRAY['name', 'styleUndo', 'legacyHiddenIds', 'leftProjects']),
       ('budget_draft', ARRAY['lines', 'moves', 'expectedIn', 'pretend']),
       ('budget_movement', ARRAY['note', 'amount']),
       ('budget_row_value', ARRAY['key', 'minor']),

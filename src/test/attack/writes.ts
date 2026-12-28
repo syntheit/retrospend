@@ -5,12 +5,14 @@
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { contract, listContractRoutes } from "@retrospend/api-contract";
-import { makeSignature } from "better-auth/crypto";
 import SuperJSON from "superjson";
 import { POST as trpcPost } from "~/app/api/trpc/[trpc]/route";
-import { env } from "~/env";
 import { appRouter } from "~/server/api/root";
-import { call, MOBILE_SCOPES } from "~/server/api/v1/core/__tests__/harness";
+import {
+	call,
+	MOBILE_SCOPES,
+	signedToken,
+} from "~/server/api/v1/core/__tests__/harness";
 import { auth } from "~/server/better-auth";
 import { OPEN_ROUTES } from "~/server/better-auth/open-routes";
 import { freshIp } from "~/test/credentials";
@@ -61,13 +63,9 @@ export async function signIn(userId: string): Promise<SignedIn> {
 		scopes: MOBILE_SCOPES,
 		clientId: "retrospend-mobile",
 	});
-	const signature = await makeSignature(
-		web.token,
-		env.BETTER_AUTH_SECRET ?? "",
-	);
 	return {
-		cookie: `better-auth.session_token=${encodeURIComponent(`${web.token}.${signature}`)}`,
-		bearer: `Bearer ${phone.token}`,
+		cookie: `better-auth.session_token=${encodeURIComponent(await signedToken(web.token))}`,
+		bearer: `Bearer ${await signedToken(phone.token)}`,
 		webSession: web.id,
 		phoneSession: phone.id,
 	};

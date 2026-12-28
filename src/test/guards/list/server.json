@@ -680,5 +680,25 @@
 		"find": "where: { id: { in: [...open] } },",
 		"replace": "where: open ? {} : {},",
 		"tests": ["src/test/owner-scripts-protected.pg.test.ts"]
+	},
+	{
+		"id": "close.holdAccount.fill",
+		"what": "Closes are written after the account is held, in the order a turn-on locks",
+		"file": "src/server/services/envelope/closed-projects.service.ts",
+		"find": "\tawait holdAccount(tx, userId);\n",
+		"replace": "",
+		"tests": [
+			"src/server/services/envelope/project-routes-turn-on.pg.test.ts :: their commit holds the account"
+		]
+	},
+	{
+		"id": "close.holdAccount.edit",
+		"what": "An archive or a combine holds the account before it moves a link",
+		"file": "src/server/services/envelope/crud-shared.ts",
+		"find": "\tawait holdAccount(tx, userId);\n",
+		"replace": "",
+		"tests": [
+			"src/server/services/envelope/project-routes.pg.test.ts :: while their budget leaves the server"
+		]
 	}
 ]
