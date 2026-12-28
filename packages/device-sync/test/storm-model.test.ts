@@ -1,6 +1,7 @@
 /** What the random rounds take for a loss, on days written out by hand. */
 import { expect, it } from "vitest";
 import { openWire, recordId, type WireRecordDto } from "../src/records";
+import { wholeRow } from "./fake-db";
 import { memoryBackend } from "./memory-vault";
 import {
 	createLineage,
@@ -303,6 +304,49 @@ it("an account that a Keep gives back what it had is held to what it counted the
 	expect(units.undone(before, ledger("950", "5"))).toBeNull();
 });
 
+it("an account that is put together over two losses may count what its entries say, though a low balance took some of that before the first", async () => {
+	const w = await newWorld(await memoryBackend());
+	const [a] = await w.phones(1);
+	const row = w.rows.find((r) => r.row.id === w.id.cash)?.row;
+	const income = wholeRow("AccountLeg", {
+		id: "income",
+		userId: w.userId,
+		accountId: w.id.cash,
+		currency: "ARS",
+		amount: "0",
+		countedUnits: "5",
+		source: "INCOME",
+		date: "2026-12-20T00:00:00.000Z",
+	}).row;
+	// Its entry says 5, and it counts 2 of them.
+	await w.put({
+		[recordId(p, w.keys, "AccountLeg", "income")]: {
+			table: "AccountLeg",
+			row: income,
+		},
+		[recordId(p, w.keys, "AssetAccount", w.id.cash)]: {
+			table: "AssetAccount",
+			row: { ...row, countedUnits: "2" },
+		},
+	} as never);
+	await a.sync();
+	const units = createUnits();
+	await units.beforeLoss(a);
+	const counts = (countedUnits: string) => [
+		{ table: "AssetAccount", row: { ...row, countedUnits } },
+		{ table: "AccountLeg", row: income },
+	];
+	const before = [{ table: "AssetAccount", row: { ...row, balance: "900" } }];
+	expect(units.kept(a, before, counts("2"))).toBeNull();
+	expect(units.kept(a, before, counts("5"))).toContain("counts 5 instead of 2");
+	const { cash: from, bank: to } = w.id;
+	ok(await a.do("transfers.create", { from, to, amount: "7" }));
+	await a.sync();
+	await units.beforeLoss(a);
+	expect(units.kept(a, before, counts("5"))).toBeNull();
+	expect(units.kept(a, before, counts("4"))).toContain("counts 4 instead of 2");
+});
+
 /** Taxi was kept and brought the category Trips along; Hotel is in it too. */
 function keptTaxi() {
 	const at = (table: string, row: SealedRow["row"]) => ({ table, row });
@@ -356,6 +400,13 @@ it("the undo of a Keep is wrong when it leaves what was chosen, changes another 
 	const { brought: _mark, ...plain } = brought;
 	expect(alone([], { listed: [own, plain] })).toContain("marks Category:trip");
 	expect(alone([trips], { isAtOnce: true })).toContain("leaves Category:trip");
+	// A kept deletion that took a leg along, which comes back with the expense.
+	const leg = { table: "AccountLeg", row: { id: "fare", expenseId: "taxi" } };
+	const removed = { ...own, change: "removed" as const, mine: null };
+	const deletion = { rows: [removed], before: [taxi, leg], after: [] };
+	const back = { ...how, listed: [removed] };
+	expect(wrongUndo(deletion, [], [taxi, leg], back)).toBeNull();
+	expect(wrongUndo(deletion, [], [taxi, leg, trips], back)).toContain("puts");
 	const mayStay = () => true;
 	expect(alone([trips], { isAtOnce: true, mayStay })).toBeNull();
 });

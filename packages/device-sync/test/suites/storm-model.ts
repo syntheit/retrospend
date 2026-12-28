@@ -590,6 +590,8 @@ function countedIn(
  */
 export function createUnits() {
 	const had = new Map<Phone, Map<string, Map<string, Set<number>>>>();
+	/** What each account held at the newest loss. */
+	const last = new Map<Phone, Map<string, string>>();
 	return {
 		/** What the phone has confirmed is about to be lost. */
 		async beforeLoss(phone: Phone): Promise<void> {
@@ -605,6 +607,7 @@ export function createUnits() {
 				const known = mine.get(id) ?? new Map<string, Set<number>>();
 				mine.set(id, known);
 				known.set(holds, (known.get(holds) ?? new Set()).add(counted));
+				last.set(phone, (last.get(phone) ?? new Map()).set(id, holds));
 			}
 		},
 		/** What the phone showed before a Keep, and shows once that is taken back. */
@@ -624,12 +627,16 @@ export function createUnits() {
 			after: readonly Entry[],
 		): string | null {
 			const was = countedIn(before);
-			for (const [id, [holds, counted]] of countedIn(after)) {
+			for (const [id, [holds, counted, isAsSaid]] of countedIn(after)) {
 				const known = had.get(phone)?.get(id)?.get(holds);
 				const [held, , isPlain = true] = was.get(id) ?? [];
 				// What a low balance took since the loss does not come back.
 				if (!known || held === holds || !isPlain || known.has(counted))
 					continue;
+				// Put together over two losses: what a low balance took before the first
+				// of them the choices of the second do not know. It counts what its
+				// entries say then.
+				if (isAsSaid && last.get(phone)?.get(id) !== holds) continue;
 				return `the account ${id.slice(0, 4)} is as it was, and counts ${counted} instead of ${[...known]}`;
 			}
 			return null;

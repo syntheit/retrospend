@@ -76,6 +76,8 @@ interface Saved {
 	amount: string;
 	/** The accounts its entries are in. */
 	accounts: string[];
+	/** What it was filed under when it was made. */
+	categoryId?: string;
 	/** It was put back while one of them was gone. */
 	isCut?: boolean;
 	/** What the person was shown it was priced at. */
@@ -260,12 +262,14 @@ const saves =
 		key: string,
 		amount: string,
 		accounts: string[] = [],
+		categoryId?: string,
 	) =>
 	(value: { undo?: string }, id: string) => {
 		const { undo } = value;
 		const touched = new Set([by]);
 		const more = { undoneBy: [], edits: [], touched };
-		const one: Saved = { key, id, kind, by, amount, accounts, ...more };
+		const about = { key, id, kind, by, amount, accounts, categoryId };
+		const one: Saved = { ...about, ...more };
 		r.saved.set(id, undo ? { ...one, undo } : one);
 	};
 
@@ -297,7 +301,15 @@ const DRAFTS: Record<
 		return {
 			what: `expense from ${short(accountId)}${categoryId ? ` in ${short(categoryId)}` : ""}`,
 			action,
-			told: saves(r, phone, "expense", action.key, amount, [accountId]),
+			told: saves(
+				r,
+				phone,
+				"expense",
+				action.key,
+				amount,
+				[accountId],
+				categoryId,
+			),
 		};
 	},
 	transfer(r, phone) {
@@ -375,10 +387,13 @@ const DRAFTS: Record<
 		};
 	},
 	/** Deletes one: what is filed under it stays, with none. */
-	unfile({ w, dice: d, categories }, phone) {
+	unfile({ w, dice: d, categories, saved }, phone) {
 		const one = d.pick(categories.filter((x) => !x.isDeleted));
 		if (!one) return null;
 		one.isDeleted = true;
+		// That changes what is filed under it.
+		for (const x of saved.values())
+			if (x.categoryId === one.id) x.touched.add(phone);
 		return {
 			what: `delete the category ${short(one.id)}`,
 			action: w.action("categories.delete", { params: { id: one.id } }),
@@ -1025,6 +1040,13 @@ const isListedByUndo = async (phone: Phone, id: string) =>
 		([, text]) => JSON.parse(text).undone,
 	);
 
+/** A row that somebody deleted is only listed as a part of one that is in question. */
+async function isOfUse(r: Round, phone: Phone, rows: readonly SetAsideRow[]) {
+	for (const row of rows) if (!(await r.watch.isNeedless(phone, row))) return;
+	const what = rows.map((x) => `${x.table} ${short(x.rowId)}`);
+	throw new Error(`Listed, though it was deleted: ${what}`);
+}
+
 async function sync(r: Round, phone: Phone) {
 	const { dice: d } = r;
 	// A choice that is kept and then refused is listed again: it is known.
@@ -1048,11 +1070,7 @@ async function sync(r: Round, phone: Phone) {
 				!known.has(issue.id) &&
 				!(await isListedByUndo(phone, issue.id))
 			)
-				for (const row of issue.rows)
-					if (await r.watch.isNeedless(phone, row))
-						throw new Error(
-							`Listed, though it was deleted: ${row.table} ${short(row.rowId)}`,
-						);
+				await isOfUse(r, phone, issue.rows);
 		for (const issue of listed) {
 			if (!known.has(issue.id)) await mayRefuseLater(r, phone, issue);
 			// It could not be kept by the time it was sent, and waits to be decided.

@@ -108,9 +108,10 @@ export function wrongUndo(
 		);
 		if (changed.length > 0) return `changes ${changed} of ${short(name)}`;
 	}
+	// What a kept deletion took along without naming it is back too: a leg.
+	const wasTaken = (name: string) => first.has(name) && !then.has(name);
 	for (const name of has.keys())
-		if (!had.has(name) && chosen.get(name)?.change !== "removed")
-			return `puts ${short(name)} in`;
+		if (!had.has(name) && !wasTaken(name)) return `puts ${short(name)} in`;
 	const lost = new Set(chosenIn(kept));
 	const own = kept.rows.filter((row) => !row.brought).map(nameIn);
 	for (const row of listed)
