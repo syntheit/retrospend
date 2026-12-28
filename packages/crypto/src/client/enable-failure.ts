@@ -8,12 +8,16 @@ import type { KeyFlowCode } from "./flow";
 /** What the caller's callbacks reject with, and the line each one gets (errors.* in protection.json). */
 export const FAILURE_CODES = [
 	"wrongPassword",
-	/**
-	 * The password typed as the current one is the new one: a slip, or the
-	 * account's password really is the new one. Nothing was sent, and nothing
-	 * here can tell which; the draft stays good for the first.
-	 */
+	/** The new password typed is the current one typed. Nothing was sent, and the draft stays good. */
 	"samePassword",
+	/** These keys were sent with another new password: this one takes new keys and a new recovery key. */
+	"passwordFixed",
+	/** Something is in the way of turning protection on: `detail` names it. Nothing was sent. */
+	"blocked",
+	/** No sign-in to this account is taken from here for an hour. */
+	"triesSpent",
+	/** No answer. What that leaves open is for the draft to say (`mayBeStored`). */
+	"unreachable",
 	"wrongCode",
 	/** The account still signs in with typed text: it signs in once on the web first. Nothing was sent. */
 	"notMoved",
@@ -30,7 +34,10 @@ export const FAILURE_CODES = [
 export type FailureCode = (typeof FAILURE_CODES)[number];
 
 export class EnableFailure extends Error {
-	constructor(readonly code: FailureCode) {
+	constructor(
+		readonly code: FailureCode,
+		readonly detail?: string,
+	) {
 		super(code);
 		this.name = "EnableFailure";
 	}
@@ -67,6 +74,9 @@ export function isFinalFailure(code: FailureCode | null): boolean {
 const FAILURE_FOR_FLOW: Record<KeyFlowCode, FailureCode> = {
 	wrongPassword: "wrongPassword",
 	samePassword: "samePassword",
+	passwordFixed: "passwordFixed",
+	blocked: "blocked",
+	triesSpent: "triesSpent",
 	wrongCode: "wrongCode",
 	rateLimited: "tooMany",
 	notOffered: "notOffered",

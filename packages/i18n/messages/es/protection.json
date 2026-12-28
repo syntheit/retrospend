@@ -2,7 +2,6 @@
 	"row": {
 		"title": "Protección avanzada",
 		"off": "Desactivada",
-		"keysReady": "Lista para activar",
 		"foreignKeys": "Crea claves nuevas en este teléfono",
 		"turnOn": "Activar",
 		"inApp": "Actívala en la app del teléfono",
@@ -12,37 +11,54 @@
 		"loadFailed": "No se pudo cargar",
 		"retry": "Reintentar",
 		"checkAgain": "Volver a comprobar",
-		"on": "Activada"
+		"on": "Activada",
+		"notFinished": "Desactivada. Falta terminar.",
+		"finish": "Terminar"
 	},
 	"enable": {
 		"back": "Atrás",
-		"making": "Creando tus claves",
 		"what": {
 			"title": "Activar la protección avanzada",
-			"body": "Tus presupuestos, tu patrimonio y tus gastos que no están compartidos ni en un proyecto se bloquean con una clave que solo tienen tus dispositivos.",
 			"continue": "Continuar",
 			"shared": "Los proyectos, incluso aquellos en los que solo estás tú, y los gastos compartidos siguen visibles para el servidor y para las personas que participan.",
-			"backups": "Las copias de seguridad antiguas del servidor conservan una copia hasta que caducan, 30 días por defecto.",
 			"noEmail": "Este servidor no envía correos: si olvidas tu contraseña, no podrás recuperarla, ni con la clave de recuperación.",
-			"features": "Algunas funciones se desactivan.",
 			"seeWhich": "Ver cuáles",
-			"unchanged": "Tus datos y totales."
+			"sealedTitle": "El servidor ya no puede leer",
+			"sealed": "Tus presupuestos, tu patrimonio y tus gastos, salvo los compartidos o de un proyecto.",
+			"openTitle": "El servidor todavía puede leer",
+			"open": "Los proyectos, incluso donde estás solo tú, y los gastos compartidos. Los respaldos antiguos guardan una copia, normalmente 30 días.",
+			"webTitle": "La web no muestra nada",
+			"web": "Tus datos se ven solo en la app.",
+			"featuresTitle": "Algunas funciones se desactivan",
+			"youDo": "Guardas una clave de recuperación y eliges una contraseña nueva",
+			"oldKeyTitle": "Tu clave de recuperación actual deja de servir",
+			"oldKey": "Aquí recibes una nueva.",
+			"offTitle": "Puedes desactivarla",
+			"off": "El servidor vuelve a poder leer tus datos."
 		},
 		"newPassword": {
 			"title": "Elige una contraseña nueva",
-			"body": "Esta contraseña abre tus datos y no se puede restablecer por correo. Usa una que nunca hayas usado en Retrospend.",
-			"continue": "Continuar"
+			"body": "Reemplaza a tu contraseña cuando actives esto y no se puede restablecer por correo. Usa una que nunca hayas usado en Retrospend.",
+			"again": "Contraseña nueva, otra vez",
+			"choose": "Elegir otra contraseña",
+			"chooseTitle": "¿Elegir otra contraseña?",
+			"chooseBody": "Recibirás otra clave de recuperación. La que guardaste no servirá."
 		},
-		"methods": {
-			"title": "Agrega una forma de volver a entrar",
-			"continue": "Continuar"
+		"working": "Comprobando tu contraseña",
+		"finish": {
+			"title": "Terminar de activarla",
+			"body": "Tu clave de recuperación está guardada. La web deja de mostrar tus datos al activarla.",
+			"password": "Tu contraseña nueva"
 		},
-		"confirmYou": {
-			"title": "Confirma que eres tú",
-			"body": "Escribe la contraseña de antes, no la nueva.",
-			"continue": "Guardar"
-		},
-		"notice": "La protección aún no está activada. Al activarla se bloquean tus datos fuera de proyectos y gastos compartidos."
+		"yourPassword": "Tu contraseña",
+		"close": {
+			"title": "¿Dejar aquí?",
+			"nothing": "No ha cambiado nada.",
+			"key": "No ha cambiado nada. La clave que guardaste no servirá.",
+			"maybe": "Puede que tu contraseña haya cambiado. Conserva las dos contraseñas y la clave.",
+			"keep": "Seguir",
+			"stop": "Dejar"
+		}
 	},
 	"recoveryKey": {
 		"saveTitle": "Guarda tu clave de recuperación",
@@ -55,14 +71,19 @@
 		"saveFiles": "Guardar en Archivos",
 		"saveDevice": "Guardar en el dispositivo",
 		"saved": "La guardé",
-		"confirmTitle": "Confirma tu clave",
+		"confirmTitle": "Comprueba tu clave",
 		"confirmBody": "Escribe el grupo {first} y el grupo {second}.",
 		"mismatch": "No coincide",
 		"group": "Grupo {number}",
 		"label": "Clave de recuperación",
 		"fileTitle": "Clave de recuperación de Retrospend",
 		"fileAccount": "Cuenta",
-		"fileMade": "Creada"
+		"fileMade": "Creada",
+		"use": {
+			"yes": "Si olvidas tu contraseña, esta clave abre tus datos. Si pierdes las dos, nadie puede, ni siquiera el servidor.",
+			"no": "Este servidor no envía correos, así que por ahora esta clave no basta si olvidas tu contraseña. Conserva las dos.",
+			"unknown": "Esta clave abre tus datos. Guárdala en un lugar seguro."
+		}
 	},
 	"recover": {
 		"enterTitle": "Usa tu clave de recuperación",
@@ -88,7 +109,7 @@
 		},
 		"errors": {
 			"typo": "Revisa la clave, parece tener un error.",
-			"wrongKey": "Esa no es la clave de recuperación de esta cuenta.",
+			"wrongKey": "Esta no es tu clave actual. Busca el archivo con la fecha más nueva.",
 			"unavailable": "Esta cuenta no tiene clave de recuperación.",
 			"linkExpired": "Este enlace caducó o ya se usó.",
 			"keysChanged": "Tus claves cambiaron. Empieza de nuevo.",
@@ -101,7 +122,9 @@
 		},
 		"checking": "Comprobando tu clave",
 		"signInNew": "Inicia sesión con tu contraseña nueva.",
-		"passwordChanged": "Contraseña cambiada. Inicia sesión con la nueva."
+		"passwordChanged": "Contraseña cambiada. Inicia sesión con la nueva.",
+		"saveAndSignIn": "Guardar y entrar",
+		"changed": "Contraseña cambiada"
 	},
 	"newKey": {
 		"title": "Crear clave nueva",
@@ -109,7 +132,9 @@
 		"making": "Creando tu clave",
 		"saving": "Guardando tu clave",
 		"continue": "Continuar",
-		"save": "Guardar clave"
+		"save": "Guardar clave",
+		"oldTitle": "Tu clave anterior ya no sirve",
+		"fileTitle": "El archivo nuevo"
 	},
 	"methods": {
 		"device": "Otro dispositivo",
@@ -125,11 +150,8 @@
 	},
 	"errors": {
 		"wrongPassword": "Contraseña incorrecta",
-		"samePassword": "Esa es tu contraseña nueva. Escribe la de antes. Si son la misma, vuelve atrás y elige otra.",
-		"recoveryKeyVoid": "La clave de recuperación que guardaste ya no vale.",
-		"recoveryKeyKeep": "Conserva la clave de recuperación que guardaste: puede que siga valiendo.",
+		"samePassword": "Elige una contraseña distinta de la actual.",
 		"notMoved": "Inicia sesión una vez en la web e inténtalo de nuevo.",
-		"noKeys": "Tus claves ya no están. Configura la protección de nuevo en Seguridad.",
 		"serverTooOld": "Este servidor es demasiado antiguo para esta app. Pide a la persona que lo administra que lo actualice.",
 		"answerRefused": "La respuesta del servidor sobre esta cuenta parece incorrecta. No se envió nada. Contacta a la persona que administra este servidor.",
 		"wrongCode": "Ese código no funcionó",
@@ -137,10 +159,15 @@
 		"notOffered": "La protección avanzada no está disponible aquí.",
 		"failed": "No se pudo completar. Inténtalo de nuevo.",
 		"checkFailed": "Tu contraseña nueva ya está guardada, pero no se pudieron comprobar tus claves.",
-		"deviceRecordNotSaved": "Tu contraseña nueva ya está guardada, así que vuelve a iniciar sesión en este dispositivo."
+		"deviceRecordNotSaved": "Tu contraseña nueva ya está guardada, así que vuelve a iniciar sesión en este dispositivo.",
+		"passwordFixed": "Esta contraseña nueva ya se envió con tu clave. Escribe la misma o elige otra abajo.",
+		"blocked": "Ahora no se puede activar.",
+		"triesSpent": "Demasiados intentos. Inténtalo de nuevo en una hora.",
+		"unreachable": "No se puede conectar con el servidor.",
+		"nothingChanged": "No ha cambiado nada.",
+		"mayHaveChanged": "Puede que tu contraseña haya cambiado. Reinténtalo para saberlo."
 	},
 	"toast": {
-		"keysSaved": "Contraseña y clave guardadas",
 		"newKeySaved": "Clave de recuperación nueva guardada"
 	},
 	"unlock": {
@@ -161,23 +188,34 @@
 		"locked": "No disponible mientras la protección avanzada está activada."
 	},
 	"turnOn": {
-		"title": "Antes de activarla",
-		"deleted": "Al final, el servidor borra la copia que puede leer de los datos que se bloquean.",
-		"web": "En la web ya no verás tus datos.",
-		"key": "Sin tu contraseña, la clave de recuperación es la única forma de volver a entrar.",
 		"confirm": "Activar",
 		"running": "Protegiendo tus datos",
 		"done": "La protección avanzada está activada",
-		"named": "Un registro de otra persona usa una de tus categorías, cuentas o sobres."
+		"named": "Un registro de otra persona usa una de tus categorías, cuentas o sobres.",
+		"newPassword": "Ya se usa tu contraseña nueva",
+		"elsewhere": "Se cerró la sesión en tus otros dispositivos. Entra ahí con ella.",
+		"samePassword": "Tu contraseña sigue siendo la misma",
+		"signIn": "Se cerró la sesión en tus otros dispositivos. Vuelve a entrar ahí.",
+		"keepKey": "Guarda la clave de recuperación fuera de este teléfono",
+		"lostPhone": "Si pierdes el teléfono, puede hacerte falta.",
+		"oldKey": "Tu clave de recuperación anterior ya no sirve",
+		"deleteOldKey": "Borra el archivo o tira el papel.",
+		"offTitle": "La protección está desactivada",
+		"dataAsBefore": "Tus datos están como antes",
+		"alreadyNew": "Ya se usa tu contraseña nueva",
+		"alreadyKey": "Tu clave de recuperación también."
 	},
 	"turnOff": {
 		"title": "Desactivar la protección avanzada",
-		"readable": "El servidor vuelve a poder leer tus presupuestos, tu patrimonio y tus gastos que no están compartidos ni en un proyecto.",
-		"keptData": "Tus datos, totales y proyectos compartidos.",
-		"keptSignIn": "Tu contraseña, tu clave de recuperación y la autenticación en dos pasos.",
+		"readable": "Tus presupuestos, tu patrimonio y tus gastos fuera de proyectos.",
 		"confirm": "Desactivar",
 		"running": "Desactivando la protección",
-		"done": "La protección avanzada está desactivada"
+		"done": "La protección avanzada está desactivada",
+		"readTitle": "El servidor vuelve a poder leer",
+		"web": "La web vuelve a mostrar tus datos",
+		"keptTitle": "Qué sigue igual",
+		"kept": "Tus datos, tu contraseña y tu clave de recuperación.",
+		"keptSignIn": "Tu contraseña, tu clave de recuperación y la autenticación en dos pasos."
 	},
 	"without": {
 		"title": "Desactivar sin los registros perdidos",
@@ -266,7 +304,8 @@
 		"exportTitle": "¿Exportar una copia sin protección?",
 		"exportBody": "Cualquiera que tenga el archivo puede leerlo.",
 		"exportPartialBody": "Puede que falten registros, y quien tenga el archivo puede leerlo.",
-		"exportConfirm": "Exportar"
+		"exportConfirm": "Exportar",
+		"keyMade": "Creada el {date}"
 	},
 	"locked": {
 		"reason": "No disponible con protección",
@@ -275,7 +314,9 @@
 		"exports": "Exportar proyectos y personas",
 		"webhooks": "Avisos a otras apps (webhooks)",
 		"categories": "Tus categorías en los totales de proyectos",
-		"categoriesValue": "Figuran como \"Sin categoría\""
+		"categoriesValue": "Figuran como \"Sin categoría\"",
+		"works": "Sigue funcionando",
+		"exportHere": "Se crea en este teléfono"
 	},
 	"issues": {
 		"change": "Un cambio",

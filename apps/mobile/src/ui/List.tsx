@@ -405,6 +405,7 @@ export function RowText({
 	grouped,
 	spoken,
 	wrap,
+	keepsView,
 	onBrokenWord,
 }: {
 	title: ReactNode;
@@ -413,6 +414,8 @@ export function RowText({
 	spoken?: string;
 	/** Both lines wrap at any text size instead of ending in an ellipsis. */
 	wrap?: boolean;
+	/** `grouped` may change while it is on screen (see ListRow). */
+	keepsView?: boolean;
 	/** The room is too narrow for a word of the title or the sub line. */
 	onBrokenWord?: () => void;
 }) {
@@ -429,6 +432,7 @@ export function RowText({
 		<View
 			accessibilityLabel={spoken}
 			accessible={grouped}
+			collapsable={keepsView ? false : undefined}
 			style={{ flex: 1, minWidth: 0 }}
 		>
 			{typeof title === "string" ? (
@@ -531,6 +535,7 @@ export function ListRow({
 		title !== undefined ? (
 			<RowText
 				grouped={control || undefined}
+				keepsView={inert}
 				onBrokenWord={reads && end ? () => setNarrow(measured) : undefined}
 				spoken={control ? accessibilityLabel : undefined}
 				sub={sub}
@@ -554,12 +559,17 @@ export function ListRow({
 			{chevron ? <Chevron /> : null}
 		</>
 	);
+	// Whether it is one element decides whether React Native draws a view for it
+	// or lifts its children into the parent. A control that comes and goes would
+	// move them there and back, and Android crashes when that happens twice
+	// within a moment (Fabric's addViewAt). So both views are always drawn.
 	if (inert)
 		return (
 			<View
 				accessibilityLabel={control ? undefined : accessibilityLabel}
 				accessibilityState={selected ? { selected: true } : undefined}
 				accessible={!control}
+				collapsable={false}
 				style={look(false)}
 				testID={testID}
 			>
@@ -582,8 +592,8 @@ export function ListRow({
 			disabled={!onPress || disabled}
 			onLongPress={onLongPress}
 			onPress={onPress}
-			testID={testID}
 			style={({ pressed }) => look(pressed)}
+			testID={testID}
 		>
 			{body}
 		</Pressable>

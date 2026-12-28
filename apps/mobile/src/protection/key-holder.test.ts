@@ -16,7 +16,7 @@ import {
 	type EnableBody,
 	type KeyFlowError,
 	type PasswordUnlock,
-	prepareEnable,
+	prepareKeys,
 	signInSecretFor,
 } from "@retrospend/crypto/client";
 import { loadWebSodium } from "@retrospend/crypto/web";
@@ -54,13 +54,14 @@ beforeAll(async () => {
 	argon2id.mockImplementation(real.argon2id);
 	p = { ...real, argon2id: argon2id as unknown as Primitives["argon2id"] };
 	const enable = async () => {
-		const made = await prepareEnable(
+		const made = await prepareKeys(
 			{ primitives: async () => p },
-			{ userId: ANA.userId, password: PASSWORD },
+			{ userId: ANA.userId },
 			{ params: ARGON2_DEFAULT },
 		);
+		const { body } = await made.withPassword(PASSWORD);
 		made.wipe();
-		return made.body;
+		return body;
 	};
 	body = await enable();
 	otherBody = await enable();

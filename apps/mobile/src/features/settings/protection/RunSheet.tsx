@@ -1,97 +1,37 @@
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
-import { useSession } from "@/auth/session";
-import { EntryComposer } from "@/features/entry/EntryComposer";
 import { useFeedback } from "@/features/feedback/FeedbackProvider";
 import { SheetBody } from "@/features/write/parts";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
-import { ChangeList } from "@/ui/ChangeList";
-import { Note } from "@/ui/Note";
-import { Sheet, useSheetBodySize } from "@/ui/Sheet";
+import { Sheet } from "@/ui/Sheet";
 import { Text } from "@/ui/Text";
 import { TextAction } from "@/ui/TextAction";
-import { TextField } from "@/ui/TextField";
 import { useToast } from "@/ui/Toast";
 import { ElsewhereWords } from "./ElsewhereSheet";
+import { Points } from "./Points";
 import { RunSteps } from "./RunSteps";
-import { protectionRun, type Reason, type Run, targetOf } from "./run";
+import { protectionRun, type Run } from "./run";
+import { actionOf, type Ended, endText, REPORTED } from "./runEnd";
+import { OnePasswordStep } from "./SetupSteps";
 import { type SheetSay, SheetToast } from "./SheetToast";
-import { StoppingExpenses } from "./StoppingExpenses";
 import { usePasswordCheck } from "./usePasswordCheck";
 import { useProtectedExport } from "./useProtectedExport";
 import { useProtectionRun } from "./useProtectionRun";
-import { useSendsNoEmail } from "./useSendsNoEmail";
-import { useStoppingRows } from "./useStoppingRows";
 import { useTurnedOffElsewhere, useWayOut } from "./useTurnedOffElsewhere";
 import {
-	line,
 	useWithoutPreview,
 	WithoutChanges,
 	WithoutOffer,
 } from "./WithoutSteps";
 
 /**
- * The one action of each refusal once it is known what protection is: back to
- * the password to try again, make a key, or close. Its words are the
- * catalog's `reason`, by the same names.
- */
-export const REASON_ACTIONS: Record<Reason, "retry" | "key" | "close"> = {
-	unsent_changes: "retry",
-	offline: "retry",
-	no_answer: "retry",
-	changed: "retry",
-	figures_differ: "retry",
-	no_recovery_key: "key",
-	foreign_keys: "close",
-	app_update: "close",
-	time_zone: "retry",
-	password: "retry",
-	// Trying again helps only once the budget is no longer shared.
-	shared_budget: "close",
-	// Nor before the import is over, on the web.
-	import_waiting: "close",
-	server_incomplete: "close",
-	sync_issues: "close",
-	too_many_switches: "close",
-	records_lost: "close",
-	nothing_left: "close",
-	rows_invalid: "close",
-	failed: "retry",
-};
-
-/** The refusals the person can do nothing about, so the report is offered. */
-const REPORTED: ReadonlySet<Reason> = new Set(["figures_differ", "failed"]);
-
-type Ended = Extract<Run, { phase: "done" }>;
-
-/**
- * Try again asks for the password and goes on with the run, so it is the one
- * action while nobody knows what protection is, and while the switch is made
- * but the run did not end.
- */
-function actionOf(end: Ended): "retry" | "key" | "close" {
-	if (end.ok) return "close";
-	const { protection, direction, stopped, reason } = end;
-	if (end.again) return "retry";
-	// Sending goes on after a stop; `changed` means there is nothing left to send.
-	if (direction === "send")
-		return reason === "changed" ||
-			(!stopped && REASON_ACTIONS[reason] === "close")
-			? "close"
-			: "retry";
-	if (protection === "unknown" || protection === targetOf(direction))
-		return "retry";
-	return stopped ? "close" : REASON_ACTIONS[reason];
-}
-
-/**
- * Turning protection on or off, or sending what was left when it was turned
+ * Turning protection off, or sending what was left when it was turned
  * off elsewhere: what will happen and one confirm, the
  * progress (it cannot be swiped away, only stopped before the switch), then
- * how it ended and what the server says protection is. Turning off ends in a
- * toast with no Undo.
+ * how it ended and what the server says protection is. It ends in a
+ * toast with no Undo. Turning on has a sheet of its own (TurnOnSheet).
  */
 export function RunSheet({
 	onMakeKey,
@@ -101,12 +41,12 @@ export function RunSheet({
 }) {
 	const t = useTranslations("protection");
 	const tc = useTranslations("mobile.common");
-	const ts = useTranslations("mobile.signIn");
 	const ta = useTranslations("mobile.account");
 	const feedback = useFeedback();
 	const { space } = useTheme();
 	const toast = useToast();
-	const { scope, run, deps } = useProtectionRun();
+	const { scope, run: any, deps } = useProtectionRun();
+	const run = any?.direction === "on" ? null : any;
 	const pw = usePasswordCheck(run?.phase === "confirm" ? run : null);
 	const unsent = useTurnedOffElsewhere();
 	const way = useWayOut() ?? "confirm";
@@ -125,14 +65,8 @@ export function RunSheet({
 		sheet: say,
 		onTried: () => setTriedIn(run),
 	});
-	const stopping = useStoppingRows(run);
-	const noEmail = useSendsNoEmail(useSession().api);
-	/** The expense that is open in this sheet, of the run that named it. */
-	const [open, setOpen] = useState<{ of: Run; id: string } | null>(null);
-	const composerSize = useSheetBodySize();
-	// These end in a toast; turning on ends on its own screen.
 	const toasted =
-		run?.phase === "done" && run.ok && run.direction !== "on"
+		run?.phase === "done" && run.ok
 			? run.direction === "send"
 				? run.again
 					? "send.doneAgain"
@@ -142,7 +76,7 @@ export function RunSheet({
 	// The server says protected again before anything started.
 	const moot =
 		run?.phase === "confirm" && run.direction === "send" && unsent === null;
-	useEffect(() => protectionRun.leave, []);
+	useEffect(() => () => protectionRun.leave("page"), []);
 	useEffect(() => {
 		if (moot) protectionRun.close();
 	}, [moot]);
@@ -153,7 +87,6 @@ export function RunSheet({
 	}, [toasted, t, toast]);
 	if (!run || toasted || moot) return null;
 
-	const on = run.direction === "on";
 	const report = (
 		<TextAction
 			label={ta("feedback")}
@@ -163,30 +96,15 @@ export function RunSheet({
 			}}
 		/>
 	);
-	/** Why it ended, then what the server said protection is: never a guess. */
-	function endText(end: Ended): string {
-		if (end.ok) return t("turnOn.done");
-		if (end.direction === "send") {
-			if (end.reason === "changed")
-				return t(end.again ? "reason.failed" : "send.changed");
-			// A refusal that holds says more than the stop does.
-			return end.stopped && end.reason !== "server_incomplete"
-				? t("run.stopped")
-				: t(`reason.${end.reason}`);
-		}
-		// The person's own rows are named, and listed instead of this text
-		// (StoppingExpenses): without any, someone else's stop it.
-		const isNamed = end.direction === "on" && end.reason === "rows_invalid";
-		const why = end.stopped
+	function endWords(end: Ended): string | null {
+		if (end.ok) return null;
+		if (end.direction !== "send") return endText(end, t);
+		if (end.reason === "changed")
+			return t(end.again ? "reason.failed" : "send.changed");
+		// A refusal that holds says more than the stop does.
+		return end.stopped && end.reason !== "server_incomplete"
 			? t("run.stopped")
-			: t(isNamed ? "turnOn.named" : `reason.${end.reason}`);
-		const now =
-			end.protection === "unchanged"
-				? end.direction === "on"
-					? "notTurnedOn"
-					: "notTurnedOff"
-				: end.protection;
-		return `${why} ${t(`run.${now}`)}`;
+			: t(`reason.${end.reason}`);
 	}
 
 	function title(current: Run) {
@@ -196,12 +114,10 @@ export function RunSheet({
 			if (current.phase !== "running") return t("send.title");
 			return t(current.empty ? "turnOff.running" : "send.running");
 		}
-		if (current.phase === "running")
-			return on ? t("turnOn.running") : t("turnOff.running");
-		if (current.direction === "without") return t("without.title");
-		// Once it ran, on or not, "before you turn it on" is over.
-		if (on && current.phase === "done") return t("row.title");
-		return on ? t("turnOn.title") : t("turnOff.title");
+		if (current.phase === "running") return t("turnOff.running");
+		return current.direction === "without"
+			? t("without.title")
+			: t("turnOff.title");
 	}
 
 	function body(current: Run) {
@@ -214,19 +130,12 @@ export function RunSheet({
 					progress={current.progress}
 				/>
 			);
-		if (stopping)
-			return (
-				<StoppingExpenses
-					onOpen={(id) => setOpen({ of: current, id })}
-					rows={stopping}
-				/>
-			);
 		if (current.phase === "done" && !current.ok && current.without)
 			return <WithoutOffer update={current.reason === "app_update"} />;
 		if (current.phase === "done")
 			return (
 				<>
-					<Text accessibilityRole="alert">{endText(current)}</Text>
+					<Text accessibilityRole="alert">{endWords(current)}</Text>
 					{!current.ok && !current.stopped && REPORTED.has(current.reason)
 						? report
 						: null}
@@ -249,42 +158,40 @@ export function RunSheet({
 					<ElsewhereWords unsent={unsent ?? 0} way={way} />
 				) : isWithout ? (
 					<WithoutChanges preview={preview} />
-				) : on ? (
-					<>
-						{noEmail ? (
-							<Note tone="attention">{t("enable.what.noEmail")}</Note>
-						) : null}
-						<ChangeList
-							changes={[
-								line(t("turnOn.deleted")),
-								line(t("enable.what.backups")),
-								line(t("enable.what.shared")),
-								line(t("turnOn.web")),
-								// Not true where no email can be sent: the key alone
-								// is no way back then.
-								...(noEmail ? [] : [line(t("turnOn.key"))]),
-							]}
-							status="ready"
-						/>
-					</>
 				) : (
-					<ChangeList
-						changes={[line(t("turnOff.readable"))]}
-						holds={[line(t("turnOff.keptData")), line(t("turnOff.keptSignIn"))]}
-						status="ready"
+					<Points
+						points={[
+							{
+								key: "read",
+								title: t("turnOff.readTitle"),
+								text: t("turnOff.readable"),
+							},
+							{ key: "web", title: t("turnOff.web") },
+							{
+								key: "kept",
+								title: t("turnOff.keptTitle"),
+								text: t("turnOff.kept"),
+							},
+						]}
 					/>
 				)}
-				<TextField
-					autoComplete="current-password"
+				<OnePasswordStep
 					disabled={pw.busy}
-					label={ts("password")}
-					onChangeText={pw.type}
-					secure
+					isNew={false}
+					onSubmit={confirm}
+					onType={pw.type}
 					value={pw.password}
-				/>
-				{pw.failed ? report : null}
+				>
+					{pw.failed ? report : null}
+				</OnePasswordStep>
 			</View>
 		);
+	}
+	const canConfirm = !pw.busy && pw.password !== "" && !(isWithout && !preview);
+	function confirm() {
+		if (run?.phase !== "confirm" || !deps || !canConfirm) return;
+		const told = { digest: preview?.digest, way };
+		void protectionRun.confirm(run, deps, pw.check, told);
 	}
 
 	function footer(current: Run) {
@@ -334,22 +241,16 @@ export function RunSheet({
 					{cancel}
 					<Button
 						busy={pw.busy}
-						disabled={pw.busy || pw.password === "" || (isWithout && !preview)}
+						disabled={!canConfirm}
 						label={
 							current.direction === "send"
 								? t(way === "again" ? "elsewhere.goOn" : "elsewhere.confirm")
 								: isWithout
 									? t("without.confirm")
-									: on
-										? t("turnOn.confirm")
-										: t("turnOff.confirm")
+									: t("turnOff.confirm")
 						}
-						onPress={() => {
-							const told = { digest: preview?.digest, way };
-							if (deps)
-								void protectionRun.confirm(current, deps, pw.check, told);
-						}}
-						variant={on ? "filled" : "danger"}
+						onPress={confirm}
+						variant="danger"
 					/>
 				</>
 			);
@@ -379,15 +280,12 @@ export function RunSheet({
 					/>
 				</>
 			);
-		const action = stopping?.next ?? actionOf(current);
-		if (action === "retry" || action === "reload")
+		const action = actionOf(current);
+		if (action === "retry")
 			return (
 				<Button
 					label={tc("retry")}
-					onPress={() => {
-						if (action === "reload") stopping?.reload();
-						else protectionRun.show(scope, current.direction);
-					}}
+					onPress={() => protectionRun.show(scope, current.direction)}
 					variant="filled"
 				/>
 			);
@@ -431,15 +329,6 @@ export function RunSheet({
 		run.phase === "confirm" && run.refused && pw.password === ""
 			? t("reason.password")
 			: null;
-	const back = () => setOpen(null);
-	if (open?.of === run)
-		return (
-			<Sheet detents={["large"]} dismiss="none" grouped onClose={back} visible>
-				<View style={composerSize}>
-					<EntryComposer editId={open.id} onDone={back} surface />
-				</View>
-			</Sheet>
-		);
 	return (
 		<Sheet
 			detents={["large"]}

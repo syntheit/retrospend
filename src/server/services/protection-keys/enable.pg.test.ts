@@ -1092,8 +1092,12 @@ describe("GET /me/protection/keys", () => {
 		const set = await adminDb.protectionKeySet.findUniqueOrThrow({
 			where: { userId: u.id },
 		});
+		const recovery = await adminDb.protectionKeyWrap.findFirstOrThrow({
+			where: { userId: u.id, role: "ak-recovery" },
+		});
 		expect(keys).toEqual({
 			createdAt: set.createdAt.toISOString(),
+			recoveryKeyCreatedAt: recovery.createdAt.toISOString(),
 			version: 1,
 			kdf: { salt: toBase64Url(m.salt), memoryKiB: 65536, passes: 3 },
 		});

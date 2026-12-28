@@ -30,12 +30,23 @@ jest.mock("@/features/feedback/runtime", () => ({
 	getErrorLog: () => ({ keepStop: async () => undefined }),
 }));
 jest.mock("@/crypto/native", () => ({ getPrimitives: jest.fn() }));
-jest.mock("@/auth/enable", () => ({ phoneEnableCallbacks: () => null }));
+jest.mock("@/auth/enable", () => ({
+	phoneEnableCallbacks: () => null,
+	whatIsInTheWay: async () => null,
+}));
 jest.mock("@/auth/new-key", () => ({ phoneNewKeyCallbacks: () => ({}) }));
 jest.mock("@/protection/key-holder", () => ({
 	keyHolderFor: () => ({ adopt: jest.fn(), unlock: async () => undefined }),
 }));
-jest.mock("./EnableSheet", () => ({ EnableSheet: () => null }));
+/** The keys are this phone's, and it was never on with them. */
+let mockIsOpen = false;
+jest.mock("@/protection/made-keys", () => ({
+	madeSetOf: async () =>
+		mockIsOpen
+			? { publicKey: "A", createdAt: "2026-10-01T15:00:00.000Z" }
+			: null,
+	isSetupOpen: async () => mockIsOpen,
+}));
 jest.mock("./NewKeySheet", () => ({ NewKeySheet: () => null }));
 jest.mock("@/features/entry/SyncIssues", () => ({ SyncIssues: () => null }));
 jest.mock("@/ui/Sheet", () => require("../../../../test/native").sheetMock);
@@ -136,6 +147,22 @@ it("offers only Turn on while protection is off", async () => {
 	expect(json(tree)).not.toContain("Export your data");
 });
 
+it("says Finish where Security does, for keys it was never turned on with", async () => {
+	mockIsOpen = true;
+	const keys = async () => ({
+		version: 1,
+		createdAt: "2026-10-01T15:00:00.000Z",
+	});
+	const serverInfo = async () => ({ features: { advancedProtection: true } });
+	world.api = { protection: { keys }, platform: { serverInfo } } as never;
+	const tree = await mount(wrap(<ProtectionScreen />));
+	await flush();
+	expect(json(tree)).toContain('"Finish"');
+	expect(json(tree)).toContain("Off. Not finished.");
+	expect(json(tree)).not.toContain('"Turn on"');
+	mockIsOpen = false;
+});
+
 it("shows the state, sync, issues, export and turn off once protected", async () => {
 	await protectionState.learn(scope, { protection: "ON" });
 	const tree = await mount(wrap(<ProtectionScreen />));
@@ -146,10 +173,12 @@ it("shows the state, sync, issues, export and turn off once protected", async ()
 		"Sync issues",
 		'"3"',
 		"Export your data",
-		"Not available while protected",
+		"Off while protected",
 		"Projects, even ones only you are in, and shared expenses stay visible",
 	])
 		expect(json(tree)).toContain(words);
+	// Said once, over the list.
+	expect(json(tree).split("Off while protected")).toHaveLength(2);
 });
 
 it("asks again whether the server takes a new key once the connection is back", async () => {
@@ -191,6 +220,28 @@ it.each([
 		expect(json(tree).includes('"Make new key"')).toBe(isOffered);
 	},
 );
+
+it("says when the recovery key that counts was made, so that an old file can be told", async () => {
+	await protectionState.learn(scope, { protection: "ON" });
+	const info = async () => ({ features: { advancedProtection: true } });
+	const keys = jest.fn(async () => ({
+		version: 1,
+		createdAt: "2026-10-01T15:00:00.000Z",
+		recoveryKeyCreatedAt: "2026-10-21T15:00:00.000Z",
+	}));
+	world.api = { protection: { keys }, platform: { serverInfo: info } } as never;
+	const tree = await mount(wrap(<ProtectionScreen />));
+	await flush();
+	expect(json(tree)).toContain("Made Oct 21, 2026");
+	// A server from before it says that.
+	keys.mockResolvedValue({
+		version: 1,
+		createdAt: "2026-10-01T15:00:00.000Z",
+	} as never);
+	const older = await mount(wrap(<ProtectionScreen />));
+	await flush();
+	expect(json(older)).not.toContain("Made ");
+});
 
 it("says Syncing, and no time, while the phone is not known to be up to date", async () => {
 	await protectionState.learn(scope, { protection: "ON" });
@@ -265,6 +316,8 @@ describe("after a run that ended with nobody knowing", () => {
 		readMe.mockReset().mockRejectedValue(new TypeError("No answer"));
 		protectionRun.show(doubted, "on");
 		const tree = await mount(under(<ProtectionScreen />));
+		// This server cannot say which keys there are.
+		await tap(tree, "Continue");
 		const typed = tree.root.findAll(
 			(n) => typeof n.props.onChangeText === "function",
 		)[0];
@@ -348,6 +401,99 @@ describe("after a run that ended with nobody knowing", () => {
 		await act(async () => redraw());
 		await flush();
 		expect(says(tree)).toContain("Off");
+	});
+
+	/** What a server that is away answers with: nothing, or the proxy in front of it. */
+	const AWAY: [string, () => Error][] = [
+		["nothing", () => new TypeError("No answer")],
+		["a 502", () => Object.assign(new Error("Bad gateway"), { status: 502 })],
+	];
+
+	it.each(AWAY)(
+		"asks again by itself while the page is open and the server is away: %s",
+		async (_, away) => {
+			const tree = await ended();
+			readMe.mockImplementation(async () => {
+				throw away();
+			});
+			jest.useFakeTimers();
+			try {
+				await act(async () => protectionRun.close());
+				await flush();
+				const asked = readMe.mock.calls.length;
+				await act(async () => jest.advanceTimersByTime(10_000));
+				await flush();
+				expect(readMe).toHaveBeenCalledTimes(asked + 1);
+				expect(says(tree)).toContain("Check again");
+				readMe.mockResolvedValue({ id: me, protection: "OFF" });
+				await act(async () => jest.advanceTimersByTime(10_000));
+				await flush();
+				expect(says(tree)).toContain("Off");
+				await act(async () => jest.advanceTimersByTime(60_000));
+				expect(readMe).toHaveBeenCalledTimes(asked + 2);
+			} finally {
+				jest.useRealTimers();
+			}
+		},
+	);
+
+	it.each(AWAY)(
+		"offers no new key while the server is away (%s), and does once it answers, though the doubt stays",
+		async (_, away) => {
+			const tree = await ended();
+			readMe.mockImplementation(async () => {
+				throw away();
+			});
+			const serverInfo = async () => ({
+				features: { advancedProtection: true },
+			});
+			world.api = {
+				protection: {},
+				platform: { me: readMe, serverInfo },
+			} as never;
+			mayLand = "on";
+			settle.mockResolvedValue("retry");
+			await act(async () => protectionRun.close());
+			await flush();
+			expect(json(tree)).not.toContain('"Make new key"');
+			readMe.mockResolvedValue({ id: me, protection: "OFF" });
+			await tap(tree, "Check again");
+			await flush();
+			expect(says(tree)).not.toMatch(NEITHER);
+			expect(json(tree)).toContain('"Make new key"');
+		},
+	);
+
+	it.each([
+		[
+			"no answer",
+			"Check again",
+			async () => Promise.reject(new TypeError("x")),
+		],
+		[
+			"a 502",
+			"Check again",
+			async () =>
+				Promise.reject(Object.assign(new Error("x"), { status: 502 })),
+		],
+		[
+			"ON, while it may still land",
+			"Try again",
+			async () => ({ id: me, protection: "ON" }),
+		],
+	])("of a lost turn-off with %s it offers: %s", async (_, offer, answer) => {
+		const tree = await ended();
+		await protectionState.learn(doubted, { protection: "ON" });
+		mayLand = "off";
+		settle.mockResolvedValue("password");
+		readMe.mockImplementation(answer);
+		await act(async () => {
+			protectionRun.close();
+			protectionRun.settle();
+			protectionRun.recall(doubted, "off");
+		});
+		await flush();
+		expect(says(tree)).toContain(offer);
 	});
 
 	it("gets out of a turn-on that may still land without turning on: the phone settles it by itself, or with Check again", async () => {

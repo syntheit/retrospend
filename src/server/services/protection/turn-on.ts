@@ -35,6 +35,7 @@ import {
 import { lockUser, lockVault, runCommit } from "./commit";
 import { digestOf } from "./digest";
 import { ProtectionSwitchError } from "./errors";
+import { requireNothingInTheWay } from "./in-the-way";
 import { recordLinks } from "./links";
 import { requireNamedByNoOther, requireOwnRows } from "./own-rows";
 import {
@@ -42,7 +43,6 @@ import {
 	listPendingFiles,
 	type PendingFile,
 } from "./pending-files";
-import { requireReceiptRoom } from "./receipts";
 import {
 	columnsSpec,
 	deleteRecords,
@@ -53,7 +53,6 @@ import {
 	readAllRecords,
 } from "./records";
 import { askForStatistics, refreshStatistics } from "./statistics";
-import { refuseWaitingImport } from "./waiting-import";
 
 type Tx = Prisma.TransactionClient;
 
@@ -66,18 +65,6 @@ async function requireRecoveryKey(tx: Tx, userId: string): Promise<void> {
 		) AS "ready"
 		FROM "protection_key_set" s WHERE s."userId" = ${userId}`;
 	if (!set?.ready) throw new ProtectionSwitchError("recovery_missing");
-}
-
-/**
- * A book with another member stays on the server, but it names the person's
- * categories, accounts and templates, and deleting those would take the
- * other member's links with them. No screen makes such a book today.
- */
-async function refuseSharedBudget(tx: Tx, owner: Owner): Promise<void> {
-	const shared = await tx.budgetMember.count({
-		where: { userId: owner.userId, bookId: { notIn: [...owner.books] } },
-	});
-	if (shared > 0) throw new ProtectionSwitchError("shared_budget");
 }
 
 /** A cleared value as SQL: a constant of the inventory, never input. */
@@ -224,9 +211,7 @@ async function commitOn(
 		await lockVault(tx, userId, body.head);
 		await requireRecoveryKey(tx, userId);
 		const owner = await ownerOf(tx, userId);
-		await refuseSharedBudget(tx, owner);
-		await refuseWaitingImport(tx, userId);
-		await requireReceiptRoom(tx, userId);
+		await requireNothingInTheWay(tx, owner);
 		const held = await lockRecords(tx, owner);
 		const entries = await takeAuditEntries(tx, owner, audit);
 		return { owner, held, entries };

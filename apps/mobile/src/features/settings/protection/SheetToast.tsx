@@ -30,7 +30,7 @@ export function SheetToast({
 	children: ReactNode;
 }) {
 	return (
-		<ToastProvider>
+		<ToastProvider inSheet>
 			<Handle isUp={isUp} say={say} />
 			{children}
 		</ToastProvider>

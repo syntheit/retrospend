@@ -4,9 +4,9 @@
 // write the same file. The browser parts are behind one small type so the
 // sheet can be driven without a browser.
 import {
-	RECOVERY_KEY_FILE_NAME,
 	type RecoveryFileLabels,
 	randomBelow,
+	recoveryKeyFileName,
 	recoveryKeyFileText,
 } from "@retrospend/crypto/client";
 
@@ -19,7 +19,7 @@ export const browserRandom = (below: number) =>
 
 export type KeyActions = {
 	copy: (keyText: string) => Promise<void>;
-	download: (fileText: string) => void;
+	download: (fileText: string, made: Date) => void;
 	print: (fileText: string) => void;
 };
 
@@ -57,13 +57,13 @@ export function keyFileText(file: KeyFile, keyText: string): string {
 
 export const browserKeyActions: KeyActions = {
 	copy: (keyText) => navigator.clipboard.writeText(keyText),
-	download: (fileText) => {
+	download: (fileText, made) => {
 		const url = URL.createObjectURL(
 			new Blob([fileText], { type: "text/plain;charset=utf-8" }),
 		);
 		const link = document.createElement("a");
 		link.href = url;
-		link.download = RECOVERY_KEY_FILE_NAME;
+		link.download = recoveryKeyFileName(made);
 		link.click();
 		URL.revokeObjectURL(url);
 	},

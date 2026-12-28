@@ -4,7 +4,7 @@
 // calls these from effects).
 //
 // Each makeKeys call gives its own draft handle, and a wipe only ever touches
-// its own handle: the sheet closing, unmounting and Back to the password wipe
+// its own handle: the sheet closing and unmounting wipe
 // the current draft, and a draft that arrives after its sheet is gone wipes
 // itself. A late draft can never wipe, or replace, the draft of the sheet that
 // was opened after it.
@@ -30,9 +30,6 @@ export type JobOutcome<T> =
 	| { status: "failed"; error: unknown }
 	| { status: "late"; value?: T }
 	| { status: "ignored" };
-
-/** The step Back from which drops the keys: they were made for the password that is being retyped. */
-const BACK_DROPS_KEYS_FROM = "methods";
 
 /** Anything with secrets to wipe: the enable draft, and the recovery and Make new key drafts that share this lifecycle. */
 type Wipeable = { wipe: () => void };
@@ -96,11 +93,6 @@ export function createEnableLifecycle<D extends Wipeable = KeyDraft>(
 			epoch += 1;
 			running = false;
 			wipeCurrent();
-		},
-
-		/** Back was pressed on `step`. */
-		back(step: string) {
-			if (step === BACK_DROPS_KEYS_FROM) wipeCurrent();
 		},
 
 		/** The current draft is stale (a step that made it is being redone): wipe it. */

@@ -11,12 +11,12 @@ import {
 	type as typeInto,
 	words,
 } from "../../../test/harness";
-import { RecoverSheet, type RecoverSheetProps } from "./RecoverSheet";
+import { RecoverPages, type RecoverPagesProps } from "./RecoverPages";
 import { focusAfterKey, focusAfterTyping } from "./RecoverSteps";
 
-// Use your recovery key and Set a new password on the phone: the nine groups,
+// Use your recovery key and Choose a new password on the phone: the nine groups,
 // a paste, the proof before a password is asked for, and that what the proof
-// opened is wiped on every way out. The sheet only calls back; the proof and
+// opened is wiped on every way out. The pages only call back; the proof and
 // the commit are the shared core's (packages/crypto/test).
 jest.mock("@/protection/app-cover", () => ({
 	holdCover: (...given: unknown[]) => {
@@ -32,33 +32,21 @@ jest.mock("@retrospend/api-contract", () =>
 		"../../../../../packages/api-contract/src/account/password-rules",
 	),
 );
-// The sheet as a stand-in that keeps what it was given, so a test can swipe it
-// down (call its onClose) and see whether it is locked.
-const mockSheetProps = jest.fn();
-jest.mock("@/ui/Sheet", () => ({
-	useSheetBodySize: () => ({}),
-	Sheet: (props: {
-		visible?: boolean;
-		children?: unknown;
-		footer?: unknown;
-		note?: string | null;
-	}) => {
-		const { BarNote } = require("@/ui/BarNote");
-		mockSheetProps(props);
-		return props.visible === false
-			? null
-			: ([
-					props.children,
-					<BarNote key="note" text={props.note} />,
-					props.footer,
-				] as never);
+let mockHeader: { title: string; headerLargeTitle?: boolean };
+jest.mock("expo-router", () => ({
+	Stack: {
+		Screen: ({ options }: { options: typeof mockHeader }) => {
+			mockHeader = options;
+			return null;
+		},
 	},
 }));
-const lastSheet = () =>
-	mockSheetProps.mock.calls.at(-1)?.[0] as {
-		locked: boolean;
-		onClose: () => void;
-	};
+let mockHeld = false;
+jest.mock("expo-router/react-navigation", () => ({
+	usePreventRemove: (hold: boolean) => {
+		mockHeld = hold;
+	},
+}));
 jest.mock("@/ui/Button", () => require("../../../test/native").buttonMock);
 jest.mock("@/ui/Glyph", () => ({ Glyph: () => null }));
 
@@ -68,7 +56,7 @@ const PASSWORD = "Battery staple 2";
 
 const begin = jest.fn();
 const finish = jest.fn();
-const onClose = jest.fn();
+const onBack = jest.fn();
 const onDone = jest.fn();
 const handles: { wipe: jest.Mock }[] = [];
 const handleOf = () => {
@@ -77,25 +65,24 @@ const handleOf = () => {
 	return handle as unknown as RecoveryHandle;
 };
 
-// The sheet inside a parent that can close it from outside (visible false).
+// The pages inside a screen that can go away under them.
 let setVisible: (visible: boolean) => void = () => undefined;
-function Host(over: Partial<RecoverSheetProps>) {
+function Host(over: Partial<RecoverPagesProps>) {
 	const [visible, set] = useState(true);
 	setVisible = set;
-	return (
-		<RecoverSheet
+	return visible ? (
+		<RecoverPages
 			begin={begin}
 			finish={finish}
-			onClose={onClose}
+			onBack={onBack}
 			onDone={onDone}
-			visible={visible}
 			{...over}
 		/>
-	);
+	) : null;
 }
-const show = (over: Partial<RecoverSheetProps> = {}) =>
+const show = (over: Partial<RecoverPagesProps> = {}) =>
 	mount(<Host {...over} />);
-const closeFromOutside = () => act(async () => setVisible(false));
+const leaveScreen = () => act(async () => setVisible(false));
 const ENTER = "Enter the 9 groups, or paste the whole key.";
 const NEW_PASSWORD =
 	"Your recovery key opened your data. Choose a new password.";
@@ -118,18 +105,17 @@ const toPassword = async (tree: Tree) => {
 };
 const fillPasswords = (tree: Tree, a = PASSWORD, b = PASSWORD) => {
 	typeInto(tree, "New password", a);
-	typeInto(tree, "Confirm new password", b);
+	typeInto(tree, "New password again", b);
 };
 
 beforeEach(() => {
-	for (const fn of [begin, finish, onClose, onDone, mockSheetProps])
-		fn.mockReset();
+	for (const fn of [begin, finish, onBack, onDone]) fn.mockReset();
 	handles.length = 0;
 	begin.mockImplementation(async () => handleOf());
 	finish.mockResolvedValue("set");
 });
 
-describe("RecoverSheet, the key", () => {
+describe("Recovery, the key", () => {
 	it("keeps Continue off until all nine groups are full, then proves the key as one text", async () => {
 		const tree = await show();
 		expect(words(tree)).toContain(ENTER);
@@ -173,13 +159,15 @@ describe("RecoverSheet, the key", () => {
 		expect(words(tree)).toContain("Check the key for a typo.");
 		begin.mockRejectedValueOnce(new KeyFlowError("wrongRecoveryKey"));
 		await pressAsync(tree, "Continue");
-		expect(words(tree)).toContain("That is not this account's recovery key.");
+		expect(words(tree)).toContain(
+			"This isn't your current key. Look for the file with the newest date.",
+		);
 		expect(handles).toHaveLength(0);
 		expect(disabled(tree, "Continue")).toBe(false);
 		// Typing a group clears the line.
 		typeGroup(tree, 1, "ZZZZZZ");
 		expect(words(tree)).not.toContain(
-			"That is not this account's recovery key.",
+			"This isn't your current key. Look for the file with the newest date.",
 		);
 	});
 
@@ -190,25 +178,32 @@ describe("RecoverSheet, the key", () => {
 		).toHaveLength(0);
 		await toPassword(tree);
 		expect(words(tree)).toContain(NEW_PASSWORD);
+		// On the page, where it wraps: the system's large title is one line.
+		const [title] = tree.root.findAll(
+			(n) => n.props.accessibilityRole === "header",
+		);
+		expect(title?.props.children).toBe("Choose a new password");
+		expect(title?.props.numberOfLines).toBeUndefined();
+		expect(mockHeader).toEqual({ title: "", headerLargeTitle: false });
 		expect(begin).toHaveBeenCalledTimes(1);
 		expect(finish).not.toHaveBeenCalled();
 	});
 });
 
-describe("RecoverSheet, the new password", () => {
+describe("Recovery, the new password", () => {
 	it("waits for the rules and two matching entries, then sets it with the handle begin made", async () => {
 		const tree = await show();
 		await toPassword(tree);
-		expect(disabled(tree, "Set password")).toBe(true);
+		expect(disabled(tree, "Save and sign in")).toBe(true);
 		fillPasswords(tree, "Abcdefghij123", "Abcdefghij123");
-		expect(disabled(tree, "Set password")).toBe(true);
+		expect(disabled(tree, "Save and sign in")).toBe(true);
 		fillPasswords(tree, PASSWORD, "Battery staple 3");
-		expect(disabled(tree, "Set password")).toBe(true);
+		expect(disabled(tree, "Save and sign in")).toBe(true);
 		fillPasswords(tree);
-		expect(disabled(tree, "Set password")).toBe(false);
-		await pressAsync(tree, "Set password");
+		expect(disabled(tree, "Save and sign in")).toBe(false);
+		await pressAsync(tree, "Save and sign in");
 		expect(finish).toHaveBeenCalledWith(handles[0], { password: PASSWORD });
-		expect(onDone).toHaveBeenCalledWith("set");
+		expect(onDone).toHaveBeenCalledWith("set", PASSWORD);
 	});
 
 	it("passes a spent link on, so the person is told to sign in", async () => {
@@ -216,8 +211,8 @@ describe("RecoverSheet, the new password", () => {
 		const tree = await show();
 		await toPassword(tree);
 		fillPasswords(tree);
-		await pressAsync(tree, "Set password");
-		expect(onDone).toHaveBeenCalledWith("linkSpent");
+		await pressAsync(tree, "Save and sign in");
+		expect(onDone).toHaveBeenCalledWith("linkSpent", PASSWORD);
 	});
 
 	it("shows the working label while Argon2id runs, and presses nothing twice", async () => {
@@ -226,7 +221,7 @@ describe("RecoverSheet, the new password", () => {
 		const tree = await show();
 		await toPassword(tree);
 		fillPasswords(tree);
-		await pressAsync(tree, "Set password");
+		await pressAsync(tree, "Save and sign in");
 		expect(disabled(tree, "Setting your password")).toBe(true);
 		expect(finish).toHaveBeenCalledTimes(1);
 		await act(async () => release("set"));
@@ -238,7 +233,7 @@ describe("RecoverSheet, the new password", () => {
 		await toPassword(tree);
 		fillPasswords(tree);
 		finish.mockRejectedValueOnce(new KeyFlowError("conflict"));
-		await pressAsync(tree, "Set password");
+		await pressAsync(tree, "Save and sign in");
 		expect(words(tree)).toContain("Your keys changed. Start again.");
 		expect(words(tree)).toContain(ENTER);
 		// What the proof opened is wiped, and no password is left in the sheet.
@@ -253,13 +248,12 @@ describe("RecoverSheet, the new password", () => {
 		await toPassword(tree);
 		fillPasswords(tree);
 		finish.mockRejectedValueOnce(new KeyFlowError("unconfirmed"));
-		await pressAsync(tree, "Set password");
+		await pressAsync(tree, "Save and sign in");
 		expect(words(tree)).toContain("We couldn't confirm it. Try again.");
-		// The wait is over: the sheet can be closed, and Retry sends the same request.
-		expect(lastSheet().locked).toBe(false);
-		for (const label of ["New password", "Confirm new password"])
+		// The wait is over: the next press sends the same request.
+		for (const label of ["New password", "New password again"])
 			expect(group2(tree, label)?.props.editable).toBe(false);
-		await pressAsync(tree, "Set password");
+		await pressAsync(tree, "Save and sign in");
 		expect(finish).toHaveBeenCalledTimes(2);
 		expect(finish.mock.calls[1]?.[0]).toBe(handles[0]);
 	});
@@ -269,26 +263,28 @@ describe("RecoverSheet, the new password", () => {
 		await toPassword(tree);
 		fillPasswords(tree);
 		finish.mockRejectedValueOnce(new KeyFlowError("rateLimited"));
-		await pressAsync(tree, "Set password");
+		await pressAsync(tree, "Save and sign in");
 		expect(words(tree)).toContain(
 			"Too many tries, wait a minute and try again.",
 		);
 		expect(group2(tree, "New password")?.props.editable).not.toBe(false);
 	});
 
-	it("ends on its words with only Close when the link is gone", async () => {
+	it("ends on its words with only the way back when the link is gone", async () => {
 		const tree = await show();
 		await toPassword(tree);
 		fillPasswords(tree);
 		finish.mockRejectedValueOnce(new KeyFlowError("tokenExpired"));
-		await pressAsync(tree, "Set password");
+		await pressAsync(tree, "Save and sign in");
 		expect(words(tree)).toContain("This link has expired or was already used.");
 		expect(
-			tree.root.findAll((n) => n.props.accessibilityLabel === "Set password"),
+			tree.root.findAll(
+				(n) => n.props.accessibilityLabel === "Save and sign in",
+			),
 		).toHaveLength(0);
 		expect(handles[0]?.wipe).toHaveBeenCalledTimes(1);
-		await pressAsync(tree, "Close");
-		expect(onClose).toHaveBeenCalledTimes(1);
+		await pressAsync(tree, "Back");
+		expect(words(tree)).toContain(ENTER);
 	});
 });
 
@@ -299,28 +295,19 @@ const group2 = (tree: Tree, label: string) =>
 			typeof n.props.onChangeText === "function",
 	)[0];
 
-describe("RecoverSheet, every way out wipes what the proof opened", () => {
-	it("Cancel wipes the handle once and reopens at the start with nothing typed", async () => {
+describe("Recovery, every way out wipes what the proof opened", () => {
+	it("Back from the password wipes the handle and what was typed, and leads to the key; from there it leaves", async () => {
 		const tree = await show();
 		await toPassword(tree);
 		fillPasswords(tree);
-		await pressAsync(tree, "Cancel");
+		await pressAsync(tree, "Back");
 		expect(handles[0]?.wipe).toHaveBeenCalledTimes(1);
-		expect(onClose).toHaveBeenCalledTimes(1);
+		expect(onBack).not.toHaveBeenCalled();
 		await flush();
 		expect(words(tree)).toContain(ENTER);
 		expect(valueIn(tree, 1)).toBe("");
-	});
-
-	it("closing from outside (visible turns false) wipes the handle and clears what was typed", async () => {
-		const tree = await show();
-		await toPassword(tree);
-		fillPasswords(tree);
-		await closeFromOutside();
-		expect(handles[0]?.wipe).toHaveBeenCalledTimes(1);
-		await act(async () => setVisible(true));
-		expect(words(tree)).toContain(ENTER);
-		expect(valueIn(tree, 1)).toBe("");
+		await pressAsync(tree, "Back");
+		expect(onBack).toHaveBeenCalledTimes(1);
 	});
 
 	it("unmounting wipes the handle", async () => {
@@ -330,79 +317,69 @@ describe("RecoverSheet, every way out wipes what the proof opened", () => {
 		expect(handles[0]?.wipe).toHaveBeenCalledTimes(1);
 	});
 
-	it("a proof that arrives after the sheet closed is wiped and never shown", async () => {
+	it("a proof that arrives after the screen is gone is wiped and never shown", async () => {
 		let release: (h: RecoveryHandle) => void = () => undefined;
 		begin.mockReturnValue(new Promise((r) => (release = r)));
 		const tree = await show();
 		fillAll(tree);
 		await pressAsync(tree, "Continue");
-		await closeFromOutside();
+		await leaveScreen();
 		await act(async () => setVisible(true));
 		const late = handleOf();
 		await act(async () => release(late));
 		expect(late.wipe).toHaveBeenCalledTimes(1);
-		// The reopened sheet is at its first step: the late proof did not move it on.
+		// The pages opened again are at the first one: the late proof did not move them on.
 		expect(words(tree)).toContain(ENTER);
 	});
 
-	it("a commit that finished after the sheet closed still tells the caller the password is set", async () => {
+	it("a commit that finished after the screen is gone still tells the caller the password is set", async () => {
 		let release: (v: "set") => void = () => undefined;
 		finish.mockReturnValue(new Promise((r) => (release = r)));
 		const tree = await show();
 		await toPassword(tree);
 		fillPasswords(tree);
-		await pressAsync(tree, "Set password");
-		await closeFromOutside();
+		await pressAsync(tree, "Save and sign in");
+		await leaveScreen();
 		await act(async () => release("set"));
-		expect(onDone).toHaveBeenCalledWith("set");
+		expect(onDone).toHaveBeenCalledWith("set", PASSWORD);
 	});
 });
 
-describe("RecoverSheet, a running job is not cut off", () => {
-	it("is locked and refuses a swipe down or Android's back while the commit runs, then closes when it is done", async () => {
-		let release: (v: "set") => void = () => undefined;
-		finish.mockReturnValue(new Promise((r) => (release = r)));
+describe("Recovery, a running job is not cut off", () => {
+	it("offers no way back while the key is proven or the commit runs", async () => {
+		begin.mockReturnValueOnce(new Promise(() => {}));
+		const first = await show();
+		fillAll(first);
+		await pressAsync(first, "Continue");
+		expect(disabled(first, "Back")).toBe(true);
+		// Nor in the header, by a swipe or with Android's Back.
+		expect(mockHeld).toBe(true);
+
+		finish.mockReturnValue(new Promise(() => {}));
 		const tree = await show();
 		await toPassword(tree);
 		fillPasswords(tree);
-		expect(lastSheet().locked).toBe(false);
-		await pressAsync(tree, "Set password");
-		expect(lastSheet().locked).toBe(true);
-		// The sheet's own onClose is what the platform calls for a swipe or back.
-		act(() => lastSheet().onClose());
-		expect(onClose).not.toHaveBeenCalled();
+		expect(mockHeld).toBe(false);
+		await pressAsync(tree, "Save and sign in");
+		expect(disabled(tree, "Back")).toBe(true);
+		expect(mockHeld).toBe(true);
 		expect(handles[0]?.wipe).not.toHaveBeenCalled();
-		await act(async () => release("set"));
-		expect(onDone).toHaveBeenCalledWith("set");
-		// The job is over: the sheet closes again (the caller then leaves the screen).
-		act(() => lastSheet().onClose());
-		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 
-	it("is locked while the key is being proven too", async () => {
-		begin.mockReturnValue(new Promise(() => {}));
-		const tree = await show();
-		fillAll(tree);
-		await pressAsync(tree, "Continue");
-		expect(lastSheet().locked).toBe(true);
-		act(() => lastSheet().onClose());
-		expect(onClose).not.toHaveBeenCalled();
-	});
-
-	it("a commit that is refused after the sheet closed is dropped: nothing is reported as set", async () => {
+	it("a commit that is refused after the screen is gone is dropped: nothing is reported as set", async () => {
 		let fail: (e: unknown) => void = () => undefined;
 		finish.mockReturnValue(new Promise((_, reject) => (fail = reject)));
 		const tree = await show();
 		await toPassword(tree);
 		fillPasswords(tree);
-		await pressAsync(tree, "Set password");
-		await closeFromOutside();
+		await pressAsync(tree, "Save and sign in");
+		await leaveScreen();
 		await act(async () => fail(new KeyFlowError("rateLimited")));
 		expect(onDone).not.toHaveBeenCalled();
 	});
 });
 
-describe("RecoverSheet, the app switcher", () => {
+describe("Recovery, the app switcher", () => {
 	it("covers the app from the moment it opens", async () => {
 		mockCover.mockClear();
 		await show();
@@ -410,7 +387,7 @@ describe("RecoverSheet, the app switcher", () => {
 	});
 });
 
-describe("RecoverSheet, the groups", () => {
+describe("Recovery, the groups", () => {
 	it("says Next on every group but the last, which says Done", async () => {
 		const tree = await show();
 		const fields = tree.root.findAll(

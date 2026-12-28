@@ -1,3 +1,5 @@
+import { recoveryKeyFileName } from "@retrospend/crypto/client";
+import { useMemo } from "react";
 import { useTranslations } from "use-intl";
 import { copyRecoveryKey, saveRecoveryKeyFile } from "./recoveryKeyActions";
 
@@ -12,14 +14,20 @@ export function useKeyActions({
 	account,
 	setError,
 	session,
+	onFile,
 }: {
 	keyText: string | null;
 	account: string;
 	setError: (words: string | null) => void;
 	/** The sheet's session counter: it moves when the sheet closes, so an action started before is stale. */
 	session: { current: number };
+	/** The system took a file of this name. iOS does not say whether it was kept. */
+	onFile?: (name: string) => void;
 }) {
 	const t = useTranslations("protection");
+	// One key is one file, whenever and however often it is saved.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a new key is made now
+	const made = useMemo(() => new Date(), [keyText]);
 	return {
 		async copy(): Promise<string | null> {
 			if (!keyText) return null;
@@ -46,10 +54,11 @@ export function useKeyActions({
 					key: t("recoveryKey.label"),
 					keepSafe: t("recoveryKey.saveBody"),
 				};
-				const saved = await saveRecoveryKeyFile(labels, { keyText, account });
-				return saved && mine === session.current
-					? t("recoveryKey.fileSaved")
-					: null;
+				const file = { keyText, account, made };
+				const saved = await saveRecoveryKeyFile(labels, file);
+				if (mine !== session.current) return null;
+				if (saved !== false) onFile?.(recoveryKeyFileName(made));
+				return saved ? t("recoveryKey.fileSaved") : null;
 			} catch {
 				if (mine === session.current) setError(t("errors.failed"));
 				return null;

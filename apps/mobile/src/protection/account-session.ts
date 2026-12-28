@@ -14,6 +14,7 @@ import { flushEntries } from "@/features/entry/queue";
 import { invalidateReads } from "@/features/read/readLedger";
 import { idOf, keySlot } from "./key-holder";
 import { localStore } from "./local-store";
+import { noteSetup } from "./made-keys";
 import type * as OpenAccount from "./open-account";
 import { clearPlainCopies, copiesAreIn, forgetCleared } from "./plain-copies";
 import { serial } from "./serial";
@@ -82,6 +83,9 @@ export async function drain({ outbox, api }: Account): Promise<void> {
  */
 export async function followSwitch(account: Account): Promise<void> {
 	const scope = scopeOf(account);
+	// Protection was on, also when it went on without an answer and off again
+	// before this phone looked: its keys are not unfinished any more.
+	await noteSetup(account, null, account.store);
 	if (protectionState.peek(scope) === "protected") {
 		await clearPlainCopies(scope);
 		await markerFor(account).set(null);
@@ -108,10 +112,19 @@ export function createAccountSession(changed: (account: Account) => void) {
 	let leaving = false;
 	/** A switch is under way: the store is its alone. */
 	let switching: AbortController | null = null;
-	/** A switch just ended and the store opens again behind its result. */
-	let reopening: string | null = null;
+	/** Whose store closes and opens again behind what the person sees, once for each reason. */
+	const behind: string[] = [];
 	/** Accounts whose store could not be opened, until something changes. */
 	const broken = new Set<string>();
+
+	/** The app stays on the screen while that account's store is away (`isOpening`), until the answer is called. */
+	function stayOn(scope: string): () => void {
+		behind.push(scope);
+		return () => {
+			behind.splice(behind.indexOf(scope), 1);
+			tell();
+		};
+	}
 
 	const holder = () => [...holders.values()].at(-1);
 
@@ -175,13 +188,19 @@ export function createAccountSession(changed: (account: Account) => void) {
 		void drain(account);
 	}
 
-	/** Asks how a turn-off without an answer ended, and follows it. Nothing changes while nobody can say. */
+	/**
+	 * Asks how a turn-off without an answer ended, and follows it. Nothing
+	 * changes while nobody can say. The person may be anywhere in the app
+	 * meanwhile, and stays there.
+	 */
 	async function confirmOff(): Promise<void> {
-		const settled = await inTurn(async () => {
+		let done = () => {};
+		await inTurn(async () => {
 			if (!session?.confirming || switching) return false;
 			const { account, scope, open } = session;
 			const end = await heavy().settleLostOff(account, open);
 			if (end === null) return false;
+			done = stayOn(scope);
 			await closeNow();
 			// Only now, with the head raised, may this phone take writes again.
 			if (end === "on") await markerFor(account).set(null);
@@ -191,8 +210,9 @@ export function createAccountSession(changed: (account: Account) => void) {
 				void drain(account);
 			}
 			return true;
-		});
-		if (settled) await settle();
+		})
+			.then((isSettled) => (isSettled ? settle() : undefined))
+			.finally(() => done());
 	}
 
 	/** Makes what is open match what should be. */
@@ -275,15 +295,12 @@ export function createAccountSession(changed: (account: Account) => void) {
 			work: () => Promise<T>,
 		): Promise<T> {
 			switching = stop;
-			reopening = scopeOf(account);
+			const done = stayOn(scopeOf(account));
 			try {
 				return await inTurn(work);
 			} finally {
 				switching = null;
-				void settle().finally(() => {
-					reopening = null;
-					tell();
-				});
+				void settle().finally(done);
 			}
 		},
 
@@ -308,7 +325,7 @@ export function createAccountSession(changed: (account: Account) => void) {
 			const scope = scopeOf(account);
 			return (
 				!switching &&
-				reopening !== scope &&
+				!behind.includes(scope) &&
 				!broken.has(scope) &&
 				localStore.of(scope) === null
 			);

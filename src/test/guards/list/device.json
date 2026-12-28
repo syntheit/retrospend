@@ -566,5 +566,225 @@
 		"tests": [
 			"packages/device-sync/test/move-head.test.ts :: alone never passes for a whole vault: a new phone says that records are held back"
 		]
+	},
+	{
+		"id": "ef.same-first",
+		"what": "Nothing is asked for a new password that is the current one",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "\t\tif (isSamePassword(typed.next, typed.current))\n\t\t\tthrow new KeyFlowError(\"samePassword\");\n",
+		"replace": "",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: is refused before any request"
+		]
+	},
+	{
+		"id": "ef.blocked",
+		"what": "Nothing is proved or sent while something is in the way",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "if (blocker !== null) throw new KeyFlowError(\"blocked\", blocker);",
+		"replace": "void blocker;",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: what is in the way is named, and stops the proof too"
+		]
+	},
+	{
+		"id": "ef.proof-first",
+		"what": "No wrap leaves for a new password before the current one is proved",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "\t\t\tawait signIn(held, proof.secret, typed.code);\n",
+		"replace": "",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: the current password is proved: a wrong one costs neither the keys nor the new password"
+		]
+	},
+	{
+		"id": "ef.proof-kept",
+		"what": "A proof is good for five minutes",
+		"file": "packages/crypto/src/client/kept-secrets.ts",
+		"find": "it && Date.now() < it.until ? it.secret : null",
+		"replace": "it ? it.secret : null",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: five minutes at most, counted from the proof"
+		]
+	},
+	{
+		"id": "ef.body-final",
+		"what": "Keys that were sent with a password take no other one",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "\t\t\t\t\tawait mustBeItsPassword(held, typed.next);",
+		"replace": "\t\t\t\t\tvoid mustBeItsPassword;",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: whatever the server answered, another new password never goes out with these keys"
+		]
+	},
+	{
+		"id": "ef.body-same",
+		"what": "Every send of a draft is of the same bytes",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "if (!held.left || !held.prepared)",
+		"replace": "if (!held.prepared || held.left)",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: goes out again byte for byte, so a first send that lands late is the one that reads back"
+		]
+	},
+	{
+		"id": "ef.retry-looks",
+		"what": "A retry looks for the keys before anything can stop it",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "if (held.phase === \"unsent\" && held.mayBeStored)",
+		"replace": "if (held.phase === \"done\" && held.mayBeStored)",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: is found first on a retry, whatever would stop a new send by now"
+		]
+	},
+	{
+		"id": "ef.wrong-looks",
+		"what": "The current password is called wrong only once the keys were looked for",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "if (!isOpen || asKeyFlowError(error).code !== \"wrongPassword\")\n\t\t\t\tthrow error;",
+		"replace": "void isOpen;\n\t\t\tthrow error;",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: is looked for before the current password is called wrong"
+		]
+	},
+	{
+		"id": "ef.proved-after",
+		"what": "The device gets the new secret only once the keys read back",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "\t\tconst read = await readBack(held, prepared);",
+		"replace": "\t\theld.secrets.keep(\"next\", prepared.body.authKey, held.since);\n\t\tconst read = await readBack(held, prepared);",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: goes to the device only once the keys read back"
+		]
+	},
+	{
+		"id": "ef.proved-gone",
+		"what": "Nor when the sheet that made them is gone",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "if (!held.wiped) ports.proved?.(prepared.body.authKey);",
+		"replace": "ports.proved?.(prepared.body.authKey);",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: is handed to nobody when the sheet closed while it was saved"
+		]
+	},
+	{
+		"id": "ef.keys-wiped",
+		"what": "A draft holds no keys once the device has them",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "\t\theld.keys.wipe();\n",
+		"replace": "",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: wipes the draft's keys and its recovery key once the device has them"
+		]
+	},
+	{
+		"id": "ef.next-kept",
+		"what": "A timer drops a kept secret, not only the next look",
+		"file": "packages/crypto/src/client/kept-secrets.ts",
+		"find": "\t\t\ttimers[as] = setTimeout(() => drop(as), KEPT_SECRET_MS);\n",
+		"replace": "",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: is dropped by a timer after five minutes"
+		]
+	},
+	{
+		"id": "ek.wiped",
+		"what": "Nothing is wrapped with keys that are gone",
+		"file": "packages/crypto/src/client/enable.ts",
+		"find": "\t\t\t\tawait ports.paint?.();\n\t\t\t\tmustBeHere();\n",
+		"replace": "\t\t\t\tawait ports.paint?.();\n",
+		"tests": [
+			"packages/crypto/test/client-enable.test.ts :: wraps for no password once the keys are wiped"
+		]
+	},
+	{
+		"id": "ek.opens",
+		"what": "The wrap for the password is opened before it can leave",
+		"file": "packages/crypto/src/client/enable.ts",
+		"find": "\t\t\t\t\tcheckOpens(p, mine, {\n\t\t\t\t\t\twrappingKey: sub.wrapKey,\n\t\t\t\t\t\trole: \"ak-password\",\n\t\t\t\t\t\tid: userId,\n\t\t\t\t\t\tsent: passwordWrap.wrapped,\n\t\t\t\t\t\texpected: accountKey,\n\t\t\t\t\t});\n",
+		"replace": "",
+		"tests": [
+			"packages/crypto/test/client-enable.test.ts :: refuses a corrupted ak-password wrap"
+		]
+	},
+	{
+		"id": "ef.kept-since",
+		"what": "Nothing is kept once the app left the screen during the save",
+		"file": "packages/crypto/src/client/kept-secrets.ts",
+		"find": "\t\t\tif (since !== drops) return;\n",
+		"replace": "",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: is not kept when the app left the screen during the save"
+		]
+	},
+	{
+		"id": "ef.closed-sign-in",
+		"what": "A closed sheet signs nobody in",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "\t\tmustBeHere(held);\n\t\tlet step",
+		"replace": "\t\tlet step",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: signs nobody in once its password is worked out"
+		]
+	},
+	{
+		"id": "ef.closed-code",
+		"what": "A closed sheet spends no two-factor code",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "\t\t\tmustBeHere(held);\n\t\t\tstep =",
+		"replace": "\t\t\tstep =",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: spends no two-factor code"
+		]
+	},
+	{
+		"id": "ef.closed-resend",
+		"what": "A closed sheet does not send again after signing in anew",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "\t\t\tmustBeHere(held);\n\t\t\tawait ports.enable",
+		"replace": "\t\t\tawait ports.enable",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: does not send again after signing in anew"
+		]
+	},
+	{
+		"id": "ef.body-done",
+		"what": "The body with the new secret goes when the save is done",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "\t\theld.prepared = null;\n\t\theld.secrets.drop(\"proof\");",
+		"replace": "\t\theld.secrets.drop(\"proof\");",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: is nowhere in a draft whose save is done"
+		]
+	},
+	{
+		"id": "ef.body-left",
+		"what": "And when it closed during the save",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "\t\t\t\tif (held.wiped) held.prepared = null;\n",
+		"replace": "",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: is nowhere in a draft whose save the sheet did not wait for"
+		]
+	},
+	{
+		"id": "ef.body-closed",
+		"what": "And when the sheet closes",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "\t\t\t\t\tif (!held.saving) held.prepared = null;\n",
+		"replace": "",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: is nowhere in a draft whose save ended without an answer"
+		]
+	},
+	{
+		"id": "ef.closed-records",
+		"what": "A sheet that closed during the send still records that the account is keyed",
+		"file": "packages/crypto/src/client/enable-flow.ts",
+		"find": "if (!held.saving) held.prepared = null;",
+		"replace": "held.prepared = null;",
+		"tests": [
+			"packages/crypto/test/client-enable-flow.test.ts :: still records that the account is keyed"
+		]
 	}
 ]

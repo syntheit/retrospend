@@ -517,8 +517,8 @@
 		"id": "enable.may-be-stored-earlier",
 		"what": "A later refusal takes back no earlier send that may have",
 		"file": "packages/crypto/src/client/enable-flow.ts",
-		"find": "else held.mayBeStored = mightAlready;",
-		"replace": "else held.mayBeStored = false;",
+		"find": "mayHaveCommitted(code, earlier) || mightAlready;",
+		"replace": "mayHaveCommitted(code, earlier);",
 		"tests": [
 			"packages/crypto/test/client-enable-flow.test.ts :: while a send has no answer yet, and after one that never came, also once no keys were found or a later one was refused"
 		]
@@ -526,11 +526,11 @@
 	{
 		"id": "enable.key-may-count",
 		"what": "The person is told to keep a recovery key that may count",
-		"file": "apps/mobile/src/features/settings/protection/EnableSheet.tsx",
-		"find": "life.draft?.mayBeStored() ?? true;",
-		"replace": "false;",
+		"file": "apps/mobile/src/features/settings/protection/useSetup.ts",
+		"find": "if (life.draft.mayBeStored()) return \"maybe\";",
+		"replace": "",
 		"tests": [
-			"apps/mobile/src/features/settings/protection/enable-sheet.test.tsx :: going back after an answer that never came says to keep the recovery key: it may be the one that counts"
+			"apps/mobile/src/features/settings/protection/turn-on-sheet.test.tsx :: asks once the key was sent, with no answer"
 		]
 	},
 	{
@@ -547,8 +547,8 @@
 		"id": "doubt.unread-row",
 		"what": "The Security row says nothing before the phone has looked",
 		"file": "apps/mobile/src/features/settings/protection/useProtectionRow.tsx",
-		"find": "status === \"loading\" || isUnread ?",
-		"replace": "status === \"loading\" ?",
+		"find": "if (status === \"loading\" || isUnread)",
+		"replace": "if (status === \"loading\")",
 		"tests": [
 			"apps/mobile/src/features/settings/protection/protection-row.test.tsx :: says neither before the phone has looked, and looks again when it could not"
 		]
@@ -587,10 +587,200 @@
 		"id": "key.asked-again",
 		"what": "The server is asked again about new keys once the connection is back",
 		"file": "apps/mobile/src/features/settings/protection/useNewKey.tsx",
-		"find": "}, [api, online]);",
+		"find": "}, [api, online, again]);",
 		"replace": "}, [api]);",
 		"tests": [
 			"apps/mobile/src/features/settings/protection/protection-screen.test.tsx :: asks again whether the server takes a new key once the connection is back"
+		]
+	},
+	{
+		"id": "on.saved-first",
+		"what": "The turn-on starts only once the keys are saved and read back",
+		"file": "apps/mobile/src/features/settings/protection/useTurnOn.ts",
+		"find": "if (!(await setup.save(twoFactor))) return false;",
+		"replace": "await setup.save(twoFactor);",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/turn-on-sheet.test.tsx :: does not start the turn-on when the keys were not saved and read back"
+		]
+	},
+	{
+		"id": "on.asks",
+		"what": "Closing on a key that is on screen asks",
+		"file": "apps/mobile/src/features/settings/protection/useTurnOn.ts",
+		"find": "if (left === null) return close();",
+		"replace": "if (left !== undefined) return close();",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/turn-on-sheet.test.tsx :: asks once the key was"
+		]
+	},
+	{
+		"id": "on.doubt",
+		"what": "No keys are made or sent while an earlier turn-on may still land",
+		"file": "apps/mobile/src/features/settings/protection/useTurnOn.ts",
+		"find": "\t\treturn Boolean(may);",
+		"replace": "\t\treturn false;",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/turn-on-sheet.test.tsx :: makes and sends no keys while an earlier turn-on may still land"
+		]
+	},
+	{
+		"id": "on.host",
+		"what": "A run shows in the sheet of one screen",
+		"file": "apps/mobile/src/features/settings/protection/useTurnOn.ts",
+		"find": "protectionRun.getHost() === host ?",
+		"replace": "host ?",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/turn-on-sheet.test.tsx :: shows on its own screen alone"
+		]
+	},
+	{
+		"id": "on.callbacks-once",
+		"what": "The proof of the password does not orphan the draft",
+		"file": "apps/mobile/src/features/settings/protection/useSetup.ts",
+		"find": "made.current ??= callbacks();",
+		"replace": "made.current = callbacks();",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/turn-on-sheet.test.tsx :: keeps the callbacks that made the draft"
+		]
+	},
+	{
+		"id": "on.background",
+		"what": "No sign-in secret is kept for a next try in the background",
+		"file": "apps/mobile/src/features/settings/protection/useSetup.ts",
+		"find": "if (next === \"background\") life",
+		"replace": "if (next === \"never\") life",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/turn-on-sheet.test.tsx :: asks for the one password once the secret is gone"
+		]
+	},
+	{
+		"id": "en.unsent",
+		"what": "What only this phone has stops the password change",
+		"file": "apps/mobile/src/auth/enable.ts",
+		"find": "\tif ((await input.unsent()) > 0) return \"unsent_changes\";\n",
+		"replace": "",
+		"tests": [
+			"apps/mobile/src/auth/enable.test.ts :: stops at a change this phone has not sent"
+		]
+	},
+	{
+		"id": "mk.setup-set",
+		"what": "Not finished is said of the very set it is about",
+		"file": "apps/mobile/src/protection/made-keys.ts",
+		"find": "=== nameOf(made);",
+		"replace": "!== null;",
+		"tests": [
+			"apps/mobile/src/protection/made-keys.test.ts :: calls only the very set not finished"
+		]
+	},
+	{
+		"id": "rc.sign-in",
+		"what": "A recovery ends in the ordinary sign-in, with all its checks",
+		"file": "apps/mobile/src/features/recovery/ForgotPasswordScreen.tsx",
+		"find": "const step = entered?.status === \"twoFactor\" ? { step: \"code\" } : {};",
+		"replace": "const step = {};",
+		"tests": [
+			"apps/mobile/src/features/recovery/forgot-password.test.tsx :: goes to the sign-in screen when two-factor is on"
+		]
+	},
+	{
+		"id": "so.asks",
+		"what": "Signing out of a protected account always asks",
+		"file": "apps/mobile/src/features/account/useSignOut.ts",
+		"find": "!lastCopy && !mayBe)",
+		"replace": "!lastCopy)",
+		"tests": [
+			"apps/mobile/src/features/account/useSignOut.test.tsx :: is always asked, with nothing waiting too"
+		]
+	},
+	{
+		"id": "mk.setup-off",
+		"what": "A turn-off ends Not finished too",
+		"file": "apps/mobile/src/protection/account-session.ts",
+		"find": "\tawait noteSetup(account, null, account.store);\n\tif (protectionState.peek(scope) === \"protected\") {\n",
+		"replace": "\tif (protectionState.peek(scope) === \"protected\") {\n\t\tawait noteSetup(account, null, account.store);\n",
+		"tests": [
+			"apps/mobile/src/protection/lifecycle-switch.test.ts :: keys that protection was on with are not unfinished"
+		]
+	},
+	{
+		"id": "rc.code-open",
+		"what": "An open sign-in screen goes to the code after a recovery",
+		"file": "apps/mobile/app/sign-in.tsx",
+		"find": "\t\tif (opened === \"code\") {\n",
+		"replace": "\t\tif (opened === \"never\") {\n",
+		"tests": [
+			"apps/mobile/test/sign-in-recovered.test.tsx :: goes to the code when the recovery signed in and two-factor is on"
+		]
+	},
+	{
+		"id": "rc.held",
+		"what": "Nobody leaves the recovery while it sets the password",
+		"file": "apps/mobile/src/features/recovery/RecoverPages.tsx",
+		"find": "usePreventRemove(state.busy,",
+		"replace": "usePreventRemove(false,",
+		"tests": [
+			"apps/mobile/src/features/recovery/recover-pages.test.tsx :: offers no way back while the key is proven or the commit runs"
+		]
+	},
+	{
+		"id": "so.unknown",
+		"what": "Not knowing whether an account is protected asks as well",
+		"file": "apps/mobile/src/protection/useProtected.ts",
+		"find": "useKnown() !== \"unprotected\"",
+		"replace": "useKnown() === \"protected\"",
+		"tests": [
+			"apps/mobile/src/protection/useProtected.test.tsx :: may be protected until it is known not to be"
+		]
+	},
+	{
+		"id": "on.unread-keys",
+		"what": "Keys nobody could ask about are not called unfinished",
+		"file": "apps/mobile/src/features/settings/protection/useTurnOn.ts",
+		"find": "return status === \"unfinished\" ? \"finish\" : \"again\";",
+		"replace": "return status === \"keyed\" ? \"again\" : \"finish\";",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/turn-on-sheet.test.tsx :: says nothing of a saved key or a new password when it could not ask"
+		]
+	},
+	{
+		"id": "dn.cut",
+		"what": "A device name from outside is cut",
+		"file": "packages/domain/src/app-agent.ts",
+		"find": "return plain(found?.[1] ?? \"\") || null;",
+		"replace": "return found?.[1] ?? null;",
+		"tests": [
+			"packages/domain/src/app-agent.test.ts :: reads no more than the app writes, whoever sent it"
+		]
+	},
+	{
+		"id": "sh.x-alive",
+		"what": "A sheet that starts to hold its swipe keeps its content, and with it the X",
+		"file": "apps/mobile/src/ui/SheetFrame.ios.tsx",
+		"find": "\t\t\t\t\t\tinteractiveDismissDisabled(locked || holdsSwipe),\n",
+		"replace": "\t\t\t\t\t\t...(locked || holdsSwipe ? [interactiveDismissDisabled()] : []),\n",
+		"tests": [
+			"apps/mobile/src/ui/Sheet.locked.test.tsx :: keeps its list of modifiers while that changes"
+		]
+	},
+	{
+		"id": "ls.row-kept",
+		"what": "A row keeps its own view when its control comes or goes",
+		"file": "apps/mobile/src/ui/List.tsx",
+		"find": "\t\t\t\tcollapsable={false}\n",
+		"replace": "",
+		"tests": [
+			"apps/mobile/src/ui/List.test.tsx :: draws the same views with a control in it and without"
+		]
+	},
+	{
+		"id": "ls.words-kept",
+		"what": "And so do its words",
+		"file": "apps/mobile/src/ui/List.tsx",
+		"find": "\t\t\t\tkeepsView={inert}\n",
+		"replace": "",
+		"tests": [
+			"apps/mobile/src/ui/List.test.tsx :: draws the same views with a control in it and without"
 		]
 	}
 ]

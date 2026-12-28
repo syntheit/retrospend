@@ -12,13 +12,17 @@ import { useTheme } from "@/theme";
 import { Text } from "@/ui/Text";
 import { TextField, type TextInputHandle } from "@/ui/TextField";
 import { PasswordStep } from "../settings/protection/EnableSteps";
+import {
+	emptyCells,
+	useKeyColumns,
+} from "../settings/protection/RecoveryKeyGrid";
 
-/** Groups per row: nine in three rows of three, as the key is shown. */
-const COLUMNS = 3;
 const INDEXES = Array.from({ length: GROUP_COUNT }, (_, i) => i);
-const ROWS = Array.from({ length: GROUP_COUNT / COLUMNS }, (_, r) =>
-	INDEXES.slice(r * COLUMNS, (r + 1) * COLUMNS),
-);
+/** The fields in the rows the key is shown in. */
+const rowsOf = (columns: number) =>
+	Array.from({ length: Math.ceil(GROUP_COUNT / columns) }, (_, r) =>
+		INDEXES.slice(r * columns, (r + 1) * columns),
+	);
 
 /**
  * Whether a change to a group's text is a paste or an autofill rather than a
@@ -59,12 +63,13 @@ export function EnterKeyStep({
 	const t = useTranslations("protection.recover");
 	const group = useTranslations("protection.recoveryKey");
 	const { space } = useTheme();
+	const columns = useKeyColumns();
 	const inputs = useRef<(TextInputHandle | null)[]>([]);
 	return (
 		<View style={{ gap: space[4] }}>
 			<Text tone="fg2">{t("enterBody")}</Text>
 			<View style={{ gap: space[2] }}>
-				{ROWS.map((row) => (
+				{rowsOf(columns).map((row) => (
 					<View key={row[0]} style={{ flexDirection: "row", gap: space[2] }}>
 						{row.map((index) => (
 							<View key={index} style={{ flex: 1 }}>
@@ -101,6 +106,7 @@ export function EnterKeyStep({
 								/>
 							</View>
 						))}
+						{emptyCells(row, columns)}
 					</View>
 				))}
 			</View>

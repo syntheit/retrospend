@@ -1,5 +1,5 @@
 # Flow 5. Advanced protection from end to end, on real screens only: turned on
-# with a new password and a recovery key, the app closed and opened again, turned
+# with a recovery key and a new password, the app closed and opened again, turned
 # off. Home's figure stays the same throughout. The server needs
 # ADVANCED_PROTECTION_ENABLED=true, and the flow changes the account's password,
 # so it runs on a database of its own. A field is named like the label above it,
@@ -15,25 +15,15 @@ env:
 - runFlow: ../_common/spent.yaml
 - evalScript: ${output.before = output.spent}
 
-# The new password.
+# What happens, then the recovery key, written down and proven.
 - runFlow: ../_common/open-protection.yaml
-- tapOn: ${output.words.protection.enable.what.continue}
-- tapOn:
-    text: ${output.words.mobile.settings.security.password.new}
-    index: 1
-- inputText: ${NEW_PASSWORD}
-- tapOn:
-    text: ${output.words.mobile.settings.security.password.confirm}
-    index: 1
-- inputText: ${NEW_PASSWORD}
-- hideKeyboard
-- tapOn: ${output.words.protection.enable.newPassword.continue}
-
-# The recovery key, written down and proven.
 - extendedWaitUntil:
-    visible: ${output.words.protection.methods.createKey}
+    visible: ${output.words.protection.enable.what.sealedTitle}
+    timeout: 15000
+- tapOn: ${output.words.protection.enable.what.continue}
+- extendedWaitUntil:
+    visible: ${output.words.protection.recoveryKey.saveTitle}
     timeout: 60000
-- tapOn: ${output.words.protection.methods.createKey}
 - runScript:
     file: ../_common/recovery-key.js
     env:
@@ -63,34 +53,31 @@ env:
     index: 1
 - inputText: ${output.secondGroup}
 - hideKeyboard
-- tapOn: ${output.words.protection.enable.methods.continue}
-- extendedWaitUntil:
-    notVisible: ${output.words.protection.recoveryKey.confirmBody}
-    timeout: 10000
-- tapOn: ${output.words.protection.enable.methods.continue}
-
-# The keys are made with the old password, protection goes on with the new one.
-- tapOn:
-    text: ${output.words.mobile.signIn.password}
-    index: 1
-- inputText: ${PASSWORD}
-- hideKeyboard
-- tapOn: ${output.words.protection.enable.confirmYou.continue}
-- extendedWaitUntil:
-    visible: ${output.words.protection.enable.notice}
-    timeout: 60000
 - tapOn: ${output.words.protection.enable.what.continue}
+
+# The passwords, and the one button: the password changes and protection goes on.
 - extendedWaitUntil:
-    visible: ${output.words.protection.turnOn.title}
+    visible: ${output.words.protection.enable.newPassword.title}
     timeout: 15000
 - tapOn:
-    text: ${output.words.mobile.signIn.password}
+    text: ${output.words.mobile.settings.security.password.current}
+    index: 1
+- inputText: ${PASSWORD}
+- tapOn:
+    text: ${output.words.mobile.settings.security.password.new}
+    index: 1
+- inputText: ${NEW_PASSWORD}
+- hideKeyboard
+- scrollUntilVisible:
+    element: ${output.words.protection.enable.newPassword.again}
+- tapOn:
+    text: ${output.words.protection.enable.newPassword.again}
     index: 1
 - inputText: ${NEW_PASSWORD}
 - hideKeyboard
 - tapOn: ${output.words.protection.turnOn.confirm}
 - extendedWaitUntil:
-    visible: ${output.words.protection.turnOn.done}
+    visible: ${output.words.protection.turnOn.newPassword}
     timeout: 240000
 - tapOn: ${output.words.mobile.common.done}
 
@@ -107,7 +94,7 @@ env:
     visible: ${output.words.protection.turnOff.title}
     timeout: 15000
 - tapOn:
-    text: ${output.words.mobile.signIn.password}
+    text: ${output.words.protection.enable.yourPassword}
     index: 1
 - inputText: ${NEW_PASSWORD}
 - hideKeyboard

@@ -11,6 +11,7 @@ import type { Direction } from "./run";
 const WORDS = {
 	wrongPassword: "wrongPassword",
 	rateLimited: "tooMany",
+	triesSpent: "triesSpent",
 	protectionRefused: "answerRefused",
 	notMoved: "notMoved",
 	serverTooOld: "serverTooOld",
@@ -33,7 +34,11 @@ const blank = (step: object | null) => ({
  * keys to a password reset since: to send, signing in again proves it. What is typed belongs to the one confirm step (`step`) it
  * was typed into: however that step ends, the next one starts empty.
  */
-export function usePasswordCheck(step: { direction: Direction } | null) {
+export function usePasswordCheck(
+	step: { direction: Direction } | null,
+	/** Turning on found that the account has no keys any more. */
+	onGone?: () => void,
+) {
 	const t = useTranslations("protection");
 	const { api, baseUrl, state, signIn, dropCode } = useSession();
 	const me = state.status === "signedIn" ? state.me : null;
@@ -61,9 +66,11 @@ export function usePasswordCheck(step: { direction: Direction } | null) {
 			await holder.unlock(password, api.protection);
 		} catch (failure) {
 			const { code } = asKeyFlowError(failure);
-			// Gone with a password reset by email: only Security makes new ones.
-			if (code === "notFound" && step?.direction === "on")
-				return no("errors.noKeys");
+			if (code === "notFound" && step?.direction === "on" && onGone) {
+				update({ password: "", busy: false });
+				onGone();
+				return false;
+			}
 			if (code !== "notFound" || step?.direction !== "send")
 				return no(`errors.${enableFailureFor(code)}`);
 			const session = { signIn, dropCode };

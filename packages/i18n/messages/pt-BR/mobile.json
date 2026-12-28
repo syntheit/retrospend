@@ -462,7 +462,10 @@
 		"admin": "Administração",
 		"feedbackInbox": "Caixa de feedback",
 		"newCount": "{count} novos",
-		"title": "Conta"
+		"title": "Conta",
+		"signOutAsk": "Sair?",
+		"needPassword": "Para voltar a entrar, você precisa da sua senha.",
+		"needPasswordOrKey": "Para voltar a entrar, você precisa da sua senha ou da chave de recuperação."
 	},
 	"activity": {
 		"title": "Atividade",
@@ -555,7 +558,9 @@
 		"errorDetail": "Verifique sua conexão e tente de novo.",
 		"noBudget": "Ainda não há orçamento",
 		"noBudgetDetail": "Crie um para planejar seu dinheiro em envelopes.",
-		"inspector": { "empty": "Escolha um envelope" },
+		"inspector": {
+			"empty": "Escolha um envelope"
+		},
 		"paused": "Seu orçamento está pausado",
 		"pausedDetail": "Nada é contado enquanto está pausado.",
 		"month": {
@@ -2463,7 +2468,9 @@
 					"desktop": "App para desktop",
 					"mcp": "Cliente MCP",
 					"device": "Dispositivo aprovado"
-				}
+				},
+				"askProtected": "Desconectar {name}?",
+				"stays": "Ele não recebe nada novo. O que já tem pode ficar nele."
 			},
 			"protection": "Proteção avançada"
 		},

@@ -14,10 +14,13 @@ import { RecoveryKeyGrid } from "./RecoveryKeyGrid";
  * this step is in: a sheet covers the app's own.
  */
 export function SaveKeyStep({
+	body,
 	keyText,
 	onCopy,
 	onSave,
 }: {
+	/** What the key is for, where more is known than that nobody else can open the data. */
+	body?: string;
 	keyText: string;
 	onCopy: () => Promise<string | null>;
 	onSave: () => Promise<string | null>;
@@ -31,7 +34,7 @@ export function SaveKeyStep({
 	};
 	return (
 		<View style={{ gap: space[4] }}>
-			<Text tone="fg2">{t("saveBody")}</Text>
+			<Text tone="fg2">{body ?? t("saveBody")}</Text>
 			<RecoveryKeyGrid keyText={keyText} />
 			<View style={{ flexDirection: "row", gap: space[2] }}>
 				<Button

@@ -235,6 +235,41 @@ describe("a turn-off that was sent and never answered", () => {
 		);
 	});
 
+	it.each([
+		["on", "it did not happen"],
+		["off", "it did"],
+	])(
+		"leaves the app on the screen it is on while it settles: %s, %s",
+		async (end) => {
+			const { app } = await unanswered();
+			if (end === "off") {
+				server.receipts = [await receiptOf(app)];
+				server.protection = "OFF";
+			}
+			const covered: boolean[] = [];
+			const { isOpening, subscribe } = app.protectedAccount;
+			// The app's root shows nothing of a protected account that is opening (useLock).
+			const look = () =>
+				covered.push(
+					app.protectionState.peek(SCOPE) === "protected" &&
+						isOpening(app.account),
+				);
+			subscribe(look);
+			server.online = true;
+			app.again();
+			await until(() =>
+				end === "on"
+					? sync(app) === "ok"
+					: app.protectionState.peek(SCOPE) === "unprotected",
+			);
+			await until(() => isOpen(app) === (end === "on"));
+			expect(covered.length).toBeGreaterThan(0);
+			expect(covered).not.toContain(true);
+			// And only for that: an account that opens later is covered as ever.
+			expect(isOpening(app.account)).toBe(end === "off");
+		},
+	);
+
 	it("gives up nothing and stays as it is when the server says OFF without a proof", async () => {
 		const { app, marker } = await unanswered();
 		const rows = await count(app, ROWS, "cache");
@@ -408,17 +443,17 @@ describe("the password's proof", () => {
 
 	/** An unprotected account with keys, whose person just typed the password. */
 	async function typed() {
-		const { prepareEnable } = require("@retrospend/crypto/client");
+		const { prepareKeys } = require("@retrospend/crypto/client");
 		const { ARGON2_FLOOR } = require("@retrospend/crypto");
 		server.protection = "OFF";
 		const app = await startApp(server);
 		const { getPrimitives } = require("@/crypto/native") as typeof Native;
-		const made = await prepareEnable(
+		const made = await prepareKeys(
 			{ primitives: getPrimitives },
-			{ userId: ME, password: PASSWORD },
+			{ userId: ME },
 			{ params: ARGON2_FLOOR },
 		);
-		const { body } = made;
+		const { body } = await made.withPassword(PASSWORD);
 		made.wipe();
 		const set = {
 			createdAt: "2026-12-24T10:00:00.000Z",
@@ -494,12 +529,12 @@ describe("the password's proof", () => {
 			reason: "password",
 		});
 		// A key that is made and shown, and never confirmed, is none.
-		const { prepareEnable } = require("@retrospend/crypto/client");
+		const { prepareKeys } = require("@retrospend/crypto/client");
 		const { ARGON2_FLOOR } = require("@retrospend/crypto");
 		const { getPrimitives } = require("@/crypto/native") as typeof Native;
-		await prepareEnable(
+		await prepareKeys(
 			{ primitives: getPrimitives },
-			{ userId: ME, password: PASSWORD },
+			{ userId: ME },
 			{ params: ARGON2_FLOOR },
 		);
 		expect(await turnOn(app)).toEqual({
@@ -600,6 +635,23 @@ it("a switch the app stopped right after is finished at the next look, and one t
 	expect(await marker.get()).toBeNull();
 	detachAll();
 	await expect(unsettled()).rejects.toThrow("Nobody is signed in");
+});
+
+it("keys that protection was on with are not unfinished, also when it went on unheard and off again", async () => {
+	const app = await startApp(server);
+	const { isSetupOpen, noteSetup } = require("./made-keys") as typeof MadeKeys;
+	const made = { publicKey: "A", createdAt: "2026-12-24T10:00:00.000Z" };
+	await noteSetup(app.account, made);
+	// Its turn-off went through, and the app has not looked since.
+	await app.protectionState.learn(SCOPE, { protection: "OFF" });
+	await attached(app);
+	const { durablePart, markerOf } = require("@retrospend/device-account");
+	const marker = markerOf(durablePart(app.account.store.durable, SCOPE));
+	expect(await app.protectedAccount.lifecycle.resumable()).toBeNull();
+	expect(await isSetupOpen(app.account, made)).toBe(true);
+	await marker.set({ flow: "off" });
+	expect(await app.protectedAccount.lifecycle.resumable()).toBeNull();
+	expect(await isSetupOpen(app.account, made)).toBe(false);
 });
 
 describe("turning on with keys that somebody else may have made", () => {

@@ -26,6 +26,7 @@ import { ProtectionScreen } from "./ProtectionScreen";
 import { ResumeProtection } from "./ResumeProtection";
 import { RunSheet } from "./RunSheet";
 import { protectionRun } from "./run";
+import { TurnOnSheet } from "./TurnOnSheet";
 import { useProtectionRow } from "./useProtectionRow";
 
 // The server says protection is off while this phone still holds the account
@@ -135,7 +136,6 @@ const mockProve = jest.fn();
 jest.mock("@/auth/prove-password", () => ({
 	provePassword: (input: object) => mockProve(input),
 }));
-jest.mock("./EnableSheet", () => ({ EnableSheet: () => null }));
 jest.mock("./NewKeySheet", () => ({ NewKeySheet: () => null }));
 jest.mock("@/features/entry/SyncIssues", () => ({ SyncIssues: () => null }));
 jest.mock("@/features/settings/webPages", () => ({ openWebPage: jest.fn() }));
@@ -230,7 +230,7 @@ const toPassword = async () => {
 	return tree;
 };
 const confirm = async (tree: Tree) => {
-	type(tree, "Password", "right horse");
+	type(tree, "Your password", "right horse");
 	await act(async () => press(tree, "Turn off here"));
 	await flush();
 };
@@ -348,7 +348,7 @@ describe("a turn-off that left records out", () => {
 		expect(words(tree)).not.toContain(READABLE);
 		press(tree, "Use the new data");
 		await settle();
-		type(tree, "Password", "right horse");
+		type(tree, "Your password", "right horse");
 		await act(async () => press(tree, "Use the new data"));
 		await flush();
 		expect(sendOn.mock.calls[0]?.[2]).toEqual({ without: true });
@@ -369,7 +369,7 @@ describe("a turn-off that left records out", () => {
 		const tree = await opened();
 		press(tree, "Use the new data");
 		await settle();
-		type(tree, "Password", "right horse");
+		type(tree, "Your password", "right horse");
 		await act(async () => press(tree, "Use the new data"));
 		await flush();
 		const quiet = () =>
@@ -563,21 +563,24 @@ it("signs out through the app's sign-out, with its warning", async () => {
 	const tree = await opened();
 	await act(async () => press(tree, "Sign out and discard"));
 	expect(mockAlert).toHaveBeenCalledWith(
-		"Sign out",
-		"2 changes aren't synced yet. Signing out discards them.",
+		"Sign out?",
+		"2 changes aren't synced yet. Signing out discards them. To get back in you need your password.",
 		expect.anything(),
 	);
 	expect(world.signOut).not.toHaveBeenCalled();
 	expect(sendOn).not.toHaveBeenCalled();
 });
 
-it("says Sign out with nothing waiting, and signs out at once as elsewhere in the app", async () => {
+it("says Sign out with nothing waiting, and asks as elsewhere in the app", async () => {
 	pending = { unsent: 0, way: "confirm" };
 	const tree = await opened();
 	expect(words(tree)).not.toContain("Sign out and discard");
 	await act(async () => press(tree, "Sign out"));
-	expect(mockAlert).not.toHaveBeenCalled();
-	expect(world.signOut).toHaveBeenCalledWith({ discardUnsynced: 0 });
+	expect(mockAlert.mock.calls[0]?.slice(0, 2)).toEqual([
+		"Sign out?",
+		"To get back in you need your password.",
+	]);
+	expect(world.signOut).not.toHaveBeenCalled();
 });
 
 it("says that it discards as soon as a change waits, and asks", async () => {
@@ -624,7 +627,7 @@ describe("waits to open", () => {
 		expect(words(tree)).not.toContain(SAYS);
 	});
 	async function confirmOff(tree: Tree) {
-		type(tree, "Password", "right horse");
+		type(tree, "Your password", "right horse");
 		await act(async () => press(tree, "Turn off"));
 		await flush();
 	}
@@ -877,7 +880,7 @@ it("has words of its own for the question, the run and its row, in every languag
 const field = (tree: Tree) =>
 	tree.root.findAll(
 		(n) =>
-			n.props.accessibilityLabel === "Password" &&
+			/^Your (new )?password$/.test(String(n.props.accessibilityLabel)) &&
 			typeof n.props.onChangeText === "function",
 	)[0]?.props.value;
 
@@ -919,9 +922,25 @@ describe.each([
 		]);
 
 	it.each(closers)("is gone after %s", async (_, close) => {
-		const tree = await mount(wrap(<RunSheet />));
+		const tree = await mount(
+			wrap(
+				<>
+					<TurnOnSheet
+						host="page"
+						read={{
+							status: "unfinished",
+							isRead: true,
+							reload: async () => undefined,
+							keyMadeAt: undefined,
+						}}
+					/>
+					<RunSheet />
+				</>,
+			),
+		);
 		await show();
-		type(tree, "Password", "right horse");
+		const label = direction === "on" ? "Your new password" : "Your password";
+		type(tree, label, "right horse");
 		await close(tree);
 		await show();
 		expect(field(tree)).toBe("");

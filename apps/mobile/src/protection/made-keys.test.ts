@@ -1,5 +1,10 @@
 import { createMemoryStore } from "@/data/store";
-import { madeSetOf, rememberMadeSet } from "./made-keys";
+import {
+	isSetupOpen,
+	madeSetOf,
+	noteSetup,
+	rememberMadeSet,
+} from "./made-keys";
 
 // Which key set this phone made: it seals nothing with another one, so what it
 // remembers must be found again by the next version of the app.
@@ -28,4 +33,16 @@ it("says so when there is nowhere to remember it", async () => {
 	expect(await madeSetOf(ANA)).toEqual(MADE);
 	mockStore = null;
 	await expect(rememberMadeSet(ANA, MADE)).rejects.toThrow("no store");
+});
+
+it("calls only the very set not finished that was saved and never turned on with", async () => {
+	expect(await isSetupOpen(ANA, MADE)).toBe(false);
+	await noteSetup(ANA, MADE);
+	expect(await isSetupOpen(ANA, MADE)).toBe(true);
+	// Another set since, by its key or by its date alone.
+	const later = { ...MADE, createdAt: "2026-12-28T10:00:00Z" };
+	expect(await isSetupOpen(ANA, later)).toBe(false);
+	expect(await isSetupOpen(ANA, { ...MADE, publicKey: "B" })).toBe(false);
+	await noteSetup(ANA, null);
+	expect(await isSetupOpen(ANA, MADE)).toBe(false);
 });

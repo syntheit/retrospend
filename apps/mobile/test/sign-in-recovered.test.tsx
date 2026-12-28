@@ -2,14 +2,20 @@
 import "./harness";
 
 import SignInScreen from "../app/sign-in";
-import { mount, words } from "./harness";
+import { act, mount, words } from "./harness";
 
 // After a recovery the person lands on an empty sign-in screen: it says that
 // the password is the new one now, for as long as they are there.
-let mockParams: { password?: string } = {};
+let mockParams: { password?: string; step?: string } = {};
+/** The router gives an open screen other parameters. */
+let mockDraw: () => void;
 jest.mock("expo-router", () => ({
 	Stack: { Screen: () => null },
-	useLocalSearchParams: () => mockParams,
+	useLocalSearchParams: () => {
+		const [, draw] = require("react").useState({});
+		mockDraw = () => draw({});
+		return mockParams;
+	},
 	useRouter: () => ({ push: jest.fn() }),
 }));
 jest.mock("@/auth/server-connection", () => ({
@@ -32,4 +38,25 @@ it.each([
 ])("password=%s says: %s", async (password, said) => {
 	mockParams = { password };
 	expect(words(await mount(<SignInScreen />))).toContain(said);
+});
+
+const DIGITS = "Enter the 6 digits from your authenticator app";
+
+it("goes to the code when the recovery signed in and two-factor is on: the screen was open all the while", async () => {
+	mockParams = {};
+	const tree = await mount(<SignInScreen />);
+	expect(words(tree)).not.toContain(DIGITS);
+	// Forgot password went back to it.
+	mockParams = { password: "set", step: "code" };
+	act(() => mockDraw());
+	expect(words(tree)).toContain(DIGITS);
+	expect(words(tree)).toContain("Password changed");
+	expect(words(tree)).not.toContain("Sign in with");
+});
+
+it("opens at the code too, and at the password for a recovery that could not sign in", async () => {
+	mockParams = { password: "linkSpent", step: "code" };
+	expect(words(await mount(<SignInScreen />))).toContain(DIGITS);
+	mockParams = { password: "set" };
+	expect(words(await mount(<SignInScreen />))).not.toContain(DIGITS);
 });

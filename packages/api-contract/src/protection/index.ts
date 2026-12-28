@@ -66,7 +66,13 @@ export const enableProtectionResultSchema = protectionKeysStatusSchema
 	.meta({ id: "EnableProtectionResult" });
 
 export const protectionKeysSchema = protectionKeysStatusSchema
-	.extend({ kdf: preloginKdfSchema })
+	.extend({
+		kdf: preloginKdfSchema,
+		recoveryKeyCreatedAt: timestampSchema.optional().meta({
+			description:
+				"When the recovery key that counts now was made. A new password leaves it, a new recovery key moves it. Absent from a server before 0.5.",
+		}),
+	})
 	.meta({ id: "ProtectionKeys" });
 
 export const beginPasswordRotationSchema = z

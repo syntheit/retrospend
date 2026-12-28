@@ -5,11 +5,11 @@
 export { makeCredential, type NewCredential } from "./credential";
 export {
 	type EnableBody,
-	type EnableInput,
 	type EnableOptions,
 	type EnableWrap,
 	type PreparedEnable,
-	prepareEnable,
+	type PreparedKeys,
+	prepareKeys,
 } from "./enable";
 export {
 	EnableFailure,
@@ -26,6 +26,7 @@ export {
 	type EnablePorts,
 	type EnableRequest,
 	type EnableSignInStep,
+	type EnableTyped,
 } from "./enable-flow";
 export {
 	createEnableLifecycle,
@@ -150,9 +151,9 @@ export {
 	groupsConfirmed,
 	type KeyConfirmState,
 	pickConfirmGroups,
-	RECOVERY_KEY_FILE_NAME,
 	type RecoveryFileLabels,
 	randomBelow,
+	recoveryKeyFileName,
 	recoveryKeyFileText,
 	recoveryKeyGroups,
 } from "./recovery-key";

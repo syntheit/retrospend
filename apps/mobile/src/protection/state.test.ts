@@ -201,6 +201,25 @@ describe("asking the server", () => {
 	});
 });
 
+it("tells who waits for the server when it answers again, and nobody else", async () => {
+	const state = phone().start();
+	const heard = jest.fn();
+	const changed = jest.fn();
+	await state.learn("a", { protection: "OFF" });
+	state.subscribeHeard(heard);
+	state.subscribe(changed);
+	state.unheard("a");
+	expect(state.isHeard("a")).toBe(false);
+	// Who the session is comes first: any other answer does not say.
+	state.heard("a");
+	expect(state.isHeard("a")).toBe(false);
+	await state.learn("a", { protection: "OFF" });
+	await state.learn("a", { protection: "OFF" });
+	expect(state.isHeard("a")).toBe(true);
+	expect(heard).toHaveBeenCalledTimes(2);
+	expect(changed).not.toHaveBeenCalled();
+});
+
 describe("reading back what protection is", () => {
 	const answer = (protection?: string, id = "u1") =>
 		jest.fn(async () => ({ id, protection }));

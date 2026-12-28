@@ -156,8 +156,14 @@ export function utf8Bytes(text: string): Uint8Array {
 }
 
 /** NFKC, then UTF-8. */
+const passwordText = (password: string): string =>
+	typeof password === "string" ? password.normalize("NFKC") : bad();
 const passwordBytes = (password: string): Uint8Array =>
-	utf8Bytes(typeof password === "string" ? password.normalize("NFKC") : bad());
+	utf8Bytes(passwordText(password));
+
+/** Whether two typed passwords are one: exactly when they derive the same key under one salt. */
+export const isSamePassword = (a: string, b: string): boolean =>
+	passwordText(a) === passwordText(b);
 
 /**
  * The master key. `params` come from the server with the salt, so they are

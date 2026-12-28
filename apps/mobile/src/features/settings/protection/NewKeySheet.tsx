@@ -20,8 +20,9 @@ import { Button } from "@/ui/Button";
 import { Sheet, useSheetBodySize } from "@/ui/Sheet";
 import { Text } from "@/ui/Text";
 import { TextField } from "@/ui/TextField";
-import { ToastProvider, useToast } from "@/ui/Toast";
+import { ToastProvider } from "@/ui/Toast";
 import { ConfirmKeyStep, SaveKeyStep } from "./KeySteps";
+import { Points } from "./Points";
 import { useEnableLifecycle } from "./useEnableLifecycle";
 import { useKeyActions } from "./useKeyActions";
 
@@ -46,6 +47,7 @@ async function drawWith(): Promise<(below: number) => number> {
  * Make new key (R1 and R2 behind the current password), one sheet with steps.
  * It knows nothing of the server: the caller makes the key and saves it. The
  * old key stops working only when `save` resolves; every exit wipes the draft.
+ * It ends on what to do with the old key.
  */
 export function NewKeySheet(props: NewKeySheetProps) {
 	// The shared views name their words as catalog keys from the root.
@@ -55,11 +57,13 @@ export function NewKeySheet(props: NewKeySheetProps) {
 	) => string;
 	const tc = useTranslations("mobile.common");
 	const ts = useTranslations("mobile.signIn");
-	const toast = useToast();
 	const { space } = useTheme();
 	const body = useSheetBodySize();
 	const [state, dispatch] = useReducer(newKeyReducer, NEW_KEY_INITIAL_STATE);
 	const [actionError, setActionError] = useState<string | null>(null);
+	/** Once the new key counts: the name of its file, null for a key that was not saved to one. */
+	const [end, setEnd] = useState<{ fileName: string | null } | null>(null);
+	const fileName = useRef<string | null>(null);
 	const view = newKeyView(state);
 	// Moves when the sheet closes, so a copy or save started before is stale.
 	const session = useRef(0);
@@ -69,6 +73,8 @@ export function NewKeySheet(props: NewKeySheetProps) {
 			session.current += 1;
 			dispatch({ type: "reset" });
 			setActionError(null);
+			setEnd(null);
+			fileName.current = null;
 		},
 	});
 	const keyActions = useKeyActions({
@@ -76,6 +82,9 @@ export function NewKeySheet(props: NewKeySheetProps) {
 		account: props.account,
 		setError: setActionError,
 		session,
+		onFile: (name) => {
+			fileName.current = name;
+		},
 	});
 
 	function close() {
@@ -121,9 +130,11 @@ export function NewKeySheet(props: NewKeySheetProps) {
 				dispatch({ type: "busy" });
 				const outcome = await life.run(() => props.save(draft));
 				if (outcome.status === "done") {
-					toast.show({ message: t("protection.toast.newKeySaved") });
+					// Nothing here needs the key again.
+					life.drop();
+					setEnd({ fileName: fileName.current });
+					dispatch({ type: "reset" });
 					props.onDone?.();
-					close();
 				} else if (outcome.status === "failed") fail(outcome.error);
 			}
 		}
@@ -131,7 +142,10 @@ export function NewKeySheet(props: NewKeySheetProps) {
 	function leave() {
 		if (view.left !== "back") return close();
 		// Back from the key to the password makes the key stale.
-		if (state.step === "saveKey") life.drop();
+		if (state.step === "saveKey") {
+			life.drop();
+			fileName.current = null;
+		}
 		setActionError(null);
 		dispatch({ type: "back" });
 	}
@@ -144,7 +158,9 @@ export function NewKeySheet(props: NewKeySheetProps) {
 		state.step === "password"
 			? t("protection.newKey.making")
 			: t("protection.newKey.saving");
-	const footer = (
+	const footer = end ? (
+		<Button label={tc("done")} onPress={close} variant="filled" />
+	) : (
 		<>
 			<Button
 				disabled={state.busy}
@@ -180,17 +196,37 @@ export function NewKeySheet(props: NewKeySheetProps) {
 			noteTone="danger"
 			onClose={close}
 			systemBack={view.left === "back" ? leave : undefined}
-			title={t(view.title)}
+			title={end ? t("protection.toast.newKeySaved") : t(view.title)}
 			visible={props.visible}
 		>
 			{/* The app's own toast is under this sheet, so what a step says shows in here. */}
-			<ToastProvider>
+			<ToastProvider inSheet>
 				<ScrollView
 					contentContainerStyle={{ gap: space[4], paddingBottom: space[4] }}
 					keyboardShouldPersistTaps="handled"
 					style={body}
 				>
-					{state.step === "password" ? (
+					{end ? (
+						<Points
+							points={[
+								{
+									key: "old",
+									title: t("protection.newKey.oldTitle"),
+									text: t("protection.turnOn.deleteOldKey"),
+								},
+								...(end.fileName
+									? [
+											{
+												key: "file",
+												title: t("protection.newKey.fileTitle"),
+												text: end.fileName,
+											},
+										]
+									: []),
+							]}
+						/>
+					) : null}
+					{state.step === "password" && !end ? (
 						<View style={{ gap: space[4] }}>
 							<Text tone="fg2">{t("protection.newKey.body")}</Text>
 							<TextField

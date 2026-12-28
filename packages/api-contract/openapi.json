@@ -87893,6 +87893,18 @@
 							"application/json": {
 								"schema": {
 									"properties": {
+										"blockedBy": {
+											"description": "While protection is off: what turning it on would be refused for now, by the `reason` of that refusal. Empty when nothing is in the way. Ask before you change the password. Absent while protection is on, and from a server before 0.5.",
+											"items": {
+												"enum": [
+													"shared_budget",
+													"import_waiting",
+													"receipts_full"
+												],
+												"type": "string"
+											},
+											"type": "array"
+										},
 										"receipts": {
 											"description": "One for each time protection was turned off, newest first, all of them, also while it is on.",
 											"items": {
@@ -88306,6 +88318,11 @@
 												"passes"
 											],
 											"type": "object"
+										},
+										"recoveryKeyCreatedAt": {
+											"description": "When the recovery key that counts now was made. A new password leaves it, a new recovery key moves it. Absent from a server before 0.5.",
+											"format": "date-time",
+											"type": "string"
 										},
 										"version": {
 											"maximum": 9007199254740991,

@@ -43,7 +43,10 @@ jest.mock("@expo/ui/swift-ui/modifiers", () => ({
 	presentationBackground: () => ({ id: "background" }),
 	presentationDetents: () => ({ id: "detents" }),
 	presentationDragIndicator: () => ({ id: "indicator" }),
-	interactiveDismissDisabled: () => ({ id: "interactiveDismissDisabled" }),
+	interactiveDismissDisabled: (isDisabled = true) => ({
+		id: "interactiveDismissDisabled",
+		isDisabled,
+	}),
 	ignoreSafeArea: (params: object) => ({ id: "ignoreSafeArea", ...params }),
 }));
 jest.mock("@expo/ui/swift-ui", () => ({
@@ -111,7 +114,7 @@ jest.mock("@/ui/SheetFrame", () => {
 });
 
 const onClose = jest.fn();
-const mount = (locked: boolean) => {
+const mount = (locked: boolean, holdsSwipe = false) => {
 	let tree:
 		| { root: { findAll(m: (n: any) => boolean): any[] }; unmount(): void }
 		| undefined;
@@ -119,6 +122,7 @@ const mount = (locked: boolean) => {
 		tree = create(
 			<Sheet
 				detents={["large"]}
+				holdsSwipe={holdsSwipe}
 				locked={locked}
 				onClose={onClose}
 				title="T"
@@ -156,6 +160,7 @@ describe("Sheet locked, on iOS", () => {
 		const tree = mount(true);
 		expect(mockFrame.modifiers).toContainEqual({
 			id: "interactiveDismissDisabled",
+			isDisabled: true,
 		});
 		act(() => mockFrame.onIsPresentedChange?.(false));
 		expect(onClose).not.toHaveBeenCalled();
@@ -167,14 +172,45 @@ describe("Sheet locked, on iOS", () => {
 
 	it("unlocked, the swipe, the system's dismissal and the close item all close it", () => {
 		const tree = mount(false);
-		expect(mockFrame.modifiers).not.toContainEqual({
+		expect(mockFrame.modifiers).toContainEqual({
 			id: "interactiveDismissDisabled",
+			isDisabled: false,
 		});
 		act(() => mockFrame.onIsPresentedChange?.(false));
 		expect(onClose).toHaveBeenCalledTimes(1);
 		// Closing is the caller's: the frame does not present it again.
 		expect(mockFrame.presented.every(Boolean)).toBe(true);
 		expect(closeItem(tree).length).toBeGreaterThan(0);
+	});
+});
+
+describe("Sheet that asks before it closes, on iOS", () => {
+	beforeEach(() => {
+		Platform.OS = "ios";
+	});
+
+	it("turns the swipe off, and its X still asks", () => {
+		const tree = mount(false, true);
+		expect(mockFrame.modifiers).toContainEqual({
+			id: "interactiveDismissDisabled",
+			isDisabled: true,
+		});
+		const [x] = closeItem(tree).filter((n) => n.props.onPress);
+		act(() => x.props.onPress());
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps its list of modifiers while that changes: with one more, SwiftUI builds the content anew and the X is dead", () => {
+		const lists = [
+			[false, false],
+			[false, true],
+			[true, false],
+		].map(([locked, holds]) => {
+			mount(locked as boolean, holds);
+			return mockFrame.modifiers.map((m) => (m as { id: string }).id);
+		});
+		expect(lists[1]).toEqual(lists[0]);
+		expect(lists[2]).toEqual(lists[0]);
 	});
 });
 

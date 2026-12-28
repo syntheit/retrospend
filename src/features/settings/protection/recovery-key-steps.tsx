@@ -61,7 +61,9 @@ export function SaveKeyStep({
 				</Button>
 				<Button
 					kind="secondary"
-					onClick={() => actions.download(keyFileText(file, keyText))}
+					onClick={() =>
+						actions.download(keyFileText(file, keyText), file.made)
+					}
 					size="sm"
 				>
 					{t("download")}

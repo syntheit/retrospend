@@ -91,8 +91,8 @@ describe("loadMessages", () => {
 	it("loads the protection namespace for every locale, translated", () => {
 		for (const locale of SUPPORTED_LOCALES) {
 			const messages = loadMessages(locale);
-			expect(typeof messages.protection.row.keysReady).toBe("string");
-			expect(typeof messages.protection.toast.keysSaved).toBe("string");
+			expect(typeof messages.protection.row.notFinished).toBe("string");
+			expect(typeof messages.protection.toast.newKeySaved).toBe("string");
 			if (locale !== "en") {
 				expect(messages.protection.methods.person).not.toBe("Trusted person");
 			}
@@ -128,6 +128,7 @@ describe("loadMessages", () => {
 			"recoveryKey.confirmBody",
 			"recoveryKey.group",
 			"run.count",
+			"page.keyMade",
 			"issues.keepTitle",
 			"issues.kept",
 			"issues.deleteTitle",

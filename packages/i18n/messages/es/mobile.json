@@ -462,7 +462,10 @@
 		"admin": "Administración",
 		"feedbackInbox": "Bandeja de comentarios",
 		"newCount": "{count} nuevos",
-		"title": "Cuenta"
+		"title": "Cuenta",
+		"signOutAsk": "¿Cerrar sesión?",
+		"needPassword": "Para volver a entrar necesitas tu contraseña.",
+		"needPasswordOrKey": "Para volver a entrar necesitas tu contraseña o tu clave de recuperación."
 	},
 	"activity": {
 		"title": "Actividad",
@@ -555,7 +558,9 @@
 		"errorDetail": "Revisa tu conexión e inténtalo de nuevo.",
 		"noBudget": "Todavía no hay presupuesto",
 		"noBudgetDetail": "Crea uno para planificar tu dinero en sobres.",
-		"inspector": { "empty": "Elige un sobre" },
+		"inspector": {
+			"empty": "Elige un sobre"
+		},
 		"paused": "Tu presupuesto está en pausa",
 		"pausedDetail": "No se cuenta nada mientras está en pausa.",
 		"month": {
@@ -2463,7 +2468,9 @@
 					"desktop": "App de escritorio",
 					"mcp": "Cliente MCP",
 					"device": "Dispositivo aprobado"
-				}
+				},
+				"askProtected": "¿Cerrar sesión en {name}?",
+				"stays": "No recibe nada nuevo. Lo que ya tiene puede quedar ahí."
 			},
 			"protection": "Protección avanzada"
 		},

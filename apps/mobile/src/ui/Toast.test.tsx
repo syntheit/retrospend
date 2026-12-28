@@ -117,3 +117,21 @@ it("leaves another write's busy toast without the Undo that is running", async (
 	expect(button()).toBeUndefined();
 	jest.useRealTimers();
 });
+
+it("sits at the end of a sheet's body, and above the tab bar on a screen", async () => {
+	const bottomOf = async (inSheet: boolean) => {
+		const tree = await mount(
+			<ToastProvider inSheet={inSheet}>
+				<Screen />
+			</ToastProvider>,
+		);
+		await act(async () => show({ message: "Copied" }));
+		const [box] = tree.root.findAll((n) => {
+			const style = n.props.style as { position?: string } | undefined;
+			return style?.position === "absolute";
+		});
+		return (box?.props.style as { bottom?: number } | undefined)?.bottom;
+	};
+	expect(await bottomOf(true)).toBe(8);
+	expect(await bottomOf(false)).toBeGreaterThan(60);
+});

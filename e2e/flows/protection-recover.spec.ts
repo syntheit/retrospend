@@ -89,7 +89,7 @@ test("a keyed account recovers with its recovery key, signs in with the new pass
 	await pasteInto(first, other);
 	await continueButton.click();
 	await expect(
-		sheet.getByText("That is not this account's recovery key."),
+		sheet.getByText("This isn't your current key. Look for the file with the newest date."),
 	).toBeVisible();
 	expect(sent.map((c) => c.url)).toEqual([`${RECOVERY}/begin`]);
 
@@ -107,7 +107,7 @@ test("a keyed account recovers with its recovery key, signs in with the new pass
 
 	// The key is proven before a new password is asked for.
 	await expect(
-		sheet.getByRole("heading", { name: "Set a new password" }),
+		sheet.getByRole("heading", { name: "Choose a new password" }),
 	).toBeVisible();
 	expect(sent.map((c) => c.url)).toEqual([
 		`${RECOVERY}/begin`,

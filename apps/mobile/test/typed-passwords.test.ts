@@ -140,7 +140,7 @@ it("a password is typed in these files only", () => {
 		"src/features/settings/DeleteAccountSheet.tsx",
 		"src/features/settings/protection/EnableSteps.tsx",
 		"src/features/settings/protection/NewKeySheet.tsx",
-		"src/features/settings/protection/RunSheet.tsx",
+		"src/features/settings/protection/SetupSteps.tsx",
 		"src/features/settings/security/PasswordSheet.tsx",
 		// The field itself.
 		"src/ui/TextField.tsx",

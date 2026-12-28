@@ -24,6 +24,7 @@ import {
 	createTestUser,
 	expectBody,
 	expectProblem,
+	fixtureDb,
 } from "../../core/__tests__/harness";
 import {
 	digest,
@@ -296,6 +297,7 @@ describe("the receipt of a turn-off", () => {
 		expect(await read(await asMobile(bob.id))).toEqual({
 			state: "OFF",
 			receipts: [],
+			blockedBy: [],
 		});
 		const bobs = createUserScopedDb(bob.id);
 		expect(await bobs.protectionReceipt.findMany()).toEqual([]);
@@ -346,18 +348,73 @@ describe("the receipt of a turn-off", () => {
 	});
 });
 
-describe("as many receipts as are kept", () => {
-	const fill = (userId: string, count: number) =>
-		adminDb.protectionReceipt.createMany({
-			data: Array.from({ length: count }, (_, i) => ({
+const fill = (userId: string, count: number) =>
+	adminDb.protectionReceipt.createMany({
+		data: Array.from({ length: count }, (_, i) => ({
+			userId,
+			head: BigInt(i + 1),
+			tag: new Uint8Array(32),
+			knows: new Uint8Array(randomBytes(1064)),
+			createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)),
+		})),
+	});
+
+describe("what is in the way of turning on", () => {
+	const importOf = (userId: string) =>
+		fixtureDb.importJob.create({
+			data: {
 				userId,
-				head: BigInt(i + 1),
-				tag: new Uint8Array(32),
-				knows: new Uint8Array(randomBytes(1064)),
-				createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)),
-			})),
+				type: "CSV",
+				fileName: "bank.csv",
+				fileSize: 3,
+				fileType: "csv",
+				status: "READY_FOR_REVIEW",
+			},
+		});
+	const budgetWith = (userId: string, otherId: string) =>
+		adminDb.budgetBook.create({
+			data: {
+				currency: "ARS",
+				startDate: new Date("2026-01-01T00:00:00Z"),
+				startMonth: 202601,
+				createdById: userId,
+				members: { create: [{ userId }, { userId: otherId }] },
+			},
 		});
 
+	it("is said before anything changes, all of it at once, and nobody else's", async () => {
+		const { user } = await createTestUser();
+		const { user: other } = await createTestUser();
+		const phone = await asMobile(user.id);
+		await importOf(other.id);
+		await fill(other.id, PROTECTION_MAX_RECEIPTS);
+		expect((await read(phone)).blockedBy).toEqual([]);
+
+		const job = await importOf(user.id);
+		expect((await read(phone)).blockedBy).toEqual(["import_waiting"]);
+		await adminDb.importJob.update({
+			where: { id: job.id },
+			data: { status: "CANCELLED" },
+		});
+		const book = await budgetWith(user.id, other.id);
+		expect((await read(phone)).blockedBy).toEqual(["shared_budget"]);
+		await importOf(user.id);
+		await fill(user.id, PROTECTION_MAX_RECEIPTS);
+		expect((await read(phone)).blockedBy).toEqual([
+			"shared_budget",
+			"import_waiting",
+			"receipts_full",
+		]);
+		await adminDb.budgetBook.delete({ where: { id: book.id } });
+	});
+
+	it("is not said once protection is on", async () => {
+		const s = await staged();
+		expect("blockedBy" in (await read(s.phone.headers))).toBe(false);
+	});
+});
+
+describe("as many receipts as are kept", () => {
 	it("refuses to turn off instead of dropping one, and to turn on before that, so nobody is left protected", async () => {
 		const s = await staged();
 		await fill(s.userId, PROTECTION_MAX_RECEIPTS - 1);

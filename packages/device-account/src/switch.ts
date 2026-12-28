@@ -9,7 +9,6 @@
 // can stop at any point and leaves the account as it was; the sealed copy it
 // leaves in the vault is what the next try goes on from.
 import { callOn, type RetrospendClient } from "@retrospend/api-client";
-import type { ProtectionSwitchReason } from "@retrospend/api-contract/errors";
 import {
 	isRecordModel,
 	recordSpec,
@@ -31,6 +30,7 @@ import { personalReads, type Read } from "./reads";
 import {
 	gotNoAnswer,
 	type Progress,
+	REFUSALS,
 	type Reason,
 	type Refused,
 	type Settled,
@@ -79,21 +79,6 @@ export class Stop extends Error {
 	}
 }
 
-/** What a refused commit means to the person. */
-const REFUSALS: Readonly<Record<ProtectionSwitchReason, Reason>> = {
-	recovery_missing: "no_recovery_key",
-	shared_budget: "shared_budget",
-	import_waiting: "import_waiting",
-	// `run` looks where the account is first.
-	wrong_state: "changed",
-	stale: "changed",
-	nothing_staged: "changed",
-	receipt_mismatch: "changed",
-	rows_invalid: "rows_invalid",
-	receipts_full: "too_many_switches",
-	// No row of a vault comes to this: a vault holds less.
-	rows_full: "failed",
-};
 /** And a refusal that has a code of its own. `conflict`: another phone uploaded at the same time. */
 const CODES: Readonly<Record<string, Reason>> = {
 	wrong_password: "password",
