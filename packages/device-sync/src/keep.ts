@@ -281,6 +281,26 @@ function takesMore(
 	);
 }
 
+/**
+ * Whether the rows are as this choice would have them. Rows it put in may be
+ * there by somebody else, who knew nothing of the rest of it: what it changes in
+ * another row, or one it had found there.
+ */
+export async function isAsWanted(
+	db: DeviceDb,
+	{ rows }: KeepInput,
+): Promise<boolean> {
+	const tables = tablesOf(db);
+	for (const { table, change, mine, was, columns, brought } of rows) {
+		if (brought || MADE_AGAIN.includes(table)) continue;
+		const now = await tables.find(table, (mine ?? was) as Row);
+		if (!now !== (change === "removed")) return false;
+		const apart = now && mine ? columnsApart(table, mine, now) : [];
+		if (columns?.some((column) => apart.includes(column))) return false;
+	}
+	return true;
+}
+
 const isBudgetGoing = ({ table, change }: SetAsideRow) =>
 	table === "BudgetBook" && change === "removed";
 

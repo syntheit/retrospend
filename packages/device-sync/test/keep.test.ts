@@ -3,7 +3,7 @@ import type { RecordModel } from "@retrospend/api-contract/protection-inventory"
 import type { WireRow } from "@retrospend/api-contract/protection-rows";
 import { describe, expect, it } from "vitest";
 import type { PrismaClient } from "~prisma";
-import { keepRows } from "../src/keep";
+import { isAsWanted, keepRows } from "../src/keep";
 import { rowIdOf } from "../src/records";
 import type { SetAsideRow } from "../src/types";
 import { newDeviceDb } from "./fake-db";
@@ -39,7 +39,7 @@ async function opened() {
 			undoing: { isChosen: () => false, isIncomplete: false },
 		}).then(({ outcome }) => outcome);
 	};
-	return { w, client, out };
+	return { w, db, client, out };
 }
 const USED = { ok: false, error: { code: "still_used" } };
 
@@ -92,4 +92,34 @@ describe("taking rows out", () => {
 		expect(await client.category.count()).toBe(0);
 		expect(await client.envelopeCategory.count()).toBe(0);
 	});
+});
+
+it("rows are as a choice wants them when each it is about is there, changed or gone, whatever only came along", async () => {
+	const { w, db } = await opened();
+	const lunch = w.rows.find((r) => r.row.id === w.id.lunch)?.row as object;
+	const about = (
+		change: SetAsideRow["change"],
+		id: string | undefined,
+		more: Partial<SetAsideRow> = {},
+	): SetAsideRow => {
+		const row = { ...lunch, id };
+		const sides = { mine: change === "removed" ? null : row, was: row };
+		const base = { record: "r", table: "Expense" as const, rowId: `${id}` };
+		return { ...base, change, ...sides, madeAt: [], ...more };
+	};
+	const is = (...rows: SetAsideRow[]) => isAsWanted(db, { rows, parents: [] });
+	const { lunch: here } = w.id;
+	expect(await is(about("added", here), about("removed", "gone"))).toBe(true);
+	expect(await is(about("added", here), about("added", "gone"))).toBe(false);
+	expect(await is(about("removed", here))).toBe(false);
+	const edited = (title: string) =>
+		about("edited", here, {
+			mine: { ...lunch, title },
+			columns: ["title"],
+		});
+	expect(await is(edited("Lunch"))).toBe(true);
+	expect(await is(edited("Dinner"))).toBe(false);
+	expect(await is(about("added", "gone", { brought: true }))).toBe(true);
+	const close = { table: "MonthClose" as const, mine: { id: "november" } };
+	expect(await is(about("added", "november", close))).toBe(true);
 });

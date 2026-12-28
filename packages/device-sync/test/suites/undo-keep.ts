@@ -862,6 +862,83 @@ export function undoKeepSuite(newWorld: NewWorld) {
 		expect(await filed(await agree(w, {}, a, b))).toEqual(["Taxi in red"]);
 	});
 
+	it("a Keep is not done because somebody else put in what it brought along: what it is about goes too (seed 13002585)", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		const { id } = await make(a, "categories.create", { name: "Trips" });
+		await a.sync();
+		await make(a, "expenses.update", {
+			id: w.id.lunch,
+			title: "Lunch",
+			amount: "12.5",
+			currency: "ARS",
+			date: "2026-12-23",
+			categoryId: id,
+		});
+		await a.sync();
+		await b.sync();
+		await w.restore(backup);
+		await b.sync();
+		await a.sync();
+		// A keeps the change of Lunch, which brings Trips. Before that is sent, B
+		// keeps Trips by itself.
+		const token = await keep(a, "Lunch");
+		await keep(b, "Category");
+		await b.sync();
+		await a.sync();
+		const fresh = await w.fresh();
+		expect(await rowOn(fresh, w.id.lunch)).toMatchObject({ categoryId: id });
+		// And the undo of it is no more done because Trips is there.
+		expect(await undo(a, token)).toBe("ok");
+		await a.sync();
+		expect(await rowOn(await w.fresh(), w.id.lunch)).toMatchObject({
+			categoryId: null,
+		});
+	});
+
+	it("nor is the undo of a kept deletion done because the account is there again, while its transfer does not name it", async () => {
+		// By hand: cash 1000 less 100 is 900, and New opened at 0 holds the 100.
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const { id } = await make(a, "accounts.create", {
+			name: "New",
+			balance: "0",
+		});
+		const some = { from: w.id.cash, to: id, amount: "100" };
+		const transfer = await make(a, "transfers.create", some);
+		await a.sync();
+		const there = await a.rows();
+		const backup = await w.pulled();
+		await make(a, "accounts.delete", { id });
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		const [gone] = await choices(a);
+		const { undo: token } = ok<{ undo: string }>(
+			await a.retry(gone?.id as string),
+		);
+		await a.sync();
+		expect(await money(a, w.id.cash, id)).toEqual(["900/0", "gone"]);
+		expect(await undo(a, token)).toBe("ok");
+		// Before that is sent somebody puts the account and its leg back, no more.
+		const back = Object.entries(there).filter(
+			([, { row }]) => row.id === id || row.accountId === id,
+		);
+		expect(back).toHaveLength(2);
+		await w.put(Object.fromEntries(back) as never);
+		await a.sync();
+		// It is told as refused, and not as done with half of it.
+		expect(await a.issues()).toMatchObject([
+			{ kind: "refused", error: { code: "changed_since" } },
+		]);
+		const fresh = await agree(w, { [id]: 0 }, a, b);
+		expect(await money(fresh, w.id.cash, id)).toEqual(["900/0", "100/0"]);
+		expect(await rowOn(fresh, transfer.id)).toMatchObject({
+			toAccountId: null,
+		});
+	});
+
 	it("a kept change of category that was made with the category itself is undone whole", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);

@@ -20,6 +20,7 @@ import {
 	timesAfter,
 } from "./edits";
 import {
+	isAsWanted,
 	isKeep,
 	isUndoKeep,
 	keepInputOf,
@@ -298,12 +299,17 @@ export function createRunner(
 
 	/**
 	 * Whether what a kept action was to do is so already. Its rows are there: its
-	 * upload was taken for lost, and another phone put them back. Or what it was
+	 * upload was taken for lost, and another phone put them back. The rows of a
+	 * Keep anybody may put back, so all it is about is asked. Or what it was
 	 * to take back is gone: a restore or another phone took it. Not while it is
 	 * only that nobody here can read it.
 	 */
-	const isDone = async ({ made }: Pick<Entry, "made">) =>
-		made !== undefined && (await areThere(rows.db(), made));
+	const isDone = async ({ made, action }: Pick<Entry, "made" | "action">) => {
+		if (!made || !(await areThere(rows.db(), made))) return false;
+		const { route, input } = action;
+		const isOwn = isKeep(route) || isUndoKeep(route);
+		return !isOwn || isAsWanted(rows.db(), keepInputOf(route, input));
+	};
 	const isTakenBack = async ({ undoes }: Pick<Entry, "undoes">) => {
 		const made = undoes && log.entries.get(undoes.key)?.made;
 		if (!made || (await isAnyThere(rows.db(), made))) return false;
