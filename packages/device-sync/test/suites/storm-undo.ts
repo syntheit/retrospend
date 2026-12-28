@@ -351,13 +351,16 @@ export function reasonAgainst(
 		const isTorn = rots || isRestored || back.length > 0;
 		const wantedIn = (k: KeptChoice) => [...chosenIn(k), ...changedIn(k)];
 		const others = new Set(standing.flatMap(wantedIn));
-		// One that has both is taken back first, and then neither is in the way.
+		// A Keep that has both, or only changed the row, can be taken back first, and
+		// then neither is in the way.
 		const isStuck = (name: string, used: string) =>
 			reaches(is, used, name) &&
-			standing.every((k) => {
-				const all = wantedIn(k);
-				return !all.includes(name) || !all.includes(used);
-			});
+			standing
+				.filter((k) => wantedIn(k).includes(name))
+				.every((k) => {
+					const put = chosenIn(k);
+					return put.includes(name) && !put.includes(used);
+				});
 		const brought = new Set(putIn(kept));
 		for (const { rows } of takenBack)
 			for (const { table, mine } of rows) {

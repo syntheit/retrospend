@@ -561,6 +561,11 @@ it("the undo of a Keep may only be refused for what can be seen in the rows", ()
 	expect(reasonAgainst(turned, both, used)).toContain("uses");
 	const isRestored = true;
 	expect(reasonAgainst(there, both, { ...used, isRestored })).toContain("uses");
+	// The other one only changed the row: that can go first.
+	const only = { ...keptOf(main, [group]), rows: turned.rows };
+	expect(reasonAgainst(one, both, { ...used, standing: [only] })).toContain(
+		"uses",
+	);
 	const since = { ...used, standing, isRestored };
 	expect(reasonAgainst(one, both, since)).not.toBeNull();
 	const rots = true;
