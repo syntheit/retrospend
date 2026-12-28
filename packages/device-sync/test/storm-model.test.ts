@@ -208,7 +208,7 @@ it("a recorded balance the person kept while the phone still had it gives way to
 		if (!isNewer)
 			for (const [record, { table }] of Object.entries(await a.rows()))
 				if (table === "AssetSnapshot")
-					await a.cache().commit([[`record:${record}`, null]]);
+					await a.cache().commit([[`record:${record}`, null]], 1000); // past every turn so far; the phone counts on from there
 		await a.restart();
 		const said = await watch.look(a);
 		if (isNewer) expect(said).toBeNull();
