@@ -741,6 +741,8 @@ async function mourn(r: Round) {
 	const rows = [onServer];
 	const texts: string[] = [];
 	const actions = new Set<string>();
+	/** Rows of kept choices no phone was told are stored. */
+	const keptAgain = new Set<string>();
 	/** Rows a phone knows were deleted. */
 	const deleted = new Set<unknown>();
 	for (const phone of r.phones) {
@@ -758,7 +760,11 @@ async function mourn(r: Round) {
 		for (const name of ["action:", "issue:"])
 			for (const [, text] of await phone.actions.entries(name)) {
 				const { action, sentAt } = JSON.parse(text);
-				if (action && !sentAt) actions.add(action.key);
+				if (!action || sentAt) continue;
+				actions.add(action.key);
+				if (action.route.join(".") !== "sync.keep") continue;
+				for (const { rowId, change } of action.input.rows as SetAsideRow[])
+					if (change === "added") keptAgain.add(rowId);
 			}
 	}
 	// A leg that names its expense is no copy of it, and an edit goes on a row that is there.
@@ -796,7 +802,8 @@ async function mourn(r: Round) {
 		// The known limit: the phone that made it was never told that it is stored,
 		// and sends it again, over a deletion the restore took.
 		const isSentAgain =
-			actions.has(key) && !undoneBy.some((u) => actions.has(u.key));
+			(actions.has(key) || keptAgain.has(id)) &&
+			!undoneBy.some((u) => actions.has(u.key));
 		if (undoneBy.length > 0 && isSentAgain && wrote(onServer, id) === 0) {
 			one.kept = true;
 			r.watch.wantsBack(id);
@@ -1089,6 +1096,9 @@ async function damage(r: Round, deciding?: Phone) {
 	const isListed = listed !== undefined && (!!deciding || d.chance(0.5));
 	const id = isListed ? listed.id : d.chance(0.15) ? head : d.pick(all).id;
 	const isRaised = d.chance(0.2);
+	// The same byte turned over again would be whole, and no disk repairs itself.
+	const hurt = all.find((wire) => wire.id === id);
+	if (hurt && !("payload" in openWire(p, w.keys, hurt)) && !isRaised) return;
 	r.raised ||= isRaised;
 	const how = {
 		...(d.chance(0.25) && { key: true as const }),

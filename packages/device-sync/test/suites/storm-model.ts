@@ -321,10 +321,14 @@ export function createWatch(w: World, lineage: Lineage) {
 		},
 		/** The person kept or dropped these rows. */
 		decide(phone: Phone, rows: Rows, isKept: boolean): void {
-			for (const { rowId, change } of rows) {
+			for (const { rowId, change, mine } of rows) {
 				if (!isKept || change !== "added") continue;
 				for (const known of [wanted, keptRows]) known.add(rowId);
 				goneAgain.delete(rowId);
+				// It brings the accounts its entries are in, though they were deleted.
+				const { accountId, fromAccountId, toAccountId } = mine ?? {};
+				for (const id of [accountId, fromAccountId, toAccountId])
+					if (id) wanted.add(id);
 			}
 			const owed = owedBy(phone);
 			for (const [name, { id }] of owed)
@@ -505,7 +509,8 @@ export function createBalances(w: World) {
 					short = true;
 					continue;
 				}
-				if (typed.get(phone)?.includes(account)) {
+				// Typed on either phone: that one may still wait for a record to be read.
+				if ([...typed.values()].some((all) => all.includes(account))) {
 					accept(account, base);
 					byTyping.set(account, [...(byTyping.get(account) ?? []), base]);
 				} else
