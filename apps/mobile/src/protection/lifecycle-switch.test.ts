@@ -235,6 +235,41 @@ describe("a turn-off that was sent and never answered", () => {
 		);
 	});
 
+	it.each([
+		["on", "it did not happen"],
+		["off", "it did"],
+	])(
+		"leaves the app on the screen it is on while it settles: %s, %s",
+		async (end) => {
+			const { app } = await unanswered();
+			if (end === "off") {
+				server.receipts = [await receiptOf(app)];
+				server.protection = "OFF";
+			}
+			const covered: boolean[] = [];
+			const { isOpening, subscribe } = app.protectedAccount;
+			// The app's root shows nothing of a protected account that is opening (useLock).
+			const look = () =>
+				covered.push(
+					app.protectionState.peek(SCOPE) === "protected" &&
+						isOpening(app.account),
+				);
+			subscribe(look);
+			server.online = true;
+			app.again();
+			await until(() =>
+				end === "on"
+					? sync(app) === "ok"
+					: app.protectionState.peek(SCOPE) === "unprotected",
+			);
+			await until(() => isOpen(app) === (end === "on"));
+			expect(covered.length).toBeGreaterThan(0);
+			expect(covered).not.toContain(true);
+			// And only for that: an account that opens later is covered as ever.
+			expect(isOpening(app.account)).toBe(end === "off");
+		},
+	);
+
 	it("gives up nothing and stays as it is when the server says OFF without a proof", async () => {
 		const { app, marker } = await unanswered();
 		const rows = await count(app, ROWS, "cache");
