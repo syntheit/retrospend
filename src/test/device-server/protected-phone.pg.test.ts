@@ -586,6 +586,35 @@ describe("a protected account on two phones", () => {
 			).toMatchObject({ "spent ARS": -10_000, "owed.owedToYou ARS": -10_000 });
 	}, 60_000);
 
+	it("previews an edit of a cost in a project that I paid and somebody else wrote down", async () => {
+		const member = (participantId: string) => ({
+			participantType: "user" as const,
+			participantId,
+			role: "EDITOR" as const,
+		});
+		const project = await adminDb.project.create({
+			data: {
+				name: "House",
+				createdById: bob,
+				participants: { create: [member(bob), member(userId)] },
+			},
+		});
+		const { id } = await costOnServer({
+			createdById: bob,
+			projectId: project.id,
+		});
+		const { api } = await phone();
+		// 200.00 to 300.00, in two.
+		expect(
+			deltas(
+				await api["shared-expenses"].previewUpdate({
+					...bus({ projectId: project.id }),
+					id,
+				}),
+			),
+		).toMatchObject({ "spent ARS": 5_000, "owed.owedToYou ARS": 5_000 });
+	}, 60_000);
+
 	it("previews an edit from the amounts and the day the server has, when somebody else changed the expense", async () => {
 		const { id } = await costOnServer();
 		const { api, sync } = await phone();
