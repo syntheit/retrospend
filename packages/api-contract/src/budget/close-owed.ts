@@ -28,12 +28,25 @@ export const monthCloseEnvelopeSchema = z.object({
 /** Where your shares of each project counted: an envelope, or null for by category (D31). */
 const closeProjectsSchema = z.record(z.string(), z.string().nullable());
 
-/**
- * What `budget_book.leftProjects` stores: the same for projects somebody took
- * you off, in finished months that had no close yet, by month (YYYYMM). Those
- * months close with it. Never sent.
- */
-export const leftProjectsSchema = z.record(z.string(), closeProjectsSchema);
+/** What `budget_book.leftProjects` stores. Never sent. */
+export const leftProjectsSchema = z.object({
+	/**
+	 * Where projects somebody took you off counted, in finished months that had
+	 * no close yet, by month (YYYYMM). Those months close with it.
+	 */
+	months: z.record(z.string(), closeProjectsSchema).optional(),
+	/**
+	 * With protection on: the envelope each of your memberships counted in when a
+	 * phone looked last, by membership. A phone learns from a sync that one is
+	 * gone, and then nothing else says where its project counted.
+	 */
+	seen: z
+		.record(
+			z.string(),
+			z.object({ projectId: z.string(), envelopeId: z.string() }),
+		)
+		.optional(),
+});
 
 /** What `month_close.summary` stores (book-currency minor units). */
 export const monthCloseSummarySchema = z.object({

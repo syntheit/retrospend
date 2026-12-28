@@ -34,8 +34,8 @@ import type { MonthKey } from "@retrospend/domain/envelope/types";
 import { shareCounts } from "@retrospend/domain/share-status";
 import type { MonthCloseSummary } from "~/lib/schemas/envelope";
 import { holdAccount } from "~/server/db.sql";
-import { Prisma } from "~prisma";
-import { leftProjectsOf } from "./close-rows";
+import type { Prisma } from "~prisma";
+import { leftProjectsOf, storeLeft } from "./close-rows";
 import { lockBook } from "./movement-state";
 
 type Tx = Prisma.TransactionClient;
@@ -63,8 +63,10 @@ const store = (
 export interface FilledBook {
 	id: string;
 	startMonth: MonthKey;
-	/** The month a date is in. */
+	/** The month an instant is in. */
 	monthOf: (date: Date) => MonthKey;
+	/** The month of a calendar date (@db.Date), which has no zone. */
+	monthOfDay: (day: Date) => MonthKey;
 	/** The months that have a close. */
 	closed: ReadonlySet<MonthKey>;
 	left: LeftProjects | null;
@@ -134,7 +136,7 @@ export async function fillClosedProjects(
 	const monthOf = (date: Date) =>
 		budgetMonthOf(isoDateIn(date, book.timeZone), book.periods);
 	const today = await routesToday(tx, userId, monthOf, gone);
-	const left = leftProjectsOf(book.leftProjects);
+	const left = leftProjectsOf(book.leftProjects).months ?? null;
 	const closes = await closesOf(tx, book.id);
 	const at = new Map(today);
 	for (const [month, projects] of Object.entries(left ?? {}))
@@ -154,6 +156,8 @@ export async function fillClosedProjects(
 		id: book.id,
 		startMonth: book.startMonth,
 		monthOf,
+		monthOfDay: (day) =>
+			budgetMonthOf(day.toISOString().slice(0, 10), book.periods),
 		closed: new Set(closes.map((c) => c.month)),
 		left,
 		at: (month) => at.get(month) ?? {},
@@ -177,23 +181,7 @@ export async function keepInFinishedMonths(
 		(month) => !book.closed.has(month),
 	);
 	const left = withLeftProjects(book.left, open, book.at, projectIds);
-	if (left)
-		await tx.budgetBook.updateMany({
-			where: { id: book.id },
-			data: { leftProjects: left },
-		});
-}
-
-/** Every finished month is closed and says it itself. */
-export async function forgetLeftProjects(
-	tx: Tx,
-	book: FilledBook,
-): Promise<void> {
-	if (book.left)
-		await tx.budgetBook.updateMany({
-			where: { id: book.id },
-			data: { leftProjects: Prisma.DbNull },
-		});
+	if (left) await storeLeft(tx, book.id, { months: left });
 }
 
 /**
@@ -235,17 +223,29 @@ export async function isInClosedMonth(
 			payment: { select: { paidOn: true } },
 		},
 	});
-	return [
-		...shares
-			.filter(
-				({ verificationStatus, transaction: t }) =>
-					shareCounts(verificationStatus) ||
-					// The cash left, whatever the other one says of it.
-					(t.paidByType === "user" && t.paidById === userId),
+	return (
+		[
+			...shares
+				.filter(
+					({ verificationStatus, transaction: t }) =>
+						shareCounts(verificationStatus) ||
+						// The cash left, whatever the other one says of it.
+						(t.paidByType === "user" && t.paidById === userId),
+				)
+				.map((s) => s.transaction.date),
+			...payments.flatMap((p) =>
+				p.payment ? [] : [p.settledAt ?? p.initiatedAt],
+			),
+		]
+			.map(book.monthOf)
+			// A payment's day is a calendar date: as stored, in no zone.
+			.concat(
+				payments.flatMap((p) =>
+					p.payment ? [book.monthOfDay(p.payment.paidOn)] : [],
+				),
 			)
-			.map((s) => s.transaction.date),
-		...payments.map((p) => p.payment?.paidOn ?? p.settledAt ?? p.initiatedAt),
-	].some((date) => book.closed.has(book.monthOf(date)));
+			.some((month) => book.closed.has(month))
+	);
 }
 
 /**

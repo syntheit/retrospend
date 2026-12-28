@@ -63,7 +63,7 @@ export const ROW_IDS: Readonly<Record<string, RowIds>> = {
 			"envelope/style.service.ts revertStyle: the book's own envelopes, and removeAdjustment asks for the person's own row",
 	},
 	"BudgetBook.leftProjects": {
-		paths: { "*.*": "Envelope" },
+		paths: { "months.*.*": "Envelope", "seen.*.envelopeId": "Envelope" },
 		reader: CLOSE,
 	},
 	"BudgetBook.legacyHiddenIds": {
@@ -231,8 +231,12 @@ export const OPAQUE: Readonly<Record<string, string>> = {
 	"User.defaultAccounts {}": "a currency code",
 	"UserPageSetting.settings defaultCurrency": "a currency code",
 	"BudgetBook.styleUndo previous.startingMoneyConfirmedAt": "a time",
-	"BudgetBook.leftProjects {}": "a month",
-	"BudgetBook.leftProjects *.{}":
+	"BudgetBook.leftProjects months.{}": "a month",
+	"BudgetBook.leftProjects months.*.{}":
+		"a shared project: compared with the projects of the person's own shares, never looked up",
+	"BudgetBook.leftProjects seen.{}":
+		"a membership: compared with the person's own, never looked up",
+	"BudgetBook.leftProjects seen.*.projectId":
 		"a shared project: compared with the projects of the person's own shares, never looked up",
 	"Envelope.limitUndo previousTarget.targetDueDate": "a day",
 	"EnvelopeChange.before target.targetDueDate": "a day",

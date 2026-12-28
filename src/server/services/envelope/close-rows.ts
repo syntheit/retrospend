@@ -9,7 +9,6 @@ import type {
 	CloseRowCore,
 	DirtyMark,
 } from "@retrospend/domain/envelope/book-source";
-import type { LeftProjects } from "@retrospend/domain/envelope/closed-projects";
 import type { MonthKey } from "@retrospend/domain/envelope/types";
 import type { z } from "zod";
 import {
@@ -17,7 +16,7 @@ import {
 	type MonthCloseSummary,
 	monthCloseSummarySchema,
 } from "~/lib/schemas/envelope";
-import type { Prisma } from "~prisma";
+import { Prisma } from "~prisma";
 import { readCheckpoint, type StoredCheckpoint } from "./checkpoint";
 
 type Tx = Prisma.TransactionClient;
@@ -64,9 +63,33 @@ export async function loadCloseRows(
 	});
 }
 
-/** `budget_book.leftProjects` as the loader reads it. A book an older phone sealed has no such column. */
-export const leftProjectsOf = (stored: unknown): LeftProjects | null =>
-	leftProjectsSchema.nullish().parse(stored) ?? null;
+export type StoredLeft = z.infer<typeof leftProjectsSchema>;
+
+/** `budget_book.leftProjects` of a row. */
+export const leftProjectsOf = (stored: unknown): StoredLeft =>
+	leftProjectsSchema.nullish().parse(stored) ?? {};
+
+/** Stores one part of it and leaves the other; null when nothing is left. */
+export async function storeLeft(
+	tx: Tx,
+	bookId: string,
+	part: StoredLeft,
+): Promise<void> {
+	const book = await tx.budgetBook.findUnique({
+		where: { id: bookId },
+		select: { leftProjects: true },
+	});
+	const all = { ...leftProjectsOf(book?.leftProjects), ...part };
+	const kept = Object.entries(all).filter(
+		([, value]) => Object.keys(value ?? {}).length > 0,
+	);
+	await tx.budgetBook.updateMany({
+		where: { id: bookId },
+		data: {
+			leftProjects: kept.length > 0 ? Object.fromEntries(kept) : Prisma.DbNull,
+		},
+	});
+}
 
 export function loadDirtyMarks(tx: Tx, bookId: string): Promise<DirtyMark[]> {
 	return tx.budgetDirty.findMany({

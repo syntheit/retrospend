@@ -8,10 +8,8 @@ import type {
 	Outcome,
 	ProtectedStore,
 } from "@retrospend/device-sync/types";
-import type { RouteSetting } from "@retrospend/domain/envelope/closed-projects";
 import { runCatchUp } from "@retrospend/domain/recurring-post/plan";
 import { dayKey } from "@retrospend/domain/time-zone";
-import type { HostNotes } from "./durable-part";
 
 export interface Stamps {
 	key(): string;
@@ -122,38 +120,6 @@ export const mayClose = async (
 	store: Pick<ProtectedStore, "isUnread">,
 ): Promise<boolean> => !(await store.isUnread());
 
-/** Where the person's projects counted at the last due work. */
-const PROJECTS = "projects";
-
-/**
- * Of a project the person was on at the last look and is not on now, the
- * finished months keep where it counted, before they close. The server does
- * this for an account it can read when somebody is taken off (keepClosesOf);
- * here only the last look knows the setting. It is forgotten once that is stored.
- */
-async function keepGoneProjects(
-	store: Pick<ProtectedStore, "read" | "write">,
-	notes: HostNotes,
-	now: number,
-	stamps: Stamps,
-): Promise<void> {
-	const seen = await store.read({ route: ["phone", "projects"], input: {} });
-	if (!seen.ok) return;
-	const { projects } = seen.value as { projects: RouteSetting[] };
-	const isOn = new Set(projects.map((p) => p.projectId));
-	const before = JSON.parse((await notes.get(PROJECTS)) ?? "[]");
-	const gone = (before as RouteSetting[]).filter((p) => !isOn.has(p.projectId));
-	if (gone.length > 0) {
-		const route = ["phone", "keepProjects"];
-		const input = { projects: gone };
-		const kept = await store.write(
-			await jobAction("close", route, input, now, stamps),
-		);
-		if (!kept.ok) return;
-	}
-	await notes.set(PROJECTS, JSON.stringify(projects));
-}
-
 /** Reading the verdict closes and funds months and freezes what it values, on the server as here. */
 const CLOSING_READ = ["budget", "verdict"];
 
@@ -164,15 +130,12 @@ const CLOSING_READ = ["budget", "verdict"];
  */
 export async function doDueWork(
 	store: Pick<ProtectedStore, "read" | "write" | "isUnread">,
-	notes: HostNotes,
 	now: number,
 	stamps: Stamps,
 ): Promise<number> {
 	const next = await postDue(store, now, stamps);
-	if (await mayClose(store)) {
-		await keepGoneProjects(store, notes, now, stamps);
+	if (await mayClose(store))
 		await store.write(await jobAction("close", CLOSING_READ, {}, now, stamps));
-	}
 	return next;
 }
 

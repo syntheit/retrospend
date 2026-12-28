@@ -116,7 +116,7 @@ export async function startDrive(parts: DriveParts) {
 		asOfTick = performance.now();
 		await notes.set(AS_OF, String(now));
 		if (!isDue(now)) return;
-		nextDue = await doDueWork(store, notes, now, stamps);
+		nextDue = await doDueWork(store, now, stamps);
 		stale = false;
 		workedOn = dayKey(new Date(now), host.timeZone());
 	}

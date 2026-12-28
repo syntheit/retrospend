@@ -33,14 +33,11 @@ function world() {
 	const store: ProtectedStore = {
 		async read({ route }): Promise<Outcome> {
 			log.push(`read ${route.join(".")}`);
-			if (route[1] === "projects") return { ok: true, value: { projects } };
 			return { ok: true, value: { items, nextCursor: null } };
 		},
 		async write(action): Promise<Outcome> {
 			log.push(`${action.job ?? "write"} ${action.route.join(".")}`);
 			if (action.job) jobs.push(action);
-			if (action.route.join(".") === refused)
-				return { ok: false, error: { code: "internal", status: 500 } };
 			if (writes(action)) change();
 			if (action.job === "post") {
 				items = items.map((i) => ({ ...i, dueAt: NEXT_YEAR }));
@@ -79,7 +76,6 @@ function world() {
 			return () => listeners.delete(listener);
 		},
 	};
-	let refused: string | null = null;
 	let partial = false;
 	let server: number | null = NOW;
 	let phone = NOW;
@@ -88,7 +84,6 @@ function world() {
 	let other = false;
 	let waiting = 0;
 	let items: object[] = [];
-	let projects: object[] = [];
 	const notes = memoryStore();
 	const start = () =>
 		startDrive({
@@ -155,21 +150,9 @@ function world() {
 		items: (next: object[]) => {
 			items = next;
 		},
-		/** A route whose writes are refused. */
-		refuses: (route: string | null) => {
-			refused = route;
-		},
-		/** The projects the person is on, and where each counts. */
-		projects: (next: object[]) => {
-			projects = next;
-		},
 	};
 }
-const DUE = [
-	"read recurring.list",
-	"read phone.projects",
-	"close budget.verdict",
-];
+const DUE = ["read recurring.list", "close budget.verdict"];
 const action = (route: string): Action => ({
 	key: "a",
 	route: route.split("."),
@@ -272,58 +255,6 @@ describe("due work", () => {
 			await drive.close();
 		}
 		expect(w.log.filter((x) => x !== "sync" && x !== "after")).toEqual([]);
-	});
-
-	it("keeps where a project counted that the person is off now, once and before the months close", async () => {
-		const w = world();
-		const on = (projectId: string, budgetEnvelopeId: string) => ({
-			projectId,
-			budgetRouting: "ENVELOPE",
-			budgetEnvelopeId,
-		});
-		const kept = () =>
-			w.jobs
-				.filter(({ route }) => route[1] === "keepProjects")
-				.map(({ input }) => input);
-		w.projects([on("trip", "a"), on("home", "b")]);
-		const first = await w.start();
-		await first.kick();
-		await first.close();
-		expect(kept()).toEqual([]);
-
-		// The app starts again: what it saw last is on its disk.
-		w.projects([on("home", "b")]);
-		const drive = await w.start();
-		w.log.length = 0;
-		// It is not stored yet: tried again with the next rows.
-		w.refuses("phone.keepProjects");
-		await drive.kick();
-		w.refuses(null);
-		w.change();
-		w.log.length = 0;
-		await drive.kick();
-		expect(w.log).toEqual([
-			"sync",
-			"read recurring.list",
-			"read phone.projects",
-			"close phone.keepProjects",
-			"close budget.verdict",
-			"after",
-		]);
-		w.change();
-		await drive.kick();
-		expect(kept()).toEqual([
-			{ projects: [on("trip", "a")] },
-			{ projects: [on("trip", "a")] },
-		]);
-	});
-
-	it("looks at no project while a record cannot be read", async () => {
-		const w = world();
-		w.partial(true);
-		const drive = await w.start();
-		await drive.kick();
-		expect(w.log).toEqual(["sync", "read recurring.list", "after"]);
 	});
 
 	it("waits while the new rates do, and goes again soon by itself", async () => {

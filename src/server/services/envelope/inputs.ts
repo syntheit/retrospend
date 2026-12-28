@@ -61,7 +61,12 @@ export async function findPersonalBook(tx: Tx, userId: string) {
 		where: { createdById: userId, isPersonal: true },
 		include: BOOK_INCLUDE,
 	});
-	return row && { ...row, leftProjects: leftProjectsOf(row.leftProjects) };
+	return (
+		row && {
+			...row,
+			leftProjects: leftProjectsOf(row.leftProjects).months ?? null,
+		}
+	);
 }
 
 export type { LoadContext };

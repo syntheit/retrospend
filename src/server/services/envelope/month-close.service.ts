@@ -31,14 +31,15 @@ import {
 import { fromMinor } from "@retrospend/domain/envelope/units";
 import type { Prisma } from "~prisma";
 import { hasBareClose } from "./bare-close.sql";
-import { loadCloseRows, loadDirtyMarks } from "./close-rows";
+import { loadCloseRows, loadDirtyMarks, storeLeft } from "./close-rows";
 import {
 	fillClosedProjects,
-	forgetLeftProjects,
+	keepInFinishedMonths,
 } from "./closed-projects.service";
 import { forgetMonthViews, monthViewIn } from "./month-read";
 import { closeAndRevise } from "./month-revise";
 import { lockBook } from "./movement-state";
+import { goneProjects, seeProjects } from "./seen-projects.sql";
 
 type Tx = Prisma.TransactionClient;
 
@@ -169,7 +170,11 @@ export async function ensureMonthsClosed(
 	if (!quick) return none;
 	await lockBook(tx, b.id);
 	// Before anything is computed again: a close keeps where its projects counted.
-	const projects = await fillClosedProjects(tx, userId);
+	// On a phone, also of projects the person was taken off since the last look.
+	const gone = await goneProjects(tx, userId, b.id);
+	const projects = await fillClosedProjects(tx, userId, gone);
+	const goneIds = gone.map((g) => g.projectId);
+	if (projects) await keepInFinishedMonths(tx, projects, goneIds, now);
 	// Again under the lock: a concurrent first read may have done it.
 	const dirty = await loadDirtyMarks(tx, b.id);
 	const open = await openMonths(tx, b);
@@ -193,7 +198,10 @@ export async function ensureMonthsClosed(
 					closes,
 				)
 			: { closed: [], late: [], revised: [] };
-	if (projects) await forgetLeftProjects(tx, projects);
+	// Every finished month is closed and says it itself.
+	if (projects?.left || gone.length > 0)
+		await storeLeft(tx, b.id, { months: {} });
+	await seeProjects(tx, userId, b.id);
 	// Only marks this read saw: one written since covers rows it did not read.
 	if (dirty.length > 0)
 		await tx.budgetDirty.deleteMany({

@@ -13,7 +13,6 @@
  * Leaving a project ends the setting with the membership, so it keeps the
  * closes the same way (`keepClosesOf`).
  */
-import type { RouteSetting } from "@retrospend/domain/envelope/closed-projects";
 import type { z } from "zod";
 import type { closedMonthsSchema } from "~/lib/schemas/envelope";
 import { setRlsUser } from "~/server/db.sql";
@@ -27,6 +26,7 @@ import {
 import { ensureMonthsClosed } from "./month-close.service";
 import { forgetMonthViews } from "./month-read";
 import { lockBook } from "./movement-state";
+import { seeProjects } from "./seen-projects.sql";
 
 type Tx = Prisma.TransactionClient;
 
@@ -101,6 +101,7 @@ export async function changeRoutes(
 	}
 	const rewritten =
 		past === "rewritten" && (await rewriteClosedProjects(tx, userId, moved));
+	if (book) await seeProjects(tx, userId, book.id);
 	forgetMonthViews(tx);
 	const isMoved =
 		rewritten ||
@@ -114,7 +115,7 @@ export async function changeRoutes(
  * Someone else's removal closes nothing, since it has no keys to that person's
  * text: it runs as them, fills in the closes there are and keeps the setting for
  * the months that have none. Of a person with protection on, the server has
- * neither a budget nor a setting: their phone does it (keepGoneProjects).
+ * neither a budget nor a setting: their phone does it (seen-projects.device.ts).
  */
 export async function keepClosesOf(
 	tx: Tx,
@@ -126,27 +127,9 @@ export async function keepClosesOf(
 	if (userId === actorId) await beforeRouteChange(tx, userId, now);
 	else await setRlsUser(tx, userId);
 	const book = await fillClosedProjects(tx, userId);
-	if (book) await keepInFinishedMonths(tx, book, [projectId], now);
+	if (book) {
+		await keepInFinishedMonths(tx, book, [projectId], now);
+		await seeProjects(tx, userId, book.id);
+	}
 	if (userId !== actorId) await setRlsUser(tx, actorId);
-}
-
-/**
- * What keepClosesOf does, on the phone of a person with protection on: it learns
- * from its next sync that they are off a project, and `gone` is what it saw of
- * it before (device-account/due-work.ts). Runs before the finished months close.
- * A month that ended between the removal and that sync is kept too: the phone
- * does not know the day.
- */
-export async function keepGoneProjects(
-	tx: Tx,
-	userId: string,
-	gone: readonly RouteSetting[],
-	now: Date,
-): Promise<void> {
-	// All at once: a fill-in that knows one of them would keep the others by category.
-	const book = await fillClosedProjects(tx, userId, gone);
-	if (!book) return;
-	const ids = gone.map((g) => g.projectId);
-	await keepInFinishedMonths(tx, book, ids, now);
-	forgetMonthViews(tx);
 }

@@ -30,13 +30,18 @@ import {
 	type World,
 } from "./__tests__/bariloche";
 import { hasBareClose } from "./bare-close.sql";
+import { storeLeft } from "./close-rows";
+import {
+	fillClosedProjects,
+	keepInFinishedMonths,
+} from "./closed-projects.service";
 import {
 	archiveEnvelopeMutation,
 	mergeEnvelopesMutation,
 	undoChangeMutation,
 } from "./crud.mutation";
 import { lockBook } from "./movement-state";
-import { changeRoutes, keepGoneProjects } from "./project-routes";
+import { changeRoutes } from "./project-routes";
 import { getMonth } from "./read.service";
 import {
 	setProjectRoutingMutation,
@@ -244,7 +249,9 @@ describe("a finished month nobody has opened, when somebody takes you off a proj
 		vi.setSystemTime(JANUARY);
 		await cost(w, w.project, 20_000, "2027-01-01");
 		await takeOff(w);
-		expect(await leftOf(w)).toEqual({ 202612: { [w.project]: w.viaje } });
+		expect(await leftOf(w)).toEqual({
+			months: { 202612: { [w.project]: w.viaje } },
+		});
 		// A look before anything closed December already has it right.
 		const after = {
 			...book(KEPT, DECEMBER),
@@ -296,8 +303,10 @@ describe("a finished month nobody has opened, when somebody takes you off a proj
 		await takeOff(w);
 		await takeOff(w, other);
 		expect(await leftOf(w)).toEqual({
-			202609: { [w.project]: w.viaje },
-			202612: { [w.project]: w.viaje, [other]: w.otros },
+			months: {
+				202609: { [w.project]: w.viaje },
+				202612: { [w.project]: w.viaje, [other]: w.otros },
+			},
 		});
 		await getMonth(w.userId);
 		expect(await months(w, JANUARY)).toEqual({
@@ -314,13 +323,13 @@ describe("a finished month nobody has opened, when somebody takes you off a proj
 			async (tx) => {
 				await tx.budgetBook.update({
 					where: { id: w.bookId },
-					data: { leftProjects: { 202612: { other: w.otros } } },
+					data: { leftProjects: { months: { 202612: { other: w.otros } } } },
 				});
 			},
 			() => takeOff(w),
 		);
 		expect(await leftOf(w)).toEqual({
-			202612: { other: w.otros, [w.project]: w.viaje },
+			months: { 202612: { other: w.otros, [w.project]: w.viaje } },
 		});
 	});
 
@@ -339,22 +348,36 @@ describe("a finished month nobody has opened, when somebody takes you off a proj
 			budgetRouting: "ENVELOPE" as const,
 			budgetEnvelopeId,
 		});
-		await userTransaction(adminDb, w.userId, (tx) =>
-			keepGoneProjects(
-				tx,
-				w.userId,
-				[seen(w.project, w.viaje), seen(other, w.otros)],
-				JANUARY,
-			),
-		);
+		await userTransaction(adminDb, w.userId, async (tx) => {
+			const gone = [seen(w.project, w.viaje), seen(other, w.otros)];
+			const filled = await fillClosedProjects(tx, w.userId, gone);
+			if (!filled) throw new Error("no book");
+			const ids = gone.map((g) => g.projectId);
+			await keepInFinishedMonths(tx, filled, ids, JANUARY);
+		});
 		expect(await leftOf(w)).toEqual({
-			202612: { [w.project]: w.viaje, [other]: w.otros },
+			months: { 202612: { [w.project]: w.viaje, [other]: w.otros } },
 		});
 		expect((await closes(w)).map((c) => c.projects)).toEqual([
 			{ [w.project]: w.viaje },
 			{},
 			{ [other]: w.otros },
 		]);
+	});
+
+	it("is stored beside what a phone noted, and nothing is stored when neither is left", async () => {
+		const w = await bariloche();
+		const seen = { m: { projectId: w.project, envelopeId: w.viaje } };
+		const months = { 202612: { [w.project]: w.viaje } };
+		const put = (part: object) =>
+			userTransaction(adminDb, w.userId, (tx) => storeLeft(tx, w.bookId, part));
+		await put({ seen });
+		await put({ months });
+		expect(await leftOf(w)).toEqual({ seen, months });
+		await put({ seen: {} });
+		expect(await leftOf(w)).toEqual({ months });
+		await put({ months: {} });
+		expect(await leftOf(w)).toBeNull();
 	});
 
 	it("keeps what it had when you are back on the project and taken off again", async () => {
@@ -540,6 +563,43 @@ describe("a change of the setting", () => {
 					...out,
 				})
 			).value.closedMonths;
+		/** You paid Sam in the project, on November 3 or on the day the payment says. */
+		const paid = async (w: World, projectId: string, paidOn: string | null) => {
+			const you = { payerType: "user", payerId: w.userId } as const;
+			const sam = { payeeType: "user", payeeId: w.sam } as const;
+			const payment =
+				paidOn &&
+				(await adminDb.payment.create({
+					data: {
+						id: randomUUID(),
+						...you,
+						...sam,
+						amount: 10_000,
+						currency: "ARS",
+						paidOn: new Date(`${paidOn}T00:00:00Z`),
+						recordedByType: "user",
+						recordedById: w.userId,
+						status: "FINALIZED",
+					},
+				}));
+			const at = new Date(payment ? "2026-12-03" : "2026-11-03T15:00:00Z");
+			await adminDb.settlement.create({
+				data: {
+					projectId,
+					fromParticipantType: "user",
+					fromParticipantId: w.userId,
+					toParticipantType: "user",
+					toParticipantId: w.sam,
+					amount: 10_000,
+					currency: "ARS",
+					status: "FINALIZED",
+					initiatedAt: at,
+					settledAt: at,
+					...(payment && { paymentGroupId: payment.id }),
+				},
+			});
+		};
+
 		/** November 3, with your share of it as `yours` leaves it. */
 		const inNovember = async (
 			w: World,
@@ -593,24 +653,25 @@ describe("a change of the setting", () => {
 			[
 				"only a payment there",
 				"changed",
-				(w: World, p: string) =>
-					adminDb.settlement.create({
-						data: {
-							projectId: p,
-							fromParticipantType: "user",
-							fromParticipantId: w.userId,
-							toParticipantType: "user",
-							toParticipantId: w.sam,
-							amount: 10_000,
-							currency: "ARS",
-							status: "FINALIZED",
-							initiatedAt: new Date("2026-11-03T15:00:00Z"),
-							settledAt: new Date("2026-11-03T15:00:00Z"),
-						},
-					}),
+				(w: World, p: string) => paid(w, p, null),
+			],
+			[
+				// The 1st at 00:00 UTC is still November 30 in Buenos Aires.
+				"a payment dated the first day of the open month",
+				"kept",
+				(w: World, p: string) => paid(w, p, "2026-12-01"),
+			],
+			[
+				"a payment dated the last day of the closed one",
+				"changed",
+				(w: World, p: string) => paid(w, p, "2026-11-30"),
 			],
 		] as const)("%s: %s", async (_what, answer, seed) => {
 			const w = await bariloche();
+			await adminDb.budgetBook.update({
+				where: { id: w.bookId },
+				data: { timeZone: "America/Argentina/Buenos_Aires" },
+			});
 			const other = await project(w, null);
 			await seed(w, other);
 			await getMonth(w.userId);

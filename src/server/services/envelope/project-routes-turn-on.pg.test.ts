@@ -21,6 +21,8 @@ import {
 	exportAll,
 	newPhone,
 	type Phone,
+	stage,
+	turnOff,
 	turnOn,
 	upload,
 } from "~/server/api/v1/protection/__tests__/switch-phone";
@@ -33,7 +35,8 @@ import {
 import { closeGates, openGates, overlap } from "~/test/attack/overlap";
 import { adminDb } from "~/test/pg-harness";
 import { endsWithProtectionOff } from "~/test/protected-accounts";
-import { bariloche, type World } from "./__tests__/bariloche";
+import { bariloche, closes, type World } from "./__tests__/bariloche";
+import { getMonth } from "./read.service";
 
 endsWithProtectionOff();
 vi.setConfig({ testTimeout: 60_000 });
@@ -149,7 +152,9 @@ describe("taking somebody off a project while they turn protection on", () => {
 		const at = { [w.project]: w.viaje };
 		const of = (table: string) =>
 			again.filter((r) => r.table === table).map((r) => r.row);
-		expect(of("BudgetBook")).toMatchObject([{ leftProjects: { 202612: at } }]);
+		expect(of("BudgetBook")).toMatchObject([
+			{ leftProjects: { months: { 202612: at } } },
+		]);
 		expect(
 			of("MonthClose")
 				.map(({ month, summary }) => [
@@ -162,6 +167,43 @@ describe("taking somebody off a project while they turn protection on", () => {
 			[202610, {}],
 			[202611, {}],
 		]);
+	});
+
+	it("what it kept comes back with a turn-off, December closes with it, and what a phone noted goes", async () => {
+		const { w, phone } = await ready();
+		await takeOff(w);
+		const rows = (await sealed(phone)).map((r) =>
+			r.table === "BudgetBook"
+				? {
+						...r,
+						row: {
+							...r.row,
+							leftProjects: {
+								...(r.row.leftProjects as object),
+								seen: { old: { projectId: w.project, envelopeId: w.comida } },
+							},
+						},
+					}
+				: r,
+		);
+		expect(
+			(await turnOn(phone, await digest(await exportAll(phone)))).status,
+		).toBe(200);
+		await stage(phone, rows);
+		expect((await turnOff(phone, rows)).status).toBe(200);
+		await getMonth(w.userId);
+		const december = (await closes(w)).at(-1);
+		expect(december).toMatchObject({
+			month: 202612,
+			projects: { [w.project]: w.viaje },
+			left: { [w.viaje]: 130_000, [w.comida]: 100_000 },
+		});
+		expect(
+			await adminDb.budgetBook.findUnique({
+				where: { id: w.bookId },
+				select: { leftProjects: true },
+			}),
+		).toEqual({ leftProjects: null });
 	});
 
 	it("once they are on, it goes through and leaves nothing of theirs on the server", async () => {
