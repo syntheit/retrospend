@@ -23,14 +23,14 @@ function stamp(message: unknown): void {
 		: undefined;
 }
 
-/** Runs once at the start of the server, before it answers anything. */
+/** Runs once at the start of the server, before it answers anything. What came in earlier and waits has no address. */
 export function recordPeerAddresses(): void {
 	if (slot.retrospendPeerWord) return;
 	slot.retrospendPeerWord = randomBytes(16).toString("hex");
 	subscribe("http.server.request.start", stamp);
 }
 
-/** Null when nobody recorded it: a handler called without a server, as the tests do. */
+/** Null when nobody recorded it: a request from before `recordPeerAddresses`, or a handler called without a server. */
 export function peerAddress(headers: Headers): string | null {
 	const [word, address] = (headers.get(PEER_HEADER) ?? "").split(" ");
 	if (!word || word !== slot.retrospendPeerWord || !address) return null;

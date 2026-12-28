@@ -18,7 +18,10 @@ import {
 import { peerAddress, recordPeerAddresses } from "./peer-address";
 
 beforeAll(recordPeerAddresses);
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+	vi.restoreAllMocks();
+	vi.unstubAllEnvs();
+});
 
 const asHeaders = (raw: IncomingHttpHeaders) => {
 	const headers = new Headers();
@@ -199,6 +202,26 @@ describe("the peer", () => {
 		const forged = { "x-retrospend-peer": `word ${OTHER}` };
 		expect(peerAddress(await answered(forged))).toBe("127.0.0.1");
 		expect(peerAddress(new Headers(forged))).toBeNull();
+	});
+});
+
+describe("a request nobody recorded the connection of", () => {
+	const forged = () =>
+		new Headers({ "x-forwarded-for": OTHER, "cf-connecting-ip": OTHER });
+
+	it("has no address on a server, whatever its headers and the setting say", () => {
+		vi.stubEnv("NODE_ENV", "production");
+		for (const setting of [undefined, "none", "private", "cloudflare"])
+			expect(resolveClient(forged(), readTrust(setting)), setting).toBe(
+				"unknown",
+			);
+		// One count for all of them, and the ones after it are told apart.
+		expect(resolveClient(from(PUBLIC), readTrust(undefined))).toBe(PUBLIC);
+	});
+
+	it("is taken for one through a proxy on this machine in a test alone", () => {
+		expect(resolveClient(forged(), readTrust(undefined))).toBe(OTHER);
+		expect(resolveClient(forged(), readTrust("none"))).toBe("127.0.0.1");
 	});
 });
 

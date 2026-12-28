@@ -12,6 +12,11 @@
  *   those are proxies, and `x-forwarded-for` is read from the right past them.
  * - `none`: no proxy. The address of the connection is the client.
  *
+ * A request whose connection nobody recorded has no known sender, and its
+ * headers count for nothing: Next listens before it runs instrumentation.ts, so
+ * the requests it holds during a start arrive that way. They share the address
+ * "unknown", one count in every limit, and are answered like any other.
+ *
  * `cf-connecting-ip` counts only when the address found this way is
  * Cloudflare's own, which is a request its network passed on. It is on without
  * the setting, so a server behind Cloudflare and a proxy keeps telling people
@@ -140,6 +145,9 @@ export function readTrust(setting: string | undefined): Trust {
 	};
 }
 
+/** Nobody can say whose request it is. Known to no account. */
+export const UNKNOWN = "unknown";
+
 let trust: Trust | undefined;
 
 /** Reads the setting now, so a bad one is known at the start. */
@@ -165,6 +173,15 @@ export function withClientAddress(request: Request): Request {
 	});
 }
 
+/**
+ * Handlers called without a server, as the tests do, have no connection; there
+ * a proxy on this machine stands for it. Never in a build: Next writes the
+ * value of NODE_ENV into it.
+ */
+const recordedPeer = (headers: Headers): string | null =>
+	peerAddress(headers) ??
+	(process.env.NODE_ENV === "test" ? "127.0.0.1" : null);
+
 let warned = false;
 /** The one setup an upgrade can lump together: a proxy with a public address. */
 function warnOnce(): void {
@@ -186,12 +203,13 @@ export function resolveClient(headers: Headers, trust: Trust): string {
 		const named = headers.get("cf-connecting-ip")?.trim() ?? "";
 		return trust.cloudflare && isCloudflare(ip) && isIP(named) ? named : ip;
 	};
-	const peer = peerAddress(headers);
+	const peer = recordedPeer(headers);
+	if (peer === null) return UNKNOWN;
 	const forwarded = (headers.get("x-forwarded-for") ?? "")
 		.split(",")
 		.map((ip) => ip.trim())
 		.filter(Boolean);
-	if (peer !== null && !trust.isProxy(peer)) {
+	if (!trust.isProxy(peer)) {
 		// Next writes the peer itself where the header is missing.
 		const said = plainAddress(forwarded.at(-1) ?? peer);
 		if (trust.guessed && said !== peer && !isCloudflare(peer)) warnOnce();
@@ -201,5 +219,5 @@ export function resolveClient(headers: Headers, trust: Trust): string {
 		? ([...forwarded].reverse().find((ip) => !trust.isProxy(ip)) ??
 			forwarded[0])
 		: forwarded.at(-1);
-	return viaCloudflare(plainAddress(client ?? peer ?? "unknown"));
+	return viaCloudflare(plainAddress(client ?? peer));
 }
