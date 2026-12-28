@@ -95,6 +95,14 @@ export function ToastProvider({
 		return () => subscription.remove();
 	}, []);
 
+	// Its end is not awaited by a screen that is gone.
+	useEffect(
+		() => () => {
+			if (timer.current) clearTimeout(timer.current);
+		},
+		[],
+	);
+
 	const dismiss = useCallback(() => {
 		if (timer.current) clearTimeout(timer.current);
 		Animated.timing(progress, {

@@ -24,6 +24,7 @@ import {
 	createTestUser,
 	expectBody,
 	expectProblem,
+	fixtureDb,
 } from "../../core/__tests__/harness";
 import {
 	digest,
@@ -360,7 +361,7 @@ const fill = (userId: string, count: number) =>
 
 describe("what is in the way of turning on", () => {
 	const importOf = (userId: string) =>
-		adminDb.importJob.create({
+		fixtureDb.importJob.create({
 			data: {
 				userId,
 				type: "CSV",
