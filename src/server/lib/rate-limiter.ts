@@ -1,3 +1,5 @@
+import { getClientIp } from "./client-address";
+
 const MAX_ENTRIES = 10_000;
 
 /**
@@ -49,22 +51,6 @@ export class InMemoryRateLimiter {
 			}
 		}
 	}
-}
-
-/**
- * Extract the client IP from request headers: CF-Connecting-IP when the
- * request came through Cloudflare, else the last IP in x-forwarded-for (the
- * one the reverse proxy added), else x-real-ip.
- */
-export function getClientIp(headers: Headers): string {
-	const cloudflare = headers.get("cf-connecting-ip")?.trim();
-	if (cloudflare) return cloudflare;
-	const forwarded = headers.get("x-forwarded-for");
-	if (forwarded) {
-		const ips = forwarded.split(",").map((ip) => ip.trim());
-		return ips[ips.length - 1] || "unknown";
-	}
-	return headers.get("x-real-ip") ?? "unknown";
 }
 
 /**

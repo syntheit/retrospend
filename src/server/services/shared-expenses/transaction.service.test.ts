@@ -42,24 +42,69 @@ function asNumbers<T>(rows: T): T {
 	})) as T;
 }
 
+type Person = { participantType: string; participantId: string };
+const isPerson = (a: Person) => (b: Person) =>
+	a.participantType === b.participantType && a.participantId === b.participantId;
+
+/** Writes of shares on rows held here, counted as Postgres counts them. */
+function shareWrites(findTransaction: () => unknown) {
+	let rows: Person[] | undefined;
+	const now = async () => {
+		rows ??= [
+			...((await findTransaction()) as { splitParticipants: Person[] })
+				.splitParticipants,
+		];
+		return rows;
+	};
+	return {
+		deleteMany: vi.fn(
+			async ({ where }: { where: { NOT?: { OR: Person[] } } }) => {
+				const before = await now();
+				const keeps = where.NOT?.OR ?? [];
+				rows = before.filter((r) => keeps.some(isPerson(r)));
+				return { count: before.length - rows.length };
+			},
+		),
+		createMany: vi.fn(async (args: { data: unknown }) => {
+			const made = args.data as Person[];
+			rows = [...(await now()), ...made];
+			return { count: made.length };
+		}),
+		updateMany: vi.fn(
+			async (args: {
+				where: { id?: { in: string[] }; OR?: Person[]; NOT?: Person };
+				data: unknown;
+			}) => {
+				const { id, OR, NOT } = args.where;
+				if (id) return { count: id.in.length };
+				const reached = (r: Person) =>
+					(!OR || OR.some(isPerson(r))) && !(NOT && isPerson(NOT)(r));
+				const count = (await now()).filter(reached).length;
+				rows = (await now()).map((r) =>
+					reached(r) ? { ...r, ...(args.data as object) } : r,
+				);
+				return { count };
+			},
+		),
+		/** Every share as the edit left it. */
+		shares: async () => (await now()) as unknown,
+	};
+}
+
 // Mock Prisma transaction client
 function createMockDb() {
+	const findUnique = vi.fn();
 	const txClient = {
 		$executeRaw: vi.fn().mockResolvedValue(undefined),
 		sharedTransaction: {
 			create: vi.fn(),
-			findUnique: vi.fn(),
+			findUnique,
 			findUniqueOrThrow: vi.fn(),
 			update: vi.fn(),
 			delete: vi.fn(),
 		},
 		splitParticipant: {
-			createMany: vi.fn(),
-			deleteMany: vi.fn(),
-			updateMany: vi.fn(),
-			// The update path reads the current non-actor participants to decide
-			// which to auto-accept vs reset. Default to none; tests that exercise
-			// the split-unchanged branch set their own rows.
+			...shareWrites(findUnique),
 			findMany: vi.fn().mockResolvedValue([]),
 		},
 		auditLogEntry: {
@@ -387,12 +432,6 @@ describe("SharedTransactionService", () => {
 				...existing,
 				description: "Dinner at Sotto",
 			});
-			// Split-unchanged branch reads the current non-actor participants to
-			// classify them; here only bob (a real user) is non-actor.
-			txClient.splitParticipant.findMany.mockResolvedValue([
-				{ id: "sp-bob", participantType: "user" },
-			]);
-
 			const service = new SharedTransactionService(db as never, {
 				participantType: "user",
 				participantId: "alice",
@@ -447,16 +486,17 @@ describe("SharedTransactionService", () => {
 				isLocked: false,
 				splitParticipants: [
 					{ participantType: "user", participantId: "alice", shareAmount: share },
-					{ participantType: "user", participantId: "bob", shareAmount: share },
+					{
+						id: "sp-bob",
+						participantType: "user",
+						participantId: "bob",
+						shareAmount: share,
+					},
 				],
 			};
 			txClient.sharedTransaction.findUnique.mockResolvedValue(existing);
 			txClient.sharedTransaction.update.mockResolvedValue(existing);
 			txClient.sharedTransaction.findUniqueOrThrow.mockResolvedValue(existing);
-			txClient.splitParticipant.findMany.mockResolvedValue([
-				{ id: "sp-bob", participantType: "user" },
-			]);
-
 			const service = new SharedTransactionService(db as never, {
 				participantType: "user",
 				participantId: "alice",
@@ -473,7 +513,7 @@ describe("SharedTransactionService", () => {
 			});
 		});
 
-		it("amount change on EQUAL split recalculates via deleteMany+createMany", async () => {
+		it("amount change on EQUAL split writes the new shares onto the rows there are", async () => {
 			const { db, txClient } = createMockDb();
 			const existing = {
 				id: "txn-1",
@@ -514,6 +554,10 @@ describe("SharedTransactionService", () => {
 				amount: { toNumber: () => 60, toString: () => "60" },
 			});
 
+			txClient.splitParticipant.findMany.mockResolvedValue(
+				existing.splitParticipants,
+			);
+
 			const service = new SharedTransactionService(db as never, {
 				participantType: "user",
 				participantId: "alice",
@@ -523,19 +567,36 @@ describe("SharedTransactionService", () => {
 				amount: 60,
 			});
 
-			// Amount changed on EQUAL split → splits recalculated → deleteMany + createMany
-			expect(txClient.splitParticipant.deleteMany).toHaveBeenCalledWith({
-				where: { transactionId: "txn-1" },
-			});
-			expect(txClient.splitParticipant.createMany).toHaveBeenCalled();
-
-			// updateMany called once for hasUnseenChanges (NOT for verification reset, which uses delete+create path)
-			expect(txClient.splitParticipant.updateMany).toHaveBeenCalledTimes(1);
-			expect(txClient.splitParticipant.updateMany).toHaveBeenCalledWith(
-				expect.objectContaining({
-					data: { hasUnseenChanges: true },
-				}),
+			// Alice edited and is accepted at once; Bob's share is auto-accepted.
+			// USD 60 by two is 30 each.
+			const written = txClient.splitParticipant.updateMany.mock.calls.map(
+				([call]) => call,
 			);
+			expect(written).toEqual([
+				expect.objectContaining({
+					where: {
+						transactionId: "txn-1",
+						OR: [{ participantType: "user", participantId: "alice" }],
+					},
+					data: expect.objectContaining({
+						shareAmount: "30",
+						verificationStatus: "ACCEPTED",
+					}),
+				}),
+				expect.objectContaining({
+					where: {
+						transactionId: "txn-1",
+						OR: [{ participantType: "user", participantId: "bob" }],
+					},
+					data: expect.objectContaining({
+						shareAmount: "30",
+						verificationStatus: "AUTO_ACCEPTED",
+					}),
+				}),
+				// Everyone but Alice is told; no answer is reset a second time.
+				expect.objectContaining({ data: { hasUnseenChanges: true } }),
+			]);
+			expect(txClient.splitParticipant.createMany).not.toHaveBeenCalled();
 
 			// Audit log has amount diff
 			const firstAuditCall = txClient.auditLogEntry.create.mock.calls[0];
@@ -1405,13 +1466,8 @@ describe("SharedTransactionService", () => {
 			});
 			await service.update({ id: "txn-1", amount: 100 });
 
-			// Split participants should be replaced with new $50/$50 split
-			expect(txClient.splitParticipant.deleteMany).toHaveBeenCalled();
-			expect(txClient.splitParticipant.createMany).toHaveBeenCalled();
-			const createManyCallArr = txClient.splitParticipant.createMany.mock.calls[0];
-			if (!createManyCallArr) throw new Error("Expected createMany Call");
-			const createManyCall = createManyCallArr[0];
-			const newSplits = asNumbers(createManyCall.data) as Array<{
+			// Each share is now half of $100.
+			const newSplits = asNumbers(await txClient.splitParticipant.shares()) as Array<{
 				participantId: string;
 				shareAmount: number;
 			}>;
@@ -1475,10 +1531,7 @@ describe("SharedTransactionService", () => {
 			await service.update({ id: "txn-1", amount: 200 });
 
 			// 60% of $200 = $120, 40% of $200 = $80
-			const createManyCallArr = txClient.splitParticipant.createMany.mock.calls[0];
-			if (!createManyCallArr) throw new Error("Expected createMany Call");
-			const createManyCall = createManyCallArr[0];
-			const newSplits = asNumbers(createManyCall.data) as Array<{
+			const newSplits = asNumbers(await txClient.splitParticipant.shares()) as Array<{
 				participantId: string;
 				shareAmount: number;
 			}>;
@@ -1542,10 +1595,7 @@ describe("SharedTransactionService", () => {
 			await service.update({ id: "txn-1", amount: 120 });
 
 			// 2:1 on $120 → alice $80, bob $40
-			const createManyCallArr = txClient.splitParticipant.createMany.mock.calls[0];
-			if (!createManyCallArr) throw new Error("Expected createMany Call");
-			const createManyCall = createManyCallArr[0];
-			const newSplits = asNumbers(createManyCall.data) as Array<{
+			const newSplits = asNumbers(await txClient.splitParticipant.shares()) as Array<{
 				participantId: string;
 				shareAmount: number;
 			}>;
@@ -1611,9 +1661,7 @@ describe("SharedTransactionService", () => {
 				participantId: "alice",
 			});
 			await service.update({ id: "txn-1", amount: newAmount });
-			const call = txClient.splitParticipant.createMany.mock.calls[0];
-			if (!call) throw new Error("Expected createMany to be called");
-			return asNumbers(call[0].data) as Array<{
+			return asNumbers(await txClient.splitParticipant.shares()) as Array<{
 				participantId: string;
 				shareAmount: number;
 			}>;
@@ -1653,7 +1701,7 @@ describe("SharedTransactionService", () => {
 			expect(alice!.shareAmount).toBe(60.01); // payer absorbs the remainder cent
 		});
 
-		it("EXACT mode: amount change replaces the split rows (deleteMany + createMany)", async () => {
+		it("EXACT mode: amount change leaves nobody out and makes no new row", async () => {
 			const { db, txClient } = createMockDb();
 			const existing = exactRescaleExisting(100, [
 				{ id: "alice", amount: 60 },
@@ -1674,8 +1722,11 @@ describe("SharedTransactionService", () => {
 				participantId: "alice",
 			});
 			await service.update({ id: "txn-1", amount: 120 });
-			expect(txClient.splitParticipant.deleteMany).toHaveBeenCalled();
-			expect(txClient.splitParticipant.createMany).toHaveBeenCalled();
+			expect(await txClient.splitParticipant.shares()).toEqual([
+				expect.objectContaining({ participantId: "alice", shareAmount: "72" }),
+				expect.objectContaining({ participantId: "bob", shareAmount: "48" }),
+			]);
+			expect(txClient.splitParticipant.createMany).not.toHaveBeenCalled();
 		});
 	});
 
@@ -1736,9 +1787,7 @@ describe("SharedTransactionService", () => {
 					delete: vi.fn(),
 				},
 				splitParticipant: {
-					createMany: vi.fn(),
-					deleteMany: vi.fn(),
-					updateMany: vi.fn(),
+					...shareWrites(() => opts.existing),
 					findMany: vi.fn().mockResolvedValue([]),
 				},
 				fixRequest: { findMany: vi.fn().mockResolvedValue([]), updateMany: vi.fn() },

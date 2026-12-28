@@ -21,7 +21,6 @@ vi.mock("next/headers", () => ({
 	cookies: async () => ({ get: () => undefined }),
 }));
 
-const BASE = new URL(auth.options.baseURL ?? "http://localhost:1997").origin;
 const PASSWORD = "correct horse battery";
 
 let client: Client;
@@ -145,18 +144,13 @@ describe("the protection state column", () => {
 		).rejects.toThrow(/protectionState is not allowed to be set/);
 
 		const id = await passwordUser();
-		const res = await auth.handler(
-			new Request(`${BASE}/api/auth/update-user`, {
-				method: "POST",
-				headers: {
-					origin: BASE,
-					"content-type": "application/json",
-					cookie: await cookieFor(id),
-				},
-				body: JSON.stringify({ name: "Renamed", protectionState: "ON" }),
+		// In process: the route itself is not served (open-routes.ts).
+		await expect(
+			auth.api.updateUser({
+				body: { name: "Renamed", protectionState: "ON" } as never,
+				headers: new Headers({ cookie: await cookieFor(id) }),
 			}),
-		);
-		expect(res.status).toBe(400);
+		).rejects.toThrow(/protectionState is not allowed to be set/);
 		expect(await stored(id)).toBe("OFF");
 	});
 });

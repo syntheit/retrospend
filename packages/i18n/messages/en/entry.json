@@ -106,7 +106,8 @@
 			"label": "Answers",
 			"solo": "Just you",
 			"split": "Split {count} ways",
-			"splitPaid": "Split {count} ways, {name} paid"
+			"splitPaid": "Split {count} ways, {name} paid",
+			"splitYou": "Split {count} ways, you paid"
 		},
 		"projectPeople": "{count} people",
 		"projectSolo": "Solo",

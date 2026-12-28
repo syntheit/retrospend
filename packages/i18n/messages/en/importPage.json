@@ -44,6 +44,7 @@
 		"queued": "Waiting to be read",
 		"review": "{count, plural, one {# row} other {# rows}} to review",
 		"failed": "Could not read this file",
+		"tooLarge": "This file is too large to read",
 		"imported": "Imported {count} · {date}",
 		"importedNoDate": "Imported {count}",
 		"cancel": "Cancel",

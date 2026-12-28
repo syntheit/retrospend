@@ -1,6 +1,6 @@
 /**
- * Email availability and the guest-data migration hooks on email
- * verification / direct email change.
+ * Email availability, the guest-data migration on email verification, and none
+ * on a direct email change.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -20,6 +20,7 @@ const mockDb = vi.hoisted(() => ({
 	$transaction: vi.fn(),
 	$queryRaw: vi.fn(async () => []),
 	verificationToken: { findFirst: vi.fn(), delete: vi.fn() },
+	emailChangeUndo: { findFirst: vi.fn(async () => null) },
 }));
 
 vi.mock("~/env", () => ({ env: mockEnv }));
@@ -45,6 +46,7 @@ vi.mock("~/server/services/account-security.service", () => ({
 vi.mock("~/server/storage", () => ({ getImageUrl: vi.fn(() => null) }));
 vi.mock("~/server/services/username.service", () => ({
 	changeUsername: vi.fn(),
+	logUsernameChange: vi.fn(),
 }));
 vi.mock("~/server/services/guest-migration.service", () => ({
 	migrateGuestDataForVerifiedUser: mockMigrate,
@@ -66,8 +68,8 @@ async function callAndFlush<T>(fn: () => Promise<T>): Promise<T> {
 beforeEach(() => {
 	vi.useFakeTimers();
 	vi.clearAllMocks();
-	mockDb.$transaction.mockImplementation(async (run: (tx: unknown) => unknown) =>
-		run(mockDb),
+	mockDb.$transaction.mockImplementation(
+		async (run: (tx: unknown) => unknown) => run(mockDb),
 	);
 	mockEnv.SMTP_HOST = undefined;
 	mockSettings.enableEmail = true;
@@ -123,7 +125,7 @@ describe("auth.verifyEmail", () => {
 });
 
 describe("profile.update direct email change", () => {
-	it("migrates guest data for the new address when email is off", async () => {
+	it("stores the new address as not verified and collects no guest data when email is off", async () => {
 		mockDb.account.findFirst.mockResolvedValue({
 			// An old row: the stand-in verifyPassword above accepts it.
 			password: `${"0".repeat(32)}:${"0".repeat(128)}`,
@@ -156,10 +158,13 @@ describe("profile.update direct email change", () => {
 
 		expect(mockDb.user.update).toHaveBeenCalledWith(
 			expect.objectContaining({
-				data: expect.objectContaining({ email: "new@example.com" }),
+				data: expect.objectContaining({
+					email: "new@example.com",
+					emailVerified: false,
+				}),
 			}),
 		);
-		expect(mockMigrate).toHaveBeenCalledWith(mockDb, "user-1");
+		expect(mockMigrate).not.toHaveBeenCalled();
 	});
 
 	it("does not run the migration when only the name changes", async () => {

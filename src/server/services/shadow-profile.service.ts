@@ -4,6 +4,7 @@ import { signClaimToken } from "~/lib/claim-token";
 import { textUnavailableProblem } from "~/server/crypto/field-open";
 import { getShadowInviteEmailTemplate } from "~/server/email-templates";
 import { emailSubject } from "~/server/email-copy";
+import { escapeLike } from "~/server/lib/escape-like";
 import { sendEmail } from "~/server/mailer";
 import type { PrismaClient } from "~prisma";
 import { consumeRateLimit } from "./api-v1/rate-limit.service";
@@ -29,7 +30,7 @@ export type AddShadowResult =
 	| { kind: "shadow"; id: string; name: string; email: string | null };
 
 /**
- * What an email that belongs to an account does.
+ * What an email that belongs to an account, and is verified there, does.
  * - "reveal": the person is that account (the web's behavior).
  * - "protect": only an account the caller already shares expenses or a
  *   project with is revealed. For any other, a person is added with the typed
@@ -111,13 +112,20 @@ export async function addShadow(
 	let accountExists = false;
 	if (input.email) {
 		const account = await db.user.findFirst({
-			where: { email: { equals: input.email, mode: "insensitive" } },
-			select: { id: true, name: true },
+			where: {
+				email: { equals: escapeLike(input.email), mode: "insensitive" },
+			},
+			select: { id: true, name: true, emailVerified: true },
 		});
 		if (account) {
+			// Only an address the account has proven is a link: anybody can sign up
+			// with somebody else's. Until then the caller gets an ordinary person
+			// with the typed address, which joins the account that proves it
+			// (guest-migration.service.ts).
 			if (
-				policy === "reveal" ||
-				(await isConnected(db, creator.id, account.id))
+				account.emailVerified &&
+				(policy === "reveal" ||
+					(await isConnected(db, creator.id, account.id)))
 			)
 				return { kind: "account", userId: account.id, name: account.name };
 			accountExists = true;

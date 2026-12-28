@@ -291,9 +291,11 @@ describe("device controller: backing off", () => {
 		await controller.tabVisible();
 		expect(client.pull).toHaveBeenCalledTimes(3);
 
-		for (let i = 0; i < 6; i++) {
+		// However often it is limited, it pulls again after the longest wait.
+		for (let calls = 4; calls < 10; calls++) {
 			time.now += BACKOFF_MAX_MS;
 			await controller.tabVisible();
+			expect(client.pull).toHaveBeenCalledTimes(calls);
 		}
 		const calls = client.pull.mock.calls.length;
 		time.now += BACKOFF_MAX_MS - 1;

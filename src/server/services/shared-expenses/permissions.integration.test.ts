@@ -525,7 +525,6 @@ describe("Suite 5C: hasUnseenChanges tracking after edit", () => {
 	it("after editing amount on EQUAL split: non-editor's new split gets hasUnseenChanges=true", async () => {
 		const tx = await createStandaloneExpense(db, aliceRef);
 		const svc = new SharedTransactionService(db as never, aliceRef);
-		// Amount change triggers deleteMany + createMany, then updateMany for hasUnseenChanges
 		await svc.update({ id: tx.id, amount: 80 });
 
 		const splits = getSplits(db, tx.id);

@@ -1,5 +1,5 @@
-// The client layering: one raw base Prisma client,
-// private to db-core.ts, and every transaction that sets the RLS identity is
+// The client layering: one raw base Prisma client, private to db-core.ts (made
+// by prisma-client.ts, which keeps its log free of values), and every transaction that sets the RLS identity is
 // built in one of two files. A source scan keeps it that way, since a
 // hand-rolled set_config transaction or a second client would skip the
 // extension slot. The instance key's service flag is set in one place too, so
@@ -46,7 +46,11 @@ describe("client layering", () => {
 
 	it("builds the raw Prisma client only in db-core.ts", () => {
 		expect(filesMatching(/new\s+PrismaClient\s*\(/)).toEqual([
+			"src/server/prisma-client.ts",
+		]);
+		expect(filesMatching(/\bcreatePrisma\b/)).toEqual([
 			"src/server/db-core.ts",
+			"src/server/prisma-client.ts",
 		]);
 	});
 
@@ -60,7 +64,7 @@ describe("client layering", () => {
 			exclude: /[\\/]node_modules[\\/]/,
 		})
 			.filter((file) =>
-				/new\s+PrismaClient\s*\(/.test(
+				/new\s+PrismaClient\s*\(|\bcreatePrisma\s*\(/.test(
 					withoutComments(readFileSync(file, "utf8")),
 				),
 			)

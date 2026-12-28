@@ -2,6 +2,7 @@ import {
 	credentialTextSchema,
 	currentPasswordSchema,
 	newPasswordSchema,
+	usernameSchema,
 } from "@retrospend/api-contract";
 import { fromMinorUnits } from "@retrospend/domain/money";
 import { roundedMinor } from "@retrospend/domain/money-minor";
@@ -18,12 +19,13 @@ import {
 	publicProcedure,
 } from "~/server/api/trpc";
 import { db } from "~/server/db";
+import { escapeLike } from "~/server/lib/escape-like";
 import {
 	changeOwnPassword,
 	moveOwnSignIn,
 } from "~/server/services/account-security.service";
+import { clearPendingEmailChange } from "~/server/services/email-change-tokens";
 import {
-	cancelPendingEmailChange,
 	getBackgroundSettings,
 	saveBackgroundSettings,
 	updateProfile,
@@ -64,7 +66,7 @@ export const profileRouter = createTRPCRouter({
 			const user = await db.user.findFirst({
 				where: {
 					username: {
-						equals: input.username,
+						equals: escapeLike(input.username),
 						mode: "insensitive",
 					},
 				},
@@ -88,7 +90,7 @@ export const profileRouter = createTRPCRouter({
 				const historyEntry = await db.usernameHistory.findFirst({
 					where: {
 						previousUsername: {
-							equals: input.username,
+							equals: escapeLike(input.username),
 							mode: "insensitive",
 						},
 					},
@@ -148,15 +150,7 @@ export const profileRouter = createTRPCRouter({
 			// (or an Undo) never carries another field's older value.
 			z.object({
 				name: z.string().min(1, "Name is required").max(100).optional(),
-				username: z
-					.string()
-					.min(1, "Username is required")
-					.max(50)
-					.regex(
-						/^[a-zA-Z0-9]+$/,
-						"Username can only contain letters and numbers",
-					)
-					.optional(),
+				username: usernameSchema.optional(),
 				email: z.email("Invalid email address").max(254).optional(),
 				currentPassword: z.string().min(1).optional(),
 			}),
@@ -186,7 +180,7 @@ export const profileRouter = createTRPCRouter({
 	}),
 
 	cancelPendingEmailChange: protectedProcedure.mutation(async ({ ctx }) => {
-		await cancelPendingEmailChange(ctx.db, ctx.session.user.id);
+		await clearPendingEmailChange(ctx.db, ctx.session.user.id);
 		return { success: true };
 	}),
 

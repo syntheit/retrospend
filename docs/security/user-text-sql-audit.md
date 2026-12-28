@@ -406,7 +406,8 @@ and `error_report.stack` are mapped columns in `fields.ts`. `apikey.metadata` an
 Searches on `email`, `username`, token `identifier` and `previousUsername` stay
 in SQL: `people.ts:120-121`, `profile.ts:58,82`,
 `shadow-profile.service.ts:111`, the `/u/` and `/pay/` username lookups, and the
-token deletes in `auth.ts`, `guest.ts` and `account-security.service.ts`. These
+token deletes in `auth.ts`, `guest.ts`, `account-security.service.ts` and
+`email-change-undo.ts`. These
 are identifiers, not declared user text.
 
 A ghost's email is looked up by `contactLookup("shadow_profile", email)`

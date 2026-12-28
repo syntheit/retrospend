@@ -1,7 +1,9 @@
+import "../../scripts/not-as-app";
 import "dotenv/config";
 import { isCrypto } from "@retrospend/domain/currency-format";
 import { getBestExchangeRate } from "~/server/api/routers/shared-currency";
 import { db as prisma } from "~/server/db";
+import { describeError } from "~/server/error-code";
 import { unprotectedAmong } from "~/server/services/protection/unprotected";
 
 async function main() {
@@ -94,7 +96,7 @@ async function main() {
 
 main()
 	.catch((e) => {
-		console.error(e);
+		console.error(describeError(e));
 		process.exit(1);
 	})
 	.finally(async () => {

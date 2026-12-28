@@ -128,9 +128,9 @@ export async function revokeAccessToken(caller: Caller, id: string) {
 }
 
 /**
- * Deletes every access token of the user in the caller's transaction. Only the
- * recovery commit calls it (owner decision 10): a key made by whoever had the
- * old password must not outlive the reset. Devices registered with a token go
+ * Deletes every access token of the user in the caller's transaction: the
+ * recovery commit, every password reset and the undo of an email change. A key
+ * made by whoever had the old password must not outlive any of them. Devices registered with a token go
  * with it (their rows cascade).
  */
 export async function deleteAllAccessTokens(

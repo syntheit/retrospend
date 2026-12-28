@@ -5,6 +5,7 @@ import {
 	type TestProjectInlineConfiguration,
 } from "vitest/config";
 import { NO_MAIL } from "./src/test/no-mail";
+import { TimedSequencer } from "./src/test/pg-shards";
 
 // `pnpm test:pg`: tests that need a real Postgres (TEST_DATABASE_URL).
 // vitest.config.ts excludes these, so `pnpm test` runs without a database.
@@ -80,6 +81,7 @@ export default defineConfig({
 	test: {
 		globalSetup: ["src/test/pg-global-setup.ts"],
 		maxWorkers: workers,
+		sequence: { sequencer: TimedSequencer },
 		projects: [
 			{
 				extends: true,

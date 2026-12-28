@@ -2,14 +2,16 @@
 	"row": {
 		"title": "Protection avancée",
 		"off": "Désactivée",
-		"keysReady": "Clés prêtes",
+		"keysReady": "Prête à activer",
 		"foreignKeys": "Crée de nouvelles clés sur ce téléphone",
 		"turnOn": "Activer",
 		"inApp": "Active-la dans l'app du téléphone",
 		"makeNewKey": "Créer une nouvelle clé",
 		"verifyEmailFirst": "Vérifie d’abord ton e-mail",
+		"askAdminToVerify": "Demande à un administrateur de vérifier ton e-mail",
 		"loadFailed": "Impossible de charger",
 		"retry": "Réessayer",
+		"checkAgain": "Vérifier à nouveau",
 		"on": "Activée"
 	},
 	"enable": {
@@ -17,7 +19,7 @@
 		"making": "Création de tes clés",
 		"what": {
 			"title": "Activer la protection avancée",
-			"body": "Tes budgets, ton patrimoine et tes dépenses qui ne sont ni partagées ni dans un projet sont scellés par une clé que seuls tes appareils détiennent.",
+			"body": "Tes budgets, ton patrimoine et tes dépenses qui ne sont ni partagées ni dans un projet sont verrouillés par une clé que seuls tes appareils détiennent.",
 			"continue": "Continuer",
 			"shared": "Les projets, même ceux où il n'y a que toi, et les dépenses partagées restent visibles pour le serveur et les personnes concernées.",
 			"backups": "Les anciennes sauvegardes du serveur gardent une copie jusqu'à leur expiration, 30 jours par défaut.",
@@ -28,7 +30,7 @@
 		},
 		"newPassword": {
 			"title": "Choisis un nouveau mot de passe",
-			"body": "Ce mot de passe ouvre tes données et nous ne pouvons pas le réinitialiser. Utilises-en un que tu n'as jamais utilisé ici.",
+			"body": "Ce mot de passe ouvre tes données et ne peut pas être réinitialisé par e-mail. Utilises-en un que tu n'as jamais utilisé dans Retrospend.",
 			"continue": "Continuer"
 		},
 		"methods": {
@@ -37,16 +39,17 @@
 		},
 		"confirmYou": {
 			"title": "Confirme que c’est toi",
-			"body": "Saisis ton mot de passe actuel, pas le nouveau.",
-			"continue": "Enregistrer les clés"
+			"body": "Saisis ton ancien mot de passe, pas le nouveau.",
+			"continue": "Enregistrer"
 		},
-		"notice": "Tes clés sont prêtes. L'activation scelle tes données hors projets et dépenses partagées."
+		"notice": "La protection n'est pas encore activée. L'activer verrouille tes données hors projets et dépenses partagées."
 	},
 	"recoveryKey": {
 		"saveTitle": "Enregistre ta clé de récupération",
-		"saveBody": "Sans cette clé ni ton mot de passe, personne ne peut ouvrir tes données scellées, nous non plus.",
+		"saveBody": "Sans cette clé ni ton mot de passe, personne ne peut ouvrir tes données protégées, pas même le serveur.",
 		"copy": "Copier",
 		"copied": "Copié",
+		"fileSaved": "Clé enregistrée",
 		"download": "Télécharger",
 		"print": "Imprimer",
 		"saveFiles": "Enregistrer dans Fichiers",
@@ -97,7 +100,8 @@
 			"unconfirmed": "Impossible de confirmer. Réessaie."
 		},
 		"checking": "Vérification de ta clé",
-		"signInNew": "Connecte-toi avec ton nouveau mot de passe."
+		"signInNew": "Connecte-toi avec ton nouveau mot de passe.",
+		"passwordChanged": "Mot de passe changé. Connecte-toi avec le nouveau."
 	},
 	"newKey": {
 		"title": "Créer une nouvelle clé",
@@ -121,9 +125,11 @@
 	},
 	"errors": {
 		"wrongPassword": "Mot de passe incorrect",
-		"samePassword": "Ton nouveau mot de passe doit être différent de l'actuel.",
+		"samePassword": "C'est ton nouveau mot de passe. Saisis l'ancien. S'ils sont identiques, reviens en arrière et choisis-en un autre.",
 		"recoveryKeyVoid": "La clé de récupération que tu as enregistrée n'est plus valable.",
+		"recoveryKeyKeep": "Garde la clé de récupération que tu as enregistrée, elle est peut-être encore valable.",
 		"notMoved": "Connecte-toi une fois sur le web, puis réessaie.",
+		"noKeys": "Tes clés n'existent plus. Configure à nouveau la protection dans Sécurité.",
 		"serverTooOld": "Ce serveur est trop ancien pour cette application. Demande à la personne qui le gère de le mettre à jour.",
 		"answerRefused": "La réponse du serveur sur ce compte semble incorrecte. Rien n'a été envoyé. Contacte la personne qui gère ce serveur.",
 		"wrongCode": "Ce code n’a pas fonctionné",
@@ -134,7 +140,7 @@
 		"deviceRecordNotSaved": "Ton nouveau mot de passe est défini, reconnecte-toi sur cet appareil."
 	},
 	"toast": {
-		"keysSaved": "Clés enregistrées",
+		"keysSaved": "Mot de passe et clé enregistrés",
 		"newKeySaved": "Nouvelle clé de récupération enregistrée"
 	},
 	"unlock": {
@@ -156,8 +162,8 @@
 	},
 	"turnOn": {
 		"title": "Avant de l'activer",
-		"deleted": "À la fin, la copie lisible du serveur est supprimée, sauf pour les projets et les dépenses partagées.",
-		"web": "L'application web affiche seulement un avis.",
+		"deleted": "À la fin, le serveur supprime sa copie lisible des données verrouillées.",
+		"web": "Tes données n'apparaissent plus sur le web.",
 		"key": "Sans ton mot de passe, la clé de récupération est le seul moyen de revenir.",
 		"confirm": "Activer",
 		"running": "Protection de tes données",
@@ -194,8 +200,8 @@
 	},
 	"run": {
 		"reading": "Lecture de tes données",
-		"sealing": "Scellement des données",
-		"unsealing": "Ouverture des données",
+		"sealing": "Verrouillage de tes données",
+		"unsealing": "Déverrouillage de tes données",
 		"verifying": "Vérification de tes chiffres",
 		"switchingOn": "Activation",
 		"switchingOff": "Désactivation",
@@ -207,12 +213,15 @@
 		"stopped": "Arrêté.",
 		"protected": "La protection est activée.",
 		"unprotected": "La protection est désactivée.",
+		"notTurnedOn": "La protection n'a pas été activée.",
+		"notTurnedOff": "La protection n'a pas été désactivée.",
 		"unknown": "Nous n'avons pas pu confirmer si la protection est activée.",
 		"sending": "Envoi des modifications"
 	},
 	"reason": {
 		"unsent_changes": "Certaines modifications n'ont pas encore atteint le serveur.",
-		"offline": "Tu es hors ligne.",
+		"offline": "Impossible de joindre le serveur.",
+		"no_answer": "Le serveur n'a pas répondu à temps.",
 		"changed": "Tes données ont changé pendant l'opération.",
 		"figures_differ": "Tes chiffres ne correspondaient pas.",
 		"no_recovery_key": "Enregistre d'abord une clé de récupération.",
@@ -252,6 +261,7 @@
 		"full": "Ton compte est plein, les nouvelles modifications restent donc sur ce téléphone.",
 		"issues": "Problèmes de synchronisation",
 		"export": "Exporter tes données",
+		"exported": "Données exportées",
 		"exportFailed": "Impossible d'exporter.",
 		"exportTitle": "Exporter une copie lisible ?",
 		"exportBody": "Toute personne qui a le fichier peut le lire.",

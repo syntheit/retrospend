@@ -14,9 +14,11 @@ import { useSignInWithPassword } from "~/lib/protection/use-sign-in-secret";
 import { safeRedirect } from "~/lib/safe-redirect";
 import { api } from "~/trpc/react";
 import { AuthenticatorStep, BackupCodeStep } from "./login-two-factor";
+import { useTriesRefusal } from "./use-tries-refusal";
 
 function LoginFormInner() {
 	const t = useTranslations("auth");
+	const tooMany = useTriesRefusal();
 	const searchParams = useSearchParams();
 	// `redirect` comes from in-app links, `callbackUrl` from the proxy when a
 	// signed-out visitor opens a protected page (the device page keeps its
@@ -68,7 +70,9 @@ function LoginFormInner() {
 					setShow2FA(true);
 					setError("");
 				} else {
-					setError(result.error.message || t("loginFailed"));
+					setError(
+						tooMany(result.error) ?? (result.error.message || t("loginFailed")),
+					);
 				}
 			} else {
 				// Some versions of better-auth return it in data
@@ -117,7 +121,10 @@ function LoginFormInner() {
 			});
 
 			if (result.error) {
-				setError(result.error.message || t("invalidAuthenticatorCode"));
+				setError(
+					tooMany(result.error) ??
+						(result.error.message || t("invalidAuthenticatorCode")),
+				);
 			} else {
 				await finishWithCode();
 			}
@@ -142,7 +149,10 @@ function LoginFormInner() {
 			const result = await authClient.twoFactor.verifyBackupCode({ code });
 
 			if (result.error) {
-				setError(result.error.message || t("invalidBackupCode"));
+				setError(
+					tooMany(result.error) ??
+						(result.error.message || t("invalidBackupCode")),
+				);
 			} else {
 				await finishWithCode();
 			}

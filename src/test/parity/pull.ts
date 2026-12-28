@@ -31,6 +31,7 @@ import {
 } from "../../../packages/engine/src/index";
 import {
 	adminDb,
+	rowToken,
 	sessionFor,
 } from "../../server/api/v1/core/__tests__/harness";
 import { handleV1Request } from "../../server/api/v1/handler";
@@ -44,7 +45,7 @@ export type { PullReport };
 export async function longSession(userId: string): Promise<string> {
 	const token = await sessionFor(userId);
 	await adminDb.session.update({
-		where: { token },
+		where: { token: rowToken(token) },
 		data: { expiresAt: new Date("2035-01-01T00:00:00Z") },
 	});
 	return token;
@@ -53,7 +54,7 @@ export async function longSession(userId: string): Promise<string> {
 /** A fresh address per request, so no per-IP limit window is shared with another call or file. */
 export const freshIp = () => {
 	const [a = 0, b = 0, c = 0] = randomBytes(3);
-	return { "x-real-ip": `10.${a}.${b}.${c}` };
+	return { "x-forwarded-for": `10.${a}.${b}.${c}` };
 };
 
 /** A session takes 300 requests a minute (tokenRateLimit); this leaves room. */

@@ -16,6 +16,7 @@ import { SHEET_LEAVES_MS } from "@/ui/sheetContext";
 import { TextAction } from "@/ui/TextAction";
 import { EnableSheet } from "./EnableSheet";
 import { protectionRun } from "./run";
+import { useDoubt } from "./useDoubt";
 import { useNewKey } from "./useNewKey";
 import { useProtectionRun } from "./useProtectionRun";
 import { useProtectionStatus } from "./useProtectionStatus";
@@ -47,7 +48,8 @@ export function useProtectionRow() {
 	const lifecycle = useLifecycle();
 	const protectedNow = useProtected();
 	const openRoute = useOpenSettingsRoute();
-	const { scope, doubt } = useProtectionRun();
+	const { scope } = useProtectionRun();
+	const { doubt, isUnread } = useDoubt();
 	const elsewhere = useTurnedOffElsewhere() !== null;
 	const isAgain = useWayOut() === "again";
 	// Read when signing in again is needed: the session value changes on every state change.
@@ -120,7 +122,7 @@ export function useProtectionRow() {
 	};
 	const verified = me.emailVerified;
 	const row =
-		status === "loading" ? (
+		status === "loading" || isUnread ? (
 			<ListRow sub={<Skeleton shape="line" width="33%" />} title={title} />
 		) : status === "error" ? (
 			<ListRow
@@ -160,7 +162,7 @@ export function useProtectionRow() {
 				sub={
 					verified
 						? t(status === "foreign" ? "row.foreignKeys" : "row.off")
-						: t("row.verifyEmailFirst")
+						: t(noEmail ? "row.askAdminToVerify" : "row.verifyEmailFirst")
 				}
 				title={title}
 			/>

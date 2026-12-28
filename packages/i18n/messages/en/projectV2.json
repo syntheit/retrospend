@@ -41,7 +41,6 @@
 	},
 	"summary": {
 		"you": "You",
-		"youObject": "you",
 		"empty": "Nothing to summarize yet",
 		"emptyHint": "Spending by person and by category shows up after the first expense.",
 		"whoPaidWhat": "Who paid what",
@@ -55,6 +54,7 @@
 		"betweenYou": "between you",
 		"betweenThem": "between them",
 		"pays": "{from} pays {to}",
+		"paysYou": "{from} pays you",
 		"youPay": "You pay {to}",
 		"youAndEach": "You and each person",
 		"settleAll": "Settle all",
@@ -71,7 +71,9 @@
 		"uncategorized": "Other",
 		"payments": "Payments in this project",
 		"noPayments": "No payments yet.",
-		"paidTo": "{from} paid {to}"
+		"paidTo": "{from} paid {to}",
+		"youPaid": "You paid {to}",
+		"paidYou": "{from} paid you"
 	},
 	"people": {
 		"title": "People",

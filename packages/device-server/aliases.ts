@@ -105,6 +105,10 @@ export const ALIASES: Readonly<Record<string, Alias>> = {
 		never: true,
 		why: "Password resets; serve.ts asks whether an error is one of theirs",
 	},
+	"src/server/services/email-change-tokens.ts": {
+		never: true,
+		why: "The links of an email change, which a new password ends on the server",
+	},
 	"src/server/services/notification-text.ts": {
 		never: true,
 		why: "The words of notices the server sends",

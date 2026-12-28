@@ -253,7 +253,8 @@ for (const [label, ring] of PATHS) {
 		it("of several equal expenses names the latest, then the highest id", async () => {
 			const me = await createTestUser();
 			const [low, middle, high] = ["1", "5", "9"].map(
-				(d) => d + randomUUID().slice(1),
+				// The end is the amount's below, so no id of another amount is the same.
+				(d) => `${d}${randomUUID().slice(1, -2)}12`,
 			) as [string, string, string];
 			const earlier = new Date(NOON.getTime() - 1);
 			// Whichever row the table gives first: each order is asked once.

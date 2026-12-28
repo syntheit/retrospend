@@ -20,50 +20,10 @@
 // reference examples, and the F1 sealed-box vector made by other code. Any
 // mismatch stops the run.
 
-import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
-import { unhex, xchacha } from "./lib.mjs";
+import { ascii, blake2b, check, hex, kdf, unhex, xchacha } from "./lib.mjs";
 
-const hex = (b) => Buffer.from(b).toString("hex");
-const check = (what, got, want) => {
-	if (got !== want) throw new Error(`self-check failed: ${what}`);
-};
-
-// BLAKE2b via python3 hashlib. Arguments are hex strings.
-const PY = `
-import sys, json, hashlib
-a = json.load(sys.stdin)
-h = hashlib.blake2b(bytes.fromhex(a["msg"]), digest_size=a["size"], key=bytes.fromhex(a["key"]), salt=bytes.fromhex(a["salt"]), person=bytes.fromhex(a["person"]))
-print(h.hexdigest())`;
-const blake2b = (msgHex, size, { key = "", salt = "", person = "" } = {}) =>
-	execFileSync("python3", ["-I", "-c", PY], {
-		input: JSON.stringify({ msg: msgHex, size, key, salt, person }),
-	})
-		.toString()
-		.trim();
-const ascii = (s) => Buffer.from(s, "latin1").toString("hex");
-
-check(
-	"BLAKE2b RFC 7693 appendix A",
-	blake2b(ascii("abc"), 64),
-	"ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923",
-);
-
-// crypto_kdf_blake2b: BLAKE2b(empty message, key = master, salt = LE64(id) padded
-// to 16 bytes, personal = context padded to 16 bytes), output = subkey length.
-const kdf = (masterHex, id, context, length = 32) => {
-	if (context.length !== 8) throw new Error("context must be 8 characters");
-	const salt = Buffer.alloc(16);
-	salt.writeBigUInt64LE(BigInt(id));
-	const person = Buffer.alloc(16);
-	person.write(context, "latin1");
-	return blake2b("", length, {
-		key: masterHex,
-		salt: hex(salt),
-		person: hex(person),
-	});
-};
 // The F1 vectors for the same construction were made separately (python in the
 // first place): reproduce one of them.
 const f1 = JSON.parse(

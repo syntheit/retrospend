@@ -56,6 +56,9 @@ export interface ParitySize {
 	accounts: number;
 	templates: number;
 	snapshots: number;
+	/** How long ago the budget book was set up (24 when absent), and its movements (500). */
+	monthsBack?: number;
+	movements?: number;
 }
 
 /** The currencies rows are drawn from, ARS most often. */

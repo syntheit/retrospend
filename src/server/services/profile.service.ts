@@ -1,9 +1,3 @@
-import crypto from "node:crypto";
-import {
-	SealedTextError,
-	stripUserTextControls,
-	userText,
-} from "@retrospend/api-contract/common";
 import { TRPCError } from "@trpc/server";
 import { env } from "~/env";
 import {
@@ -17,17 +11,34 @@ import {
 	getEmailChangeAlertTemplate,
 	getEmailChangeVerificationTemplate,
 } from "~/server/email-templates";
+import { describeError } from "~/server/error-code";
 import { isEmailDeliveryEnabled } from "~/server/lib/email-delivery";
-import { hashToken } from "~/server/lib/tokens";
+import { sendEmail } from "~/server/mailer";
+import { spendPasswordTry } from "~/server/services/account-security.service";
 import { refuseTypedText, verify } from "~/server/services/auth/credential";
 import {
 	deleteUserResetTokens,
 	lockUserRow,
 } from "~/server/services/auth/reset-tokens";
-import { sendEmail } from "~/server/mailer";
-import { spendPasswordTry } from "~/server/services/account-security.service";
-import { migrateGuestDataForVerifiedUser } from "~/server/services/guest-migration.service";
-import { changeUsername } from "~/server/services/username.service";
+import {
+	deadConfirmLink,
+	NO_PENDING_CHANGE,
+	newEmailChangeTokens,
+} from "~/server/services/email-change-tokens";
+import {
+	isHeldForUndo,
+	keepWayBack,
+} from "~/server/services/email-change-undo";
+import { cleanName } from "~/server/services/profile-name";
+import {
+	isStillChecked,
+	lockCredential,
+} from "~/server/services/protection-keys/password-writes";
+import {
+	changeUsername,
+	logUsernameChange,
+} from "~/server/services/username.service";
+import type { Prisma } from "~prisma";
 
 type AppDb = typeof globalDb;
 
@@ -75,14 +86,6 @@ export type UpdatedIdentity = {
 };
 
 /**
- * A name is user text, but Undo of a name change sends the previous stored
- * name back, and an old name may hold a control character. So the transports
- * take any string and the name is cleaned here: the characters userText
- * refuses are dropped, then it must pass userText.
- */
-const nameText = userText("user.name", 100);
-
-/**
  * The fields to change. A field left out keeps its stored value and is not
  * written, so a one-field save (or its Undo) never writes another field's
  * older value back.
@@ -96,19 +99,22 @@ export interface ProfileChanges {
 	currentPassword?: string;
 }
 
-/** The identity column a change writes besides the email. */
+/** The identity column a change writes besides the email and the username. */
 type IdentityWrite = { name?: string };
+/** Writes the new username, if there is one, in the transaction of the save. */
+type Rename = (tx: Prisma.TransactionClient) => Promise<void>;
 
 // The password hash is auth data: the app role cannot read the account table,
 // so it is read on the owner connection, for the caller's own id.
 // A wrong password is what a stolen session would guess with, so the check
 // spends one of the session's tries like a password change does. Typed text
-// for an account that signs in with a derived secret spends none.
+// for an account that signs in with a derived secret spends none. Answers the
+// hash it checked, which `whilePasswordStands` asks for.
 async function assertPassword(
 	userId: string,
 	sessionId: string,
 	password?: string,
-) {
+): Promise<string> {
 	if (!password) {
 		throw new TRPCError({
 			code: "BAD_REQUEST",
@@ -133,6 +139,7 @@ async function assertPassword(
 			message: "Current password is incorrect",
 		});
 	}
+	return credential.password;
 }
 
 async function assertEmailFree(db: AppDb, userId: string, email: string) {
@@ -143,7 +150,7 @@ async function assertEmailFree(db: AppDb, userId: string, email: string) {
 		},
 		select: { id: true },
 	});
-	if (taken) {
+	if (taken || (await isHeldForUndo(email, userId))) {
 		throw new TRPCError({
 			code: "CONFLICT",
 			message: "Email is already in use",
@@ -152,54 +159,83 @@ async function assertEmailFree(db: AppDb, userId: string, email: string) {
 }
 
 /**
- * Starts the two-step email change: the new address gets a confirm link,
- * the old one a revert link. Emails go out in the background.
+ * Writes on the owner connection, under the credential lock and only while the
+ * stored hash is the one that was checked. A reset that commits between the
+ * check and the write ends a pending change, so one written after it with the
+ * old password would outlive that password.
+ */
+const whilePasswordStands = <T>(
+	userId: string,
+	checked: string,
+	write: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> =>
+	globalDb.$transaction(async (tx) => {
+		await lockCredential(tx, userId);
+		if (!(await isStillChecked(tx, userId, checked)))
+			throw new TRPCError({
+				code: "CONFLICT",
+				message: "The password changed meanwhile. Try again.",
+			});
+		return write(tx);
+	});
+
+/**
+ * Starts the two-step email change: the new address gets the link that
+ * confirms it, the old one a link that only stops it (email-change-tokens.ts).
+ * Emails go out in the background.
  */
 async function startEmailChange(
-	db: AppDb,
-	user: { id: string; email: string },
+	userId: string,
+	checked: string,
 	write: IdentityWrite,
+	rename: Rename,
 	newEmail: string,
 ): Promise<UpdatedIdentity> {
-	const token = crypto.randomBytes(32).toString("hex");
+	const { confirm, stop, stored } = newEmailChangeTokens();
 	const appUrl =
 		env.PUBLIC_URL || env.NEXT_PUBLIC_APP_URL || "http://localhost:1997";
-	const updated = await db.user.update({
-		select: IDENTITY_SELECT,
-		where: { id: user.id },
-		data: {
-			...write,
-			pendingEmail: newEmail,
-			pendingEmailToken: hashToken(token),
-			pendingEmailExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-		},
+	const updated = await whilePasswordStands(userId, checked, async (tx) => {
+		await rename(tx);
+		return tx.user.update({
+			select: IDENTITY_SELECT,
+			where: { id: userId },
+			data: {
+				...write,
+				pendingEmail: newEmail,
+				pendingEmailToken: stored,
+				pendingEmailExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+			},
+		});
 	});
 	sendEmail(
 		newEmail,
 		emailSubject.emailChangeConfirm,
 		getEmailChangeVerificationTemplate(
-			`${appUrl}/auth/confirm-email?token=${token}`,
+			`${appUrl}/auth/confirm-email?token=${confirm}`,
 			newEmail,
 		),
 	).catch((err) =>
-		console.error("Failed to send email change verification:", err),
+		console.error("Failed to send email change verification:", describeError(err)),
 	);
+	// The address of the row as it was written, not of the session that asked.
 	sendEmail(
-		user.email,
+		updated.email,
 		emailSubject.emailChangeAlert,
 		getEmailChangeAlertTemplate(
-			`${appUrl}/auth/revert-email?token=${token}`,
+			`${appUrl}/auth/revert-email?token=${stop}`,
 			newEmail,
 		),
-	).catch((err) => console.error("Failed to send email change alert:", err));
+	).catch((err) => console.error("Failed to send email change alert:", describeError(err)));
 	return updated;
 }
 
 /**
  * Changes the given name, username and email. A new email needs the
  * current password; when the server can send email the change waits for
- * the new address to confirm it (`emailChangePending`), otherwise it
- * applies at once and picks up guest data for the address, as at sign-up.
+ * the new address to confirm it (`emailChangePending`). Otherwise it applies
+ * at once, and nobody has proven the address: it is stored as not verified and
+ * collects no guest data until an admin or a later mail verifies it.
+ * All of it is written in one transaction, so a save that fails changes nothing.
  */
 export async function updateProfile(
 	db: AppDb,
@@ -209,116 +245,139 @@ export async function updateProfile(
 ): Promise<{
 	emailChangePending: boolean;
 	user: UpdatedIdentity;
-	/** The current password was checked, which spent one try. */
-	passwordChecked: boolean;
 }> {
 	const userId = current.id;
-	let name: string | undefined;
-	try {
-		name =
-			input.name === undefined ? undefined : stripUserTextControls(input.name);
-	} catch (error) {
-		if (!(error instanceof SealedTextError)) throw error;
-		throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid name" });
-	}
-	if (name !== undefined && !nameText.safeParse(name).success)
-		throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid name" });
 	const write: IdentityWrite = {
-		...(name !== undefined ? { name } : {}),
+		...(input.name !== undefined ? { name: cleanName(input.name) } : {}),
 	};
 	const username = input.username?.toLowerCase();
 	const email = input.email?.toLowerCase().trim();
 	const newEmail =
 		email !== undefined && email !== current.email ? email : null;
 	// Everything that can refuse comes before the first write.
+	let checked = "";
 	if (newEmail !== null) {
-		await assertPassword(userId, sessionId, input.currentPassword);
+		checked = await assertPassword(userId, sessionId, input.currentPassword);
 		await assertEmailFree(db, userId, newEmail);
 	}
-	if (username !== undefined && username !== current.username) {
-		await changeUsername(userId, username);
-	}
+	const newUsername =
+		username !== undefined && username !== current.username ? username : null;
+	let previousUsername: string | null = null;
+	const rename: Rename = async (tx) => {
+		if (newUsername !== null)
+			previousUsername = await changeUsername(tx, userId, newUsername);
+	};
+	const logRename = () => {
+		if (newUsername !== null && previousUsername !== null)
+			logUsernameChange(userId, previousUsername, newUsername);
+	};
 	if (newEmail !== null && (await isEmailDeliveryEnabled())) {
-		const user = await startEmailChange(db, current, write, newEmail);
-		return { emailChangePending: true, user, passwordChecked: true };
+		const user = await startEmailChange(
+			userId,
+			checked,
+			write,
+			rename,
+			newEmail,
+		);
+		logRename();
+		return { emailChangePending: true, user };
 	}
 	// The email column is not writable by the app role: an immediate change
 	// (no email delivery) goes through the owner connection, for the caller's
 	// own id only.
 	// A reset link sent to the old address goes with it, in the same transaction, under the row lock a link is issued with.
-	const user =
-		newEmail !== null
-			? await globalDb.$transaction(async (tx) => {
-					// Redundant today: the UPDATE below takes the same row lock. Kept first so
-					// a statement added before the UPDATE stays safe against a link being made.
-					await lockUserRow(tx, userId);
-					const updated = await tx.user.update({
-						where: { id: userId },
-						data: { ...write, email: newEmail },
-						select: IDENTITY_SELECT,
-					});
-					await deleteUserResetTokens(tx, userId);
-					return updated;
-				})
-			: await db.user.update({
-					where: { id: userId },
-					data: write,
-					select: IDENTITY_SELECT,
-				});
-	// Needs the owner connection (guest rows are not the user's yet); the
-	// helper re-checks emailVerified and never throws.
+	let user: UpdatedIdentity;
 	if (newEmail !== null)
-		await migrateGuestDataForVerifiedUser(globalDb, userId);
-	return {
-		emailChangePending: false,
-		user,
-		passwordChecked: newEmail !== null,
-	};
+		user = await whilePasswordStands(userId, checked, async (tx) => {
+			await rename(tx);
+			// Redundant today: the UPDATE below takes the same row lock. Kept first so
+			// a statement added before the UPDATE stays safe against a link being made.
+			await lockUserRow(tx, userId);
+			const updated = await tx.user.update({
+				where: { id: userId },
+				data: {
+					...write,
+					email: newEmail,
+					emailVerified: false,
+					// Its stop link went to the address this one replaces.
+					...NO_PENDING_CHANGE,
+				},
+				select: IDENTITY_SELECT,
+			});
+			await deleteUserResetTokens(tx, userId);
+			return updated;
+		});
+	else {
+		const save = {
+			where: { id: userId },
+			data: write,
+			select: IDENTITY_SELECT,
+		};
+		// The app role cannot write a username, so a save with a new one goes
+		// through the owner connection as a whole.
+		user =
+			newUsername !== null
+				? await globalDb.$transaction(async (tx) => {
+						await rename(tx);
+						return tx.user.update(save);
+					})
+				: await db.user.update(save);
+	}
+	logRename();
+	return { emailChangePending: false, user };
+}
+
+/** An email change waiting for its new address, as it was read. */
+export interface PendingEmailChange {
+	userId: string;
+	newEmail: string;
+	/** `pendingEmailToken` as stored: names this change and no other. */
+	stored: string;
 }
 
 /**
  * The write behind a confirmed email change: the new address, its credential
  * account key (better-auth uses the email as accountId) and the end of every
  * reset link made for the old address, in one transaction so a failure keeps
- * the old address. Runs on the owner connection.
+ * the old address. The old mailbox keeps a way back (email-change-undo.ts).
+ * Refused when the change was stopped, canceled or replaced since it was read.
+ * Runs on the owner connection.
  */
 export async function applyConfirmedEmail(
 	client: Pick<AppDb, "$transaction">,
-	userId: string,
-	oldEmail: string,
-	newEmail: string,
+	{ userId, newEmail, stored }: PendingEmailChange,
 ): Promise<void> {
 	await client.$transaction(async (tx) => {
-		// Redundant today: the UPDATE below takes the same row lock. Kept first so a
-		// statement added before the UPDATE stays safe against a link being made.
-		await lockUserRow(tx, userId);
-		await tx.user.update({
+		// The credential row first, then the user row, as every password write
+		// takes them (they end a pending change): the reverse could deadlock.
+		await lockCredential(tx, userId);
+		// The address the change replaces, read under the lock a link is made with.
+		const oldEmail = await lockUserRow(tx, userId);
+		const before = await tx.user.findUnique({
 			where: { id: userId },
+			select: { emailVerified: true },
+		});
+		const { count } = await tx.user.updateMany({
+			where: { id: userId, pendingEmailToken: stored },
 			data: {
 				email: newEmail,
 				emailVerified: true,
-				pendingEmail: null,
-				pendingEmailToken: null,
-				pendingEmailExpiresAt: null,
+				...NO_PENDING_CHANGE,
 			},
+		});
+		if (count === 0 || oldEmail === null) throw deadConfirmLink();
+		await keepWayBack(tx, {
+			userId,
+			previousEmail: oldEmail,
+			wasVerified: before?.emailVerified ?? false,
+			newEmail,
+			stored,
 		});
 		await tx.account.updateMany({
 			where: { userId, providerId: "credential", accountId: oldEmail },
 			data: { accountId: newEmail },
 		});
 		await deleteUserResetTokens(tx, userId);
-	});
-}
-
-export async function cancelPendingEmailChange(db: AppDb, userId: string) {
-	await db.user.update({
-		where: { id: userId },
-		data: {
-			pendingEmail: null,
-			pendingEmailToken: null,
-			pendingEmailExpiresAt: null,
-		},
-		select: { id: true },
 	});
 }
 

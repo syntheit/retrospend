@@ -271,7 +271,10 @@ describe("turning off, and the export", () => {
 		);
 		await refused({ authKey: "A".repeat(43) }, { reason: "password" });
 		await refused({ authKey: null }, { reason: "password" });
-		await refused({ unsent: async () => 1 }, { reason: "unsent_changes" });
+		await refused(
+			{ unsent: async () => 1 },
+			{ nothingSent: true, reason: "unsent_changes" },
+		);
 	}, 240_000);
 
 	/**
@@ -321,7 +324,7 @@ describe("turning off, and the export", () => {
 			expect(await staged(w.userId)).toBe(0);
 			if (!commit) throw new Error("No commit was sent");
 			const { key, receipt } = commit as { key: string; receipt: Receipt };
-			expect(w.marker()).toEqual({ flow: "off", sent: key });
+			expect(w.marker()).toMatchObject({ flow: "off", sent: key });
 			const { period } = w.phone.store;
 			expect(await period.fits([receipt])).toBe(true);
 

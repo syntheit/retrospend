@@ -18,6 +18,7 @@ export const emailSubject = {
 	recoveryKeyReplaced: "Your recovery key was replaced",
 	emailChangeConfirm: "Confirm your new email",
 	emailChangeAlert: "Email change requested",
+	emailChangeUndone: "Your email was changed back",
 	smtpTest: "SMTP test",
 	feedback: (name: string) => `New feedback from ${name}`,
 	shadowInvite: (name: string) => `${name} invited you to Retrospend`,
@@ -80,6 +81,12 @@ export const emailCopy = {
 			`Someone asked to change your Retrospend email to ${email}.`,
 		notice: "If it was not you, cancel the change now and reset your password.",
 		button: "Cancel email change",
+		expiry: "The button works until 7 days after the change.",
+	},
+	emailChangeUndone: {
+		title: "Email changed back",
+		body: (email: string) => `Your Retrospend email is ${email} again.`,
+		notice: "If it was not you, sign in with it and change your password.",
 	},
 	feedback: {
 		title: "New feedback",

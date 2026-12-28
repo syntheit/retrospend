@@ -8,10 +8,12 @@
  *
  * Dry run is the default. --apply runs every update in one transaction.
  */
+import "./not-as-app";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { normalizeTimeZone } from "@retrospend/domain/time-zone";
 import { Pool } from "pg";
-import { PrismaClient } from "../generated/prisma/client";
+import { describeError } from "../src/server/error-code";
+import { createPrisma } from "../src/server/prisma-client";
 import {
 	IMPORT_PRICING_SOURCES,
 	planImportDateRepair,
@@ -38,7 +40,7 @@ if (!userArg || !timeZone) {
 }
 
 const pool = new Pool({ connectionString });
-const db = new PrismaClient({ adapter: new PrismaPg(pool) });
+const db = createPrisma(new PrismaPg(pool));
 
 async function main() {
 	const user = await db.user.findFirst({
@@ -93,7 +95,7 @@ async function main() {
 
 main()
 	.catch((error) => {
-		console.error(error);
+		console.error(describeError(error));
 		process.exitCode = 1;
 	})
 	.finally(async () => {

@@ -18,6 +18,7 @@ import {
 } from "./recordedServer";
 import {
 	changePassword,
+	confirmRun,
 	deleteAccount,
 	mockKeystore,
 	mockLocked,
@@ -27,6 +28,7 @@ import {
 	signIn,
 	turnOff,
 	turnOn,
+	unlockAndMakeNewKey,
 } from "./signInPhone";
 
 // A phone and one account on an honest server, from an old account to a moved
@@ -139,7 +141,7 @@ describe("an old account, then the same one moved", () => {
 		expect(leaks(sent, TYPED)).toEqual([]);
 	});
 
-	it("and sends nothing of an account it has seen protected to such a server", async () => {
+	it("P02: a phone that has seen an account protected sends no typed password, at any prompt, to a server that calls it old and unprotected", async () => {
 		newPhone();
 		await moved(TYPED);
 		await signIn(TYPED);
@@ -154,6 +156,8 @@ describe("an old account, then the same one moved", () => {
 			false,
 		);
 		expect(await turnOn(KEYED, "Otra frase protegida 8")).toBe("answerRefused");
+		await unlockAndMakeNewKey(KEYED);
+		await confirmRun(KEYED);
 		expect(proofsIn(sent)).toEqual([]);
 		expect(leaks(sent, KEYED)).toEqual([]);
 	});

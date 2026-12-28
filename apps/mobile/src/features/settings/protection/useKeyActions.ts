@@ -1,10 +1,11 @@
 import { useTranslations } from "use-intl";
-import { useToast } from "@/ui/Toast";
 import { copyRecoveryKey, saveRecoveryKeyFile } from "./recoveryKeyActions";
 
 /**
- * Copy and Save for the key on screen. Both say the same words when they
- * cannot finish: the sheet's error line, never the system's text.
+ * Copy and Save for the key on screen. Each answers the words to say once it is
+ * done, for the step in the sheet to show (null: nothing is known to be done).
+ * Both say the same words when they cannot finish: the sheet's error line,
+ * never the system's text.
  */
 export function useKeyActions({
 	keyText,
@@ -19,23 +20,22 @@ export function useKeyActions({
 	session: { current: number };
 }) {
 	const t = useTranslations("protection");
-	const toast = useToast();
 	return {
-		async copy() {
-			if (!keyText) return;
+		async copy(): Promise<string | null> {
+			if (!keyText) return null;
 			const mine = session.current;
 			setError(null);
 			try {
 				await copyRecoveryKey(keyText);
-				if (mine === session.current)
-					toast.show({ message: t("recoveryKey.copied") });
+				return mine === session.current ? t("recoveryKey.copied") : null;
 			} catch {
 				// A failure after the sheet closed belongs to no screen now.
 				if (mine === session.current) setError(t("errors.failed"));
+				return null;
 			}
 		},
-		async save() {
-			if (!keyText) return;
+		async save(): Promise<string | null> {
+			if (!keyText) return null;
 			const mine = session.current;
 			setError(null);
 			try {
@@ -47,9 +47,12 @@ export function useKeyActions({
 					keepSafe: t("recoveryKey.saveBody"),
 				};
 				const saved = await saveRecoveryKeyFile(labels, { keyText, account });
-				if (!saved && mine === session.current) setError(t("errors.failed"));
+				return saved && mine === session.current
+					? t("recoveryKey.fileSaved")
+					: null;
 			} catch {
 				if (mine === session.current) setError(t("errors.failed"));
+				return null;
 			}
 		},
 	};

@@ -2,14 +2,16 @@
 	"row": {
 		"title": "Proteção avançada",
 		"off": "Desativada",
-		"keysReady": "Chaves prontas",
+		"keysReady": "Pronta para ativar",
 		"foreignKeys": "Crie novas chaves neste celular",
 		"turnOn": "Ativar",
 		"inApp": "Ative no app do celular",
 		"makeNewKey": "Criar nova chave",
 		"verifyEmailFirst": "Verifique seu e-mail primeiro",
+		"askAdminToVerify": "Peça a um administrador para verificar seu e-mail",
 		"loadFailed": "Não foi possível carregar",
 		"retry": "Tentar de novo",
+		"checkAgain": "Verificar de novo",
 		"on": "Ativada"
 	},
 	"enable": {
@@ -17,7 +19,7 @@
 		"making": "Criando suas chaves",
 		"what": {
 			"title": "Ativar a proteção avançada",
-			"body": "Seus orçamentos, seu patrimônio e suas despesas que não são compartilhadas nem estão em um projeto são selados com uma chave que só seus dispositivos têm.",
+			"body": "Seus orçamentos, seu patrimônio e suas despesas que não são compartilhadas nem estão em um projeto são bloqueados com uma chave que só seus dispositivos têm.",
 			"continue": "Continuar",
 			"shared": "Projetos, mesmo aqueles em que só você está, e despesas compartilhadas continuam visíveis para o servidor e para as pessoas neles.",
 			"backups": "Backups antigos do servidor mantêm uma cópia até expirarem, 30 dias por padrão.",
@@ -28,7 +30,7 @@
 		},
 		"newPassword": {
 			"title": "Defina uma nova senha",
-			"body": "Esta senha abre seus dados e não conseguimos redefini-la. Use uma que você nunca usou aqui.",
+			"body": "Esta senha abre seus dados e não pode ser redefinida por e-mail. Use uma que você nunca usou no Retrospend.",
 			"continue": "Continuar"
 		},
 		"methods": {
@@ -37,16 +39,17 @@
 		},
 		"confirmYou": {
 			"title": "Confirme que é você",
-			"body": "Digite sua senha atual, não a nova.",
-			"continue": "Salvar chaves"
+			"body": "Digite sua senha antiga, não a nova.",
+			"continue": "Salvar"
 		},
-		"notice": "Suas chaves estão prontas. Ao ativar, seus dados fora de projetos e despesas compartilhadas são selados."
+		"notice": "A proteção ainda não está ativada. Ao ativar, seus dados fora de projetos e despesas compartilhadas são bloqueados."
 	},
 	"recoveryKey": {
 		"saveTitle": "Salve sua chave de recuperação",
-		"saveBody": "Sem esta chave ou sua senha, ninguém consegue abrir seus dados selados, nem nós.",
+		"saveBody": "Sem esta chave ou sua senha, ninguém consegue abrir seus dados protegidos, nem o servidor.",
 		"copy": "Copiar",
 		"copied": "Copiado",
+		"fileSaved": "Chave salva",
 		"download": "Baixar",
 		"print": "Imprimir",
 		"saveFiles": "Salvar em Arquivos",
@@ -97,7 +100,8 @@
 			"unconfirmed": "Não foi possível confirmar. Tente de novo."
 		},
 		"checking": "Verificando sua chave",
-		"signInNew": "Entre com sua nova senha."
+		"signInNew": "Entre com sua nova senha.",
+		"passwordChanged": "Senha trocada. Entre com a nova."
 	},
 	"newKey": {
 		"title": "Criar nova chave",
@@ -121,9 +125,11 @@
 	},
 	"errors": {
 		"wrongPassword": "Senha incorreta",
-		"samePassword": "A nova senha precisa ser diferente da atual.",
+		"samePassword": "Essa é sua nova senha. Digite a antiga. Se forem iguais, volte e escolha outra.",
 		"recoveryKeyVoid": "A chave de recuperação que você salvou não vale mais.",
+		"recoveryKeyKeep": "Guarde a chave de recuperação que você salvou, ela ainda pode valer.",
 		"notMoved": "Entre uma vez na web e tente de novo.",
+		"noKeys": "Suas chaves não existem mais. Configure a proteção de novo em Segurança.",
 		"serverTooOld": "Este servidor é antigo demais para este app. Peça à pessoa que o administra para atualizá-lo.",
 		"answerRefused": "A resposta do servidor sobre esta conta parece errada. Nada foi enviado. Fale com a pessoa que administra este servidor.",
 		"wrongCode": "Esse código não funcionou",
@@ -134,7 +140,7 @@
 		"deviceRecordNotSaved": "Sua nova senha foi definida, então entre de novo neste dispositivo."
 	},
 	"toast": {
-		"keysSaved": "Chaves salvas",
+		"keysSaved": "Senha e chave salvas",
 		"newKeySaved": "Nova chave de recuperação salva"
 	},
 	"unlock": {
@@ -156,8 +162,8 @@
 	},
 	"turnOn": {
 		"title": "Antes de ativar",
-		"deleted": "No final, a cópia legível do servidor é apagada, exceto a de projetos e despesas compartilhadas.",
-		"web": "O app web mostra apenas um aviso.",
+		"deleted": "No final, o servidor apaga a cópia que consegue ler dos dados bloqueados.",
+		"web": "Seus dados não aparecem mais na web.",
 		"key": "Sem sua senha, a chave de recuperação é o único caminho de volta.",
 		"confirm": "Ativar",
 		"running": "Protegendo seus dados",
@@ -194,8 +200,8 @@
 	},
 	"run": {
 		"reading": "Lendo seus dados",
-		"sealing": "Selando registros",
-		"unsealing": "Removendo o selo",
+		"sealing": "Bloqueando seus dados",
+		"unsealing": "Desbloqueando seus dados",
 		"verifying": "Conferindo seus valores",
 		"switchingOn": "Ativando",
 		"switchingOff": "Desativando",
@@ -207,12 +213,15 @@
 		"stopped": "Parado.",
 		"protected": "A proteção está ativada.",
 		"unprotected": "A proteção está desativada.",
+		"notTurnedOn": "A proteção não foi ativada.",
+		"notTurnedOff": "A proteção não foi desativada.",
 		"unknown": "Não foi possível confirmar se a proteção está ativada.",
 		"sending": "Enviando alterações"
 	},
 	"reason": {
 		"unsent_changes": "Algumas alterações ainda não chegaram ao servidor.",
-		"offline": "Você está sem conexão.",
+		"offline": "Não foi possível conectar ao servidor.",
+		"no_answer": "O servidor não respondeu a tempo.",
 		"changed": "Seus dados mudaram durante o processo.",
 		"figures_differ": "Seus valores não bateram.",
 		"no_recovery_key": "Salve uma chave de recuperação primeiro.",
@@ -252,6 +261,7 @@
 		"full": "Sua conta está cheia, então as novas alterações ficam neste celular.",
 		"issues": "Problemas de sincronização",
 		"export": "Exportar seus dados",
+		"exported": "Dados exportados",
 		"exportFailed": "Não foi possível exportar.",
 		"exportTitle": "Exportar uma cópia legível?",
 		"exportBody": "Quem tiver o arquivo pode ler.",

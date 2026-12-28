@@ -36,16 +36,17 @@ export function useAnswers(p: {
 	const same = (a: { participantId: string; participantType: string }) =>
 		a.participantId === d.paidBy.participantId &&
 		a.participantType === d.paidBy.participantType;
-	const payer = same(p.you)
-		? t("you")
-		: ([...d.others, ...(d.outsidePayer ? [d.outsidePayer] : [])].find(same)
-				?.name ?? "");
+	const payer = [...d.others, ...(d.outsidePayer ? [d.outsidePayer] : [])].find(
+		same,
+	)?.name;
 	const { days, dayLabel } = useDays(p.today);
-	const whoText = isShared(d)
-		? payer
-			? t("summary.splitPaid", { count, name: payer })
-			: t("summary.split", { count })
-		: t("summary.solo");
+	const whoText = !isShared(d)
+		? t("summary.solo")
+		: same(p.you)
+			? t("summary.splitYou", { count })
+			: payer
+				? t("summary.splitPaid", { count, name: payer })
+				: t("summary.split", { count });
 	const parts: AnswerPart[] = [
 		category
 			? {

@@ -76,7 +76,13 @@ export function createAccountApi(input: AccountApiInput): RetrospendClient {
 	const tokens = input.tokens ?? createTokenStore(input.baseUrl);
 	const { baseUrl } = input;
 	const base: typeof fetch = async (request, init) => {
-		const response = await (input.fetch ?? fetch)(request, init);
+		const response = await (input.fetch ?? fetch)(request, init).catch(
+			(cause: Error | null) => {
+				// Expo's fetch fails with a plain Error, which nobody can tell from a
+				// mistake of ours; the standard's own is what reads as "no answer".
+				throw new TypeError(cause?.message, { cause });
+			},
+		);
 		serverClock.note(baseUrl, response.headers.get("date"));
 		return response;
 	};

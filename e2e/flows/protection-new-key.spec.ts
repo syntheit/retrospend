@@ -59,7 +59,7 @@ test("a keyed account makes a new recovery key: the old one stops recovering, th
 	const row = page
 		.getByRole("listitem")
 		.filter({ hasText: "Advanced protection" });
-	await expect(row.getByText("Keys ready")).toBeVisible();
+	await expect(row.getByText("Turn it on in the phone app")).toBeVisible();
 	await row.getByRole("button", { name: "Make new key" }).click();
 
 	const sheet = page.getByRole("dialog");

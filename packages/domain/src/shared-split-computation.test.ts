@@ -270,7 +270,7 @@ describe("resolveSplits", () => {
 			expect(sumCents(splits)).toBe(10000);
 		});
 
-		it("throws when shareUnits is missing or < 1", () => {
+		it("throws when shareUnits is missing", () => {
 			expect(() =>
 				resolveSplits({
 					mode: "SHARES",
@@ -280,6 +280,21 @@ describe("resolveSplits", () => {
 					paidBy: payer,
 				}),
 			).toThrow("shareUnits >= 1");
+		});
+
+		it.each([0, -1, 1.5])("throws for %s units, though the rest add up", (units) => {
+			expect(() =>
+				resolveSplits({
+					mode: "SHARES",
+					currency: "ARS",
+					amount: 100,
+					participants: [
+						{ ...user("alice"), shareUnits: 3 },
+						{ ...user("bob"), shareUnits: units },
+					],
+					paidBy: payer,
+				}),
+			).toThrow("Participant bob must have shareUnits >= 1");
 		});
 	});
 });

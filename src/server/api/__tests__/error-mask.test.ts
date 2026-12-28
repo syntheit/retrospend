@@ -39,6 +39,13 @@ const unique = (meta: Record<string, unknown>) =>
 		{ code: "P2002", clientVersion: "test", meta },
 	);
 
+const driverError = (code: string, cause: Record<string, unknown>) =>
+	new Prisma.PrismaClientKnownRequestError(`failed in ${PATH}`, {
+		code,
+		clientVersion: "test",
+		meta: { driverAdapterError: { cause } },
+	});
+
 const router = createTRPCRouter({
 	crash: publicProcedure.mutation(() => {
 		throw new Error(`ENOENT: no such file ${PATH} for "Dinner with Ana"`);
@@ -54,6 +61,14 @@ const router = createTRPCRouter({
 	}),
 	takenName: publicProcedure.mutation(() => {
 		throw unique({ modelName: "Category", target: ["userId", "name"] });
+	}),
+	categoryWent: publicProcedure.mutation(() => {
+		throw driverError("P2003", {
+			constraint: { index: "split_participant_categoryId_fkey" },
+		});
+	}),
+	deadlock: publicProcedure.mutation(() => {
+		throw driverError("P2010", { originalCode: "40P01" });
 	}),
 	busy: publicProcedure.mutation(() => {
 		throw new PreviewBusyError({
@@ -131,6 +146,18 @@ describe("what a client reads from a failed procedure", () => {
 		expect(text).not.toContain("/home");
 		expect(text).not.toContain("null in");
 	});
+
+	it.each(["categoryWent", "deadlock"])(
+		"a write that lost to somebody else's is a retryable 503 with a code, never internal (%s)",
+		async (route) => {
+			const { status, text, body } = await call(route);
+			expect(status).toBe(503);
+			expect(body.data.problem).toBe("busy");
+			expect(body.message).toBe("The server is busy. Try again.");
+			expect(text).not.toContain("/home");
+			expect(text).not.toContain("split_participant");
+		},
+	);
 
 	it("a preview that stayed busy is a retryable 503 with a code, never internal", async () => {
 		const { status, text, body } = await call("busy");

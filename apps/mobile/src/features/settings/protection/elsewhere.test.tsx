@@ -151,6 +151,8 @@ let pending: { unsent: number; way?: WayOut } | null;
 let issues: unknown[];
 const listeners = new Set<() => void>();
 const lifecycle = {
+	unsettled: async () => null,
+	settle: async () => "settled",
 	turnOn,
 	turnOff,
 	sendOn,
@@ -299,6 +301,32 @@ describe("a turn-off that left records out", () => {
 		expect(words(tree)).toContain(WARNING);
 		await confirm(tree);
 		expect(sendOn.mock.calls[0]?.[2]).toEqual({ without: true });
+	});
+
+	it("says how the export ended in the sheet, and over the page once the sheet is closed", async () => {
+		pending = { unsent: 1, way: "accept" };
+		const message = "Couldn't export.";
+		const tree = await opened();
+		press(tree, "Export your data");
+		await exported();
+		await flush();
+		expect(world.sheetToast.show.mock.calls).toEqual([[{ message }]]);
+		expect(world.toast.show).not.toHaveBeenCalled();
+
+		let fail!: (e: Error) => void;
+		exportData.mockReturnValueOnce(
+			new Promise((_, reject) => {
+				fail = reject;
+			}) as never,
+		);
+		press(tree, "Export your data");
+		await exported();
+		press(tree, "Close");
+		await settle();
+		await act(async () => fail(new Error("no")));
+		await flush();
+		expect(world.toast.show.mock.calls).toEqual([[{ message }]]);
+		expect(world.sheetToast.show).toHaveBeenCalledTimes(1);
 	});
 
 	it("an ordinary one is never confirmed as if that had been said", async () => {
@@ -747,7 +775,7 @@ describe("the run", () => {
 	});
 
 	it.each([
-		["offline", "You're offline.", "Try again"],
+		["offline", "Can't reach the server.", "Try again"],
 		[
 			"changed",
 			"The server now says protection is on, so nothing more was sent.",

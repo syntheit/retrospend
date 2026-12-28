@@ -79,15 +79,17 @@ const BOOK_SELECT = {
 export const BOOK_DIGEST_COLUMNS: readonly string[] = Object.keys(BOOK_SELECT);
 
 /**
- * Columns a plain page open or a rename touches, so they say nothing about
- * money: the book's last read, Welcome back's timer, the dirty mark, the
- * name and the row's own update time (guard.ts, welcome.service.ts).
+ * Columns a plain page open, a rename or somebody else touches, so they say
+ * nothing about money: the book's last read, Welcome back's timer, the dirty
+ * mark, the name, the row's own update time (guard.ts, welcome.service.ts) and
+ * what is kept of a project somebody took the person off (project-routes.ts).
  */
 export const BOOK_IGNORED_COLUMNS: readonly string[] = [
 	"name",
 	"dirtyFromMonth",
 	"lastOpenedAt",
 	"welcomeBackFrom",
+	"leftProjects",
 	"updatedAt",
 ];
 

@@ -30,6 +30,7 @@ import { WhoPanel } from "./WhoPanel";
 
 /** The five panels, in the order of the tabs. */
 const PANELS = ["category", "when", "who", "project", "more"] as const;
+const CATEGORY_PAGE = PANELS.indexOf("category");
 type PanelName = (typeof PANELS)[number];
 const PANEL_ICON = {
 	category: "Tag",
@@ -160,11 +161,7 @@ export function useExpenseFrame({
 			: null);
 	const project = catalog.projects.find((p) => p.id === draft.projectId);
 	const members = split ? split.rows.length : 1;
-	const payer = split
-		? split.paidBy.key === split.rows.find((r) => r.you)?.key
-			? t("summary.you")
-			: split.paidBy.name
-		: "";
+	const youPaid = split?.paidBy.key === split?.rows.find((r) => r.you)?.key;
 	const extras: string[] = [];
 	if (draft.note.trim()) extras.push(t("note"));
 	if (personal && draft.spread)
@@ -176,14 +173,16 @@ export function useExpenseFrame({
 			key: "category",
 			text: category ?? t("errors.category"),
 			tone: category ? undefined : ("attention" as const),
-			page: 0,
+			page: CATEGORY_PAGE,
 		},
 		{ key: "when", text: day.short(draft.date), page: 1 },
 		{
 			key: "who",
-			text: split
-				? t("summary.split", { count: members, name: payer })
-				: t("summary.justYou"),
+			text: !split
+				? t("summary.justYou")
+				: youPaid
+					? t("summary.splitYou", { count: members })
+					: t("summary.split", { count: members, name: split.paidBy.name }),
 			page: 2,
 		},
 		{
@@ -362,11 +361,9 @@ export function useExpenseFrame({
 		keypad: keypad,
 		keypadOpen: form.padOpen,
 		mode: "expense" as const,
-		// The panel that marks the missing category is under the system keyboard
-		// at large text: the line above Save says it there.
 		covered:
 			form.tried && form.expenseProblems.category === true
-				? t("errors.category")
+				? { page: CATEGORY_PAGE, text: t("errors.category") }
 				: null,
 		onPageChange: (next: number) => goTo(next),
 		onScrollDrag: () => {

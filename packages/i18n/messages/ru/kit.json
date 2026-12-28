@@ -39,7 +39,8 @@
 		"you": "Вы",
 		"paid": "Оплатил",
 		"someAndMore": "{first}, {second} и ещё {count}",
-		"paidBy": "{names}. Оплата: {payer}"
+		"paidBy": "{names}. Оплата: {payer}",
+		"paidByYou": "{names}. Платили вы"
 	},
 	"tabs": {
 		"pages": "Страницы раздела"

@@ -31,12 +31,15 @@ export const shareColumns = (p: {
  * edit keeps every answer.
  */
 export const changesMoney = (diff: object) =>
+	"projectId" in diff || changesDebt(diff);
+
+/** The same without the project: who owes whom, how much, in what, as of when. */
+export const changesDebt = (diff: object) =>
 	[
 		"amount",
 		"currency",
 		"date",
 		"paidBy",
-		"projectId",
 		"splitMode",
 		"splitParticipants",
 	].some((field) => field in diff);

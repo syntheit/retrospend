@@ -278,8 +278,8 @@
 			"plan": "Plan"
 		},
 		"summary": {
-			"you": "tú",
 			"split": "Dividido entre {count}, pagó {name}",
+			"splitYou": "Dividido entre {count}, pagaste tú",
 			"justYou": "Solo tú",
 			"excluded": "Excluido"
 		},
@@ -377,7 +377,7 @@
 		"waiting": "Esperando para sincronizar"
 	},
 	"connect": {
-		"title": "Conéctate a un servidor",
+		"title": "Conectar servidor",
 		"intro": "Usa retrospend.app o la dirección de un servidor propio.",
 		"urlLabel": "Dirección del servidor",
 		"submit": "Conectar",
@@ -413,6 +413,8 @@
 			"invalidCredentials": "El correo y la contraseña no coinciden.",
 			"invalidCode": "Ese código no es correcto. Inténtalo de nuevo.",
 			"emailNotVerified": "Verifica primero tu correo y luego inicia sesión.",
+			"tries": "Demasiados intentos. Inténtalo más tarde o restablece tu contraseña.",
+			"triesNewDevice": "Demasiados intentos desde dispositivos nuevos. Inicia sesión donde ya lo hiciste antes o restablece tu contraseña.",
 			"rateLimited": "Demasiados intentos. Espera un minuto y vuelve a intentarlo.",
 			"protectionRefused": "La respuesta del servidor sobre esta cuenta parece incorrecta. No se envió nada. Contacta a la persona que administra este servidor.",
 			"serverTooOld": "Este servidor es demasiado antiguo para esta app. Pide a la persona que lo administra que lo actualice.",
@@ -425,7 +427,7 @@
 		"emailBody": "Escribe tu correo electrónico y te enviaremos un código.",
 		"sendCode": "Enviar código",
 		"sending": "Enviando",
-		"codeBody": "Si este correo puede usar una clave de recuperación, le enviamos un código.",
+		"codeBody": "Si tu cuenta tiene clave de recuperación, te enviamos un código.",
 		"code": "Código",
 		"checking": "Comprobando",
 		"expired": "Ese código caducó. Pide uno nuevo.",
@@ -765,6 +767,7 @@
 			"leftOf": "Queda en {name}",
 			"leftOfIn": "Queda en {name} en {month}",
 			"envelopeFallback": "Sobre",
+			"closedMonths": "Los meses cerrados quedan como están.",
 			"notAvailable": "No disponible (sin tipo de cambio)",
 			"targetOf": "Objetivo de {name}",
 			"needOf": "Necesario para {name}",
@@ -2477,6 +2480,7 @@
 				"wealth": "CSV"
 			},
 			"preparing": "Preparando",
+			"inEverything": "Incluidos en Todo",
 			"failed": "No se pudo hacer la exportación. Inténtalo de nuevo."
 		},
 		"display": "Pantalla",

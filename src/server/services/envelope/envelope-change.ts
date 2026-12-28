@@ -34,6 +34,12 @@ const moved = {
 	movementIds: z.array(idSchema),
 };
 
+/**
+ * Set when closed months kept where the projects in `routes` counted. An edit
+ * from before they did had moved them, so its undo moves them back.
+ */
+const routesKept = z.literal(true).optional();
+
 export const beforeSchemas = {
 	SET_TARGET: z.object({
 		target: targetSnapshotSchema,
@@ -54,6 +60,7 @@ export const beforeSchemas = {
 		leftoverSweepToId: kindState.sweepTo,
 		rules: z.array(fromSchema),
 		routes: z.array(fromSchema),
+		routesKept,
 		sweeps: z.array(
 			z.object({
 				envelopeId: idSchema,
@@ -67,6 +74,7 @@ export const beforeSchemas = {
 	ARCHIVE: z.object({
 		...moved,
 		routes: z.array(idSchema),
+		routesKept,
 		groupMains: z.array(idSchema),
 	}),
 	CONFIRM_STARTING_MONEY: z.object({

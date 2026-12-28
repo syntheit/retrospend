@@ -37,6 +37,7 @@ import {
 	cleanUpVaultTests,
 	expectBody,
 	ipFor,
+	mobileHeaders,
 	type Page,
 	post,
 	pull,
@@ -139,10 +140,13 @@ describe("who may send a body", () => {
 
 	it("refuses a write from another site, and an account or an address over its limit, without reading a byte", async () => {
 		const id = await accountWithKeys();
-		const web = await webHeaders(id, 73);
+		const phone = await mobileHeaders(id, 73);
 		const foreign = streamed(VAULT_WRITES_BODY_LIMIT);
 		await expectProblem(
-			await rawPost({ ...web, "sec-fetch-site": "cross-site" }, foreign.body),
+			await rawPost(
+				{ ...(await webHeaders(id, 73)), "sec-fetch-site": "cross-site" },
+				foreign.body,
+			),
 			403,
 			"forbidden",
 		);
@@ -153,7 +157,7 @@ describe("who may send a body", () => {
 			const windowStart = new Date(Date.now() + 60_000);
 			await adminDb.apiRateLimit.create({ data: { key, windowStart, count } });
 		};
-		const caller = await resolvePrincipal(new Headers(web));
+		const caller = await resolvePrincipal(new Headers(phone));
 		if (!caller.ok) throw new Error("not signed in");
 		for (const [key, { limit }] of [
 			[vaultWriteKey(id), VAULT_WRITE_LIMIT],
@@ -162,13 +166,13 @@ describe("who may send a body", () => {
 		] as const) {
 			await full(key, limit);
 			const body = streamed(VAULT_WRITES_BODY_LIMIT);
-			const res = await rawPost(web, body.body);
+			const res = await rawPost(phone, body.body);
 			await expectProblem(res.clone(), 429, "rate_limited");
 			expect(Number(res.headers.get("retry-after")), key).toBeGreaterThan(0);
 			expect(body.given(), key).toBe(0);
 			// One below it still goes through.
 			await full(key, limit - 1);
-			const last = await rawPost(web, JSON.stringify({ writes: [] }));
+			const last = await rawPost(phone, JSON.stringify({ writes: [] }));
 			expect(last.status, key).not.toBe(429);
 			await adminDb.apiRateLimit.deleteMany({ where: { key } });
 		}
@@ -210,7 +214,7 @@ describe("who may send a body", () => {
 	it("stops reading at the cap, and carries the headers the proxy would have set", async () => {
 		const id = await accountWithKeys();
 		const big = streamed(4 * VAULT_WRITES_BODY_LIMIT);
-		const res = await rawPost(await webHeaders(id, 72), big.body);
+		const res = await rawPost(await mobileHeaders(id, 72), big.body);
 		await expectProblem(res.clone(), 413, "payload_too_large");
 		expect(big.given()).toBeLessThan(VAULT_WRITES_BODY_LIMIT + 4 * 1024 * 1024);
 		expect(Object.fromEntries(res.headers)).toMatchObject(
@@ -224,7 +228,7 @@ describe("who may send a body", () => {
 describe("the body cap", () => {
 	it("refuses a declared length over the cap with 413 before anything runs", async () => {
 		const id = await accountWithKeys();
-		const headers = await webHeaders(id, 60);
+		const headers = await mobileHeaders(id, 60);
 		const key = "cap-declared";
 		const res = await rawPost(
 			headers,
@@ -242,7 +246,7 @@ describe("the body cap", () => {
 
 	it("cuts off a streamed body that never declares a length, with 413", async () => {
 		const id = await accountWithKeys();
-		const headers = await webHeaders(id, 61);
+		const headers = await mobileHeaders(id, 61);
 		const key = "cap-chunked";
 		const chunk = new TextEncoder().encode(
 			`{"writes":[${"0".repeat(1024 * 1024)}`,
@@ -267,7 +271,7 @@ describe("the body cap", () => {
 
 	it("never stores a streamed body over the cap even when its start is a valid batch", async () => {
 		const id = await accountWithKeys();
-		const headers = await webHeaders(id, 64);
+		const headers = await mobileHeaders(id, 64);
 		const key = "cap-valid-prefix";
 		const enc = new TextEncoder();
 		const valid = JSON.stringify({
@@ -300,7 +304,7 @@ describe("the body cap", () => {
 
 	it("leaves the cap to this route only: another JSON route takes a body of the same size", async () => {
 		const id = await accountWithKeys();
-		const headers = await webHeaders(id, 62);
+		const headers = await mobileHeaders(id, 62);
 		const res = await answerV1(
 			new Request(`${BASE}/me/consent`, {
 				method: "POST",
@@ -320,7 +324,7 @@ describe("the body cap", () => {
 
 	it("accepts a full batch: 10,000 writes, just under 24 MiB of ciphertext, and returns every record", async () => {
 		const id = await accountWithKeys();
-		const headers = await webHeaders(id, 63);
+		const headers = await mobileHeaders(id, 63);
 		const note = noteLengthFor(seal, FULL_RECORD_BYTES);
 		const writes = fullBatch(
 			id,
@@ -353,10 +357,16 @@ describe("the body cap", () => {
 		// Pulled back in pages of 1000, every byte as sent.
 		const got = new Map<string, string | null>();
 		let cursor: string | undefined;
-		let pages = 0;
+		// The pull waits for every older transaction of the whole server, and the
+		// race tests beside this file hold theirs for many seconds. Asked twice a
+		// second, so the wait stays under the limit of requests.
 		await until(
-			async () => (await pull(headers, "?limit=1000")).records.length,
-			(n) => n === 1000 || pages++ > 40,
+			async () => {
+				await new Promise((resolve) => setTimeout(resolve, 500));
+				return (await pull(headers, "?limit=1000")).records.length;
+			},
+			(n) => n === 1000,
+			60_000,
 		);
 		for (let guard = 0; guard < 20; guard++) {
 			const page: Page = await pull(
@@ -375,7 +385,7 @@ describe("the body cap", () => {
 
 	it("finishes an all-conflict full batch inside the transaction timeout, with every id listed", async () => {
 		const id = await accountWithKeys();
-		const headers = await webHeaders(id, 64);
+		const headers = await mobileHeaders(id, 64);
 		const note = noteLengthFor(seal, FULL_RECORD_BYTES);
 		const ids = (i: number) => `clash-${String(i).padStart(5, "0")}`;
 		expect((await post(headers, fullBatch(id, ids, 0, note))).status).toBe(200);
@@ -406,7 +416,7 @@ describe("the body cap", () => {
 describe("the write limit", () => {
 	it("allows the configured batches a minute per account, then answers 429 with Retry-After", async () => {
 		const id = await accountWithKeys();
-		const headers = await webHeaders(id, 65);
+		const headers = await mobileHeaders(id, 65);
 		// The limiter counts in fixed minute windows read from the clock, so on a
 		// slow run the batches could straddle a boundary and the count would reset.
 		// Pin the clock to the middle of the current window (only Date, so I/O timers run).
@@ -432,7 +442,7 @@ describe("the write limit", () => {
 		expect((await vaultRowsOf(id)).length).toBe(VAULT_WRITE_LIMIT.limit);
 		// Another account is not held back by it.
 		const other = await accountWithKeys();
-		const ok = await post(await webHeaders(other, 66), [
+		const ok = await post(await mobileHeaders(other, 66), [
 			toWire(writeOf(seal, other, "rl-0", 0)),
 		]);
 		expect(ok.status).toBe(200);

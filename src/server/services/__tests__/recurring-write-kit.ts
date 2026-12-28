@@ -13,7 +13,11 @@ import { makeSignature } from "better-auth/crypto";
 import { env } from "~/env";
 import { appRouter } from "~/server/api/root";
 import { createCallerFactory, createTRPCContext } from "~/server/api/trpc";
-import { call, MOBILE_SCOPES } from "~/server/api/v1/core/__tests__/harness";
+import {
+	call,
+	MOBILE_SCOPES,
+	signedToken,
+} from "~/server/api/v1/core/__tests__/harness";
 import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
 import type { Prisma } from "~prisma";
 
@@ -166,7 +170,7 @@ export async function v1For(userId: string, requestZone?: string) {
 		},
 	});
 	const headers: Record<string, string> = {
-		authorization: `Bearer ${token}`,
+		authorization: `Bearer ${await signedToken(token)}`,
 	};
 	if (requestZone) headers["x-timezone"] = requestZone;
 	return (method: string, path: string, body?: unknown) =>

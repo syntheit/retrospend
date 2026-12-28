@@ -9,12 +9,13 @@ vi.mock("~/env", () => ({
 	},
 }));
 
-import notificationCatalog from "../../packages/i18n/messages/en/notificationText.json";
 import { env } from "~/env";
 import { SUPPORTED_LOCALES } from "~/i18n/locales";
+import notificationCatalog from "../../packages/i18n/messages/en/notificationText.json";
 import { emailSubject } from "./email-copy";
 import {
 	getEmailChangeAlertTemplate,
+	getEmailChangeUndoneAlertTemplate,
 	getEmailChangeVerificationTemplate,
 	getFeedbackNotificationTemplate,
 	getPasswordChangedAlertTemplate,
@@ -98,6 +99,12 @@ const cases: { name: string; subject: string; html: string; link: string }[] = [
 		subject: emailSubject.emailChangeAlert,
 		html: getEmailChangeAlertTemplate(URL_IN, "new@example.test"),
 		link: URL_IN,
+	},
+	{
+		name: "email change undone",
+		subject: emailSubject.emailChangeUndone,
+		html: getEmailChangeUndoneAlertTemplate("old@example.test"),
+		link: "",
 	},
 	{
 		name: "feedback",

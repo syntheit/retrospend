@@ -35,7 +35,7 @@ const cash = (w: World, phone: Phone) =>
 	phone.read<string>("accounts.balance", { id: w.id.cash });
 
 export function withheldSuite(newWorld: NewWorld) {
-	it("A record the server holds back is noticed and listed once the phone is given a head that counts it, one that syncs and a new one", async () => {
+	it("P57: a record the server holds back is noticed and listed once the phone is given a head that counts it, one that syncs and a new one", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const id = recordId(p, w.keys, "Expense", await made(a, w, "Taxi"));

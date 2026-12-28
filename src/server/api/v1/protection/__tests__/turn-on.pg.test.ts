@@ -1109,38 +1109,22 @@ describe("P38: a write in flight", () => {
 
 	it("P38: runs again when it loses a deadlock to a writer", async () => {
 		const s = await small();
-		const gate = new Client({ connectionString: process.env.DATABASE_URL });
-		await gate.connect();
-		try {
-			// The writer holds a row the commit needs; the gate holds the commit
-			// between its first lock and that row.
-			await writer.query("BEGIN");
-			await writer.query(`SELECT 1 FROM "expense" WHERE "id" = $1 FOR UPDATE`, [
-				s.expense.id,
-			]);
-			await gate.query("BEGIN");
-			await gate.query(
-				`SELECT 1 FROM "protection_key_set" WHERE "userId" = $1 FOR UPDATE`,
-				[s.userId],
-			);
-			const answer = turnOn(s.phone, s.sealed);
-			await waiting(1);
-			const locked = writer.query(
-				`SELECT 1 FROM "user" WHERE "id" = $1 FOR SHARE`,
-				[s.userId],
-			);
-			await waiting(2);
-			// Past the writer's own deadlock check (one second), so the commit is
-			// the one that finds the cycle and is ended.
-			await new Promise((r) => setTimeout(r, 1_500));
-			await gate.query("COMMIT");
-			await locked;
-			await writer.query("COMMIT");
-			expect((await answer).status).toBe(200);
-			expect(await stateOf(s.userId)).toBe("ON");
-		} finally {
-			await gate.end();
-		}
+		// The vault stands still for the commit, which already holds the user row;
+		// the writer holds the vault's key set and asks for that row. The commit
+		// waits longer, so it looks for a circle first and is ended.
+		await writer.query("BEGIN");
+		await writer.query(
+			`SELECT 1 FROM "protection_key_set" WHERE "userId" = $1 FOR UPDATE`,
+			[s.userId],
+		);
+		const answer = turnOn(s.phone, s.sealed);
+		await waiting(1);
+		await writer.query(`SELECT 1 FROM "user" WHERE "id" = $1 FOR SHARE`, [
+			s.userId,
+		]);
+		await writer.query("COMMIT");
+		expect((await answer).status).toBe(200);
+		expect(await stateOf(s.userId)).toBe("ON");
 	}, 30_000);
 });
 

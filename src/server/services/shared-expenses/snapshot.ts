@@ -3,12 +3,18 @@
  * cascades the expense's shares and its requests to fix it away, so all of
  * them are kept: every column comes back as it was (id, each person's share
  * and verification answer, rates, timestamps), not recomputed. Decimals and
- * dates are tagged so JSON keeps them exact (entry/row-pack.ts).
+ * dates are tagged so JSON keeps them exact (entry/row-pack.ts). Only the
+ * categories are apart, because they are other people's (entry/undo-stash.ts).
  */
-import { existingCategoryIds } from "../category/existing";
+
 import { TRPCError } from "@trpc/server";
 import type { Prisma } from "~prisma";
+import { categoryStillThere, withLiveCategories } from "../category/existing";
 import { packRow, type Row, unpackRow } from "../entry/row-pack";
+import type {
+	StashedCategory,
+	takeStashWithCategories,
+} from "../entry/undo-stash";
 
 type Tx = Prisma.TransactionClient;
 
@@ -23,7 +29,7 @@ export async function snapshotShared(
 	tx: Tx,
 	userId: string,
 	id: string,
-): Promise<SharedSnapshot> {
+): Promise<{ snapshot: SharedSnapshot; categories: StashedCategory[] }> {
 	const row = await tx.sharedTransaction.findUnique({
 		where: { id },
 		include: { splitParticipants: true, fixRequests: true },
@@ -31,12 +37,29 @@ export async function snapshotShared(
 	if (!row) {
 		throw new TRPCError({ code: "NOT_FOUND", message: "Expense not found" });
 	}
-	const { splitParticipants, fixRequests, ...expense } = row;
+	const { splitParticipants, fixRequests, categoryId, ...expense } = row;
+	// Asked before the delete writes anything: the ones it names are kept.
+	const shares = await withLiveCategories(tx, splitParticipants);
 	return {
-		userId,
-		expense: packRow(expense),
-		shares: splitParticipants.map(packRow),
-		fixRequests: fixRequests.map(packRow),
+		snapshot: {
+			userId,
+			expense: packRow(expense),
+			shares: shares.map(({ categoryId: _, categorySource: __, ...share }) =>
+				packRow(share),
+			),
+			fixRequests: fixRequests.map(packRow),
+		},
+		categories: [
+			{
+				rowId: id,
+				categoryId: (await categoryStillThere(tx, categoryId)) ?? null,
+			},
+			...shares.map((share) => ({
+				rowId: share.id,
+				categoryId: share.categoryId,
+				categorySource: share.categorySource,
+			})),
+		],
 	};
 }
 
@@ -113,7 +136,10 @@ async function assertStillFits(
 export async function restoreShared(
 	tx: Tx,
 	userId: string,
-	snapshot: SharedSnapshot,
+	{
+		body: snapshot,
+		categories,
+	}: Awaited<ReturnType<typeof takeStashWithCategories<SharedSnapshot>>>,
 ) {
 	const expense = unpackRow(
 		snapshot.expense,
@@ -135,19 +161,27 @@ export async function restoreShared(
 			message: "This expense is back already.",
 		});
 	}
-	const shares = snapshot.shares.map(
-		(s) =>
-			unpackRow(s) as unknown as Prisma.SplitParticipantUncheckedCreateInput,
+	// The stash is a server record the creator cannot edit, so every category it
+	// holds that still exists comes back, including a person's own share category
+	// the creator cannot read. A copy made before 20261227200000 names them itself.
+	const filed = <T extends object>(row: T, id: unknown) => ({
+		...row,
+		...categories.get(String(id)),
+	});
+	const categoryId = await categoryStillThere(
+		tx,
+		categories.get(String(expense.id))?.categoryId ?? expense.categoryId,
 	);
-	const [categories, projects, periods] = await Promise.all([
-		stillThere(
-			[expense.categoryId, ...shares.map((s) => s.categoryId)],
-			// The snapshot is a server record the creator cannot edit, so every
-			// category it holds that still exists comes back, including a
-			// person's own share category the creator cannot read: a scoped read
-			// would drop those ids and raise a Needs you item for their person.
-			(ids) => existingCategoryIds(tx, ids),
+	const shares = await withLiveCategories(
+		tx,
+		snapshot.shares.map((s) =>
+			filed(
+				unpackRow(s) as unknown as Prisma.SplitParticipantUncheckedCreateInput,
+				s.id,
+			),
 		),
+	);
+	const [projects, periods] = await Promise.all([
 		stillThere([expense.projectId], (ids) =>
 			tx.project.findMany({ where: { id: { in: ids } }, select: { id: true } }),
 		),
@@ -164,7 +198,7 @@ export async function restoreShared(
 	await tx.sharedTransaction.create({
 		data: {
 			...expense,
-			categoryId: keep(categories, expense.categoryId),
+			categoryId: categoryId ?? null,
 			projectId: keep(projects, expense.projectId),
 			billingPeriodId: keep(periods, expense.billingPeriodId),
 			// A correction is never deleted by hand and is not restorable.
@@ -172,14 +206,7 @@ export async function restoreShared(
 		},
 		select: { id: true },
 	});
-	await tx.splitParticipant.createMany({
-		data: shares.map((s) => ({
-			...s,
-			categoryId: keep(categories, s.categoryId),
-			// A category gone since takes its source with it, as remove-self does.
-			categorySource: keep(categories, s.categoryId) ? s.categorySource : null,
-		})),
-	});
+	await tx.splitParticipant.createMany({ data: shares });
 	// Requests between other people are theirs: a person restores only their own.
 	const mine = snapshot.fixRequests
 		.map(

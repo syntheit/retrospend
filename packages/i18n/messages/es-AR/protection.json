@@ -2,14 +2,16 @@
 	"row": {
 		"title": "Protección avanzada",
 		"off": "Desactivada",
-		"keysReady": "Claves listas",
+		"keysReady": "Lista para activar",
 		"foreignKeys": "Creá claves nuevas en este teléfono",
 		"turnOn": "Activar",
 		"inApp": "Activala en la app del teléfono",
 		"makeNewKey": "Crear clave nueva",
 		"verifyEmailFirst": "Verificá primero tu correo",
+		"askAdminToVerify": "Pedile a un administrador que verifique tu correo",
 		"loadFailed": "No se pudo cargar",
 		"retry": "Reintentar",
+		"checkAgain": "Volver a comprobar",
 		"on": "Activada"
 	},
 	"enable": {
@@ -17,18 +19,18 @@
 		"making": "Creando tus claves",
 		"what": {
 			"title": "Activar la protección avanzada",
-			"body": "Tus presupuestos, tu patrimonio y tus gastos que no están compartidos ni en un proyecto se sellan con una clave que solo tienen tus dispositivos.",
+			"body": "Tus presupuestos, tu patrimonio y tus gastos que no están compartidos ni en un proyecto se bloquean con una clave que solo tienen tus dispositivos.",
 			"continue": "Continuar",
 			"shared": "Los proyectos, incluso aquellos en los que solo estás vos, y los gastos compartidos siguen visibles para el servidor y para las personas que participan.",
 			"backups": "Las copias de seguridad antiguas del servidor conservan una copia hasta que vencen, 30 días por defecto.",
 			"noEmail": "Este servidor no envía correos: si olvidás tu contraseña, no vas a poder recuperarla, ni con la clave de recuperación.",
 			"features": "Algunas funciones se desactivan.",
 			"seeWhich": "Ver cuáles",
-			"unchanged": "Tus datos y cifras."
+			"unchanged": "Tus datos y totales."
 		},
 		"newPassword": {
 			"title": "Elegí una contraseña nueva",
-			"body": "Esta contraseña abre tus datos y no podemos restablecerla. Usá una que nunca hayas usado acá.",
+			"body": "Esta contraseña abre tus datos y no se puede restablecer por correo. Usá una que nunca hayas usado en Retrospend.",
 			"continue": "Continuar"
 		},
 		"methods": {
@@ -37,16 +39,17 @@
 		},
 		"confirmYou": {
 			"title": "Confirmá que sos vos",
-			"body": "Escribí tu contraseña actual, no la nueva.",
-			"continue": "Guardar claves"
+			"body": "Escribí la contraseña de antes, no la nueva.",
+			"continue": "Guardar"
 		},
-		"notice": "Tus claves están listas. Al activarla se sellan tus datos fuera de proyectos y gastos compartidos."
+		"notice": "La protección todavía no está activada. Al activarla se bloquean tus datos fuera de proyectos y gastos compartidos."
 	},
 	"recoveryKey": {
 		"saveTitle": "Guardá tu clave de recuperación",
-		"saveBody": "Sin esta clave ni tu contraseña, nadie puede abrir tus datos sellados, ni siquiera nosotros.",
+		"saveBody": "Sin esta clave ni tu contraseña, nadie puede abrir tus datos protegidos, ni siquiera el servidor.",
 		"copy": "Copiar",
 		"copied": "Copiado",
+		"fileSaved": "Clave guardada",
 		"download": "Descargar",
 		"print": "Imprimir",
 		"saveFiles": "Guardar en Archivos",
@@ -69,11 +72,11 @@
 		"unlock": "Iniciar sesión",
 		"apiKeysRemoved": "Se eliminaron tus claves de API.",
 		"continue": "Continuar",
-		"save": "Definir contraseña",
+		"save": "Guardar contraseña",
 		"saving": "Definiendo tu contraseña",
 		"linkFailed": "No se pudo comprobar este enlace.",
 		"choose": {
-			"titleOn": "Abrí tus datos protegidos",
+			"titleOn": "Recuperá tus datos protegidos",
 			"titleOff": "Restablecé tu contraseña",
 			"bodyOn": "Tu contraseña no se puede restablecer por correo. Usá una de estas opciones.",
 			"bodyOff": "Usá tu clave de recuperación para conservar tus claves.",
@@ -97,7 +100,8 @@
 			"unconfirmed": "No se pudo confirmar. Volvé a intentar."
 		},
 		"checking": "Comprobando tu clave",
-		"signInNew": "Iniciá sesión con tu contraseña nueva."
+		"signInNew": "Iniciá sesión con tu contraseña nueva.",
+		"passwordChanged": "Contraseña cambiada. Iniciá sesión con la nueva."
 	},
 	"newKey": {
 		"title": "Crear clave nueva",
@@ -121,9 +125,11 @@
 	},
 	"errors": {
 		"wrongPassword": "Contraseña incorrecta",
-		"samePassword": "La contraseña nueva tiene que ser distinta de la actual.",
+		"samePassword": "Esa es tu contraseña nueva. Escribí la de antes. Si son la misma, volvé atrás y elegí otra.",
 		"recoveryKeyVoid": "La clave de recuperación que guardaste ya no vale.",
+		"recoveryKeyKeep": "Conservá la clave de recuperación que guardaste: puede que siga valiendo.",
 		"notMoved": "Iniciá sesión una vez en la web y probá de nuevo.",
+		"noKeys": "Tus claves ya no están. Configurá la protección de nuevo en Seguridad.",
 		"serverTooOld": "Este servidor es demasiado viejo para esta app. Pedile a la persona que lo administra que lo actualice.",
 		"answerRefused": "La respuesta del servidor sobre esta cuenta parece incorrecta. No se envió nada. Contactá a la persona que administra este servidor.",
 		"wrongCode": "Ese código no funcionó",
@@ -134,7 +140,7 @@
 		"deviceRecordNotSaved": "Tu contraseña nueva ya está guardada, así que volvé a iniciar sesión en este dispositivo."
 	},
 	"toast": {
-		"keysSaved": "Claves guardadas",
+		"keysSaved": "Contraseña y clave guardadas",
 		"newKeySaved": "Clave de recuperación nueva guardada"
 	},
 	"unlock": {
@@ -156,8 +162,8 @@
 	},
 	"turnOn": {
 		"title": "Antes de activarla",
-		"deleted": "Al final se borra la copia legible del servidor, excepto la de proyectos y gastos compartidos.",
-		"web": "La aplicación web solo muestra un aviso.",
+		"deleted": "Al final, el servidor borra la copia que puede leer de los datos que se bloquean.",
+		"web": "En la web ya no vas a ver tus datos.",
 		"key": "Sin tu contraseña, la clave de recuperación es la única forma de volver a entrar.",
 		"confirm": "Activar",
 		"running": "Protegiendo tus datos",
@@ -167,7 +173,7 @@
 	"turnOff": {
 		"title": "Desactivar la protección avanzada",
 		"readable": "El servidor vuelve a poder leer tus presupuestos, tu patrimonio y tus gastos que no están compartidos ni en un proyecto.",
-		"keptData": "Tus datos, cifras y proyectos compartidos.",
+		"keptData": "Tus datos, totales y proyectos compartidos.",
 		"keptSignIn": "Tu contraseña, tu clave de recuperación y la autenticación en dos pasos.",
 		"confirm": "Desactivar",
 		"running": "Desactivando la protección",
@@ -194,9 +200,9 @@
 	},
 	"run": {
 		"reading": "Leyendo tus datos",
-		"sealing": "Sellando registros",
-		"unsealing": "Quitando el sello",
-		"verifying": "Comprobando tus cifras",
+		"sealing": "Bloqueando tus datos",
+		"unsealing": "Desbloqueando tus datos",
+		"verifying": "Comprobando tus totales",
 		"switchingOn": "Activando",
 		"switchingOff": "Desactivando",
 		"count": "{done} de {total}",
@@ -207,14 +213,17 @@
 		"stopped": "Detenido.",
 		"protected": "La protección está activada.",
 		"unprotected": "La protección está desactivada.",
+		"notTurnedOn": "La protección no se activó.",
+		"notTurnedOff": "La protección no se desactivó.",
 		"unknown": "No pudimos confirmar si la protección está activada.",
 		"sending": "Enviando cambios"
 	},
 	"reason": {
 		"unsent_changes": "Algunos cambios aún no llegaron al servidor.",
-		"offline": "No tenés conexión.",
+		"offline": "No se puede conectar con el servidor.",
+		"no_answer": "El servidor no respondió a tiempo.",
 		"changed": "Tus datos cambiaron durante el proceso.",
-		"figures_differ": "Tus cifras no coincidieron.",
+		"figures_differ": "Tus totales no coincidieron.",
 		"no_recovery_key": "Primero guardá una clave de recuperación.",
 		"foreign_keys": "Este teléfono no creó estas claves. Creá unas nuevas primero en Seguridad.",
 		"app_update": "Actualizá Retrospend para continuar.",
@@ -252,20 +261,21 @@
 		"full": "Tu cuenta está llena, así que los cambios nuevos quedan en este teléfono.",
 		"issues": "Problemas de sincronización",
 		"export": "Exportar tus datos",
+		"exported": "Datos exportados",
 		"exportFailed": "No se pudo exportar.",
-		"exportTitle": "¿Exportar una copia legible?",
+		"exportTitle": "¿Exportar una copia sin protección?",
 		"exportBody": "Cualquiera que tenga el archivo puede leerlo.",
 		"exportPartialBody": "Puede que falten registros, y quien tenga el archivo puede leerlo.",
 		"exportConfirm": "Exportar"
 	},
 	"locked": {
 		"reason": "No disponible con protección",
-		"title": "No disponible mientras está protegido",
-		"import": "Importación CSV y con IA",
-		"exports": "Exportaciones de proyectos y personas",
-		"webhooks": "Webhooks",
+		"title": "No disponible con protección",
+		"import": "Importar gastos (CSV o IA)",
+		"exports": "Exportar proyectos y personas",
+		"webhooks": "Avisos a otras apps (webhooks)",
 		"categories": "Tus categorías en los totales de proyectos",
-		"categoriesValue": "Se cuentan como Sin categoría"
+		"categoriesValue": "Figuran como \"Sin categoría\""
 	},
 	"issues": {
 		"change": "Un cambio",

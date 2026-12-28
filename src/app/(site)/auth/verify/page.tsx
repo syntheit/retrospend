@@ -1,95 +1,40 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
 import { AuthPanel } from "~/app/(site)/_components/auth-panel";
 import { Button } from "~/components/ui/button";
 import { api } from "~/trpc/react";
+import { MailedLinkPage } from "../_components/mailed-link-page";
 
-function VerifyEmailInner() {
-	const searchParams = useSearchParams();
-	const token = searchParams.get("token");
-	const [status, setStatus] = useState<"loading" | "success" | "error">(
-		"loading",
-	);
-	const [errorMsg, setErrorMsg] = useState<string>("");
-
-	const verifyMutation = api.auth.verifyEmail.useMutation({
-		onSuccess: () => {
-			setStatus("success");
-		},
-		onError: (error) => {
-			setStatus("error");
-			setErrorMsg(error.message);
-		},
-	});
-
-	useEffect(() => {
-		if (!token) {
-			setStatus("error");
-			setErrorMsg("No verification token provided.");
-			return;
-		}
-
-		if (
-			status === "loading" &&
-			!verifyMutation.isPending &&
-			!verifyMutation.isError &&
-			!verifyMutation.isSuccess
-		) {
-			verifyMutation.mutate({ token });
-		}
-	}, [token, verifyMutation, status]);
-
+/** Where the link of a verification mail leads. */
+export default function VerifyEmailPage() {
+	const t = useTranslations("emailChange");
+	const { mutateAsync } = api.auth.verifyEmail.useMutation();
 	return (
-		<div className="bg-bg flex min-h-screen items-center justify-center px-4">
-			{status === "loading" && (
-				<AuthPanel
-					busy
-					description="Verifying your Retrospend account email address"
-					title="Email verification"
-				/>
-			)}
-			{status === "success" && (
-				<AuthPanel
-					description="Your account is now fully verified and ready to use."
-					title="Email verified"
-					tone="positive"
-				>
+		<MailedLinkPage
+			act={(token) => mutateAsync({ token })}
+			button={t("verify.button")}
+			done={() => (
+				<AuthPanel title={t("verify.doneTitle")} tone="positive">
 					<Button asChild className="w-full" kind="primary">
-						<Link href="/">Continue to app</Link>
+						<Link href="/">{t("continue")}</Link>
 					</Button>
 				</AuthPanel>
 			)}
-			{status === "error" && (
+			failed={(why) => (
 				<AuthPanel
-					description={errorMsg || "An unknown error occurred."}
-					title="Verification failed"
+					description={why === "dead" ? t("verify.dead") : t(`failed.${why}`)}
+					title={t("verify.failedTitle")}
 					tone="danger"
 				>
 					<Button asChild className="w-full" kind="secondary">
-						<Link href="/">Return to app</Link>
+						<Link href="/">{t("continue")}</Link>
 					</Button>
 				</AuthPanel>
 			)}
-		</div>
-	);
-}
-
-export default function VerifyEmailPage() {
-	return (
-		<Suspense
-			fallback={
-				<div className="bg-bg flex min-h-screen items-center justify-center px-4">
-					<div className="flex w-full max-w-md items-center justify-center p-12">
-						<Loader2 className="text-fg-3 size-8 animate-spin" />
-					</div>
-				</div>
-			}
-		>
-			<VerifyEmailInner />
-		</Suspense>
+			retry={t("failed.other")}
+			title={t("verify.title")}
+		/>
 	);
 }

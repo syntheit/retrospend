@@ -44,10 +44,10 @@ jest.mock("../security/exportFiles", () => ({
 	removeFile: (file: unknown) => mockRemove(file),
 	shareThenDelete: async (
 		file: unknown,
-		share: (f: unknown) => Promise<void>,
+		share: (f: unknown) => Promise<unknown>,
 	) => {
 		try {
-			await share(file);
+			return await share(file);
 		} finally {
 			mockRemove(file);
 		}
@@ -194,6 +194,12 @@ describe("saveRecoveryKeyFile", () => {
 		keepSafe: "Keep it safe.",
 	};
 
+	it("answers what the system said of the copy: iOS says nothing", async () => {
+		expect(
+			await saveRecoveryKeyFile(labels, { keyText: KEY, account: "a@b.c" }),
+		).toBeNull();
+	});
+
 	it("writes the shared file text, shares it, then deletes the copy", async () => {
 		// Midday UTC: the same calendar day in every zone the builder may use.
 		jest.setSystemTime(new Date("2026-11-18T12:00:00Z"));
@@ -201,11 +207,10 @@ describe("saveRecoveryKeyFile", () => {
 		mockShare.mockImplementation(async (uri: string) => {
 			written = disk.get(uri);
 		});
-		const saved = await saveRecoveryKeyFile(labels, {
+		await saveRecoveryKeyFile(labels, {
 			keyText: KEY,
 			account: "ana@example.com",
 		});
-		expect(saved).toBe(true);
 		// Read when the share sheet opens: written by then, not merely asked for.
 		expect(written).toBe(
 			[
@@ -233,11 +238,9 @@ describe("saveRecoveryKeyFile", () => {
 
 	it("writes nothing when the phone has no share sheet", async () => {
 		mockAvailable.mockResolvedValue(false);
-		const saved = await saveRecoveryKeyFile(labels, {
-			keyText: KEY,
-			account: "ana@example.com",
-		});
-		expect(saved).toBe(false);
+		await expect(
+			saveRecoveryKeyFile(labels, { keyText: KEY, account: "a@b.c" }),
+		).rejects.toThrow("no way to save");
 		expect(mockExportFile).not.toHaveBeenCalled();
 	});
 

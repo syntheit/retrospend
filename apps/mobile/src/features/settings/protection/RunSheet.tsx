@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
@@ -17,6 +17,7 @@ import { useToast } from "@/ui/Toast";
 import { ElsewhereWords } from "./ElsewhereSheet";
 import { RunSteps } from "./RunSteps";
 import { protectionRun, type Reason, type Run, targetOf } from "./run";
+import { type SheetSay, SheetToast } from "./SheetToast";
 import { StoppingExpenses } from "./StoppingExpenses";
 import { usePasswordCheck } from "./usePasswordCheck";
 import { useProtectedExport } from "./useProtectedExport";
@@ -39,6 +40,7 @@ import {
 export const REASON_ACTIONS: Record<Reason, "retry" | "key" | "close"> = {
 	unsent_changes: "retry",
 	offline: "retry",
+	no_answer: "retry",
 	changed: "retry",
 	figures_differ: "retry",
 	no_recovery_key: "key",
@@ -116,9 +118,11 @@ export function RunSheet({
 	// Only a step that got that far can have been refused for its password.
 	const needsExport =
 		run?.phase === "confirm" && isWithout && triedIn !== run && !run.refused;
+	const say: SheetSay = useRef(null);
 	// Offered only where records are lost, or the server may lack some.
 	const exporter = useProtectedExport({
 		records: true,
+		sheet: say,
 		onTried: () => setTriedIn(run),
 	});
 	const stopping = useStoppingRows(run);
@@ -176,7 +180,13 @@ export function RunSheet({
 		const why = end.stopped
 			? t("run.stopped")
 			: t(isNamed ? "turnOn.named" : `reason.${end.reason}`);
-		return `${why} ${t(`run.${end.protection}`)}`;
+		const now =
+			end.protection === "unchanged"
+				? end.direction === "on"
+					? "notTurnedOn"
+					: "notTurnedOff"
+				: end.protection;
+		return `${why} ${t(`run.${now}`)}`;
 	}
 
 	function title(current: Run) {
@@ -441,7 +451,9 @@ export function RunSheet({
 			title={title(run)}
 			visible
 		>
-			<SheetBody>{body(run)}</SheetBody>
+			<SheetToast say={say}>
+				<SheetBody>{body(run)}</SheetBody>
+			</SheetToast>
 		</Sheet>
 	);
 }

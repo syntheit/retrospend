@@ -12,7 +12,9 @@ import {
 	type UserTransactionOptions,
 	userTransaction,
 } from "~/server/db-tx";
-import { type Prisma, PrismaClient } from "~prisma";
+import { errorCode } from "~/server/error-code";
+import { createPrisma } from "~/server/prisma-client";
+import type { Prisma } from "~prisma";
 
 /** The app's pool; a test builds one on its own URL to check what it sets. */
 export function createAppPool(connectionString: string): Pool {
@@ -20,7 +22,7 @@ export function createAppPool(connectionString: string): Pool {
 	// A connection Postgres ends (the idle-in-transaction timeout) must not
 	// crash the process: the pool drops it and the next query opens a new one.
 	created.on("error", (error) => {
-		console.error("Database pool connection ended", error.message);
+		console.error("Database pool connection ended:", errorCode(error));
 	});
 	return created;
 }
@@ -32,11 +34,7 @@ const adapter = new PrismaPg(createAppPool(env.DATABASE_URL), {
 });
 
 const createPrismaClient = () =>
-	new PrismaClient({
-		adapter,
-		log:
-			env.NODE_ENV === "development" ? ["query", "error", "warn"] : ["error"],
-	});
+	createPrisma(adapter, { verbose: env.NODE_ENV === "development" });
 
 type RawClient = ReturnType<typeof createPrismaClient>;
 

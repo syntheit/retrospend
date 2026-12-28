@@ -28,7 +28,10 @@ export interface Seen {
 /** Where the question shows: over the tabs, where it opens by itself, or on the protection page. */
 export type ChoiceHost = "app" | "page";
 
-export type Reason = Extract<TurnResult, { ok: false }>["reason"];
+export type Reason =
+	| Extract<TurnResult, { ok: false }>["reason"]
+	/** One call got no answer, and the server answers again. */
+	| "no_answer";
 
 export type Run =
 	| {
@@ -62,8 +65,11 @@ export type Run =
 			rows?: { table: string; id: string }[];
 			/** The run before this one was stopped by rows too: these are what was left. */
 			more?: true;
-			/** What the server said protection is, asked after the run ended; `send` does not ask. */
-			protection: Protection;
+			/**
+			 * What the server said protection is, asked after the run ended; `send`
+			 * does not ask. `unchanged`: it said nothing, and no commit was ever sent.
+			 */
+			protection: Protection | "unchanged";
 	  };
 
 /** A run whose end nobody knows; until a later answer, no screen says what protection is. */
@@ -71,8 +77,32 @@ export type Doubt = { direction: Direction };
 
 export interface RunDeps {
 	lifecycle: ProtectionLifecycle;
-	/** Asks the server what protection is now; `unknown` without an answer. */
-	readBack: () => Promise<Protection>;
+	/** Asks the server what protection is now; null without an answer. */
+	readBack: () => Promise<Protection | null>;
+}
+
+/** What the server says now, and whether a commit may still change it. */
+interface Look {
+	answer: Protection | null;
+	mayLand: boolean;
+}
+
+/**
+ * Looks at the marker first: a commit that is settled by then can no longer
+ * change what the server says after it. One nobody can tell of may land.
+ */
+export async function lookAgain({
+	lifecycle,
+	readBack,
+}: RunDeps): Promise<Look> {
+	const mayLand = await Promise.resolve()
+		.then(() => lifecycle.unsettled())
+		.then(
+			(direction) => direction !== null,
+			() => true,
+		);
+	const answer = await readBack().catch((): Protection => "unknown");
+	return { answer, mayLand };
 }
 
 /** What protection is once a run in this direction went through. */
@@ -80,18 +110,38 @@ export const targetOf = (direction: Direction): Protection =>
 	direction === "on" ? "protected" : "unprotected";
 
 /**
- * What may be said about protection after a run that did not finish. A lost
- * answer to the switch itself may still arrive at the server after it was
- * asked, so the state from before the switch proves nothing then.
+ * What may be said about protection after a run that did not finish. A switch
+ * whose answer was lost, in this run or an earlier one, may still arrive at the
+ * server after it was asked, so the state from before it proves nothing then. With no
+ * answer at all, only a run that is certain to have sent no commit, after none
+ * that is in doubt, has left things as they were.
  */
 function sayable(
 	direction: Direction,
+	{ reason, nothingSent }: Extract<TurnResult, { ok: false }>,
+	switching: boolean,
+	{ answer, mayLand }: Look,
+	inDoubt: boolean,
+): Protection | "unchanged" {
+	if (answer === null) return nothingSent && !inDoubt ? "unchanged" : "unknown";
+	const lost =
+		mayLand || (switching && (reason === "failed" || reason === "offline"));
+	return lost && answer !== targetOf(direction) ? "unknown" : answer;
+}
+
+/**
+ * The reason the person reads, now that the server was asked again. One that
+ * answers can be reached: a call before got no answer in time, or its last step
+ * failed. One that does not is why the run failed, whatever the run called it.
+ */
+function readable(
 	reason: Reason,
 	switching: boolean,
-	answer: Protection,
-): Protection {
-	const lost = switching && (reason === "failed" || reason === "offline");
-	return lost && answer !== targetOf(direction) ? "unknown" : answer;
+	isAnswering: boolean,
+): Reason {
+	if (reason === "offline" && isAnswering)
+		return switching ? "failed" : "no_answer";
+	return reason === "failed" && !isAnswering ? "offline" : reason;
 }
 
 export function createRunStore() {
@@ -195,16 +245,15 @@ export function createRunStore() {
 				protection: "unknown",
 			});
 		}
-		const answer = await deps.readBack().catch((): Protection => "unknown");
+		const look = await lookAgain(deps);
 		if (abort !== mine) return;
 		abort = null;
-		const protection = sayable(direction, reason, switching, answer);
-		// A server error on the last step reads as no answer. The server answering
-		// right after shows the phone is connected, so it is not called offline.
-		const isAnswering =
-			switching && reason === "offline" && answer !== "unknown";
-		const said = isAnswering ? "failed" : reason;
-		if (isAnswering) noteEnd(direction, { ok: false, reason: said }, aborted);
+		const inDoubt = doubt !== null;
+		const protection = sayable(direction, result, switching, look, inDoubt);
+		const said = readable(reason, switching, look.answer !== null);
+		// A server error on the last step reads as no answer; the report names it.
+		if (said === "failed" && reason !== said)
+			noteEnd(direction, { ok: false, reason: said }, aborted);
 		doubt = protection === "unknown" ? { direction } : null;
 		set({
 			phase: "done",
@@ -251,6 +300,12 @@ export function createRunStore() {
 		},
 		getDoubt: (scope: string | null) =>
 			scope !== null && scope === owner ? doubt : null,
+		/** An earlier start of the app left a switch that may still land. */
+		recall(scope: string | null, direction: Direction) {
+			if (scope === null || scope !== owner || run || doubt) return;
+			doubt = { direction };
+			set(run);
+		},
 		/** The server has said what protection is, asked after the run ended. */
 		settle() {
 			doubt = null;

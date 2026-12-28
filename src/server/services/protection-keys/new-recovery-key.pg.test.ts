@@ -26,18 +26,19 @@ import {
 	vi,
 } from "vitest";
 import {
-	keyedCredential,
-	oldCredential,
-	verify,
-} from "~/server/services/auth/credential";
-import {
 	adminDb,
 	asKey,
 	call,
 	expectBody,
 	expectProblem,
+	rowToken,
 	sessionFor,
 } from "~/server/api/v1/core/__tests__/harness";
+import {
+	keyedCredential,
+	oldCredential,
+	verify,
+} from "~/server/services/auth/credential";
 import { InvalidResetTokenError } from "~/server/services/auth/reset-tokens";
 import { holdCredentialLock, holdSetLock } from "~/test/locks";
 import { endsWithProtectionOff } from "~/test/protected-accounts";
@@ -113,7 +114,9 @@ async function mobile(
 	extra?: { scopes?: string; clientId?: string },
 ) {
 	const token = await sessionFor(userId, extra);
-	const row = await adminDb.session.findUniqueOrThrow({ where: { token } });
+	const row = await adminDb.session.findUniqueOrThrow({
+		where: { token: rowToken(token) },
+	});
 	return {
 		id: row.id,
 		token,
@@ -170,7 +173,8 @@ const wrapRows = (userId: string) =>
 const wrapsOf = async (userId: string) =>
 	(await wrapRows(userId)).map((w) => `${w.id}|${w.role}|${hex(w.wrapped)}`);
 const sessionExists = async (token: string) =>
-	(await adminDb.session.findUnique({ where: { token } })) !== null;
+	(await adminDb.session.findUnique({ where: { token: rowToken(token) } })) !==
+	null;
 const settled = <T>(run: () => Promise<T>) =>
 	run().then(
 		(value) => ({ value }),

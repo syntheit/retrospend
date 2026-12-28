@@ -44,9 +44,11 @@
  * script skipped or that failed waits 10 to 30 minutes between lazy tries, so
  * run `--apply` again and fix the skips first.
  */
+import "./not-as-app";
 import { fromMinor } from "@retrospend/domain/envelope/units";
 import { currencyDecimals } from "@retrospend/domain/money";
 import { db } from "../src/server/db";
+import { describeError } from "../src/server/error-code";
 import {
 	migrateUsers,
 	needsAttention,
@@ -171,7 +173,7 @@ main()
 		process.exitCode = code;
 	})
 	.catch((error) => {
-		console.error(error);
+		console.error(describeError(error));
 		process.exitCode = 1;
 	})
 	.finally(async () => {

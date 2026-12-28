@@ -418,10 +418,32 @@ describe("the account's current password as the new one", () => {
 		expect(s.ports.enable).not.toHaveBeenCalled();
 		expect(s.ports.open).not.toHaveBeenCalled();
 		expect(s.ports.records.keys.set).not.toHaveBeenCalled();
+		// Nor with a wrong one in between: the server is the one that says so.
+		s.ports.enable.mockRejectedValueOnce(new KeyFlowError("wrongPassword"));
+		await failsWith(
+			s.callbacks.save(draft, { password: "a guess", code: null }),
+			"wrongPassword",
+		);
+		s.ports.enable.mockClear();
+		await failsWith(s.callbacks.save(draft, INPUT), "samePassword");
+		expect(s.ports.enable).not.toHaveBeenCalled();
 		// The way on: new keys, for a password that is a new one.
 		const other = await s.callbacks.makeKeys("new password 1A");
 		await s.callbacks.save(other, INPUT);
 		expect(s.sent).toHaveLength(1);
+	});
+
+	it("typed by mistake costs nothing: the same draft then goes with the current one", async () => {
+		const s = setup();
+		const draft = await s.callbacks.makeKeys("new password 1A");
+		await failsWith(
+			s.callbacks.save(draft, { password: "new password 1A", code: null }),
+			"samePassword",
+		);
+		expect(s.ports.enable).not.toHaveBeenCalled();
+		expect(s.ports.signIn).not.toHaveBeenCalled();
+		await s.callbacks.save(draft, INPUT);
+		expect(s.sent.map((x) => x.key)).toEqual(["key-1"]);
 	});
 
 	it("is the same password however its letters are composed", async () => {
@@ -1039,5 +1061,39 @@ describe("the draft's keys through the sheet's lifecycle", () => {
 		await made(back, life2);
 		life2.back("methods");
 		expect(alive(back)).toBe(false);
+	});
+});
+
+describe("whether the server may hold a draft's keys", () => {
+	it("not before a send, nor after one that was surely refused", async () => {
+		const s = setup();
+		const draft = await s.callbacks.makeKeys("new password 1A");
+		expect(draft.mayBeStored()).toBe(false);
+		await failsWith(
+			s.callbacks.save(draft, { password: "new password 1A", code: null }),
+			"samePassword",
+		);
+		s.ports.enable.mockRejectedValueOnce(new KeyFlowError("wrongPassword"));
+		await failsWith(s.callbacks.save(draft, INPUT), "wrongPassword");
+		expect(draft.mayBeStored()).toBe(false);
+		await s.callbacks.save(draft, INPUT);
+		expect(draft.mayBeStored()).toBe(true);
+	});
+
+	it("while a send has no answer yet, and after one that never came, also once no keys were found or a later one was refused", async () => {
+		const s = setup();
+		const draft = await s.callbacks.makeKeys("new password 1A");
+		let during: boolean | undefined;
+		s.ports.enable.mockImplementationOnce(async () => {
+			during = draft.mayBeStored();
+			throw new KeyFlowError("unavailable");
+		});
+		await failsWith(s.callbacks.save(draft, INPUT), "failed");
+		expect(during).toBe(true);
+		expect(draft.mayBeStored()).toBe(true);
+		// The read-back finds none, and the next send is refused: the first may still land.
+		s.ports.enable.mockRejectedValueOnce(new KeyFlowError("wrongPassword"));
+		await failsWith(s.callbacks.save(draft, INPUT), "wrongPassword");
+		expect(draft.mayBeStored()).toBe(true);
 	});
 });

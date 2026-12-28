@@ -1,10 +1,12 @@
 /** Accounts for the tests that turn protection on and off: a full ledger with a row in every sealed table. */
-import { keyedCredential } from "~/server/services/auth/credential";
+
 import { signInSecret, wrapKey } from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
+import { keyedCredential } from "~/server/services/auth/credential";
 import { P13_PROFILES } from "~/test/device-ledger";
 import {
 	type ParityLedger,
+	type ParitySize,
 	SMALL_SIZE,
 	seedParityLedger,
 } from "~/test/parity/ledger";
@@ -24,10 +26,13 @@ export interface FullAccount {
 export const CLOCK = new Date("2026-10-14T15:00:00Z");
 
 /** An account whose home currency is ARS, with rows everywhere. Rates must be seeded. */
-export async function fullAccount(seed = 3): Promise<FullAccount> {
+export async function fullAccount(
+	seed = 3,
+	size: Partial<ParitySize> = {},
+): Promise<FullAccount> {
 	const ledger = await seedParityLedger({
 		seed,
-		size: { ...SMALL_SIZE, expenses: 60, legs: 20, snapshots: 10 },
+		size: { ...SMALL_SIZE, expenses: 60, legs: 20, snapshots: 10, ...size },
 		profile: P13_PROFILES["ARS home, alias zone, official default"] as never,
 		clocks: [CLOCK],
 	});

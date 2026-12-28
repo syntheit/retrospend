@@ -106,7 +106,8 @@
 			"label": "Ответы",
 			"solo": "Только вы",
 			"split": "Поровну на {count}",
-			"splitPaid": "Поровну на {count}, платил {name}"
+			"splitPaid": "Поровну на {count}, платил {name}",
+			"splitYou": "Поровну на {count}, платили вы"
 		},
 		"projectPeople": "{count} чел.",
 		"projectSolo": "Один",

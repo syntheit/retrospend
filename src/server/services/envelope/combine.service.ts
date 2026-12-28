@@ -33,6 +33,7 @@ import { assertNewChange, recordChange } from "./envelope-change";
 import { restoreData, snapshotOf } from "./limit-target";
 import { forgetMonthViews } from "./month-read";
 import { type NewMovement, type Snapshot, snapshot } from "./movement-state";
+import { changeRoutes } from "./project-routes";
 
 type Tx = Prisma.TransactionClient;
 
@@ -101,10 +102,9 @@ export async function archiveEnvelope(
 		},
 		select: { id: true, projectId: true },
 	});
-	await tx.projectParticipant.updateMany({
-		where: { id: { in: ids(routes) } },
-		data: { budgetRouting: "CATEGORY", budgetEnvelopeId: null },
-	});
+	const closedMonths = await changeRoutes(tx, userId, [
+		{ members: ids(routes), routing: "CATEGORY", envelopeId: null },
+	]);
 	const mains = await tx.envelopeGroup.findMany({
 		where: { bookId: book.id, mainEnvelopeId: env.id },
 		select: { id: true },
@@ -154,6 +154,7 @@ export async function archiveEnvelope(
 			links: routed,
 			movementIds: ids(rows),
 			routes: ids(routes),
+			routesKept: true,
 			groupMains: ids(mains),
 		},
 	});
@@ -165,6 +166,7 @@ export async function archiveEnvelope(
 		left: done.left,
 		rulesLeftOut: ids(rules),
 		projectRoutes: routes.map((r) => r.projectId),
+		closedMonths,
 	};
 }
 
@@ -193,10 +195,9 @@ async function repoint(
 		},
 		select: { id: true, projectId: true, budgetEnvelopeId: true },
 	});
-	await tx.projectParticipant.updateMany({
-		where: { id: { in: ids(routes) } },
-		data: { budgetEnvelopeId: intoId },
-	});
+	const closedMonths = await changeRoutes(tx, userId, [
+		{ members: ids(routes), routing: "ENVELOPE", envelopeId: intoId },
+	]);
 	const swept = await tx.envelope.findMany({
 		where: { bookId, leftoverSweepToId: { in: fromIds } },
 		select: { id: true, leftoverSweepToId: true, leftoverRule: true },
@@ -249,6 +250,7 @@ async function repoint(
 			from: g.mainEnvelopeId as string,
 		})),
 		payoffFrom: payoff?.envelopeId ?? null,
+		closedMonths,
 	};
 }
 
@@ -353,6 +355,7 @@ export async function mergeEnvelopes(
 			leftoverSweepToId: into.leftoverSweepToId,
 			rules: moved.rules,
 			routes: moved.routes.map(({ id, from }) => ({ id, from })),
+			routesKept: true,
 			sweeps: moved.sweeps,
 			groupMains: moved.groupMains,
 			payoffFrom: moved.payoffFrom,
@@ -369,6 +372,7 @@ export async function mergeEnvelopes(
 		left: done.left,
 		rules: ids(moved.rules),
 		projectRoutes: moved.routes.map((r) => r.projectId),
+		closedMonths: moved.closedMonths,
 		sweeps: moved.sweeps.map((x) => x.envelopeId),
 		groupMains: moved.groupMains.map((g) => g.groupId),
 		payoffPlan: moved.payoffFrom !== null,

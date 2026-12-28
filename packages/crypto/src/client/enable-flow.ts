@@ -21,7 +21,10 @@
 // The new password must not be the current one (`samePassword`). The server may
 // know that as typed, from before the account moved or from an old backup, and
 // could then open every key made here. This is the one place that checks it, and
-// it can only know the current one (threat-model.md 4.2).
+// it can only know the current one (threat-model.md 4.2). It asks the server
+// nothing, so it cannot tell a slip (the new password typed in the field for the
+// current one) from an account whose password is the new one: it refuses both at
+// every try, sends nothing, and leaves the draft as it was.
 import { type EnableBody, type PreparedEnable, prepareEnable } from "./enable";
 import { EnableFailure, enableFailureFor } from "./enable-failure";
 import type { KeyDraft } from "./enable-lifecycle";
@@ -117,10 +120,15 @@ type Held = {
 	replaced: boolean;
 	/** Its keys are gone: nothing may be sent with it. */
 	wiped: boolean;
+	/** A send of it was not surely refused. A read-back with no keys does not take that back: the send may still land. */
+	mayBeStored: boolean;
 };
 
+/** A draft that says whether the server may hold its keys: then its recovery key may be the account's. */
+export type EnableDraft = KeyDraft & { mayBeStored: () => boolean };
+
 export type EnableCallbacks = {
-	makeKeys(password: string): Promise<KeyDraft>;
+	makeKeys(password: string): Promise<EnableDraft>;
 	save(
 		draft: KeyDraft,
 		input: { password: string; code: string | null },
@@ -216,6 +224,8 @@ export function createEnableCallbacks(
 		// The sheet may have closed meanwhile: a wiped draft sends nothing.
 		if (held.wiped) throw new KeyFlowError("failed");
 		const earlier = held.sends++;
+		const mightAlready = held.mayBeStored;
+		held.mayBeStored = true;
 		try {
 			await sendEnable(
 				{
@@ -232,6 +242,7 @@ export function createEnableCallbacks(
 			// commit), may have stored it. A conflict or a reused key means an
 			// earlier send of this draft may have.
 			if (mayHaveCommitted(code, earlier)) held.phase = "unknown";
+			else held.mayBeStored = mightAlready;
 			throw error;
 		}
 		held.phase = "stored";
@@ -310,9 +321,11 @@ export function createEnableCallbacks(
 				recorded: false,
 				replaced: false,
 				wiped: false,
+				mayBeStored: false,
 			};
-			const draft: KeyDraft = {
+			const draft: EnableDraft = {
 				keyText: prepared.recoveryKeyText,
+				mayBeStored: () => held.mayBeStored,
 				wipe: () => {
 					held.wiped = true;
 					prepared.wipe();

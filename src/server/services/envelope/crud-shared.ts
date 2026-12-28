@@ -9,6 +9,7 @@ import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import type { MonthKey } from "@retrospend/domain/envelope/types";
 import type { MovementResult } from "~/lib/schemas/envelope";
 import type { RoutedCategory } from "~/lib/schemas/envelope-crud";
+import { holdAccount } from "~/server/db.sql";
 import { ownCategoryWhere } from "~/server/services/category/own";
 import type { Prisma } from "~prisma";
 import { settleDeltas } from "./crud-math";
@@ -29,8 +30,10 @@ export type LeftChange = MovementResult["envelopes"][number];
 /**
  * Starts an edit that moves category links: finished months close first (so
  * they close with the routing they had, B7), then the book is locked and read.
+ * The account is held first: the edit changes rows a turn-on locks after it.
  */
 export async function begin(tx: Tx, userId: string, now: Date) {
+	await holdAccount(tx, userId);
 	await ensureMonthsClosed(tx, userId, now);
 	return lockedSnapshot(tx, userId, now);
 }

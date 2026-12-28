@@ -55,6 +55,31 @@ Or use Nix: `nix develop` provides all of the above, plus the Prisma schema engi
 | `bash e2e/visual/run.sh` | Visual regression in the pinned Playwright image |
 | `pnpm --filter @retrospend/mobile test` | Mobile jest suite |
 | `cd sidecar && go test ./...` | Sidecar tests |
+
+### On GitHub
+
+`.github/workflows/ci.yml` runs on a push to `main` or `segment/**`, on every pull request, every night on `main`, and by hand. It runs only the jobs a change needs. `.github/scripts/pick-jobs.mjs` holds the rules, first match wins:
+
+| A change of | Runs | About |
+|---|---|---|
+| Docs, `*.md`, texts in the German, Spanish, French, Portuguese and Russian catalogs | `words` (`pnpm test:words` and the phone's catalog test); the sidecar too for `docs/self-hosting.md`, whose recovery steps two database tests follow | 2 to 3 min |
+| English and Argentine Spanish texts, which tests hold word for word, and keys added, removed or renamed in any catalog | check, mobile | 8 min |
+| Texts the server sends (`notificationText.json`, `push.json`), in any language | check, pg, pg-sealed | 14 min |
+| An English or Argentine Spanish text of which a piece stands in `e2e/` | also e2e, e2e-sealed | 16 min |
+| `apps/mobile` | check, mobile, both app builds | 23 min |
+| Only tests or Maestro flows in `apps/mobile` | check, mobile | 8 min |
+| `sidecar` | check, sidecar, docker | 10 min |
+| `e2e` | check, e2e, e2e-sealed, visual | 16 min |
+| `src`, `public` | everything but the sidecar and the phones (`public` runs the phone's tests); the phones too when the app's own server is built from the file | 16 or 23 min |
+| Near the encryption (keys, vault, sync, sign-in, migrations), `packages`, `prisma`, workflows, lockfile, or a path without a rule | everything | 23 min |
+
+The minutes are estimates from measured parts until the first runs. The last job, `ci`, is the one to look at: it fails when a job that was picked did not pass, was cancelled or is missing. To see what a branch would run:
+
+```bash
+node .github/scripts/pick-jobs.mjs pick --base main
+```
+
+The Postgres suite is split by measured time (`src/test/pg-shards.json`), the browser suite by the weights in `ci.yml`. `nightly.yml` checks what is too slow for every change: release builds of both apps, Advanced protection turned on and off in them (`apps/mobile/maestro/flows/protection.yaml`), and `pnpm test:guards`.
 | `pnpm build` | Production build |
 
 ## Database
@@ -72,8 +97,7 @@ New default categories are not pushed to existing users automatically.
 2. Run the sync script in the running container:
 
    ```bash
-   docker exec -it retrospend sh
-   pnpm tsx scripts/sync-default-categories.ts
+   docker exec -u root retrospend node_modules/.bin/tsx scripts/sync-default-categories.ts
    ```
 
 ## Mobile app

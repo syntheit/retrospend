@@ -278,8 +278,8 @@
 			"plan": "Plan"
 		},
 		"summary": {
-			"you": "toi",
 			"split": "Partagé en {count}, {name} a payé",
+			"splitYou": "Partagé en {count}, tu as payé",
 			"justYou": "Juste toi",
 			"excluded": "Exclu"
 		},
@@ -377,7 +377,7 @@
 		"waiting": "En attente de synchronisation"
 	},
 	"connect": {
-		"title": "Se connecter à un serveur",
+		"title": "Choisir un serveur",
 		"intro": "Utilise retrospend.app ou l’adresse d’un serveur que tu héberges.",
 		"urlLabel": "Adresse du serveur",
 		"submit": "Se connecter",
@@ -413,6 +413,8 @@
 			"invalidCredentials": "L'e-mail et le mot de passe ne correspondent pas.",
 			"invalidCode": "Ce code n'est pas correct. Réessaie.",
 			"emailNotVerified": "Vérifie d'abord ton e-mail, puis connecte-toi.",
+			"tries": "Trop de tentatives. Réessaie plus tard ou réinitialise ton mot de passe.",
+			"triesNewDevice": "Trop de tentatives depuis de nouveaux appareils. Connecte-toi là où tu l’as déjà fait, ou réinitialise ton mot de passe.",
 			"rateLimited": "Trop de tentatives. Attends une minute et réessaie.",
 			"protectionRefused": "La réponse du serveur sur ce compte semble incorrecte. Rien n'a été envoyé. Contacte la personne qui gère ce serveur.",
 			"serverTooOld": "Ce serveur est trop ancien pour cette application. Demande à la personne qui le gère de le mettre à jour.",
@@ -425,7 +427,7 @@
 		"emailBody": "Saisis ton e-mail et nous t'enverrons un code.",
 		"sendCode": "Envoyer le code",
 		"sending": "Envoi",
-		"codeBody": "Si cet e-mail peut utiliser une clé de récupération, nous lui avons envoyé un code.",
+		"codeBody": "Si ton compte a une clé de récupération, nous t'avons envoyé un code.",
 		"code": "Code",
 		"checking": "Vérification",
 		"expired": "Ce code a expiré. Demande-en un nouveau.",
@@ -765,6 +767,7 @@
 			"leftOf": "Reste dans {name}",
 			"leftOfIn": "Reste dans {name} en {month}",
 			"envelopeFallback": "Enveloppe",
+			"closedMonths": "Les mois clôturés restent tels quels.",
 			"notAvailable": "Indisponible (pas encore de taux)",
 			"targetOf": "Objectif de {name}",
 			"needOf": "Nécessaire pour {name}",
@@ -2477,6 +2480,7 @@
 				"wealth": "CSV"
 			},
 			"preparing": "Préparation",
+			"inEverything": "Incluses dans Tout",
 			"failed": "Impossible de créer l'export. Réessayez."
 		},
 		"display": "Affichage",

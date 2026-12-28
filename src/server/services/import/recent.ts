@@ -26,6 +26,8 @@ export interface RecentImport {
 	/** Rows read (review) or created (imported). */
 	readonly count: number;
 	readonly error: string | null;
+	/** It failed because the file is over a limit of the reader. */
+	readonly tooLarge: boolean;
 	/** When it finished (imported) or was created. */
 	readonly at: string;
 	readonly from: string | null;
@@ -71,6 +73,7 @@ export async function recentImports(
 			totalTransactions: true,
 			importedCount: true,
 			errorMessage: true,
+			statusMessage: true,
 			createdAt: true,
 			completedAt: true,
 		},
@@ -107,6 +110,7 @@ export async function recentImports(
 						? (job.importedCount ?? 0)
 						: job.totalTransactions,
 				error: state === "failed" ? job.errorMessage : null,
+				tooLarge: state === "failed" && job.statusMessage === "too_large",
 				at: (job.completedAt ?? job.createdAt).toISOString(),
 				from: days[0] ?? null,
 				to: days.at(-1) ?? null,

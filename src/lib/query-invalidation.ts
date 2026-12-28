@@ -261,9 +261,6 @@ export const CROSS_ROUTER_INVALIDATIONS: Record<string, readonly string[]> = {
 	// ── Guest ───────────────────────────────────────────────────────────
 	"guest.joinWithAccount": ["project", "people"],
 
-	// ── User ────────────────────────────────────────────────────────────
-	"user.updateProfile": ["profile"],
-
 	// ── Preferences (favorites affect dashboard) ────────────────────────
 	"preferences.updateAnalyticsCategoryPreference": [],
 	"preferences.deleteAnalyticsCategoryPreference": [],

@@ -122,8 +122,12 @@ export function coerce(
 }
 
 /** A value a Map can key on, equal for equal column values. */
-export const keyOf = (v: unknown): unknown =>
-	isDate(v) ? v.getTime() : v !== null && typeof v === "object" ? String(v) : v;
+export function keyOf(v: unknown): unknown {
+	if (isDate(v)) return v.getTime();
+	if (v === null || typeof v !== "object") return v;
+	// A JSON value or a list has no text of its own: any two would be equal.
+	return v instanceof Prisma.Decimal ? String(v) : JSON.stringify(v);
+}
 
 /** Order of two non-null values as Postgres sorts them; text by its bytes (collation C, as text-order.ts). */
 export function compare(a: unknown, b: unknown): number {

@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { describeError } from "~/server/error-code";
 import { noticeChanges } from "~/server/services/notification-text";
 import { userTransaction, WRITE_TRANSACTION } from "~/server/db-tx";
 import { findExchangeRate } from "~/server/exchange-rates";
@@ -17,18 +18,20 @@ import { type DecimalInput, dec } from "@retrospend/domain/precise-decimal";
 import { serializeDecimal, serializeTransaction } from "./serialize";
 import {
 	assertCanModifyTransaction,
+	assertCanMoveTransaction,
+	moveAlone,
 	requireProjectRole,
 } from "./project-permissions";
 import { assertShadowsAddable, requireProjectMembers } from "./project-people";
 import { type ParticipantRef, sameParticipant } from "./types";
 import { resolveVerification } from "./auto-accept";
-import { keptShare } from "./kept-share";
+import { askAgain, markUnseen, replaceShares } from "./edit-shares";
 import {
 	compareParticipants,
 	resolveSplits,
 	SplitComputationError,
 } from "@retrospend/domain/shared-split-computation";
-import { amountColumn, changesMoney, columnsOf, engineInput, rateColumn, type SplitRow, shareColumns } from "./transaction-columns";
+import { amountColumn, changesDebt, changesMoney, columnsOf, engineInput, rateColumn, type SplitRow, shareColumns } from "./transaction-columns";
 import { type DeleteOptions, guardDelete } from "./delete-guard";
 import { rescaleExactSplits } from "./exact-rescale";
 import type {
@@ -54,7 +57,7 @@ export class SharedTransactionService {
 
 	private notify(kind: string, send: () => Promise<void>) {
 		const run = () =>
-			send().catch((err) => console.error(`[Notification Error] ${kind}:`, err));
+			send().catch((err) => console.error(`[Notification Error] ${kind}:`, describeError(err)));
 		if (this.options.defer) this.options.defer.push(run);
 		else void run();
 	}
@@ -229,6 +232,7 @@ export class SharedTransactionService {
 				input.id,
 				this.actor.participantType,
 				this.actor.participantId,
+				input.projectId,
 			);
 			before = { amount: existing.amount, currency: existing.currency };
 			const categoryId = input.restoredFromServerRecord
@@ -332,23 +336,13 @@ export class SharedTransactionService {
 			const projectChanged =
 				input.projectId !== undefined &&
 				input.projectId !== existing.projectId;
+			const canWriteShares = await assertCanMoveTransaction(tx, existing, input, actor);
 			if (projectChanged) {
 				diff.projectId = {
 					old: existing.projectId,
 					new: input.projectId,
 				};
 				fieldUpdates.projectId = input.projectId;
-
-				if (input.projectId) {
-					// Moving into a project takes the same role as creating there.
-					await requireProjectRole(
-						tx,
-						input.projectId,
-						this.actor.participantType,
-						this.actor.participantId,
-						"CONTRIBUTOR",
-					);
-				}
 
 				// The old project's billing period means nothing in the new one.
 				// Mirror create: join the target's current OPEN period, if any.
@@ -546,103 +540,39 @@ export class SharedTransactionService {
 				}
 			}
 
+			if (!canWriteShares && changesDebt(diff)) throw moveAlone();
+
 			// If nothing changed, return early
 			if (Object.keys(diff).length === 0) {
 				return existing;
 			}
 
-			// Sets updatedAt itself: a split-only edit has no column, and Prisma leaves the stamp alone then
-			const updated = await tx.sharedTransaction.update({
-				where: { id: input.id },
-				data: { ...columnsOf(fieldUpdates), updatedAt: new Date() },
-			});
-
 			// Auto-accept is decided by the expense's PROJECT (effectiveProjectId
 			// computed above): the incoming project when the update moves the
 			// expense, otherwise the existing one.
-			const projectAutoAccept = await this.resolveProjectAutoAccept(
-				tx,
-				effectiveProjectId,
-			);
+			const edit = {
+				transactionId: input.id,
+				actor,
+				shares: existing.splitParticipants,
+				autoAccept: await this.resolveProjectAutoAccept(tx, effectiveProjectId),
+			};
+			const newSplit = diff.splitParticipants ? newParticipants : undefined;
+			// Everybody answers again only when a money field changed (a title or
+			// note edit keeps every answer, a rejected share included).
+			const writeShares = async () => {
+				if (newSplit) await replaceShares(tx, edit, newSplit, input.keptShares);
+				else if (changesMoney(diff)) await askAgain(tx, edit);
+				await markUnseen(tx, edit, newSplit ?? existing.splitParticipants);
+			};
+			// Whoever has no say over the shares where it goes still has it here.
+			if (!canWriteShares) await writeShares();
 
-			// Replace split participants if they changed
-			if (newParticipants !== undefined && diff.splitParticipants) {
-				await tx.splitParticipant.deleteMany({
-					where: { transactionId: input.id },
-				});
-
-				await tx.splitParticipant.createMany({
-					data: newParticipants.map((p) => {
-						const { status, verifiedAt } = this.resolveVerification(
-							p,
-							actor,
-							projectAutoAccept,
-						);
-						return {
-							// A row there now wins over one an earlier edit removed.
-							...keptShare(
-								[...existing.splitParticipants, ...(input.keptShares ?? [])],
-								p,
-							),
-							transactionId: input.id,
-							participantType: p.participantType,
-							participantId: p.participantId,
-							...shareColumns(p),
-							shareUnits: p.shareUnits ?? null,
-							verificationStatus: status,
-							verifiedAt,
-						};
-					}),
-				});
-			} else if (changesMoney(diff)) {
-				// Reset verification only when a money field changed (a title or note
-				// edit keeps every answer, a rejected share included). When the project
-				// auto-accepts, every non-actor participant re-accepts immediately;
-				// shadows always re-accept (a ghost can never approve); everyone else
-				// resets to PENDING for manual re-approval.
-				const nonActorParticipants = await tx.splitParticipant.findMany({
-					where: {
-						transactionId: input.id,
-						NOT: {
-							participantType: actor.participantType,
-							participantId: actor.participantId,
-						},
-					},
-					select: { id: true, participantType: true },
-				});
-
-				const autoAcceptIds: string[] = [];
-				const resetIds: string[] = [];
-				for (const p of nonActorParticipants) {
-					if (projectAutoAccept || p.participantType === "shadow") {
-						autoAcceptIds.push(p.id);
-					} else {
-						resetIds.push(p.id);
-					}
-				}
-
-				if (autoAcceptIds.length > 0) {
-					await tx.splitParticipant.updateMany({
-						where: { id: { in: autoAcceptIds } },
-						data: {
-							verificationStatus: "AUTO_ACCEPTED",
-							verifiedAt: new Date(),
-							rejectionReason: null,
-						},
-					});
-				}
-
-				if (resetIds.length > 0) {
-					await tx.splitParticipant.updateMany({
-						where: { id: { in: resetIds } },
-						data: {
-							verificationStatus: "PENDING",
-							verifiedAt: null,
-							rejectionReason: null,
-						},
-					});
-				}
-			}
+			// Sets updatedAt itself: a split-only edit has no column, and Prisma leaves the stamp alone then
+			await tx.sharedTransaction.update({
+				where: { id: input.id },
+				data: { ...columnsOf(fieldUpdates), updatedAt: new Date() },
+			});
+			if (canWriteShares) await writeShares();
 
 			// Auto-add any shadow participant introduced by this edit (or brought
 			// along by a project move) to the project roster, mirroring create.
@@ -659,18 +589,6 @@ export class SharedTransactionService {
 						: []),
 				], this.actorUserId(), fieldUpdates.date ?? existing.date);
 			}
-
-			// Mark all participants except the editor as having unseen changes
-			await tx.splitParticipant.updateMany({
-				where: {
-					transactionId: input.id,
-					NOT: {
-						participantType: actor.participantType,
-						participantId: actor.participantId,
-					},
-				},
-				data: { hasUnseenChanges: true },
-			});
 
 			await logAudit(tx, {
 				actor,

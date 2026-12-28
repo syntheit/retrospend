@@ -22,6 +22,7 @@ export {
 export {
 	createEnableCallbacks,
 	type EnableCallbacks,
+	type EnableDraft,
 	type EnablePorts,
 	type EnableRequest,
 	type EnableSignInStep,

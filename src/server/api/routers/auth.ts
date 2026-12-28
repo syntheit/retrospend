@@ -13,14 +13,14 @@ import {
 	getPasswordChangedAlertTemplate,
 	getVerificationEmailTemplate,
 } from "~/server/email-templates";
+import { describeError } from "~/server/error-code";
+import { getClientIp } from "~/server/lib/client-address";
 import { isEmailDeliveryEnabled } from "~/server/lib/email-delivery";
 import {
 	clientBucket,
-	getClientIp,
 	InMemoryRateLimiter,
 	requestOrigin,
 } from "~/server/lib/rate-limiter";
-import { hashToken } from "~/server/lib/tokens";
 import { sendEmail } from "~/server/mailer";
 import {
 	resetPasswordHash,
@@ -36,9 +36,18 @@ import {
 	InvalidResetTokenError,
 	lookupPlainResetToken,
 } from "~/server/services/auth/reset-tokens";
+import { rememberProvenSender } from "~/server/services/auth/sign-in-tries";
+import {
+	clearPendingEmailChange,
+	confirmedBy,
+	deadConfirmLink,
+} from "~/server/services/email-change-tokens";
+import {
+	followOldMailboxLink,
+	isHeldForUndo,
+} from "~/server/services/email-change-undo";
 import { migrateGuestDataForVerifiedUser } from "~/server/services/guest-migration.service";
 import { applyConfirmedEmail } from "~/server/services/profile.service";
-import { endAllSessions } from "~/server/services/protection-keys/password-writes";
 
 const rateLimiter = new InMemoryRateLimiter();
 
@@ -129,7 +138,7 @@ export const authRouter = createTRPCRouter({
 			// Counted before the lookup, for every address, so the limit and the
 			// answer say nothing about whether an account exists. A refused
 			// request answers like any other and sends nothing.
-			const allowed = await allowResetRequest(input.email);
+			const allowed = await allowResetRequest("link", input.email);
 			const user = allowed
 				? await db.user.findUnique({ where: { email: input.email } })
 				: null;
@@ -191,12 +200,13 @@ export const authRouter = createTRPCRouter({
 				token: input.token,
 				whenNoCredential: "continue",
 			});
+			await rememberProvenSender(user.id, ctx.headers);
 
 			if (await isEmailDeliveryEnabled()) {
 				const htmlContent = getPasswordChangedAlertTemplate();
 
 				sendEmail(user.email, emailSubject.passwordChanged, htmlContent).catch(
-					(error) => console.error("Failed to send security alert:", error),
+					(error) => console.error("Failed to send security alert:", describeError(error)),
 				);
 			}
 
@@ -279,35 +289,24 @@ export const authRouter = createTRPCRouter({
 			}
 
 			const { db } = ctx;
-			const hashedToken = hashToken(input.token);
 
 			const user = await db.user.findFirst({
 				where: {
-					pendingEmailToken: hashedToken,
+					...confirmedBy(input.token),
 					pendingEmailExpiresAt: { gt: new Date() },
 				},
 			});
 
-			if (!user || !user.pendingEmail) {
-				throw new TRPCError({
-					code: "NOT_FOUND",
-					message: "Invalid or expired token",
-				});
+			if (!user?.pendingEmail || !user.pendingEmailToken) {
+				throw deadConfirmLink();
 			}
 
 			// Race condition: check if the pending email was taken since the request
 			const emailTaken = await db.user.findUnique({
 				where: { email: user.pendingEmail },
 			});
-			if (emailTaken) {
-				await db.user.update({
-					where: { id: user.id },
-					data: {
-						pendingEmail: null,
-						pendingEmailToken: null,
-						pendingEmailExpiresAt: null,
-					},
-				});
+			if (emailTaken || (await isHeldForUndo(user.pendingEmail, user.id))) {
+				await clearPendingEmailChange(db, user.id);
 				throw new TRPCError({
 					code: "CONFLICT",
 					message:
@@ -318,7 +317,11 @@ export const authRouter = createTRPCRouter({
 			const oldEmail = user.email;
 			const newEmail = user.pendingEmail;
 
-			await applyConfirmedEmail(db, user.id, oldEmail, newEmail);
+			await applyConfirmedEmail(db, {
+				userId: user.id,
+				newEmail,
+				stored: user.pendingEmailToken,
+			});
 
 			// Clean up any old verification tokens
 			await db.verificationToken
@@ -350,34 +353,6 @@ export const authRouter = createTRPCRouter({
 				});
 			}
 
-			const { db } = ctx;
-			const hashedToken = hashToken(input.token);
-
-			// No expiry check - the old email owner should always be able to revert
-			const user = await db.user.findFirst({
-				where: { pendingEmailToken: hashedToken },
-			});
-
-			if (!user) {
-				throw new TRPCError({
-					code: "NOT_FOUND",
-					message: "Invalid or already used token",
-				});
-			}
-
-			// Clear the pending email change
-			await db.user.update({
-				where: { id: user.id },
-				data: {
-					pendingEmail: null,
-					pendingEmailToken: null,
-					pendingEmailExpiresAt: null,
-				},
-			});
-
-			// Invalidate all sessions for security (attacker may have the password)
-			await endAllSessions(db, user.id);
-
-			return { success: true, email: user.email };
+			return { success: true, ...(await followOldMailboxLink(input.token)) };
 		}),
 });

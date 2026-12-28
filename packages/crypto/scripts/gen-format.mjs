@@ -10,78 +10,7 @@
 // writing anything it checks that construction against the draft's own test
 // vector (appendix A.3.1), so a mistake in the hand-written part stops the run.
 import { writeFileSync } from "node:fs";
-import { unhex, xchacha } from "./lib.mjs";
-
-// Canonical JSON written from the spec sentence, not from format.ts: keys
-// sorted by UTF-16 code unit, no spaces, ASCII only (every UTF-16 unit outside
-// 0x20..0x7e is a lowercase \uXXXX escape). Vectors use integers only.
-function canon(v) {
-	if (v === null || typeof v === "boolean") return String(v);
-	if (typeof v === "number") return String(v);
-	if (typeof v === "string") {
-		const short = {
-			34: '\\"',
-			92: "\\\\",
-			8: "\\b",
-			9: "\\t",
-			10: "\\n",
-			12: "\\f",
-			13: "\\r",
-		};
-		let out = '"';
-		for (let i = 0; i < v.length; i++) {
-			const c = v.charCodeAt(i);
-			if (short[c]) out += short[c];
-			else if (c < 0x20 || c > 0x7e)
-				out += `\\u${c.toString(16).padStart(4, "0")}`;
-			else out += v[i];
-		}
-		return `${out}"`;
-	}
-	if (Array.isArray(v)) return `[${v.map(canon).join(",")}]`;
-	return `{${Object.entries(v)
-		.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-		.map(([k, x]) => `${canon(k)}:${canon(x)}`)
-		.join(",")}}`;
-}
-
-// AAD: "rs.v1|" + hex of header bytes 0..17 (version 01, algorithm 01, keyId)
-// + "|userId|collectionId|entity|recordId|version".
-function seal(c) {
-	const aad = [
-		"rs.v1",
-		`0101${c.keyId}`,
-		c.context.userId,
-		c.context.collectionId,
-		c.context.entity,
-		c.context.recordId,
-		c.context.version,
-	].join("|");
-	const json = canon(c.record);
-	const body = Buffer.concat([
-		Buffer.from([c.schemaVersion >> 8, c.schemaVersion & 255]),
-		Buffer.from(json, "latin1"),
-	]);
-	const padded = Buffer.alloc((Math.floor(body.length / 64) + 1) * 64);
-	body.copy(padded);
-	padded[body.length] = 0x80;
-	const key = unhex(c.key);
-	const nonce = unhex(c.nonce);
-	const sealed = Buffer.concat([
-		Buffer.from([1, 1]),
-		unhex(c.keyId),
-		nonce,
-		xchacha(key, nonce, padded, Buffer.from(aad, "latin1")),
-	]);
-	return {
-		...c,
-		aad,
-		canonicalJson: json,
-		paddedPlaintext: padded.toString("hex"),
-		sealed: sealed.toString("hex"),
-		base64url: sealed.toString("base64url"),
-	};
-}
+import { seal } from "./lib.mjs";
 
 const source =
 	"packages/crypto/scripts/gen-format.mjs: node:crypto chacha20-poly1305 behind a hand HChaCha20 (checked against the IETF draft vector), own canonical JSON, padding and base64url";

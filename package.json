@@ -27,6 +27,8 @@
 		"test:pg": "vitest run --config vitest.pg.config.ts",
 		"test:pg:sealed": "PG_TEST_SEALED=1 vitest run --config vitest.pg.config.ts",
 		"test:pg:perf": "vitest run --config vitest.pg.config.ts --project pg-perf src/server/services/__tests__/search-sealed.perf.pg.test.ts",
+		"test:words": "vitest run src/i18n packages/i18n packages/domain/boundary.test.ts src/app src/components src/features src/test src/lib/protection/password-prompts.test.ts src/server/email-templates.test.ts src/server/services/notification-text src/server/services/__tests__/admin-failure.test.ts",
+		"test:guards": "node --import tsx src/test/guards/run.ts",
 		"test:regen-fixtures": "tsx scripts/regen-catalog-fixtures.ts",
 		"test:e2e": "playwright test",
 		"test:e2e:ui": "playwright test --ui",

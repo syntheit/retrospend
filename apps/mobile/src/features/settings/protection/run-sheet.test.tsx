@@ -58,13 +58,21 @@ jest.mock("@/features/feedback/FeedbackProvider", () => ({
 type Turn = ProtectionLifecycle["turnOn"];
 const turnOn = jest.fn<ReturnType<Turn>, Parameters<Turn>>();
 const turnOff = jest.fn<ReturnType<Turn>, Parameters<Turn>>();
-const lifecycle = { turnOn, turnOff } as unknown as ProtectionLifecycle;
+/** Whether a commit that was sent may still land. */
+const unsettled = jest.fn();
+const lifecycle = {
+	turnOn,
+	turnOff,
+	unsettled,
+} as unknown as ProtectionLifecycle;
 const onMakeKey = jest.fn();
 /** What GET /me says of the account when the screen reads it back. */
 const readMe = jest.fn();
 const says = (protection: "ON" | "OFF") =>
 	readMe.mockResolvedValue({ id: world.me.id, protection });
 
+/** How a call fails when the connection is gone. */
+const NO_ANSWER = new TypeError("No answer");
 const UNKNOWN = "We couldn't confirm whether protection is on.";
 let accounts = 0;
 let scope: string;
@@ -75,6 +83,7 @@ beforeEach(() => {
 	mockKeep.mockClear();
 	mockFeedback.mockClear();
 	mockUnlock.mockResolvedValue(undefined);
+	unsettled.mockReset().mockResolvedValue(null);
 	// Each test is an account of its own: what the phone learned of one stays.
 	world.me.id = `me${++accounts}`;
 	says("OFF");
@@ -139,10 +148,10 @@ it("P42: the deletion and backup wording is shown, and nothing starts before the
 	turnOn.mockResolvedValue({ ok: true });
 	const tree = await open("on");
 	for (const line of [
-		"At the end, the server's readable copy is deleted, except for projects and shared expenses.",
+		"At the end, the server deletes its readable copy of the data that gets locked.",
 		"Older server backups keep a copy until they expire, 30 days by default.",
 		"Projects, even ones only you are in, and shared expenses stay visible to the server and the people in them.",
-		"The web app shows only a notice.",
+		"Your data no longer shows on the web.",
 		"Without your password, your recovery key is the only way back.",
 	])
 		expect(words(tree)).toContain(line);
@@ -218,11 +227,14 @@ it("says each step's state in words, and announces the step and not the constant
 	expect(labels).toEqual(
 		expect.arrayContaining([
 			"Reading your data, Done",
-			"Sealing records, In progress, 2 of 2",
+			"Locking your data, In progress, 2 of 2",
 			"Checking your figures",
 		]),
 	);
-	expect(said.mock.calls).toEqual([["Reading your data"], ["Sealing records"]]);
+	expect(said.mock.calls).toEqual([
+		["Reading your data"],
+		["Locking your data"],
+	]);
 	// iOS draws no indicator, so the running step is marked in words.
 	expect(
 		JSON.stringify((tree as never as { toJSON(): unknown }).toJSON()),
@@ -338,7 +350,7 @@ it.each([
 		"Some changes have not reached the server yet.",
 		"Try again",
 	],
-	["offline", "You're offline.", "Try again"],
+	["offline", "The server didn't answer in time.", "Try again"],
 	["changed", "Your data changed while this ran.", "Try again"],
 	["figures_differ", "Your figures did not match.", "Try again"],
 	["no_recovery_key", "Save a recovery key first.", "Make new key"],
@@ -385,7 +397,7 @@ it("does not call an unconfirmed last step offline while the server answers", as
 	await act(async () => run.finish({ ok: false, reason: "offline" }));
 	await flush();
 	expect(words(tree)).toContain(`Couldn't finish. ${UNKNOWN}`);
-	expect(words(tree)).not.toContain("offline");
+	expect(words(tree)).not.toContain("Can't reach");
 	expect(button(tree, "Try again")).toBeDefined();
 	expect(mockKeep.mock.calls.at(-1)?.[0]).toMatchObject({ code: "failed" });
 	const send = tree.root.findAll((n) => n.props.label === "Send feedback")[0];
@@ -394,15 +406,104 @@ it("does not call an unconfirmed last step offline while the server answers", as
 	expect(mockFeedback).toHaveBeenCalledWith({ afterSheet: true });
 });
 
-it("calls it offline when the server does not answer either", async () => {
-	readMe.mockRejectedValue(new Error("offline"));
+it("says it can't reach the server when that does not answer either", async () => {
+	readMe.mockRejectedValue(NO_ANSWER);
 	const run = held(turnOn);
 	const tree = await open("on");
 	await turnOnWith(tree);
 	await act(async () => run.report(step("finishing")));
 	await act(async () => run.finish({ ok: false, reason: "offline" }));
 	await flush();
-	expect(words(tree)).toContain(`You're offline. ${UNKNOWN}`);
+	expect(words(tree)).toContain(`Can't reach the server. ${UNKNOWN}`);
+});
+
+// "Not turned on" is said only when it is certain that no commit was sent.
+describe("a run that ends without the server", () => {
+	type Failure = Extract<TurnResult, { ok: false }>;
+	async function ends(direction: "on" | "off", result: Failure) {
+		(direction === "on" ? turnOn : turnOff).mockResolvedValue(result);
+		const tree = await open(direction);
+		type(tree, "Password", "right horse");
+		await press(tree, direction === "on" ? "Turn on" : "Turn off");
+		await flush();
+		return tree;
+	}
+	const cut: Failure = { ok: false, reason: "failed", nothingSent: true };
+
+	it.each([
+		["on", "Protection was not turned on."],
+		["off", "Protection was not turned off."],
+	] as const)(
+		"turning %s says nothing changed when no commit was sent, and leaves no doubt",
+		async (direction, says) => {
+			readMe.mockRejectedValue(NO_ANSWER);
+			for (const reason of ["failed", "offline"] as const) {
+				const tree = await ends(direction, { ...cut, reason });
+				expect(words(tree)).toContain(`Can't reach the server. ${says}`);
+				expect(button(tree, "Try again")).toBeDefined();
+				expect(protectionRun.getDoubt(scope)).toBeNull();
+				act(() => protectionRun.close());
+			}
+		},
+	);
+
+	it("does not know when the run does not say that nothing was sent", async () => {
+		readMe.mockRejectedValue(NO_ANSWER);
+		const tree = await ends("on", { ok: false, reason: "failed" });
+		expect(words(tree)).toContain(`Can't reach the server. ${UNKNOWN}`);
+		expect(protectionRun.getDoubt(scope)).toEqual({ direction: "on" });
+	});
+
+	it("keeps the doubt an earlier run left, though this one sent nothing", async () => {
+		readMe.mockRejectedValue(NO_ANSWER);
+		await ends("on", { ok: false, reason: "offline" });
+		const tree = await ends("on", cut);
+		expect(words(tree)).toContain(UNKNOWN);
+		expect(protectionRun.getDoubt(scope)).toEqual({ direction: "on" });
+	});
+
+	it.each([
+		["may still land", () => unsettled.mockResolvedValue("on")],
+		["is not known", () => unsettled.mockRejectedValue(new Error("x"))],
+	])(
+		"does not take OFF for an answer while an earlier commit %s",
+		async (_, open) => {
+			open();
+			const tree = await ends("on", { ok: false, reason: "offline" });
+			expect(words(tree)).toContain(
+				`The server didn't answer in time. ${UNKNOWN}`,
+			);
+			expect(protectionRun.getDoubt(scope)).toEqual({ direction: "on" });
+			act(() => protectionRun.close());
+			// That it is there is one, whatever may land.
+			says("ON");
+			expect(
+				words(await ends("on", { ok: false, reason: "offline" })),
+			).toContain("Protection is on.");
+			expect(protectionRun.getDoubt(scope)).toBeNull();
+		},
+	);
+
+	it("looks whether a commit may land before it asks the server, not after", async () => {
+		const asked: string[] = [];
+		unsettled.mockImplementation(async () => {
+			asked.push("marker");
+			return null;
+		});
+		readMe.mockImplementation(async () => {
+			asked.push("server");
+			return { id: world.me.id, protection: "OFF" };
+		});
+		await ends("on", cut);
+		expect(asked).toEqual(["marker", "server"]);
+	});
+
+	it("does not know when the server's answer is about someone else", async () => {
+		readMe.mockResolvedValue({ id: "someone", protection: "OFF" });
+		const tree = await ends("on", cut);
+		expect(words(tree)).toContain(`Couldn't finish. ${UNKNOWN}`);
+		expect(protectionRun.getDoubt(scope)).toEqual({ direction: "on" });
+	});
 });
 
 it("offers Send feedback where the password step fails, and keeps that it did", async () => {
@@ -423,6 +524,20 @@ it("offers Send feedback where the password step fails, and keeps that it did", 
 	await act(async () => report?.());
 	expect(protectionRun.get(scope)).toBeNull();
 	expect(mockFeedback).toHaveBeenCalledWith({ afterSheet: true });
+});
+
+it("says where new keys are made when the account has none any more", async () => {
+	mockUnlock.mockRejectedValue(new KeyFlowError("notFound"));
+	const tree = await open("on");
+	await turnOnWith(tree);
+	await flush();
+	expect(words(tree)).toContain(
+		"Your keys are gone. Set up protection in Security again.",
+	);
+	expect(turnOn).not.toHaveBeenCalled();
+	expect(
+		tree.root.findAll((n) => n.props.label === "Send feedback"),
+	).toHaveLength(0);
 });
 
 it("offers none for a wrong password", async () => {

@@ -185,6 +185,23 @@ describe("an account's store", () => {
 		expect(lost).not.toHaveBeenCalled();
 	});
 
+	// An update that renames one no longer finds the key to its own files, and
+	// the unsent changes in them. The id: `printf '%s' "$SCOPE" | sha256sum`,
+	// its first 32 characters.
+	it("has the names an earlier version of the app gave it", () => {
+		const id = "2ba2afc5b14cfd2875ffd1017ad9de4d";
+		expect(accountKeyName(SCOPE)).toBe(`retrospend.account.${id}`);
+		// The key's own tag, from `printf key | sha256sum`.
+		expect(accountFile(SCOPE, "key", "queue")).toBe(
+			`retrospend-${id}-2c70e12b7a0646f9-queue.db`,
+		);
+		expect([DEVICE_FILE, DEVICE_KEY, LEFT]).toEqual([
+			"retrospend-device.db",
+			"retrospend.device.key",
+			"left",
+		]);
+	});
+
 	it("is only made by a sign-in: nobody else gets one, and nothing is written for them", async () => {
 		const phone = newPhone();
 		expect(await start(phone).accountStore(SCOPE)).toBeNull();
@@ -839,6 +856,19 @@ describe("leaving", () => {
 		phone.deps.deleteFile = deleteFile;
 		return phone;
 	}
+
+	it("a keystore that says it wrote and did not: the key goes all the same", async () => {
+		const phone = await twoAccounts();
+		const { set } = phone.deps.secrets;
+		phone.deps.secrets.set = async (name, value) => {
+			if (name !== accountKeyName(SCOPE)) await set(name, value);
+		};
+		const key = keyItem(phone);
+		expect(key).toBeTruthy();
+		await start(phone).destroyAccount(SCOPE);
+		expect(keyItem(phone)).not.toBe(key);
+		expect(keyItem(phone, OTHER)).toBeTruthy();
+	});
 
 	it("a keystore that refuses everything: it rejects, the account stays shut, and a later try ends it", async () => {
 		const phone = await refused();

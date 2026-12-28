@@ -3,8 +3,10 @@ import { currentPasswordSchema } from "../account/security";
 import { v1 } from "../common/meta";
 import { idSchema, okSchema, timestampSchema } from "../core";
 import { profileExtrasContract } from "./extras";
+import { usernameSchema } from "./username";
 
 export * from "./extras";
+export * from "./username";
 
 export const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
 
@@ -29,11 +31,7 @@ export type ProfileDto = z.infer<typeof profileSchema>;
 export const updateProfileSchema = z
 	.object({
 		name: z.string().trim().min(1).max(100),
-		username: z
-			.string()
-			.min(1)
-			.max(50)
-			.regex(/^[a-zA-Z0-9]+$/, "Letters and numbers only"),
+		username: usernameSchema,
 		email: z.email().max(254),
 		/** Required to change the email address. */
 		currentPassword: currentPasswordSchema,

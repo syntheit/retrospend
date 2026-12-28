@@ -706,6 +706,7 @@
 		"toast": "{count, plural, one {Se combinó # sobre en {name}} other {Se combinaron # sobres en {name}}}",
 		"dropped": "{count, plural, one {# meta no se pudo sumar y quedó afuera} other {# metas no se pudieron sumar y quedaron afuera}}",
 		"payoff": "Tu plan de pago de deudas sigue al sobre que conservás.",
+		"closedMonths": "Los meses cerrados quedan como están.",
 		"summed": "Metas",
 		"summedCount": "{count} sumadas",
 		"rules": "Reglas de ingresos",

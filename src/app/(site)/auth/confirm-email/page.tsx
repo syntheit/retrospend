@@ -1,95 +1,44 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
 import { AuthPanel } from "~/app/(site)/_components/auth-panel";
 import { Button } from "~/components/ui/button";
 import { api } from "~/trpc/react";
+import { MailedLinkPage } from "../_components/mailed-link-page";
 
-function ConfirmEmailInner() {
-	const searchParams = useSearchParams();
-	const token = searchParams.get("token");
-	const [status, setStatus] = useState<"loading" | "success" | "error">(
-		"loading",
-	);
-	const [errorMsg, setErrorMsg] = useState<string>("");
-
-	const confirmMutation = api.auth.confirmEmailChange.useMutation({
-		onSuccess: () => {
-			setStatus("success");
-		},
-		onError: (error) => {
-			setStatus("error");
-			setErrorMsg(error.message);
-		},
-	});
-
-	useEffect(() => {
-		if (!token) {
-			setStatus("error");
-			setErrorMsg("No token provided.");
-			return;
-		}
-
-		if (
-			status === "loading" &&
-			!confirmMutation.isPending &&
-			!confirmMutation.isError &&
-			!confirmMutation.isSuccess
-		) {
-			confirmMutation.mutate({ token });
-		}
-	}, [token, confirmMutation, status]);
-
+/** Where the link mailed to the new address of an email change leads. */
+export default function ConfirmEmailPage() {
+	const t = useTranslations("emailChange");
+	const { mutateAsync } = api.auth.confirmEmailChange.useMutation();
 	return (
-		<div className="bg-bg flex min-h-screen items-center justify-center px-4">
-			{status === "loading" && (
+		<MailedLinkPage
+			act={(token) => mutateAsync({ token })}
+			button={t("confirm.button")}
+			done={() => (
 				<AuthPanel
-					busy
-					description="Confirming your new email address"
-					title="Email change"
-				/>
-			)}
-			{status === "success" && (
-				<AuthPanel
-					description="Your account email has been changed. You can now sign in with your new email address."
-					title="Email updated"
+					description={t("confirm.doneBody")}
+					title={t("confirm.doneTitle")}
 					tone="positive"
 				>
 					<Button asChild className="w-full" kind="primary">
-						<Link href="/">Continue to app</Link>
+						<Link href="/">{t("continue")}</Link>
 					</Button>
 				</AuthPanel>
 			)}
-			{status === "error" && (
+			failed={(why) => (
 				<AuthPanel
-					description={errorMsg || "An unknown error occurred."}
-					title="Confirmation failed"
+					description={why === "dead" ? t("confirm.dead") : t(`failed.${why}`)}
+					title={t("confirm.failedTitle")}
 					tone="danger"
 				>
 					<Button asChild className="w-full" kind="secondary">
-						<Link href="/">Return to app</Link>
+						<Link href="/">{t("continue")}</Link>
 					</Button>
 				</AuthPanel>
 			)}
-		</div>
-	);
-}
-
-export default function ConfirmEmailPage() {
-	return (
-		<Suspense
-			fallback={
-				<div className="bg-bg flex min-h-screen items-center justify-center px-4">
-					<div className="flex w-full max-w-md items-center justify-center p-12">
-						<Loader2 className="text-fg-3 size-8 animate-spin" />
-					</div>
-				</div>
-			}
-		>
-			<ConfirmEmailInner />
-		</Suspense>
+			retry={t("failed.other")}
+			title={t("confirm.title")}
+		/>
 	);
 }

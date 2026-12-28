@@ -285,7 +285,8 @@ export async function handBack(
 				}
 			});
 			const made = await receiptFor(all);
-			return await commit(parts, "off", (options) =>
+			const of = { flow: "off", head: head.version } as const;
+			return await commit(parts, of, (options) =>
 				api.protection.turnOff(
 					{
 						authKey,

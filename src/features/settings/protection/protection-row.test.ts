@@ -1,6 +1,6 @@
 // The Security row's view states, server-rendered (the repo has no DOM test
 // setup): hidden until the server says it offers protection, then loading,
-// could not load, where to turn it on, and keys ready.
+// could not load, on, and where to turn it on, with or without keys.
 import protection from "@retrospend/i18n/messages/en/protection.json";
 import { createElement as h } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -49,6 +49,9 @@ vi.mock("~/features/recovery/new-key-sheet", () => ({
 }));
 
 const { ProtectionRow } = await import("./protection-row");
+const { ProtectedAccountContext } = await import(
+	"~/features/protection/protected-account"
+);
 const row = protection.row;
 
 const user = {
@@ -67,7 +70,14 @@ const setup = (flags: Flags, status: Partial<Status>, who = user) => {
 	};
 	state.user = who;
 };
-const html = () => render(h("ul", null, h(ProtectionRow)));
+const html = (isOn = false) =>
+	render(
+		h(
+			"ul",
+			null,
+			h(ProtectedAccountContext, { value: isOn }, h(ProtectionRow)),
+		),
+	);
 const words = (s: string) => s.replaceAll("&#x27;", "'");
 
 beforeEach(() =>
@@ -124,22 +134,44 @@ describe("ProtectionRow", () => {
 			out.match(new RegExp(`id="${id}"[^>]*>([^<]*)<`))?.[1];
 		setup({ data: { advancedProtection: true } }, { data: "keyed" });
 		const ready = words(html());
-		expect(target(ready, describedBy(ready))).toBe(row.keysReady);
+		expect(target(ready, describedBy(ready))).toBe(row.inApp);
 		setup({ data: { advancedProtection: true } }, { isError: true });
 		const failed = words(html());
 		expect(target(failed, describedBy(failed))).toBe(row.loadFailed);
 	});
 
-	it("says keys are ready with Make new key once the account has them", () => {
+	it("says On and not where to turn it on once the server says it is on, with Make new key", () => {
+		setup({ data: { advancedProtection: true } }, { data: "keyed" });
+		const out = words(html(true));
+		expect(out).toContain(`>${row.on}<`);
+		expect(out).not.toContain(row.inApp);
+		expect(out).toContain(`>${row.makeNewKey}</button>`);
+	});
+
+	it("says On also where the server no longer offers it, or names no keys", () => {
+		setup({ data: { advancedProtection: false } }, { data: "keyed" });
+		const off = words(html(true));
+		expect(off).toContain(`>${row.on}<`);
+		// The route that takes a new key is off with the flag.
+		expect(off).not.toContain(row.makeNewKey);
+		expect(off).not.toContain("data-new-key-sheet");
+		setup({ data: { advancedProtection: true } }, { data: "none" });
+		const out = words(html(true));
+		expect(out).toContain(`>${row.on}<`);
+		expect(out).not.toContain(row.inApp);
+		expect(out).not.toContain(row.makeNewKey);
+	});
+
+	it("says where to turn it on, with Make new key, for an account with keys and protection off", () => {
 		setup({ data: { advancedProtection: true } }, { data: "keyed" });
 		const out = words(html());
-		expect(out).toContain(row.keysReady);
+		expect(out).toContain(row.inApp);
+		expect(out).not.toContain(`>${row.on}<`);
 		expect(out).toContain(`>${row.makeNewKey}</button>`);
 		expect(out).not.toMatch(
 			new RegExp(`<button[^>]*disabled=""[^>]*>${row.makeNewKey}`),
 		);
 		expect(out).toContain("data-new-key-sheet");
-		expect(out).not.toContain(row.inApp);
 	});
 
 	it("does not draw Make new key for an account without keys", () => {

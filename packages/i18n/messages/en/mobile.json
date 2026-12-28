@@ -278,8 +278,8 @@
 			"plan": "Plan"
 		},
 		"summary": {
-			"you": "you",
 			"split": "Split {count} ways, {name} paid",
+			"splitYou": "Split {count} ways, you paid",
 			"justYou": "Just you",
 			"excluded": "Excluded"
 		},
@@ -413,6 +413,8 @@
 			"invalidCredentials": "That email and password don't match.",
 			"invalidCode": "That code isn't right. Try again.",
 			"emailNotVerified": "Verify your email first, then sign in.",
+			"tries": "Too many tries. Try again later, or reset your password.",
+			"triesNewDevice": "Too many tries from new devices. Sign in where you did before, or reset your password.",
 			"rateLimited": "Too many tries. Wait a minute and try again.",
 			"protectionRefused": "The server's answer about this account looks wrong. Nothing was sent. Contact the person who runs this server.",
 			"serverTooOld": "This server is too old for this app. Ask the person who runs it to update.",
@@ -425,7 +427,7 @@
 		"emailBody": "Enter your email and we will send you a code.",
 		"sendCode": "Send code",
 		"sending": "Sending",
-		"codeBody": "If this email can use a recovery key, we sent it a code.",
+		"codeBody": "If your account has a recovery key, we sent you a code.",
 		"code": "Code",
 		"checking": "Checking",
 		"expired": "That code has expired. Ask for a new one.",
@@ -765,6 +767,7 @@
 			"leftOf": "{name} left",
 			"leftOfIn": "{name} left in {month}",
 			"envelopeFallback": "Envelope",
+			"closedMonths": "Closed months stay as they are.",
 			"notAvailable": "Not available (no rate yet)",
 			"targetOf": "Target of {name}",
 			"needOf": "Needed for {name}",
@@ -2477,6 +2480,7 @@
 				"wealth": "CSV"
 			},
 			"preparing": "Preparing",
+			"inEverything": "Included in Everything",
 			"failed": "Couldn't make the export. Try again."
 		},
 		"display": "Display",

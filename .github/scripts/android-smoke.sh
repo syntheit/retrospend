@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Runs inside the emulator (reactivecircus/android-emulator-runner runs each
 # line of `script:` as its own shell, so the steps live in one file).
-# Installs the debug APK, starts the app, waits, then fails if the process
-# died or logcat holds a fatal exception. The workflow uploads the screenshot
-# and logcat either way.
+# Installs the APK of the variant it is given (debug or release), starts the
+# app, waits, then fails if the process died or logcat holds a fatal exception.
+# The workflow uploads the screenshot and logcat either way.
 set -euo pipefail
 
-apk=apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+variant=${1:-debug}
+apk=apps/mobile/android/app/build/outputs/apk/$variant/app-$variant.apk
 pkg=app.retrospend
 out=smoke
 mkdir -p "$out"

@@ -232,6 +232,7 @@ adbs install -r -t -g "$apk" >"$out/install.log" 2>&1 || { cat "$out/install.log
 
 # --- Maestro ---------------------------------------------------------------------
 phase maestro
+shell default node "$app/maestro/words.mjs" || { log "FAIL words for the flows"; exit 13; }
 args=(--device "$serial" test -e "SERVER=http://10.0.2.2:$serverport"
 	--format junit --output "$out/junit.xml" --debug-output "$out/debug" --flatten-debug-output)
 [[ -n ${TAGS:-} ]] && args+=(--include-tags "$TAGS")

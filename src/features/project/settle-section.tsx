@@ -38,10 +38,9 @@ export function WhoPaysWhom({ summary, me }: { summary: Summary; me: string }) {
 				const title =
 					x.from.key === me
 						? t("youPay", { to: x.to.name })
-						: t("pays", {
-								from: x.from.name,
-								to: x.to.key === me ? t("youObject") : x.to.name,
-							});
+						: x.to.key === me
+							? t("paysYou", { from: x.from.name })
+							: t("pays", { from: x.from.name, to: x.to.name });
 				return (
 					<Row
 						// An empty trailing column keeps the money on the edge of the rows below (R27).

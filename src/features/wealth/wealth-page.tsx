@@ -1,5 +1,6 @@
 import "server-only";
 
+import { describeError } from "~/server/error-code";
 import { api } from "~/trpc/server";
 import { loadWealthView } from "./server/load";
 import { WealthScreen } from "./wealth-screen";
@@ -14,7 +15,7 @@ export async function WealthPage() {
 	try {
 		view = await loadWealthView();
 	} catch (error) {
-		console.error("[wealth] the page could not load", error);
+		console.error("[wealth] the page could not load", describeError(error));
 		return <WealthUnavailable />;
 	}
 	const order = await api.wealth.accounts.order();

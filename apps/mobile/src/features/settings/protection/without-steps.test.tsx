@@ -93,6 +93,7 @@ const lifecycle = {
 	turnOffWithout,
 	exportData,
 	turnOn: jest.fn(),
+	unsettled: async () => null,
 } as unknown as ProtectionLifecycle;
 
 let accounts = 0;
@@ -284,6 +285,11 @@ it("goes on also when the export could not be made", async () => {
 	const tree = await atChanges();
 	await press(tree, "Export your data");
 	expect(button(tree, "Turn off without them")).toBeDefined();
+	// In the sheet, which covers the app's own toast.
+	expect(world.sheetToast.show).toHaveBeenCalledWith({
+		message: "Couldn't export.",
+	});
+	expect(world.toast.show).not.toHaveBeenCalled();
 });
 
 it("says when it cannot count, and when the other phones will not follow", async () => {

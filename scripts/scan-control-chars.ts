@@ -21,8 +21,10 @@
  * Usage:
  *   DATABASE_URL=... pnpm exec tsx scripts/scan-control-chars.ts [--fail]
  */
+import "./not-as-app";
 import { pathToFileURL } from "node:url";
 import { Pool, type PoolClient } from "pg";
+import { errorCode } from "../src/server/error-code";
 
 /** The database columns that hold declared user text (see user-text-capacity.pg.test.ts). */
 export const USER_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
@@ -222,10 +224,7 @@ async function main() {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
 	main().catch((error: unknown) => {
 		// A database error can quote a value; print its code only.
-		const code =
-			typeof error === "object" && error !== null && "code" in error
-				? String((error as { code: unknown }).code)
-				: "unknown";
+		const code = errorCode(error);
 		console.error(`Scan failed (${code})`);
 		process.exit(1);
 	});

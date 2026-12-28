@@ -89,6 +89,8 @@ function rig(
 		gateway?: (n: number) => boolean;
 		/** The keystore cannot be read. */
 		unreadable?: boolean;
+		/** What this phone knows of the account's protection. */
+		protection?: "protected" | "unknown";
 		spoil?: (answer: Record<string, unknown>) => void;
 		open?: () => unknown;
 		session?: SignInAgain;
@@ -164,7 +166,7 @@ function rig(
 		{
 			primitives: async () => real,
 			paint: async () => {},
-			protection: async () => "unprotected",
+			protection: async () => script.protection ?? "unprotected",
 			store: {
 				getItemAsync: async (k) => {
 					if (script.unreadable) throw new Error("keystore");
@@ -379,6 +381,20 @@ describe("phone enable", () => {
 		).toBe("failed");
 		expect(broken.enable).not.toHaveBeenCalled();
 	});
+
+	it.each(["protected", "unknown"] as const)(
+		"makes no second key set for an account that is %s here, whatever the server says of its keys",
+		async (protection) => {
+			const r = rig({ protection });
+			const draft = await r.made.makeKeys(NEW);
+			expect(
+				await code(r.made.save(draft, { password: OLD, code: null })),
+			).toBe("answerRefused");
+			expect(r.enable).not.toHaveBeenCalled();
+			expect(r.openKeys).not.toHaveBeenCalled();
+			expect(r.items.size).toBe(0);
+		},
+	);
 
 	it.each([
 		[400, "wrong_password", "wrongPassword"],

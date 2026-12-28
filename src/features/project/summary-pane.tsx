@@ -127,6 +127,12 @@ export function ByCategory({ view }: { view: PageView }) {
 /** The payments recorded in this project. */
 export function Payments({ view, me }: { view: PageView; me: string }) {
 	const t = useTranslations("projectV2.summary");
+	type Side = PageView["payments"][number]["from"];
+	const paidWords = (from: Side, to: Side) => {
+		if (from.id === me) return t("youPaid", { to: to.name });
+		if (to.id === me) return t("paidYou", { from: from.name });
+		return t("paidTo", { from: from.name, to: to.name });
+	};
 	return (
 		<Section count={view.payments.length} id="payments" title={t("payments")}>
 			{view.payments.length === 0 ? (
@@ -140,10 +146,7 @@ export function Payments({ view, me }: { view: PageView; me: string }) {
 							today={view.today}
 							tx={{
 								id: p.id,
-								title: t("paidTo", {
-									from: p.from.id === me ? t("you") : p.from.name,
-									to: p.to.id === me ? t("youObject") : p.to.name,
-								}),
+								title: paidWords(p.from, p.to),
 								kind: "payment",
 								category: null,
 								amount: p.amount,
