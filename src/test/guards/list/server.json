@@ -59,8 +59,16 @@
 		"id": "scope.keysWeb",
 		"what": "No web session makes keys",
 		"file": "src/server/api/v1/scopes.ts",
-		"find": "return [...ACCOUNT_SESSION_SCOPES, \"sync\", \"vault\"];",
-		"replace": "return [...ACCOUNT_SESSION_SCOPES, \"sync\", \"vault\", \"account:keys\"];",
+		"find": ": [...ACCOUNT_SESSION_SCOPES];",
+		"replace": ": [...ACCOUNT_SESSION_SCOPES, \"account:keys\"];",
+		"tests": ["src/server/api/v1/account/__tests__/session-scopes.test.ts"]
+	},
+	{
+		"id": "scope.vaultWeb",
+		"what": "No web session reads or writes the vault, or the raw rows",
+		"file": "src/server/api/v1/scopes.ts",
+		"find": ": [...ACCOUNT_SESSION_SCOPES];",
+		"replace": ": [...ACCOUNT_SESSION_SCOPES, \"sync\", \"vault\"];",
 		"tests": ["src/server/api/v1/account/__tests__/session-scopes.test.ts"]
 	},
 	{
