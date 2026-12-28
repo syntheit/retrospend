@@ -1,6 +1,7 @@
 // What a pull is worth before anything of it is stored: whether the feed is
 // behind, whether the records are the ones the server's head speaks of, whether
 // the server went back, and what there is to say of it.
+import type { Batch } from "./action-log";
 import type { Core } from "./core";
 import {
 	type Held,
@@ -13,7 +14,7 @@ import {
 } from "./held";
 import { fromVault, VaultFailure } from "./network";
 import type { Pulled } from "./pull";
-import { openWire, type Payload } from "./records";
+import { openWire } from "./records";
 import type { RecordProblem } from "./types";
 
 /**
@@ -46,7 +47,7 @@ export function createJudge(core: Core) {
 		);
 
 	/**
-	 * The head names an upload of this phone that is not settled yet: a record
+	 * This upload of this phone is stored and not settled yet (settle.ts): a record
 	 * under a version that upload wrote holds what it wrote. Any other content is
 	 * not from this vault, and one that cannot be read is known all the same. Only
 	 * once the pull is whole, as a head seen in an earlier one may be from before
@@ -54,12 +55,11 @@ export function createJudge(core: Core) {
 	 * its copy, though it never pulled it: the record may have been damaged since,
 	 * and given up or written again by somebody who had an older one.
 	 */
-	function compareOwn({ changed, given, replaced, own }: Merged): void {
-		const phones = given?.payload.phones as Payload | undefined;
-		const batch = log.batches.get(String(phones?.[log.phone()]));
-		for (const [id, { version, payload }] of Object.entries(
-			batch?.wrote ?? {},
-		)) {
+	function compareOwn(
+		{ changed, replaced, own }: Merged,
+		{ wrote }: Batch,
+	): void {
+		for (const [id, { version, payload }] of Object.entries(wrote)) {
 			// Of a first pull it may have come with an earlier page.
 			const now = changed.get(id) ?? held.records.get(id);
 			const { complete } = held.feed();

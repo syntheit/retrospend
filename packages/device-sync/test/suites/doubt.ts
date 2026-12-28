@@ -589,6 +589,38 @@ export function doubtSuite(newWorld: NewWorld) {
 			expect(await titles(phone)).toEqual(["Supper"]);
 	});
 
+	it("an upload no head names any more is known by its rows though one was given up: that goes back, and what was deleted since stays deleted (seed 12001226)", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const { expense } = await buy(w, a, "Taxi");
+		const some = { from: w.id.cash, to: w.id.bank, amount: "30" };
+		const { id } = ok<{ id: string }>(await a.do("transfers.create", some));
+		losesAnswer(w, a);
+		await a.sync();
+		// The head goes back from a copy that is older than the upload.
+		const head = headId(p, w.keys);
+		await w.backend.damage(head);
+		await b.sync();
+		await b.discard(head);
+		await b.sync();
+		const [leg] = Object.entries(await b.rows()).find(
+			([, { row }]) => row.transferId === id && row.accountId === w.id.bank,
+		) as [string, unknown];
+		ok(await b.do("expenses.delete", { params: { id: expense.id } }));
+		await b.sync();
+		await w.backend.damage(leg);
+		const c = await w.fresh();
+		await c.discard(leg);
+		await c.sync();
+		for (const phone of [a, a]) await phone.sync();
+		const fresh = await w.fresh();
+		expect(await titles(fresh)).toEqual(["Lunch"]);
+		expect((await a.issues()).map((i) => i.kind)).not.toContain("refused");
+		expect(Object.keys(await fresh.rows())).toContain(leg);
+		expect(await cash(w, fresh)).toBe("970");
+		expect(await balanceOf(fresh, w.id.bank)).toBe("1030");
+	});
+
 	it("an older head is said to be older, though it names an upload of this phone that was not settled", async () => {
 		let isMet = false;
 		for (let crashIn = 0; !isMet; crashIn++) {

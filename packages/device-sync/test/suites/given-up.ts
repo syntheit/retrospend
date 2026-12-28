@@ -1334,7 +1334,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await balanceOf(b, w.id.cash)).toBe("1000");
 	});
 
-	it("an expense that was stored under a lost head and given up as unreadable is listed by the phone that made it, never dropped without a word", async () => {
+	it("an expense that was stored under a lost head and given up as unreadable comes back from the phone that made it", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const head = headId(p, w.keys);
@@ -1353,11 +1353,13 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await a.sync();
 		await a.discard(id);
 		await a.sync();
-		// Its leg is still there, so it cannot simply be booked again.
-		for (let n = 0; n < 2; n++) await b.sync();
-		expect(await b.issues()).toMatchObject([
-			{ kind: "refused", action: { input: { title: "Tea" } } },
-		]);
+		// Its leg is still there and shows that it was stored: it is not booked again.
+		for (const phone of [b, a, b]) await phone.sync();
+		expect(await b.issues()).toEqual([]);
+		for (const phone of [a, b, await w.fresh()]) {
+			expect(await titles(phone)).toEqual(["Lunch", "Tea"]);
+			expect(await balanceOf(phone, w.id.cash)).toBe("950");
+		}
 	});
 
 	it("a delete that was stored under a lost head is not refused as if it had failed", async () => {

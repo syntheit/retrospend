@@ -72,7 +72,7 @@ export function createSync(core: Core) {
 
 	const { prepare } = createPrepare(core);
 	const { adopt, keepLostUnder } = createRestore(core);
-	const { settleKnown } = createSettling(core);
+	const { settleKnown, storedIn } = createSettling(core);
 	const naming = createNaming(core);
 	const pullPlain = createPlain(core, hold);
 	const period = createPeriod(core);
@@ -270,7 +270,7 @@ export function createSync(core: Core) {
 				count(await takeIn(merged, pages, false, "unknown", how));
 			return null;
 		}
-		judging.compareOwn(merged);
+		for (const batch of storedIn(merged)) judging.compareOwn(merged, batch);
 		// Without a head yet there is nothing to tell a period by.
 		const { given } = merged;
 		const isOther = !!given && isOtherPeriod(log.vault(), given.payload);
