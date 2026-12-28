@@ -834,6 +834,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 						budget:
 							end === "typed" ? { id: w.id.book, name: "Personal" } : null,
 						discarding: "confirms",
+						seen: expect.any(String),
 					},
 				]);
 				expect(await balanceOf(phone, w.id.cash), end).toBe("1000");
