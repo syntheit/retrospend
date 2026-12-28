@@ -13,7 +13,7 @@ import payImage from "~/app/(site)/pay/[username]/opengraph-image";
 import * as profileLayout from "~/app/(site)/u/[username]/layout";
 import profileImage from "~/app/(site)/u/[username]/opengraph-image";
 import { createCallerFactory } from "~/server/api/trpc";
-import { adminDb, createTestUser } from "~/test/pg-harness";
+import { adminDb, createTestUser, fixtureDb } from "~/test/pg-harness";
 import { makeSession } from "~/test/trpc-test-utils";
 import { peopleRouter } from "../people";
 import { profileRouter } from "../profile";
@@ -184,7 +184,7 @@ describe("people.search among ghosts", () => {
 		(await people().search({ query })).shadows.map((s) => s.name);
 
 	it("takes the text as it is written", async () => {
-		await adminDb.shadowProfile.createMany({
+		await fixtureDb.shadowProfile.createMany({
 			data: [
 				{ name: `a\\b ${tag}`, email: null, createdById: me.user.id },
 				{
@@ -202,7 +202,7 @@ describe("people.search among ghosts", () => {
 
 	it("answers the same however many hidden addresses match", async () => {
 		const owner = await createTestUser();
-		const project = await adminDb.project.create({
+		const project = await fixtureDb.project.create({
 			data: { name: "Trip", createdById: owner.user.id },
 			select: { id: true },
 		});
@@ -214,7 +214,7 @@ describe("people.search among ghosts", () => {
 			email: `needle${tag}.${i}${MAIL}`,
 			createdById: owner.user.id,
 		}));
-		await adminDb.shadowProfile.createMany({ data: hidden });
+		await fixtureDb.shadowProfile.createMany({ data: hidden });
 		await adminDb.projectParticipant.createMany({
 			data: [
 				...hidden.map((h) => ({
@@ -230,7 +230,7 @@ describe("people.search among ghosts", () => {
 				},
 			],
 		});
-		await adminDb.shadowProfile.create({
+		await fixtureDb.shadowProfile.create({
 			data: {
 				id: `own-${tag}`,
 				name: `Needle${tag}`,
