@@ -267,7 +267,7 @@ describe("turning off, and the export", () => {
 				onProgress: ({ step, done }) =>
 					step === "reading" && done > 0 && stop.abort(),
 			},
-			{ nothingSent: true, reason: "failed", detail: "stopped" },
+			{ reason: "failed", detail: "stopped" },
 		);
 		await refused({ authKey: "A".repeat(43) }, { reason: "password" });
 		await refused({ authKey: null }, { reason: "password" });

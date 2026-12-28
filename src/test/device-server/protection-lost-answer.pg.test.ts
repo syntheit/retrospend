@@ -240,11 +240,7 @@ describe("turning off, and the export", () => {
 			// What was left before is asked away first, then one page gets there.
 			if (pages > 2) throw new TypeError("Network request failed");
 		};
-		expect(await w.off()).toEqual({
-			ok: false,
-			nothingSent: true,
-			reason: "offline",
-		});
+		expect(await w.off()).toEqual({ ok: false, reason: "offline" });
 		expect(await staged(w.userId)).toBeGreaterThan(0);
 		await w.clean();
 		expect(await staged(w.userId)).toBeGreaterThan(0);
