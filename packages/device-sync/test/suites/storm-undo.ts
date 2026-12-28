@@ -4,7 +4,7 @@
  *
  * - One that is told as done takes out what the choice put in, lists every row
  *   that went, and changes no other row: an expense typed since keeps its
- *   category. Right after the Keep all is as it was before it.
+ *   category. It leaves no half of an expense or a transfer. Right after the Keep all is as it was before it.
  * - One that is refused has a reason that can be seen in the rows: something
  *   else uses what the choice put in, somebody changed it, or nobody can read it.
  */
@@ -116,6 +116,15 @@ export function wrongUndo(
 		(first.has(name) && (!then.has(name) || chosen.has(name)));
 	for (const name of has.keys())
 		if (!had.has(name) && !wasThere(name)) return `puts ${short(name)} in`;
+	for (const [name, { table, row }] of had) {
+		if (table !== "AccountLeg" || has.has(name)) continue;
+		const of = row.transferId ? "Transfer" : "Expense";
+		const whole = `${of}:${row.transferId ?? row.expenseId}`;
+		// It had none before the Keep either.
+		const wasWithout = first.has(whole) && !first.has(name);
+		if (has.has(whole) && !wasWithout)
+			return `leaves ${short(whole)} without its leg`;
+	}
 	const lost = new Set(chosenIn(kept));
 	const own = kept.rows.filter((row) => !row.brought).map(nameIn);
 	for (const row of listed)

@@ -407,6 +407,16 @@ it("the undo of a Keep is wrong when it leaves what was chosen, changes another 
 	const back = { ...how, listed: [removed] };
 	expect(wrongUndo(deletion, [], [taxi, leg], back)).toBeNull();
 	expect(wrongUndo(deletion, [], [taxi, leg, trips], back)).toContain("puts");
+	const half = {
+		...how,
+		listed: [{ ...own, table: "AccountLeg" as const, rowId: "fare" }],
+	};
+	const both = { rows: half.listed, before: [taxi, leg], after: [taxi, leg] };
+	expect(wrongUndo(both, [taxi, leg], [taxi], half)).toContain(
+		"without its leg",
+	);
+	const lone = { ...both, before: [taxi] };
+	expect(wrongUndo(lone, [taxi, leg], [taxi], half)).toBeNull();
 	const unseen = { ...deletion, before: [] };
 	expect(wrongUndo(unseen, [], [taxi], back)).toBeNull();
 	expect(wrongUndo(unseen, [], [taxi, leg], back)).toContain("puts");
