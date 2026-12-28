@@ -421,6 +421,7 @@ describe("the recovery key", () => {
 		expect(mockSaveFile.mock.lastCall?.[1]).toEqual({
 			keyText: KEYS[0],
 			account: "ana@example.com",
+			made: expect.any(Date),
 		});
 		mockCopy.mockRejectedValue(new Error("system text"));
 		await press(tree, "Copy");
@@ -777,6 +778,20 @@ describe("a phone that has the keys", () => {
 		await press(tree, "Turn on");
 		expect(words(tree)).toContain("Your password stays the same");
 	});
+
+	it.each(["error", "away"] as const)(
+		"says nothing of a saved key or a new password when it could not ask (%s)",
+		async (status) => {
+			const tree = await open(status);
+			expect(at()).toBe("Turn on Advanced protection");
+			await press(tree, "Continue");
+			expect(words(tree)).not.toContain("Your recovery key is saved");
+			expect(() => typeInto(tree, "Your new password", OLD)).toThrow();
+			typeInto(tree, "Your password", OLD);
+			await press(tree, "Turn on");
+			expect(turnOn).toHaveBeenCalledTimes(1);
+		},
+	);
 
 	it("starts from the beginning when the keys are gone from the server", async () => {
 		const { KeyFlowError } = jest.requireActual("@retrospend/crypto/client");

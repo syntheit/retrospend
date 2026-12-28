@@ -30,7 +30,10 @@ jest.mock("@/features/feedback/runtime", () => ({
 	getErrorLog: () => ({ keepStop: async () => undefined }),
 }));
 jest.mock("@/crypto/native", () => ({ getPrimitives: jest.fn() }));
-jest.mock("@/auth/enable", () => ({ phoneEnableCallbacks: () => null }));
+jest.mock("@/auth/enable", () => ({
+	phoneEnableCallbacks: () => null,
+	whatIsInTheWay: async () => null,
+}));
 jest.mock("@/auth/new-key", () => ({ phoneNewKeyCallbacks: () => ({}) }));
 jest.mock("@/protection/key-holder", () => ({
 	keyHolderFor: () => ({ adopt: jest.fn(), unlock: async () => undefined }),
@@ -290,6 +293,8 @@ describe("after a run that ended with nobody knowing", () => {
 		readMe.mockReset().mockRejectedValue(new TypeError("No answer"));
 		protectionRun.show(doubted, "on");
 		const tree = await mount(under(<ProtectionScreen />));
+		// This server cannot say which keys there are.
+		await tap(tree, "Continue");
 		const typed = tree.root.findAll(
 			(n) => typeof n.props.onChangeText === "function",
 		)[0];

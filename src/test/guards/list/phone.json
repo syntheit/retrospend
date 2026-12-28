@@ -517,8 +517,8 @@
 		"id": "enable.may-be-stored-earlier",
 		"what": "A later refusal takes back no earlier send that may have",
 		"file": "packages/crypto/src/client/enable-flow.ts",
-		"find": "else held.mayBeStored = mightAlready;",
-		"replace": "else held.mayBeStored = false;",
+		"find": "mayHaveCommitted(code, earlier) || mightAlready;",
+		"replace": "mayHaveCommitted(code, earlier);",
 		"tests": [
 			"packages/crypto/test/client-enable-flow.test.ts :: while a send has no answer yet, and after one that never came, also once no keys were found or a later one was refused"
 		]
@@ -687,7 +687,7 @@
 		"id": "so.asks",
 		"what": "Signing out of a protected account always asks",
 		"file": "apps/mobile/src/features/account/useSignOut.ts",
-		"find": "!lastCopy && !protectedNow)",
+		"find": "!lastCopy && !mayBe)",
 		"replace": "!lastCopy)",
 		"tests": [
 			"apps/mobile/src/features/account/useSignOut.test.tsx :: is always asked, with nothing waiting too"
@@ -701,6 +701,56 @@
 		"replace": "\tif (protectionState.peek(scope) === \"protected\") {\n\t\tawait noteSetup(account, null, account.store);\n",
 		"tests": [
 			"apps/mobile/src/protection/lifecycle-switch.test.ts :: keys that protection was on with are not unfinished"
+		]
+	},
+	{
+		"id": "rc.code-open",
+		"what": "An open sign-in screen goes to the code after a recovery",
+		"file": "apps/mobile/app/sign-in.tsx",
+		"find": "\t\tif (opened === \"code\") {\n",
+		"replace": "\t\tif (opened === \"never\") {\n",
+		"tests": [
+			"apps/mobile/test/sign-in-recovered.test.tsx :: goes to the code when the recovery signed in and two-factor is on"
+		]
+	},
+	{
+		"id": "rc.held",
+		"what": "Nobody leaves the recovery while it sets the password",
+		"file": "apps/mobile/src/features/recovery/RecoverPages.tsx",
+		"find": "usePreventRemove(state.busy,",
+		"replace": "usePreventRemove(false,",
+		"tests": [
+			"apps/mobile/src/features/recovery/recover-pages.test.tsx :: offers no way back while the key is proven or the commit runs"
+		]
+	},
+	{
+		"id": "so.unknown",
+		"what": "Not knowing whether an account is protected asks as well",
+		"file": "apps/mobile/src/protection/useProtected.ts",
+		"find": "useKnown() !== \"unprotected\"",
+		"replace": "useKnown() === \"protected\"",
+		"tests": [
+			"apps/mobile/src/protection/useProtected.test.tsx :: may be protected until it is known not to be"
+		]
+	},
+	{
+		"id": "on.unread-keys",
+		"what": "Keys nobody could ask about are not called unfinished",
+		"file": "apps/mobile/src/features/settings/protection/useTurnOn.ts",
+		"find": "return status === \"unfinished\" ? \"finish\" : \"again\";",
+		"replace": "return status === \"keyed\" ? \"again\" : \"finish\";",
+		"tests": [
+			"apps/mobile/src/features/settings/protection/turn-on-sheet.test.tsx :: says nothing of a saved key or a new password when it could not ask"
+		]
+	},
+	{
+		"id": "dn.cut",
+		"what": "A device name from outside is cut",
+		"file": "packages/domain/src/app-agent.ts",
+		"find": "return plain(found?.[1] ?? \"\") || null;",
+		"replace": "return found?.[1] ?? null;",
+		"tests": [
+			"packages/domain/src/app-agent.test.ts :: reads no more than the app writes, whoever sent it"
 		]
 	}
 ]

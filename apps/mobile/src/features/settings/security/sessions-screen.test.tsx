@@ -1,5 +1,5 @@
 import { appAgent } from "@retrospend/domain/app-agent";
-import { act, flush, mount, words, world } from "../../../../test/harness";
+import { act, mount, wait, words, world } from "../../../../test/harness";
 import { SessionsScreen } from "./SessionsScreen";
 
 // Two phones of one person are told apart by what they call themselves, and the
@@ -44,7 +44,8 @@ beforeEach(() => {
 
 async function show() {
 	const tree = await mount(<SessionsScreen />);
-	await flush();
+	for (let i = 0; i < 100 && !words(tree).includes("iPhone 17"); i++)
+		await wait(10);
 	return tree;
 }
 

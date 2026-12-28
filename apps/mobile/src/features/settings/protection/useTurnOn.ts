@@ -14,16 +14,17 @@ import { useSendsEmail } from "./useSendsEmail";
 import { useSetup } from "./useSetup";
 
 /**
- * How the way on starts, by the keys there are: `setup` makes them, `again` has
- * them from the last time protection was on, `finish` has them and never turned
- * it on.
+ * How the way on starts, by the keys there are: `setup` makes them, `finish` has
+ * them and never turned it on, `again` has them from the last time protection
+ * was on, or nobody could say.
  */
 type Way = "setup" | "again" | "finish";
 
 function wayOf({ status, isRead }: ProtectionRead): Way | null {
 	if (!isRead || status === "loading") return null;
 	if (status === "none" || status === "foreign") return "setup";
-	return status === "keyed" ? "again" : "finish";
+	// Nobody can say of the others: only what is true of any keys is said then.
+	return status === "unfinished" ? "finish" : "again";
 }
 
 /** Said at its field, or in its own notice. */
