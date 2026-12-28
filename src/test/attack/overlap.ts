@@ -5,6 +5,7 @@
  * does and wherever its code is; then the second one comes. Nothing in the app
  * knows of it, and no time is guessed: what waits is read from Postgres.
  */
+import { setTimeout as pause } from "node:timers/promises";
 import { Client } from "pg";
 import { superUrl } from "~/test/pg-harness";
 
@@ -71,9 +72,11 @@ export const closeGates = () => withClient(drop);
 /**
  * How many requests wait for a lock right now. The client's transaction is
  * open, and Postgres would answer from what it read first in it: since when a
- * request waits, and who is connected at all.
+ * request waits, and who is connected at all. Asked again and again, so it
+ * leaves the requests a moment to get on.
  */
 async function waiting(client: Client, and = ""): Promise<number> {
+	await pause(5);
 	await client.query("SELECT pg_stat_clear_snapshot()");
 	const { rows } = await client.query<{ n: number }>(`
 		SELECT count(*)::int AS n FROM pg_stat_activity
