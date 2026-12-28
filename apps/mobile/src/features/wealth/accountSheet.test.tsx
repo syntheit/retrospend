@@ -1,4 +1,5 @@
 import type { RetrospendClient } from "@retrospend/api-client";
+import { Platform } from "react-native";
 import {
 	disabled,
 	press,
@@ -59,6 +60,12 @@ jest.mock("@/features/entry/currencyChoices", () => ({
 		recent: [],
 	}),
 }));
+
+interface Node {
+	type: unknown;
+	props: { style?: { flexDirection?: string } };
+	findAll(match: (node: Node) => boolean): Node[];
+}
 
 const ars = (minor: number) => ({ minor, currency: "ARS" });
 const base = {
@@ -162,6 +169,31 @@ describe("Edit account", () => {
 		});
 		act(() => tree.unmount());
 	});
+
+	it.each([
+		["android", false],
+		["ios", true],
+	] as const)(
+		"on %s, Type beside Currency: %s (the Material dropdown is wider than half a phone)",
+		async (os, isBeside) => {
+			const was = Platform.OS;
+			Platform.OS = os;
+			session.api = fakeApi(async () => current).api;
+			const tree = await open();
+			Platform.OS = was;
+			const has = (node: Node, name: string) =>
+				node.findAll((n) => (n.type as { name?: string }).name === name)
+					.length > 0;
+			const rows = (tree as unknown as { root: Node }).root.findAll(
+				(n) =>
+					n.props.style?.flexDirection === "row" &&
+					has(n, "Picker") &&
+					has(n, "FixedCurrency"),
+			);
+			expect(rows.length > 0).toBe(isBeside);
+			act(() => tree.unmount());
+		},
+	);
 
 	it("never saves when the read fails", async () => {
 		const { api, calls } = fakeApi(() => Promise.reject(new Error("offline")));

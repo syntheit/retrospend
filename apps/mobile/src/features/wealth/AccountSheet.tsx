@@ -2,7 +2,7 @@ import { changedFields, rebaseEdit } from "@retrospend/domain/edit-rebase";
 import { draftFromMinor } from "@retrospend/domain/parse";
 import { savedState } from "@retrospend/domain/save-outcome";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { newClientId } from "@/data/ids";
 import { useSheetRead } from "@/features/budget/useSheetRead";
@@ -318,6 +318,9 @@ export function AccountSheet({
 		onClose();
 	}
 
+	// The M3 dropdown field is 280 wide at least, so it takes a row of its own, as
+	// in the other sheets.
+	const isStacked = Platform.OS === "android";
 	const offlineNote =
 		device && offline && flow.status === "failed"
 			? tOffline("offline")
@@ -381,8 +384,13 @@ export function AccountSheet({
 						placeholder={t("namePlaceholder")}
 						value={form.name}
 					/>
-					<View style={{ flexDirection: "row", gap: space[4] }}>
-						<View style={{ flex: 1, gap: space[1] }}>
+					<View
+						style={{
+							flexDirection: isStacked ? "column" : "row",
+							gap: space[4],
+						}}
+					>
+						<View style={{ flex: isStacked ? undefined : 1, gap: space[1] }}>
 							<FieldLabel>{t("type")}</FieldLabel>
 							<Picker
 								onChange={(next) => set({ type: next as AccountForm["type"] })}
@@ -393,7 +401,7 @@ export function AccountSheet({
 								value={form.type}
 							/>
 						</View>
-						<View style={{ flex: 1, gap: space[1] }}>
+						<View style={{ flex: isStacked ? undefined : 1, gap: space[1] }}>
 							<FieldLabel>{t("currency")}</FieldLabel>
 							{isAdd ? (
 								<View style={{ alignItems: "flex-start" }}>
