@@ -45,9 +45,9 @@ export interface World {
 
 const day = (iso: string) => new Date(`${iso}T15:00:00Z`);
 
-/** A cost Sam paid, with your share of it. */
+/** A cost Sam paid, with your share of it. The server holds no category of a person with protection on. */
 export async function cost(
-	w: Pick<World, "userId" | "sam" | "category">,
+	w: Pick<World, "userId" | "sam"> & { category: string | null },
 	project: string | null,
 	share: number,
 	date: string,

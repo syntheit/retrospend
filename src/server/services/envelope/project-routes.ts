@@ -7,17 +7,21 @@
  * setting anywhere else.
  *
  * "Not in budget" is not a place but a setting for all time, so turning it on
- * or off moves closed months too, and the answer says so.
+ * or off moves the closed months that hold something of the project too, and the
+ * answer says so.
  *
  * Leaving a project ends the setting with the membership, so it keeps the
  * closes the same way (`keepClosesOf`).
  */
+import type { RouteSetting } from "@retrospend/domain/envelope/closed-projects";
 import type { z } from "zod";
 import type { closedMonthsSchema } from "~/lib/schemas/envelope";
 import { setRlsUser } from "~/server/db.sql";
 import type { Prisma } from "~prisma";
 import {
 	fillClosedProjects,
+	isInClosedMonth,
+	keepInFinishedMonths,
 	rewriteClosedProjects,
 } from "./closed-projects.service";
 import { ensureMonthsClosed } from "./month-close.service";
@@ -74,7 +78,8 @@ export async function changeRoutes(
 ): Promise<ClosedMonths> {
 	const book = await fillClosedProjects(tx, userId);
 	const moved = new Map<string, string | null>();
-	let ofAllTime = false;
+	/** Taken out of the budget or back in, which is for all time. */
+	const ofAllTime: string[] = [];
 	for (const c of changes) {
 		const where = ownMemberships(userId, c.members);
 		const members = await tx.projectParticipant.findMany({
@@ -87,7 +92,7 @@ export async function changeRoutes(
 				m.budgetRouting !== c.routing &&
 				[m.budgetRouting, c.routing].includes("NOT_IN_BUDGET")
 			)
-				ofAllTime = true;
+				ofAllTime.push(m.projectId);
 		}
 		await tx.projectParticipant.updateMany({
 			where,
@@ -97,23 +102,51 @@ export async function changeRoutes(
 	const rewritten =
 		past === "rewritten" && (await rewriteClosedProjects(tx, userId, moved));
 	forgetMonthViews(tx);
-	return rewritten || (ofAllTime && book?.hasCloses) ? "changed" : "kept";
+	const isMoved =
+		rewritten ||
+		(book !== null && (await isInClosedMonth(tx, userId, book, ofAllTime)));
+	return isMoved ? "changed" : "kept";
 }
 
 /**
- * Before `userId` leaves a project or is taken off it by `actorId`: their
- * closes keep where it counted. Someone else's removal only fills in the
- * closes there are, as that person and without their keys (it reads no text);
- * your own closes the finished months first.
+ * Before `userId` leaves `projectId` or is taken off it by `actorId`: their
+ * finished months keep where it counted. Your own leaving closes them first.
+ * Someone else's removal closes nothing, since it has no keys to that person's
+ * text: it runs as them, fills in the closes there are and keeps the setting for
+ * the months that have none. Of a person with protection on, the server has
+ * neither a budget nor a setting: their phone does it (keepGoneProjects).
  */
 export async function keepClosesOf(
 	tx: Tx,
 	actorId: string,
 	userId: string,
+	projectId: string,
 	now: Date,
 ): Promise<void> {
 	if (userId === actorId) await beforeRouteChange(tx, userId, now);
 	else await setRlsUser(tx, userId);
-	await fillClosedProjects(tx, userId);
+	const book = await fillClosedProjects(tx, userId);
+	if (book) await keepInFinishedMonths(tx, book, [projectId], now);
 	if (userId !== actorId) await setRlsUser(tx, actorId);
+}
+
+/**
+ * What keepClosesOf does, on the phone of a person with protection on: it learns
+ * from its next sync that they are off a project, and `gone` is what it saw of
+ * it before (device-account/due-work.ts). Runs before the finished months close.
+ * A month that ended between the removal and that sync is kept too: the phone
+ * does not know the day.
+ */
+export async function keepGoneProjects(
+	tx: Tx,
+	userId: string,
+	gone: readonly RouteSetting[],
+	now: Date,
+): Promise<void> {
+	// All at once: a fill-in that knows one of them would keep the others by category.
+	const book = await fillClosedProjects(tx, userId, gone);
+	if (!book) return;
+	const ids = gone.map((g) => g.projectId);
+	await keepInFinishedMonths(tx, book, ids, now);
+	forgetMonthViews(tx);
 }

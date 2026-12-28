@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { monthViewFrom } from "@retrospend/domain/envelope/month-read";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createUserScopedDb } from "~/server/db";
+import { holdAccount } from "~/server/db.sql";
 import { userTransaction } from "~/server/db-tx";
 import { forUser } from "~/server/services/preview";
 import { removeParticipant } from "~/server/services/project/members.service";
@@ -24,6 +25,7 @@ import {
 	KEPT,
 	months,
 	NOW,
+	project,
 	type Row,
 	type World,
 } from "./__tests__/bariloche";
@@ -34,7 +36,7 @@ import {
 	undoChangeMutation,
 } from "./crud.mutation";
 import { lockBook } from "./movement-state";
-import { changeRoutes } from "./project-routes";
+import { changeRoutes, keepGoneProjects } from "./project-routes";
 import { getMonth } from "./read.service";
 import {
 	setProjectRoutingMutation,
@@ -72,6 +74,13 @@ const route = (
 	forUser(w.userId).apply(setProjectRoutingMutation, {
 		projectId: w.project,
 		...to,
+	});
+/** Sam takes you off a project. */
+const takeOff = (w: World, projectId = w.project) =>
+	removeParticipant(createUserScopedDb(w.sam), { userId: w.sam }, "ORGANIZER", {
+		projectId,
+		participantType: "user",
+		participantId: w.userId,
 	});
 const routeOf = (w: World) =>
 	adminDb.projectParticipant.findFirst({
@@ -206,16 +215,7 @@ describe("closed months stay as they are", () => {
 	it("when somebody takes you off it, also when the closes did not say yet where it counted", async () => {
 		const w = await bariloche();
 		await strip(w);
-		await removeParticipant(
-			createUserScopedDb(w.sam),
-			{ userId: w.sam },
-			"ORGANIZER",
-			{
-				projectId: w.project,
-				participantType: "user",
-				participantId: w.userId,
-			},
-		);
+		await takeOff(w);
 		expect(await routeOf(w)).toBeNull();
 		// The audit line is Sam's: the transaction is theirs again after the closes.
 		expect(
@@ -227,29 +227,206 @@ describe("closed months stay as they are", () => {
 	});
 });
 
-it("somebody can be taken off a project while their budget leaves the server", async () => {
-	const w = await bariloche();
-	await strip(w);
-	await holdLock(
-		(tx) =>
-			tx.$queryRaw`SELECT id FROM month_close WHERE "bookId" = ${w.bookId} FOR UPDATE`,
-		async (tx) => {
-			await tx.monthClose.deleteMany({ where: { bookId: w.bookId } });
-		},
-		() =>
-			removeParticipant(
-				createUserScopedDb(w.sam),
-				{ userId: w.sam },
-				"ORGANIZER",
-				{
-					projectId: w.project,
-					participantType: "user",
-					participantId: w.userId,
-				},
+describe("a finished month nobody has opened, when somebody takes you off a project", () => {
+	const JANUARY = new Date("2027-01-02T15:00:00Z");
+	const FEBRUARY = new Date("2027-02-03T15:00:00Z");
+	const DECEMBER: Row = [130_000, 100_000, 0, 600_000];
+	const leftOf = async (w: World) =>
+		(
+			await adminDb.budgetBook.findUniqueOrThrow({
+				where: { id: w.bookId },
+				select: { leftProjects: true },
+			})
+		).leftProjects;
+
+	it("closes as if you were still on it, and the month it happened in counts by category", async () => {
+		const w = await bariloche();
+		vi.setSystemTime(JANUARY);
+		await cost(w, w.project, 20_000, "2027-01-01");
+		await takeOff(w);
+		expect(await leftOf(w)).toEqual({ 202612: { [w.project]: w.viaje } });
+		// A look before anything closed December already has it right.
+		const after = {
+			...book(KEPT, DECEMBER),
+			202701: [130_000, 80_000, 0, 600_000],
+		};
+		expect(await months(w, JANUARY)).toEqual(after);
+		await getMonth(w.userId);
+		expect(await months(w, JANUARY)).toEqual(after);
+		expect((await closes(w)).at(-1)).toEqual({
+			month: 202612,
+			revision: 1,
+			recalc: null,
+			projects: { [w.project]: w.viaje },
+			left: { [w.viaje]: 130_000, [w.comida]: 100_000, [w.otros]: 0 },
+		});
+		// The close says it from here on.
+		expect(await leftOf(w)).toBeNull();
+	});
+
+	it("does so whenever you come back, with the month of the removal by category", async () => {
+		const w = await bariloche();
+		vi.setSystemTime(JANUARY);
+		await cost(w, w.project, 20_000, "2027-01-01");
+		await takeOff(w);
+		vi.setSystemTime(FEBRUARY);
+		await getMonth(w.userId);
+		const january: Row = [130_000, 80_000, 0, 600_000];
+		expect(await months(w, FEBRUARY)).toEqual({
+			...book(KEPT, DECEMBER),
+			202701: january,
+			202702: january,
+		});
+		expect((await closes(w)).map((c) => c.projects)).toEqual([
+			{ [w.project]: w.viaje },
+			{},
+			{},
+			{ [w.project]: w.viaje },
+			{ [w.project]: null },
+		]);
+	});
+
+	it("does so for every month of a book that has no close, and for each project you are taken off", async () => {
+		const w = await bariloche();
+		await adminDb.monthClose.deleteMany({ where: { bookId: w.bookId } });
+		// Another trip counts in Otros: 10,000 in December, which January's To assign pays.
+		const other = await project(w, w.otros);
+		await cost(w, other, 10_000, "2026-12-10");
+		vi.setSystemTime(JANUARY);
+		await takeOff(w);
+		await takeOff(w, other);
+		expect(await leftOf(w)).toEqual({
+			202609: { [w.project]: w.viaje },
+			202612: { [w.project]: w.viaje, [other]: w.otros },
+		});
+		await getMonth(w.userId);
+		expect(await months(w, JANUARY)).toEqual({
+			...book(KEPT, [130_000, 100_000, -10_000, 600_000]),
+			202701: [130_000, 100_000, 0, 590_000],
+		});
+	});
+
+	it("keeps both when two people take you off two projects at once", async () => {
+		const w = await bariloche();
+		vi.setSystemTime(JANUARY);
+		await holdLock(
+			(tx) => lockBook(tx, w.bookId),
+			async (tx) => {
+				await tx.budgetBook.update({
+					where: { id: w.bookId },
+					data: { leftProjects: { 202612: { other: w.otros } } },
+				});
+			},
+			() => takeOff(w),
+		);
+		expect(await leftOf(w)).toEqual({
+			202612: { other: w.otros, [w.project]: w.viaje },
+		});
+	});
+
+	it("goes by what a phone saw last of each project, also when the person is back on one", async () => {
+		const w = await bariloche("category");
+		const other = await project(w, null);
+		await cost(w, other, 10_000, "2026-11-03");
+		await cost(w, other, 10_000, "2026-12-03");
+		await strip(w);
+		await adminDb.projectParticipant.deleteMany({
+			where: { projectId: other, participantId: w.userId },
+		});
+		vi.setSystemTime(JANUARY);
+		const seen = (projectId: string, budgetEnvelopeId: string) => ({
+			projectId,
+			budgetRouting: "ENVELOPE" as const,
+			budgetEnvelopeId,
+		});
+		await userTransaction(adminDb, w.userId, (tx) =>
+			keepGoneProjects(
+				tx,
+				w.userId,
+				[seen(w.project, w.viaje), seen(other, w.otros)],
+				JANUARY,
 			),
-	);
-	expect(await routeOf(w)).toBeNull();
-	expect(await closes(w)).toEqual([]);
+		);
+		expect(await leftOf(w)).toEqual({
+			202612: { [w.project]: w.viaje, [other]: w.otros },
+		});
+		expect((await closes(w)).map((c) => c.projects)).toEqual([
+			{ [w.project]: w.viaje },
+			{},
+			{ [other]: w.otros },
+		]);
+	});
+
+	it("keeps what it had when you are back on the project and taken off again", async () => {
+		const w = await bariloche();
+		vi.setSystemTime(JANUARY);
+		await takeOff(w);
+		await adminDb.projectParticipant.create({
+			data: {
+				projectId: w.project,
+				participantType: "user",
+				participantId: w.userId,
+			},
+		});
+		await takeOff(w);
+		await getMonth(w.userId);
+		expect((await months(w, JANUARY))[202612]).toEqual(DECEMBER);
+	});
+});
+
+describe("while their budget leaves the server", () => {
+	/**
+	 * In the order a turn-on locks (protection/turn-on.ts): the account first,
+	 * then every row. `run` is waiting by the time the rows are locked, and must
+	 * hold none of them.
+	 */
+	const duringTurnOn = (w: World, run: () => Promise<unknown>) =>
+		holdLock(
+			(tx) =>
+				tx.$executeRaw`SELECT 1 FROM "user" WHERE id = ${w.userId} FOR NO KEY UPDATE`,
+			async (tx) => {
+				await tx.$executeRaw`SELECT 1 FROM envelope_category WHERE "bookId" = ${w.bookId} FOR UPDATE`;
+				await tx.$executeRaw`SELECT 1 FROM month_close WHERE "bookId" = ${w.bookId} FOR UPDATE`;
+				await tx.$executeRaw`SELECT 1 FROM project_participant WHERE "participantId" = ${w.userId} FOR NO KEY UPDATE`;
+			},
+			run,
+		);
+
+	it("somebody can be taken off a project, with closes to fill in", async () => {
+		const w = await bariloche();
+		await strip(w);
+		await duringTurnOn(w, () => takeOff(w));
+		expect(await routeOf(w)).toBeNull();
+		await untouched(w, [180_000, 50_000, 0, 600_000]);
+	});
+
+	it("only the account the transaction runs as can be held", async () => {
+		const w = await bariloche();
+		await expect(
+			userTransaction(adminDb, w.sam, (tx) => holdAccount(tx, w.userId)),
+		).rejects.toThrow("not the account the transaction runs as");
+	});
+
+	it("a read fills in the closes", async () => {
+		const w = await bariloche();
+		await strip(w);
+		await duringTurnOn(w, () => getMonth(w.userId));
+		await untouched(w, [130_000, 100_000, 0, 600_000]);
+	});
+
+	it.each([
+		["an archive", archive, [0, 100_000, 0, 730_000]],
+		["a combine", combine, [0, 230_000, 0, 600_000]],
+	] as const)("%s goes through", async (_what, change, december) => {
+		const w = await bariloche();
+		// Something to move before the project's setting is reached.
+		await adminDb.envelopeCategory.updateMany({
+			where: { bookId: w.bookId },
+			data: { envelopeId: w.viaje },
+		});
+		await duringTurnOn(w, () => change(w));
+		expect((await months(w))[202612]).toEqual(december);
+	});
 });
 
 describe("a change of the setting", () => {
@@ -352,6 +529,81 @@ describe("a change of the setting", () => {
 		expect(back.value.closedMonths).toBe("changed");
 		await getMonth(w.userId);
 		expect(await months(w)).toEqual(BEFORE);
+	});
+
+	describe("to not in the budget says that closed months changed only when one holds something of the project", () => {
+		const out = { routing: "NOT_IN_BUDGET" as const, envelopeId: null };
+		const said = async (w: World, projectId: string) =>
+			(
+				await forUser(w.userId).apply(setProjectRoutingMutation, {
+					projectId,
+					...out,
+				})
+			).value.closedMonths;
+		const paidByYou = async (
+			w: World,
+			p: string,
+			status: "REJECTED" | null,
+		) => {
+			const id = await cost(w, p, 10_000, "2026-11-03");
+			await adminDb.sharedTransaction.update({
+				where: { id },
+				data: status ? {} : { paidById: w.userId },
+			});
+			await adminDb.splitParticipant.updateMany({
+				where: { transactionId: id, participantId: w.userId },
+				data: { verificationStatus: "REJECTED" },
+			});
+		};
+
+		it.each([
+			["a project with no cost", "kept", async () => {}],
+			[
+				"a share in the open month",
+				"kept",
+				(w: World, p: string) => cost(w, p, 10_000, "2026-12-03"),
+			],
+			[
+				"a share in a closed month",
+				"changed",
+				(w: World, p: string) => cost(w, p, 10_000, "2026-11-03"),
+			],
+			[
+				"a share there that you rejected",
+				"kept",
+				(w: World, p: string) => paidByYou(w, p, "REJECTED"),
+			],
+			[
+				"only Sam's share there, of a cost you paid",
+				"changed",
+				(w: World, p: string) => paidByYou(w, p, null),
+			],
+			[
+				"only a payment there",
+				"changed",
+				(w: World, p: string) =>
+					adminDb.settlement.create({
+						data: {
+							projectId: p,
+							fromParticipantType: "user",
+							fromParticipantId: w.userId,
+							toParticipantType: "user",
+							toParticipantId: w.sam,
+							amount: 10_000,
+							currency: "ARS",
+							status: "FINALIZED",
+							initiatedAt: new Date("2026-11-03T15:00:00Z"),
+							settledAt: new Date("2026-11-03T15:00:00Z"),
+						},
+					}),
+			],
+		] as const)("%s: %s", async (_what, answer, seed) => {
+			const w = await bariloche();
+			const other = await project(w, null);
+			await seed(w, other);
+			await getMonth(w.userId);
+			expect(await said(w, other)).toBe(answer);
+		});
 	});
 
 	it("a late cost of a closed month still counts in the archived envelope", async () => {

@@ -32,7 +32,10 @@ import { fromMinor } from "@retrospend/domain/envelope/units";
 import type { Prisma } from "~prisma";
 import { hasBareClose } from "./bare-close.sql";
 import { loadCloseRows, loadDirtyMarks } from "./close-rows";
-import { fillClosedProjects } from "./closed-projects.service";
+import {
+	fillClosedProjects,
+	forgetLeftProjects,
+} from "./closed-projects.service";
 import { forgetMonthViews, monthViewIn } from "./month-read";
 import { closeAndRevise } from "./month-revise";
 import { lockBook } from "./movement-state";
@@ -190,6 +193,7 @@ export async function ensureMonthsClosed(
 					closes,
 				)
 			: { closed: [], late: [], revised: [] };
+	if (projects) await forgetLeftProjects(tx, projects);
 	// Only marks this read saw: one written since covers rows it did not read.
 	if (dirty.length > 0)
 		await tx.budgetDirty.deleteMany({

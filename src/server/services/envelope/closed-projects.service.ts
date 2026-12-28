@@ -10,17 +10,32 @@
  * (project-routes.ts). What a close already says is never written over, so no
  * figure moves with it.
  *
+ * A finished month nobody has opened has no close yet. When somebody else takes
+ * the person off a project, the book keeps where it counted in such months
+ * (budget_book.leftProjects) until they close with it.
+ *
  * It reads no text. Whoever removes somebody from a project fills in that
  * person's closes, and has no key to their names.
  */
+import { addMonths } from "@retrospend/domain/envelope/calendar";
 import {
+	type LeftProjects,
 	type ProjectRoutes,
 	projectsByMonth,
+	type RouteSetting,
+	withLeftProjects,
 } from "@retrospend/domain/envelope/closed-projects";
-import { budgetMonthOf, isoDateIn } from "@retrospend/domain/envelope/months";
+import {
+	budgetMonthOf,
+	isoDateIn,
+	monthsFrom,
+} from "@retrospend/domain/envelope/months";
 import type { MonthKey } from "@retrospend/domain/envelope/types";
+import { shareCounts } from "@retrospend/domain/share-status";
 import type { MonthCloseSummary } from "~/lib/schemas/envelope";
-import type { Prisma } from "~prisma";
+import { holdAccount } from "~/server/db.sql";
+import { Prisma } from "~prisma";
+import { leftProjectsOf } from "./close-rows";
 import { lockBook } from "./movement-state";
 
 type Tx = Prisma.TransactionClient;
@@ -34,37 +49,54 @@ const closesOf = (tx: Tx, bookId: string) =>
 		select: { id: true, month: true, summary: true },
 	});
 
-/** A close that is gone by now is passed over: its person may be turning protection on. */
 const store = (
 	tx: Tx,
 	close: { id: string; summary: unknown },
 	projects: ProjectRoutes,
 ) =>
-	tx.monthClose.updateMany({
+	tx.monthClose.update({
 		where: { id: close.id },
 		data: { summary: { ...(close.summary as MonthCloseSummary), projects } },
 	});
 
-/**
- * Fills in the closes of the person's book under its lock, and answers what a
- * month that closes now stores. Null without a book.
- */
-export async function fillClosedProjects(
-	tx: Tx,
-	userId: string,
-): Promise<{ at: ProjectsAt; hasCloses: boolean } | null> {
-	const book = await tx.budgetBook.findFirst({
+/** A book whose closes all say where their projects counted, under its lock. */
+export interface FilledBook {
+	id: string;
+	startMonth: MonthKey;
+	/** The month a date is in. */
+	monthOf: (date: Date) => MonthKey;
+	/** The months that have a close. */
+	closed: ReadonlySet<MonthKey>;
+	left: LeftProjects | null;
+	/** What a month that closes now stores. */
+	at: ProjectsAt;
+}
+
+const bookOf = (tx: Tx, userId: string) =>
+	tx.budgetBook.findFirst({
 		where: { createdById: userId, isPersonal: true },
 		select: {
 			id: true,
+			startMonth: true,
 			timeZone: true,
+			leftProjects: true,
 			periods: { select: { fromMonth: true, startDay: true } },
 		},
 	});
-	if (!book) return null;
-	await lockBook(tx, book.id);
+
+/**
+ * Where the projects of each month count by the settings of today, for the
+ * months with a share of theirs. A setting in `gone` goes before today's.
+ */
+async function routesToday(
+	tx: Tx,
+	userId: string,
+	monthOf: FilledBook["monthOf"],
+	gone: readonly RouteSetting[],
+) {
 	const own = { participantType: "user" as const, participantId: userId };
-	const routes = await tx.projectParticipant.findMany({
+	const isGone = new Set(gone.map((r) => r.projectId));
+	const here = await tx.projectParticipant.findMany({
 		where: own,
 		select: { projectId: true, budgetRouting: true, budgetEnvelopeId: true },
 	});
@@ -73,18 +105,43 @@ export async function fillClosedProjects(
 		where: { ...own, transaction: { projectId: { not: null } } },
 		select: { transaction: { select: { projectId: true, date: true } } },
 	});
-	const today = projectsByMonth(
-		routes,
+	return projectsByMonth(
+		[...here.filter((r) => !isGone.has(r.projectId)), ...gone],
 		shares.map(({ transaction: t }) => ({
-			month: budgetMonthOf(isoDateIn(t.date, book.timeZone), book.periods),
+			month: monthOf(t.date),
 			projectId: t.projectId as string,
 		})),
 	);
+}
+
+/**
+ * Fills in the closes of the person's book under its lock. The account is held
+ * before any close is written: a turn-on locks it and then the closes. Null
+ * without a book, or when that turn-on took it from the server. `gone`: settings
+ * of projects the person is not on any more, for a caller who knows them.
+ */
+export async function fillClosedProjects(
+	tx: Tx,
+	userId: string,
+	gone: readonly RouteSetting[] = [],
+): Promise<FilledBook | null> {
+	const found = await bookOf(tx, userId);
+	if (!found) return null;
+	await holdAccount(tx, userId);
+	await lockBook(tx, found.id);
+	const book = await bookOf(tx, userId);
+	if (!book) return null;
+	const monthOf = (date: Date) =>
+		budgetMonthOf(isoDateIn(date, book.timeZone), book.periods);
+	const today = await routesToday(tx, userId, monthOf, gone);
+	const left = leftProjectsOf(book.leftProjects);
 	const closes = await closesOf(tx, book.id);
 	const at = new Map(today);
+	for (const [month, projects] of Object.entries(left ?? {}))
+		at.set(Number(month), { ...today.get(Number(month)), ...projects });
 	for (const close of closes) {
 		const summary = close.summary as MonthCloseSummary;
-		const projects = { ...today.get(close.month), ...summary.projects };
+		const projects = { ...at.get(close.month), ...summary.projects };
 		at.set(close.month, projects);
 		const isWhole =
 			summary.projects !== undefined &&
@@ -93,7 +150,102 @@ export async function fillClosedProjects(
 			);
 		if (!isWhole) await store(tx, close, projects);
 	}
-	return { at: (month) => at.get(month) ?? {}, hasCloses: closes.length > 0 };
+	return {
+		id: book.id,
+		startMonth: book.startMonth,
+		monthOf,
+		closed: new Set(closes.map((c) => c.month)),
+		left,
+		at: (month) => at.get(month) ?? {},
+	};
+}
+
+/**
+ * Keeps where the projects count in finished months that have no close yet, for
+ * a person who is taken off them: they close with it, whoever reads them first
+ * and whenever. The current month and later ones count by category from then on.
+ * "Not in budget" is a setting for all time and is not kept, as in a close.
+ */
+export async function keepInFinishedMonths(
+	tx: Tx,
+	book: FilledBook,
+	projectIds: readonly string[],
+	now: Date,
+): Promise<void> {
+	const lastFinished = addMonths(book.monthOf(now), -1);
+	const open = monthsFrom(book.startMonth, lastFinished).filter(
+		(month) => !book.closed.has(month),
+	);
+	const left = withLeftProjects(book.left, open, book.at, projectIds);
+	if (left)
+		await tx.budgetBook.updateMany({
+			where: { id: book.id },
+			data: { leftProjects: left },
+		});
+}
+
+/** Every finished month is closed and says it itself. */
+export async function forgetLeftProjects(
+	tx: Tx,
+	book: FilledBook,
+): Promise<void> {
+	if (book.left)
+		await tx.budgetBook.updateMany({
+			where: { id: book.id },
+			data: { leftProjects: Prisma.DbNull },
+		});
+}
+
+/**
+ * Whether a closed month of the book holds anything of these projects that the
+ * budget counts: your share, somebody's share of a cost you paid, or a payment
+ * between you and them. The caller holds the lock (fillClosedProjects).
+ */
+export async function isInClosedMonth(
+	tx: Tx,
+	userId: string,
+	book: FilledBook,
+	projectIds: readonly string[],
+): Promise<boolean> {
+	if (book.closed.size === 0 || projectIds.length === 0) return false;
+	const projectId = { in: [...projectIds] };
+	const me = { participantType: "user" as const, participantId: userId };
+	const shares = await tx.splitParticipant.findMany({
+		where: {
+			transaction: { projectId },
+			OR: [me, { transaction: { paidByType: "user", paidById: userId } }],
+		},
+		select: {
+			verificationStatus: true,
+			transaction: { select: { date: true, paidByType: true, paidById: true } },
+		},
+	});
+	const payments = await tx.settlement.findMany({
+		where: {
+			projectId,
+			status: { not: "REJECTED" },
+			OR: [
+				{ fromParticipantType: "user", fromParticipantId: userId },
+				{ toParticipantType: "user", toParticipantId: userId },
+			],
+		},
+		select: {
+			settledAt: true,
+			initiatedAt: true,
+			payment: { select: { paidOn: true } },
+		},
+	});
+	return [
+		...shares
+			.filter(
+				({ verificationStatus, transaction: t }) =>
+					shareCounts(verificationStatus) ||
+					// The cash left, whatever the other one says of it.
+					(t.paidByType === "user" && t.paidById === userId),
+			)
+			.map((s) => s.transaction.date),
+		...payments.map((p) => p.payment?.paidOn ?? p.settledAt ?? p.initiatedAt),
+	].some((date) => book.closed.has(book.monthOf(date)));
 }
 
 /**
