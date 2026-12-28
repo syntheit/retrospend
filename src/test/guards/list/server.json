@@ -708,5 +708,15 @@
 		"tests": [
 			"src/server/services/envelope/project-routes.pg.test.ts :: while their budget leaves the server"
 		]
+	},
+	{
+		"id": "on.blocked-shared",
+		"what": "What the phone is told is in the way is what the commit refuses",
+		"file": "src/server/services/protection/turn-on.ts",
+		"find": "\t\tawait requireNothingInTheWay(tx, owner);\n",
+		"replace": "",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/switch-guards.pg.test.ts :: says why with a stable reason"
+		]
 	}
 ]

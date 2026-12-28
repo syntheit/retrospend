@@ -2,6 +2,7 @@ import type {
 	EnableProtection,
 	NewRecoveryKey,
 	ProtectionRowsQuery,
+	ProtectionStateDto,
 	RotatePassword,
 	StageProtectionRows,
 	TurnProtectionOff,
@@ -12,6 +13,7 @@ import { env } from "~/env";
 import { problem } from "~/server/api/v1/errors";
 import { userTransaction } from "~/server/db-tx";
 import { exportRows as readRows } from "~/server/services/protection/export";
+import { whatIsInTheWay } from "~/server/services/protection/in-the-way";
 import { readProtectionState } from "~/server/services/protection/receipts";
 import {
 	dropStaged,
@@ -123,6 +125,9 @@ export async function readKeys(caller: Caller) {
 	return {
 		createdAt: keys.createdAt.toISOString(),
 		version: keys.version,
+		...(keys.recoveryMadeAt && {
+			recoveryKeyCreatedAt: keys.recoveryMadeAt.toISOString(),
+		}),
 		kdf: {
 			salt: toBase64Url(keys.kdfSalt),
 			memoryKiB: keys.kdfMemoryKiB,
@@ -132,8 +137,14 @@ export async function readKeys(caller: Caller) {
 }
 
 /** The state and the receipts. Not behind the flag: a phone must be able to check an OFF on any server. */
-export const readState = (caller: Caller) =>
-	readProtectionState(caller.db, caller.principal.userId);
+export async function readState(caller: Caller): Promise<ProtectionStateDto> {
+	const { userId } = caller.principal;
+	const dto = await readProtectionState(caller.db, userId);
+	// Only the way on has something in it.
+	return dto.state === "ON"
+		? dto
+		: { ...dto, blockedBy: await whatIsInTheWay(userId) };
+}
 
 /** The rows a phone seals before turning protection on. Refused once it is on: the route is not on the protected list. */
 export function exportRows(caller: Caller, query: ProtectionRowsQuery) {

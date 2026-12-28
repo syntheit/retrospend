@@ -24,7 +24,7 @@ type Tx = Prisma.TransactionClient;
 
 /** Asked when turning on as well, so nobody is left protected with no way back. */
 export async function requireReceiptRoom(
-	tx: Tx,
+	tx: Pick<Tx, "protectionReceipt">,
 	userId: string,
 ): Promise<void> {
 	const kept = await tx.protectionReceipt.count({ where: { userId } });

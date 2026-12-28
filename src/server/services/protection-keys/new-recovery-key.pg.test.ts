@@ -191,12 +191,25 @@ describe("POST /me/protection/recovery-key", () => {
 		const set = await setRow(k.id);
 		const hash = await storedHash(k.id);
 		const r = newKeyOf(k.id, k.authKeyText);
+		const madeAt = async () => {
+			const keys = await expectBody<{ recoveryKeyCreatedAt?: string }>(
+				await call("/me/protection/keys", { headers: me.headers }),
+				route.keys,
+			);
+			return keys.recoveryKeyCreatedAt;
+		};
+		expect(await madeAt()).toBe(oldWrap?.createdAt.toISOString());
 
 		const done = await expectBody<{ version: number }>(
 			await replace(me.headers, r.body),
 			route.newRecoveryKey,
 		);
 		expect(done).toEqual({ version: 2 });
+		const newWrap = (await wrapRows(k.id)).find(
+			(w) => w.role === "ak-recovery",
+		);
+		expect(newWrap?.createdAt).not.toEqual(oldWrap?.createdAt);
+		expect(await madeAt()).toBe(newWrap?.createdAt.toISOString());
 
 		const after = await setRow(k.id);
 		expect(after.version).toBe(2);
