@@ -443,17 +443,17 @@ describe("the password's proof", () => {
 
 	/** An unprotected account with keys, whose person just typed the password. */
 	async function typed() {
-		const { prepareEnable } = require("@retrospend/crypto/client");
+		const { prepareKeys } = require("@retrospend/crypto/client");
 		const { ARGON2_FLOOR } = require("@retrospend/crypto");
 		server.protection = "OFF";
 		const app = await startApp(server);
 		const { getPrimitives } = require("@/crypto/native") as typeof Native;
-		const made = await prepareEnable(
+		const made = await prepareKeys(
 			{ primitives: getPrimitives },
-			{ userId: ME, password: PASSWORD },
+			{ userId: ME },
 			{ params: ARGON2_FLOOR },
 		);
-		const { body } = made;
+		const { body } = await made.withPassword(PASSWORD);
 		made.wipe();
 		const set = {
 			createdAt: "2026-12-24T10:00:00.000Z",
@@ -529,12 +529,12 @@ describe("the password's proof", () => {
 			reason: "password",
 		});
 		// A key that is made and shown, and never confirmed, is none.
-		const { prepareEnable } = require("@retrospend/crypto/client");
+		const { prepareKeys } = require("@retrospend/crypto/client");
 		const { ARGON2_FLOOR } = require("@retrospend/crypto");
 		const { getPrimitives } = require("@/crypto/native") as typeof Native;
-		await prepareEnable(
+		await prepareKeys(
 			{ primitives: getPrimitives },
-			{ userId: ME, password: PASSWORD },
+			{ userId: ME },
 			{ params: ARGON2_FLOOR },
 		);
 		expect(await turnOn(app)).toEqual({

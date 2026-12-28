@@ -230,13 +230,14 @@ export async function turnOn(
 			prelogin: (email = EMAIL) => preloginLookup(BASE, email)(),
 			session: () => session,
 			replaces: () => false,
+			unsent: async () => 0,
 			remember: async () => undefined,
 		},
 		{ primitives, store: secureStore, paint: async () => undefined },
 	);
 	try {
-		const draft = await callbacks.makeKeys(next);
-		await callbacks.save(draft, { password: current, code });
+		const draft = await callbacks.makeKeys();
+		await callbacks.save(draft, { next, current, code });
 		return null;
 	} catch (error) {
 		return failureCode(error);

@@ -7,7 +7,7 @@ import {
 	type Primitives,
 	sealRecord,
 } from "@retrospend/crypto";
-import { prepareEnable } from "@retrospend/crypto/client";
+import { prepareKeys } from "@retrospend/crypto/client";
 import type { ReactElement } from "react";
 import { getPrimitives } from "@/crypto/native";
 import { keyHolderFor } from "@/protection/key-holder";
@@ -94,12 +94,12 @@ function App(): ReactElement {
 
 /** The keys routes over a key set the real enable step made. */
 async function server(p: Primitives) {
-	const made = await prepareEnable(
+	const made = await prepareKeys(
 		{ primitives: async () => p },
-		{ userId: "me1", password: PASSWORD },
+		{ userId: "me1" },
 		{ params: ARGON2_DEFAULT },
 	);
-	const { body } = made;
+	const { body } = await made.withPassword(PASSWORD);
 	made.wipe();
 	const set = {
 		createdAt: "2026-12-24T10:00:00.000Z",

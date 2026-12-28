@@ -11,6 +11,7 @@ import type { Direction } from "./run";
 const WORDS = {
 	wrongPassword: "wrongPassword",
 	rateLimited: "tooMany",
+	triesSpent: "triesSpent",
 	protectionRefused: "answerRefused",
 	notMoved: "notMoved",
 	serverTooOld: "serverTooOld",

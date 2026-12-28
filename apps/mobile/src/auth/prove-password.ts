@@ -13,7 +13,7 @@ import {
 	withTimeout,
 } from "./sign-in-secret";
 
-export type ProofFailure = SecretFailure | "wrongPassword";
+export type ProofFailure = SecretFailure | "wrongPassword" | "triesSpent";
 
 /** The derived value once the server took it, or why there is none. */
 export async function provePassword(
@@ -42,8 +42,8 @@ export async function provePassword(
 			await session.dropCode().catch(() => undefined);
 		if (step.status !== "error") return { ok: true, secret };
 		if (step.kind === "rejected") return { ok: false, reason: "wrongPassword" };
-		if (step.kind === "rateLimited")
-			return { ok: false, reason: "rateLimited" };
+		if (step.kind === "rateLimited" || step.kind === "triesSpent")
+			return { ok: false, reason: step.kind };
 		return {
 			ok: false,
 			reason: step.kind === "unreachable" ? "network" : "unknown",

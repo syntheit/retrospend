@@ -95,6 +95,10 @@ function rig(
 		open?: () => unknown;
 		session?: SignInAgain;
 		adopt?: PhoneEnableInput["adopt"];
+		proved?: PhoneEnableInput["proved"];
+		/** What GET /me/protection answers. */
+		state?: () => unknown;
+		unsent?: number;
 		replaces?: true;
 	} = {},
 	items = new Map<string, string>(),
@@ -145,8 +149,13 @@ function rig(
 			async (): Promise<SignInStep> => ({ status: "signedIn" }),
 		),
 	};
+	const state = jest.fn(async (_input: unknown, _opts: unknown) =>
+		script.state
+			? script.state()
+			: { state: "OFF", receipts: [], blockedBy: [] },
+	);
 	const input: PhoneEnableInput = {
-		api: { enable, openKeys } as unknown as PhoneEnableInput["api"],
+		api: { enable, openKeys, state } as unknown as PhoneEnableInput["api"],
 		baseUrl: BASE,
 		email: EMAIL,
 		userId: USER,
@@ -160,6 +169,8 @@ function rig(
 		replaces: () => script.replaces === true,
 		remember: async (record) => void remembered.push(record),
 		adopt: script.adopt,
+		proved: script.proved,
+		unsent: async () => script.unsent ?? 0,
 	};
 	const made = h.phoneEnableCallbacks(
 		input,
@@ -178,7 +189,7 @@ function rig(
 		},
 		ARGON2_DEFAULT,
 	);
-	return { made, enable, openKeys, items, session, remembered };
+	return { made, enable, openKeys, state, items, session, remembered };
 }
 
 const code = async (run: Promise<unknown>) =>
@@ -192,9 +203,10 @@ const code = async (run: Promise<unknown>) =>
 describe("phone enable", () => {
 	it("P01: sends the current sign-in secret and the keys once, then reads them back with the new sign-in secret", async () => {
 		const r = rig();
-		const draft = await r.made.makeKeys(NEW);
+		const draft = await r.made.makeKeys();
+		const { keyText } = draft;
 		expect(r.enable).not.toHaveBeenCalled();
-		await r.made.save(draft, { password: OLD, code: null });
+		await r.made.save(draft, { next: NEW, current: OLD, code: null });
 
 		expect(r.enable).toHaveBeenCalledTimes(1);
 		const [body, opts] = r.enable.mock.calls[0] as [Sent, unknown];
@@ -206,7 +218,7 @@ describe("phone enable", () => {
 		expect("totpCode" in body).toBe(false);
 		expect(body.wraps).toHaveLength(4);
 		expect(JSON.stringify(body)).not.toContain(NEW);
-		expect(JSON.stringify(body)).not.toContain(draft.keyText);
+		expect(JSON.stringify(body)).not.toContain(keyText);
 
 		expect(r.openKeys).toHaveBeenCalledWith(
 			{ authKey: body.authKey },
@@ -221,8 +233,9 @@ describe("phone enable", () => {
 
 	it("remembers the set it made, and replaces one it did not make only when told so", async () => {
 		const own = rig();
-		await own.made.save(await own.made.makeKeys(NEW), {
-			password: OLD,
+		await own.made.save(await own.made.makeKeys(), {
+			next: NEW,
+			current: OLD,
 			code: null,
 		});
 		const sent = own.enable.mock.calls[0]?.[0] as Sent;
@@ -231,28 +244,73 @@ describe("phone enable", () => {
 			{ publicKey: sent.publicKey, createdAt: "2026-11-19T10:00:00Z" },
 		]);
 		const other = rig({ replaces: true });
-		await other.made.save(await other.made.makeKeys(NEW), {
-			password: OLD,
+		await other.made.save(await other.made.makeKeys(), {
+			next: NEW,
+			current: OLD,
 			code: null,
 		});
 		expect(other.enable.mock.calls[0]?.[0]).toHaveProperty("replace", true);
 	});
 
-	it("makes no keys for a password under 14 characters", async () => {
+	it("asks nobody anything for a new password under 14 characters", async () => {
 		const r = rig();
-		await expect(r.made.makeKeys("Abcdefghij123")).rejects.toMatchObject({
-			code: "failed",
+		const draft = await r.made.makeKeys();
+		const typed = { next: "Abcdefghij123", current: OLD, code: null };
+		expect(await code(r.made.save(draft, typed))).toBe("failed");
+		expect(r.state).not.toHaveBeenCalled();
+		expect(r.session.signIn).not.toHaveBeenCalled();
+		await r.made.save(draft, { ...typed, next: "Abcdefghij1234" });
+	});
+
+	it.each([
+		["a change this phone has not sent", { unsent: 1 }, "unsent_changes"],
+		[
+			"what the server names",
+			{ state: () => ({ blockedBy: ["receipts_full", "import_waiting"] }) },
+			"too_many_switches",
+		],
+	])("stops at %s, before it signs in or sends", async (_n, script, detail) => {
+		const r = rig(script);
+		const draft = await r.made.makeKeys();
+		await expect(
+			r.made.save(draft, { next: NEW, current: OLD, code: null }),
+		).rejects.toMatchObject({ code: "blocked", detail });
+		expect(r.session.signIn).not.toHaveBeenCalled();
+		expect(r.enable).not.toHaveBeenCalled();
+	});
+
+	it("goes on with a server that cannot say what is in the way, and not with one that does not answer", async () => {
+		const typed = { next: NEW, current: OLD, code: null };
+		const older = rig({ state: () => ({ state: "OFF", receipts: [] }) });
+		await older.made.save(await older.made.makeKeys(), typed);
+		expect(older.enable).toHaveBeenCalledTimes(1);
+		const away = rig({
+			state: () => {
+				throw new TypeError("offline");
+			},
 		});
-		const draft = await r.made.makeKeys("Abcdefghij1234");
-		draft.wipe();
+		expect(await code(away.made.save(await away.made.makeKeys(), typed))).toBe(
+			"unreachable",
+		);
+		expect(away.session.signIn).not.toHaveBeenCalled();
+	});
+
+	it("proves the password through the session, then gives the holder the new secret", async () => {
+		const proved = jest.fn();
+		const r = rig({ proved });
+		const draft = await r.made.makeKeys();
+		await r.made.save(draft, { next: NEW, current: OLD, code: null });
+		expect(r.session.signIn).toHaveBeenCalledWith(EMAIL, oldSecret);
+		const sent = r.enable.mock.calls[0]?.[0] as Sent;
+		expect(proved.mock.calls).toEqual([[sent.authKey]]);
 	});
 
 	it("gives the phone's key holder the keys once they read back", async () => {
 		const adopt = jest.fn(async (_keys: unknown) => undefined);
 		const r = rig({ adopt });
-		const draft = await r.made.makeKeys(NEW);
+		const draft = await r.made.makeKeys();
 		expect(adopt).not.toHaveBeenCalled();
-		await r.made.save(draft, { password: OLD, code: null });
+		await r.made.save(draft, { next: NEW, current: OLD, code: null });
 		expect(adopt).toHaveBeenCalledTimes(1);
 		expect(adopt.mock.calls[0]?.[0]).toMatchObject({
 			createdAt: "2026-11-19T10:00:00Z",
@@ -265,11 +323,13 @@ describe("phone enable", () => {
 				if (n === 0) throw refusal(500, "server_error");
 			},
 		});
-		const draft = await r.made.makeKeys(NEW);
+		const draft = await r.made.makeKeys();
 		expect(
-			await code(r.made.save(draft, { password: OLD, code: "123456" })),
+			await code(
+				r.made.save(draft, { next: NEW, current: OLD, code: "123456" }),
+			),
 		).toBe("failed");
-		await r.made.save(draft, { password: OLD, code: "654321" });
+		await r.made.save(draft, { next: NEW, current: OLD, code: "654321" });
 		const calls = r.enable.mock.calls as [
 			Sent,
 			{ context: { idempotencyKey: string } },
@@ -290,8 +350,10 @@ describe("phone enable", () => {
 				a.recoveryWrapDigest = toBase64Url(d);
 			},
 		});
-		const draft = await r.made.makeKeys(NEW);
-		const c = await code(r.made.save(draft, { password: OLD, code: null }));
+		const draft = await r.made.makeKeys();
+		const c = await code(
+			r.made.save(draft, { next: NEW, current: OLD, code: null }),
+		);
 		expect(c).toBe("checkFailed");
 		expect(isFinalFailure(c as "checkFailed")).toBe(true);
 		// The keys are on the server: this phone remembers it.
@@ -306,10 +368,10 @@ describe("phone enable", () => {
 				throw refusal(400, "wrong_password");
 			},
 		});
-		const draft = await r.made.makeKeys(NEW);
-		expect(await code(r.made.save(draft, { password: OLD, code: null }))).toBe(
-			"checkFailed",
-		);
+		const draft = await r.made.makeKeys();
+		expect(
+			await code(r.made.save(draft, { next: NEW, current: OLD, code: null })),
+		).toBe("checkFailed");
 	});
 
 	it("P01: is not final when the read-back gets no answer: saving again reads back and sends nothing", async () => {
@@ -320,24 +382,26 @@ describe("phone enable", () => {
 				return {};
 			},
 		});
-		const draft = await r.made.makeKeys(NEW);
-		expect(await code(r.made.save(draft, { password: OLD, code: null }))).toBe(
-			"tooMany",
-		);
+		const draft = await r.made.makeKeys();
+		expect(
+			await code(r.made.save(draft, { next: NEW, current: OLD, code: null })),
+		).toBe("tooMany");
 		answered = true;
-		expect(await code(r.made.save(draft, { password: OLD, code: null }))).toBe(
-			"checkFailed",
-		);
+		expect(
+			await code(r.made.save(draft, { next: NEW, current: OLD, code: null })),
+		).toBe("checkFailed");
 		expect(r.enable).toHaveBeenCalledTimes(1);
 	});
 
 	it("A: a send whose answer is lost is read back when saved again, and is not sent twice", async () => {
 		const r = rig({ lose: (n) => n === 0 });
-		const draft = await r.made.makeKeys(NEW);
+		const draft = await r.made.makeKeys();
 		expect(
-			await code(r.made.save(draft, { password: OLD, code: "111111" })),
-		).toBe("failed");
-		await r.made.save(draft, { password: OLD, code: "222222" });
+			await code(
+				r.made.save(draft, { next: NEW, current: OLD, code: "111111" }),
+			),
+		).toBe("unreachable");
+		await r.made.save(draft, { next: NEW, current: OLD, code: "222222" });
 		expect(r.enable).toHaveBeenCalledTimes(1);
 		expect([...r.items.values()]).toEqual([
 			expect.stringMatching(/^[\w-]{22}$/),
@@ -346,11 +410,13 @@ describe("phone enable", () => {
 
 	it("C: a gateway 502 after the commit is read back when saved again, never sent under the used key", async () => {
 		const r = rig({ gateway: (n) => n === 0 });
-		const draft = await r.made.makeKeys(NEW);
+		const draft = await r.made.makeKeys();
 		expect(
-			await code(r.made.save(draft, { password: OLD, code: "111111" })),
+			await code(
+				r.made.save(draft, { next: NEW, current: OLD, code: "111111" }),
+			),
 		).toBe("failed");
-		await r.made.save(draft, { password: OLD, code: "222222" });
+		await r.made.save(draft, { next: NEW, current: OLD, code: "222222" });
 		expect(r.enable).toHaveBeenCalledTimes(1);
 		expect([...r.items.values()]).toEqual([
 			expect.stringMatching(/^[\w-]{22}$/),
@@ -360,24 +426,27 @@ describe("phone enable", () => {
 	it("sends nothing from a phone that holds the keyed record, or whose keystore cannot be read", async () => {
 		const items = new Map<string, string>();
 		const first = rig({}, items);
-		await first.made.save(await first.made.makeKeys(NEW), {
-			password: OLD,
+		await first.made.save(await first.made.makeKeys(), {
+			next: NEW,
+			current: OLD,
 			code: null,
 		});
 		expect(items.size).toBe(1);
 
 		// A server that now says "no keys" meets the same phone.
 		const lying = rig({}, items);
-		const draft = await lying.made.makeKeys(NEW);
+		const draft = await lying.made.makeKeys();
 		expect(
-			await code(lying.made.save(draft, { password: OLD, code: null })),
+			await code(
+				lying.made.save(draft, { next: NEW, current: OLD, code: null }),
+			),
 		).toBe("answerRefused");
 		expect(lying.enable).not.toHaveBeenCalled();
 
 		const broken = rig({ unreadable: true });
-		const d2 = await broken.made.makeKeys(NEW);
+		const d2 = await broken.made.makeKeys();
 		expect(
-			await code(broken.made.save(d2, { password: OLD, code: null })),
+			await code(broken.made.save(d2, { next: NEW, current: OLD, code: null })),
 		).toBe("failed");
 		expect(broken.enable).not.toHaveBeenCalled();
 	});
@@ -386,9 +455,9 @@ describe("phone enable", () => {
 		"makes no second key set for an account that is %s here, whatever the server says of its keys",
 		async (protection) => {
 			const r = rig({ protection });
-			const draft = await r.made.makeKeys(NEW);
+			const draft = await r.made.makeKeys();
 			expect(
-				await code(r.made.save(draft, { password: OLD, code: null })),
+				await code(r.made.save(draft, { next: NEW, current: OLD, code: null })),
 			).toBe("answerRefused");
 			expect(r.enable).not.toHaveBeenCalled();
 			expect(r.openKeys).not.toHaveBeenCalled();
@@ -413,9 +482,9 @@ describe("phone enable", () => {
 					throw refusal(status, c);
 				},
 			});
-			const draft = await r.made.makeKeys(NEW);
+			const draft = await r.made.makeKeys();
 			expect(
-				await code(r.made.save(draft, { password: OLD, code: null })),
+				await code(r.made.save(draft, { next: NEW, current: OLD, code: null })),
 			).toBe(expected);
 			expect(r.openKeys).not.toHaveBeenCalled();
 			expect(r.items.size).toBe(0);
@@ -428,10 +497,10 @@ describe("phone enable", () => {
 				throw new TypeError("offline");
 			},
 		});
-		const draft = await r.made.makeKeys(NEW);
-		expect(await code(r.made.save(draft, { password: OLD, code: null }))).toBe(
-			"failed",
-		);
+		const draft = await r.made.makeKeys();
+		expect(
+			await code(r.made.save(draft, { next: NEW, current: OLD, code: null })),
+		).toBe("unreachable");
 	});
 });
 
@@ -460,9 +529,10 @@ describe("an old session", () => {
 	it("signs in again through the session with the secret it has, and sends the same request again", async () => {
 		const s = session({ status: "signedIn" });
 		const r = rig({ enable: stale, session: s });
-		const draft = await r.made.makeKeys(NEW);
-		await r.made.save(draft, { password: OLD, code: null });
-		expect(s.calls).toEqual([`signIn ${EMAIL} ${oldSecret}`]);
+		const draft = await r.made.makeKeys();
+		await r.made.save(draft, { next: NEW, current: OLD, code: null });
+		const proof = `signIn ${EMAIL} ${oldSecret}`;
+		expect(s.calls).toEqual([proof, proof]);
 		const calls = r.enable.mock.calls as [
 			Sent,
 			{ context: { idempotencyKey: string } },
@@ -478,9 +548,10 @@ describe("an old session", () => {
 	it("asks for the code next when the account has two-factor", async () => {
 		const s = session({ status: "twoFactor" });
 		const r = rig({ enable: stale, session: s });
-		const draft = await r.made.makeKeys(NEW);
-		await r.made.save(draft, { password: OLD, code: "123456" });
-		expect(s.calls).toEqual([`signIn ${EMAIL} ${oldSecret}`, "verify 123456"]);
+		const draft = await r.made.makeKeys();
+		await r.made.save(draft, { next: NEW, current: OLD, code: "123456" });
+		const proof = [`signIn ${EMAIL} ${oldSecret}`, "verify 123456"];
+		expect(s.calls).toEqual([...proof, ...proof]);
 	});
 
 	it.each([
@@ -496,7 +567,18 @@ describe("an old session", () => {
 			undefined,
 			"tooMany",
 		],
-		["no network", { status: "error", reason: "network" }, undefined, "failed"],
+		[
+			"no network",
+			{ status: "error", reason: "network" },
+			undefined,
+			"unreachable",
+		],
+		[
+			"an hour's limit",
+			{ status: "error", reason: "tries" },
+			undefined,
+			"triesSpent",
+		],
 		[
 			"a wrong code",
 			{ status: "twoFactor" },
@@ -504,15 +586,17 @@ describe("an old session", () => {
 			"wrongCode",
 		],
 	] as const)(
-		"words %s while signing in again as %s and does not send twice",
+		"words %s while signing in as %s and sends nothing",
 		async (_n, first, then, expected) => {
 			const s = session(first as SignInStep, then as SignInStep | undefined);
-			const r = rig({ enable: stale, session: s });
-			const draft = await r.made.makeKeys(NEW);
+			const r = rig({ session: s });
+			const draft = await r.made.makeKeys();
 			expect(
-				await code(r.made.save(draft, { password: OLD, code: "123456" })),
+				await code(
+					r.made.save(draft, { next: NEW, current: OLD, code: "123456" }),
+				),
 			).toBe(expected);
-			expect(r.enable).toHaveBeenCalledTimes(1);
+			expect(r.enable).not.toHaveBeenCalled();
 			expect(r.openKeys).not.toHaveBeenCalled();
 		},
 	);
@@ -531,6 +615,8 @@ describe("signInStepOf", () => {
 			status: "error",
 			kind: "rateLimited",
 		});
+		for (const reason of ["tries", "triesNewDevice"])
+			expect(err(reason)).toEqual({ status: "error", kind: "triesSpent" });
 		expect(err("network")).toEqual({ status: "error", kind: "unreachable" });
 		expect(err("emailNotVerified")).toEqual({ status: "error", kind: "other" });
 		expect(err("unknown")).toEqual({ status: "error", kind: "other" });
@@ -548,16 +634,18 @@ describe("phone enable, a request that never answers", () => {
 
 	it("gives up on a send after 30 seconds, reads the server back, and sends again under a new Idempotency-Key when nothing was stored", async () => {
 		const r = rig({ hang: (n) => n === 0 });
-		const draft = await r.made.makeKeys(NEW);
+		const draft = await r.made.makeKeys();
 		jest.useFakeTimers();
-		const first = code(r.made.save(draft, { password: OLD, code: null }));
+		const first = code(
+			r.made.save(draft, { next: NEW, current: OLD, code: null }),
+		);
 		await jest.advanceTimersByTimeAsync(29_000);
 		expect(r.enable).toHaveBeenCalledTimes(1);
 		await jest.advanceTimersByTimeAsync(1_000);
 		// Not final: the person can try again.
 		expect(isFinalFailure(await first)).toBe(false);
 		jest.useRealTimers();
-		await r.made.save(draft, { password: OLD, code: null });
+		await r.made.save(draft, { next: NEW, current: OLD, code: null });
 		expect(r.enable).toHaveBeenCalledTimes(2);
 		const keys = (
 			r.enable.mock.calls as [
@@ -570,29 +658,30 @@ describe("phone enable, a request that never answers", () => {
 
 	it("gives up on the read-back too, as a failure that is not final", async () => {
 		const r = rig({ open: () => new Promise<never>(() => {}) });
-		const draft = await r.made.makeKeys(NEW);
+		const draft = await r.made.makeKeys();
 		jest.useFakeTimers();
-		const run = code(r.made.save(draft, { password: OLD, code: null }));
+		const run = code(
+			r.made.save(draft, { next: NEW, current: OLD, code: null }),
+		);
 		await jest.advanceTimersByTimeAsync(30_000);
 		expect(isFinalFailure(await run)).toBe(false);
 		expect(r.openKeys).toHaveBeenCalledTimes(1);
 	});
 
-	it("gives up on the sign-in again after 30 seconds, as unreachable, and sends nothing more", async () => {
+	it("gives up on the sign-in after 30 seconds, and sends nothing", async () => {
 		const r = rig({
-			enable: (n) => {
-				if (n === 0) throw refusal(403, "session_not_fresh");
-			},
 			session: {
 				signIn: jest.fn(() => new Promise<never>(() => {})),
 				verifyCode: jest.fn(),
 			},
 		});
-		const draft = await r.made.makeKeys(NEW);
+		const draft = await r.made.makeKeys();
 		jest.useFakeTimers();
-		const run = code(r.made.save(draft, { password: OLD, code: null }));
+		const run = code(
+			r.made.save(draft, { next: NEW, current: OLD, code: null }),
+		);
 		await jest.advanceTimersByTimeAsync(30_000);
 		expect(isFinalFailure(await run)).toBe(false);
-		expect(r.enable).toHaveBeenCalledTimes(1);
+		expect(r.enable).not.toHaveBeenCalled();
 	});
 });
