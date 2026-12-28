@@ -161,6 +161,20 @@ interface Ledger {
 	): Promise<unknown>;
 }
 
+/** What is known of an account that is counted by `part` here and on the server. */
+const copyOf = (
+	account: string,
+	part: Decimal,
+	row: Row,
+	units: Decimal,
+): CountedCopy => ({
+	account,
+	part: part.toFixed(),
+	server: part.toFixed(),
+	balance: num(row.balance).toFixed(),
+	units: units.toFixed(),
+});
+
 /**
  * Counts each account again whose entries these changes moved, or that they
  * wrote anew. Answers what the undo of them has to know of the accounts.
@@ -220,17 +234,11 @@ export async function countAgain(
 			// Somebody changed since what no entry explains: that stays.
 			const isOther = !copy || !countedBy(before, had, was).eq(is);
 			if (isOther) before = part = is.minus(had);
-			undo.push(
-				copy && now && !isOther
-					? copy
-					: {
-							account: id,
-							part: before.toFixed(),
-							server: before.toFixed(),
-							balance: num(was.balance).toFixed(),
-							units: had.toFixed(),
-						},
-			);
+			undo.push(copy && now && !isOther ? copy : copyOf(id, before, was, had));
+		} else if (now) {
+			// It may stay when this is undone, as another choice uses it by then: what
+			// no entry explains is then as little a surprise as after any other Keep.
+			undo.push(copy ?? copyOf(id, part, now, units));
 		}
 		if (!now) continue;
 		const counted = countedBy(part, units, now);

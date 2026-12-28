@@ -937,4 +937,70 @@ export function undoKeepSuite(newWorld: NewWorld) {
 		expect(await money(fresh, w.id.cash)).toEqual(["900/0"]);
 		expect(await filed(fresh)).toEqual(["Supper in none", "Taxi in none"]);
 	});
+
+	it("an account that stays counts the units its entries say, whichever of three kept choices brought it (150 with 100 counted)", async () => {
+		// By hand: cash 1000 with 300 counted; New opened at 0, 100 in with all of it
+		// counted, 90 spent, 50 in with none counted: 60, and never more counted than
+		// it holds after the 90, so 10. Without the 90 it holds 150, and counts the 100.
+		const names = ["100", "Shoes", "50"];
+		for (const order of [
+			[0, 1, 2],
+			[0, 2, 1],
+			[1, 0, 2],
+			[1, 2, 0],
+			[2, 0, 1],
+			[2, 1, 0],
+		]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const cash = w.rows.find((r) => r.row.id === w.id.cash)?.row;
+			const counts = { ...cash, countedUnits: "300" };
+			await w.put({
+				[recordId(p, w.keys, "AssetAccount", w.id.cash)]: {
+					table: "AssetAccount",
+					row: counts,
+				} as never,
+			});
+			await a.sync();
+			const backup = await w.pulled();
+			const { id } = await make(a, "accounts.create", {
+				name: "New",
+				balance: "0",
+			});
+			await a.sync();
+			const from = { from: w.id.cash, to: id };
+			await make(a, "transfers.create", {
+				...from,
+				amount: "100",
+				counted: "100",
+			});
+			await a.sync();
+			await buy(w, a, "Shoes", { accountId: id, amount: "90" });
+			await a.sync();
+			await make(a, "transfers.create", {
+				...from,
+				from: w.id.bank,
+				amount: "50",
+			});
+			await a.sync();
+			expect(await money(a, w.id.cash, id)).toEqual(["900/200", "60/10"]);
+			await w.restore(backup);
+			await a.sync();
+			let shoes = "";
+			for (const n of order) {
+				const token = await keep(a, names[n] as string);
+				if (n === 1) shoes = token;
+				await a.sync();
+			}
+			const at = String(order);
+			expect(await money(a, w.id.cash, id), at).toEqual(["900/200", "60/10"]);
+			expect(await undo(a, shoes), at).toBe("ok");
+			expect(await money(a, w.id.cash, id), at).toEqual(["900/200", "150/100"]);
+			const fresh = await agree(w, { [id]: 0 }, a, b);
+			expect(await money(fresh, w.id.cash, id), at).toEqual([
+				"900/200",
+				"150/100",
+			]);
+		}
+	});
 }
