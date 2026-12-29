@@ -128,7 +128,7 @@ export function createRestore(core: Core) {
 				sameContent(r.mine as Payload | null, lost.mine as Payload | null) &&
 				(lost.columns ?? []).every((c) => r.columns?.includes(c)),
 		);
-	/** A choice of the end of a period that another one lists whole goes, so each loss is asked about once. */
+	/** A choice of the end of a period that another one lists whole goes, so each loss is asked about once: it may have been listed while protection was off, and the rows did not go before it was on again. */
 	async function dropListedTwice(): Promise<void> {
 		for (const one of log.asides())
 			if (
@@ -202,11 +202,6 @@ export function createRestore(core: Core) {
 					const one = held.records.get(record);
 					return one?.v === 0 && one.s === 0;
 				});
-			// Listed while protection was off, and the rows did not go before it was on.
-			const isListed = log
-				.asides()
-				.some((one) => rows.every((lost) => isListedIn(one, lost)));
-			if (isEnded && isListed) continue;
 			const aside: Aside = {
 				id: choiceName(before, rows),
 				at,

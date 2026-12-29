@@ -334,6 +334,47 @@ export function holdingSuite(newWorld: NewWorld) {
 			}
 		});
 
+		it("another content of a listed row is another loss, and so is one more column of it", async () => {
+			const given = async () => {
+				const w = await newWorld();
+				const { receipt, ...ended } = await endedByB(w);
+				return { ...ended, receipt, w, receipts: [receipt] };
+			};
+			const lunches = async (phone: Phone) =>
+				(await choicesOn(phone)).flat().filter((x) => x.startsWith("edited"));
+			// The server has less of the edit, or more of it, than when it was listed.
+			for (const isLess of [true, false]) {
+				const g = await given();
+				const more = g.rows.map((r) =>
+					r.row.id === g.w.id.lunch
+						? { ...r, row: { ...r.row, amount: "900000" } }
+						: r,
+				) as WireRecord[];
+				const both = [more, g.rows];
+				for (const rows of isLess ? both : both.reverse())
+					await g.a.store.period.keepBeside(rows, g.receipts);
+				expect(await lunches(g.a)).toEqual([
+					"edited Expense Rent (amount,title)",
+				]);
+			}
+			const { a, w, rows, receipts } = await given();
+			await a.store.period.keepBeside(rows, receipts);
+			// What it holds of that row since is something else.
+			const key = `record:${recordId(p, w.keys, "Expense", w.id.lunch)}`;
+			const [[, text] = ["", "{}"]] = await a.cache().entries(key);
+			const { p: had, ...held } = JSON.parse(text);
+			const now = { ...had, row: { ...had.row, title: "Rent again" } };
+			await a
+				.cache()
+				.commit([[key, JSON.stringify({ ...held, p: now })]], 1_000_000);
+			await a.restart();
+			await a.store.period.keepBeside(rows, receipts);
+			expect((await lunches(a)).sort()).toEqual([
+				"edited Expense Rent (amount,title)",
+				"edited Expense Rent again (amount,title)",
+			]);
+		});
+
 		it("a phone that has nothing but a record it could not read is not one that has nothing", async () => {
 			const w = await newWorld();
 			const { a, b } = await endedByB(w);
