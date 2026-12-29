@@ -22,6 +22,7 @@ import {
 	type Held,
 	isApart,
 	isForgottenBy,
+	isInDoubt,
 	isOfBefore,
 	isUnread,
 	type Merged,
@@ -189,11 +190,7 @@ export function createRestore(core: Core) {
 			const parents = parentsOf(rows, mineOf, mine.entries);
 			const asks = parents.flatMap(({ table, id }) => {
 				const has = own.get(named(table, id));
-				// One that already waited apart from the server's: its entries may have
-				// gone on without it, so nobody can say what it held before them.
-				const isBehind = !!has && isApart(has);
-				const isAsked = has?.p?.check === true || isBehind;
-				return table === "AssetAccount" && isAsked ? [id] : [];
+				return has && isInDoubt(has) ? [id] : [];
 			});
 			// What waited for this vault is of a period that ended (holding.ts).
 			const isEnded =

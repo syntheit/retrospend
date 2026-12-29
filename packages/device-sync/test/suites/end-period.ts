@@ -14,6 +14,7 @@ import { headId, recordId } from "../../src/records";
 import type { Receipt } from "../../src/types";
 import { balanceOf, spend, titles } from "../ledger";
 import { Crash, type NewWorld, ok, type Phone, p, type World } from "../world";
+import { decideOnJar, givenUpElsewhere, jarWaits } from "./restore";
 
 export const YES = { without: true } as const;
 const edit = (w: World, title: string, amount: string) => ({
@@ -262,6 +263,28 @@ export function endPeriodSuite(newWorld: NewWorld) {
 			expect(await a.store.period.startOver([receipt], YES)).toBe(true);
 			for (let n = 0; n < 2; n++) await a.sync();
 			expect(await choicesOn(a)).toEqual(LACKED);
+		});
+
+		it("an account whose entries went while nobody could read its record takes its question into the new vault", async () => {
+			for (const [how, balance, isAsked] of [
+				// By hand 15 without the taxi of 20, and -5 with it.
+				["without them", "-5", true],
+				["jar first", "-25", true],
+				["jar last", "-5", false],
+			] as const) {
+				const w = await newWorld();
+				const { a, id, jar } = await jarWaits(w);
+				const other = await givenUpElsewhere(w, jar);
+				const receipt = (await other.store.period.receiptWithout()) as Receipt;
+				await onAgain(w, await rowsOf(w, other), "same");
+				await a.sync();
+				expect(await a.store.period.startOver([receipt], YES)).toBe(true);
+				for (let n = 0; n < 2; n++) await a.sync();
+				expect(await decideOnJar(a, id, how), how).toMatchObject({
+					balance,
+					asked: isAsked ? [[id, false]] : [],
+				});
+			}
 		});
 
 		it("with a receipt that reads whole the rows go, and nothing is asked", async () => {

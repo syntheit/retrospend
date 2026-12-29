@@ -19,6 +19,7 @@ import {
 import type { Vault } from "./action-log";
 import type { Core } from "./core";
 import { inReceipt, isKnownTo, together } from "./counts";
+import { isInDoubt } from "./held";
 import { holdingOf, holdsUnread, rowsOwn } from "./holding";
 import { toCheck } from "./mend";
 import { gapIn } from "./mended";
@@ -161,15 +162,16 @@ export function createPeriod(core: Core) {
 	 * The records are of a vault this phone has left: what of them is its own
 	 * waits for the first pull of this one, by the ids it has under the account key
 	 * of now. `receipts`: what the server lists, when any of them can be of the
-	 * period those rows are from.
+	 * period those rows are from. The new vault says nothing of why an account
+	 * waited, so one in doubt takes its question along.
 	 */
 	const keepWaiting = (vault: string, receipts: readonly Receipt[]) =>
 		held.bind(
 			vault,
 			new Map(
-				[...rowsOwn(held, lacks(receipts))].map(([name, { p }]) => [
+				[...rowsOwn(held, lacks(receipts))].map(([name, one]) => [
 					core.idOf(...placeIn(name)),
-					p as Payload,
+					(isInDoubt(one) ? { ...one.p, check: true } : one.p) as Payload,
 				]),
 			),
 		);
