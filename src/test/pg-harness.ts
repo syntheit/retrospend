@@ -105,24 +105,42 @@ export async function withSuperuser<T>(
 export async function openTransactionsEnded(): Promise<void> {
 	const [start] = await adminDb.$queryRaw<{ xmax: string }[]>`
 		SELECT pg_snapshot_xmax(pg_current_snapshot())::text AS xmax`;
-	const deadline = Date.now() + 100_000;
-	while (Date.now() < deadline) {
+	await waitForOthers(async () => {
 		const [now] = await adminDb.$queryRaw<{ ended: boolean }[]>`
 			SELECT pg_snapshot_xmin(pg_current_snapshot()) >= ${start?.xmax}::xid8 AS ended`;
-		if (now?.ended) return;
+		return now?.ended === true;
+	});
+}
+
+/**
+ * Asks again until it is so, for as long as other files' transactions stand in
+ * the way. After 20 s it writes down which they are, as whoever catches the
+ * error may drop its text; after 100 s it throws with the same.
+ */
+export async function waitForOthers(
+	isSo: () => Promise<boolean>,
+): Promise<void> {
+	const began = Date.now();
+	let isTold = false;
+	while (!(await isSo())) {
+		const waited = Date.now() - began;
+		if (waited > 20_000 && !isTold) {
+			isTold = true;
+			console.warn(`waiting for transactions: ${await openTransactions()}`);
+		}
+		if (waited > 100_000)
+			throw new Error(
+				`transactions still open after 100 s: ${await openTransactions()}`,
+			);
 		await new Promise((r) => setTimeout(r, 50));
 	}
-	const open = await adminDb.$queryRaw<
-		{
-			pid: number;
-			datname: string | null;
-			xact_start: Date | null;
-			state: string | null;
-		}[]
-	>`
-		SELECT pid, datname, xact_start, state FROM pg_stat_activity
-		WHERE backend_xid IS NOT NULL AND backend_xid::text::xid8 < ${start?.xmax}::xid8`;
-	throw new Error(
-		`transactions still open after 100 s: ${JSON.stringify(open)}`,
-	);
+}
+
+async function openTransactions(): Promise<string> {
+	const open = await adminDb.$queryRaw<Record<string, unknown>[]>`
+		SELECT pid, datname, backend_type, state, wait_event_type, wait_event,
+			xact_start, state_change, left(query, 300) AS query
+		FROM pg_stat_activity
+		WHERE backend_xid IS NOT NULL ORDER BY xact_start LIMIT 5`;
+	return JSON.stringify(open);
 }

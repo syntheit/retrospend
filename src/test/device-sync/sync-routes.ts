@@ -10,7 +10,7 @@ import {
 } from "~/server/api/v1/vault/__tests__/vault-route-support";
 import { KEY_AT } from "../../../packages/device-sync/test/memory-vault";
 import type { Backend } from "../../../packages/device-sync/test/world";
-import { adminDb, openTransactionsEnded } from "../pg-harness";
+import { adminDb, openTransactionsEnded, waitForOthers } from "../pg-harness";
 
 /**
  * Waits until the feed gives everything this account has. It holds a record
@@ -22,20 +22,13 @@ import { adminDb, openTransactionsEnded } from "../pg-harness";
  * of time.
  */
 async function feedCaughtUp(userId: string): Promise<void> {
-	const deadline = Date.now() + 100_000;
-	for (;;) {
+	await waitForOthers(async () => {
 		const [row] = await adminDb.$queryRaw<{ held: number }[]>`
 			SELECT count(*)::int AS held FROM "vault_record"
 			WHERE "userId" = ${userId}
 			  AND "txid" >= pg_snapshot_xmin(pg_current_snapshot())`;
-		if (row?.held === 0) return;
-		if (Date.now() > deadline) break;
-		await new Promise((r) => setTimeout(r, 25));
-	}
-	const open = await adminDb.$queryRaw`
-		SELECT pid, datname, xact_start, state FROM pg_stat_activity
-		WHERE backend_xid IS NOT NULL ORDER BY xact_start LIMIT 5`;
-	throw new Error(`The feed is held back by ${JSON.stringify(open)}`);
+		return row?.held === 0;
+	});
 }
 
 let address = 0;
