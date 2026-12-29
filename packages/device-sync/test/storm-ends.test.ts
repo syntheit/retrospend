@@ -35,6 +35,7 @@ it("whatever a phone held when a period ended is on the server's side, listed or
 	expect(wrong).toEqual([]);
 	// Each way out was taken, or these rounds say nothing of it.
 	expect([...reached.keys()].sort()).toEqual([
+		"half a first pull",
 		"out by a whole receipt",
 		"out by without",
 		"out by without+word",

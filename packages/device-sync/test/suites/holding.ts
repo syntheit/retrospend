@@ -229,6 +229,32 @@ export function holdingSuite(newWorld: NewWorld) {
 			}
 		});
 
+		it("a phone that has nothing but a record it could not read is not one that has nothing", async () => {
+			const w = await newWorld();
+			const { a, b } = await endedByB(w);
+			await b.sync();
+			const whole = (await b.store.period.receiptFor()) as Receipt;
+			const records = await a.cache().entries("record:");
+			const unread = JSON.stringify({ v: 0, s: 1, p: null, bad: "altered" });
+			const [[feed, text] = ["", "{}"]] = await a.cache().entries("feed");
+			// Of a first pull that was cut off after that very one.
+			const cut = JSON.stringify({ ...JSON.parse(text), complete: false });
+			await a
+				.cache()
+				.commit(
+					[
+						...records.map(([key], n): [string, string | null] => [
+							key,
+							n === 0 ? unread : null,
+						]),
+						[feed, cut],
+					],
+					1_000_000,
+				);
+			await a.restart();
+			expect(await a.store.period.read([whole])).toBe("incomplete");
+		});
+
 		it("the person's word is enough on a phone in no period only, and with its keys not over a record it could not read", async () => {
 			const w = await newWorld();
 			const { a } = await endedByB(w);
@@ -347,6 +373,34 @@ export function holdingSuite(newWorld: NewWorld) {
 		await w.restore(backup);
 		await a.sync();
 		expect(await saysEnded(a)).toEqual([false]);
+	});
+
+	it("a deleted leg that waits for an entry nobody can read counts as the leg it was", async () => {
+		for (const way of ["out", "over"] as const) {
+			const w = await newWorld();
+			const { receipt, ...ended } = await endedByB(w);
+			const g: Given = { ...ended, receipt, w, receipts: [receipt] };
+			const { records } = await heldOn(g.a);
+			const changed = [...records].flatMap(([id, held]): [string, string][] => {
+				const { p: now } = held;
+				const row = now?.row as { title?: string; id: string } | undefined;
+				const key = `record:${id}`;
+				if (row?.title === "Taxi")
+					return [[key, JSON.stringify({ ...held, p: null, bad: "altered" })]];
+				if (now?.table !== "AccountLeg" || !row || !now) return [];
+				const gone = { table: "AccountLeg", id: row.id, deleted: true };
+				const had = { v: held.v, p: now };
+				return [[key, JSON.stringify({ ...held, p: gone, had })]];
+			});
+			expect(changed).toHaveLength(2);
+			await g.a.cache().commit(changed, 1_000_000);
+			await g.a.restart();
+			if (way === "out") await goOut(g.a, g.rows, g.receipts, YES);
+			else await goOver(g, "new", 0);
+			expect((await choicesOn(g.a)).flat(), way).toContain(
+				"added AccountLeg -100",
+			);
+		}
 	});
 
 	it("what was written since goes over as well", async () => {

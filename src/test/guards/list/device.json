@@ -821,7 +821,7 @@
 		"id": "pd.may-go",
 		"what": "No rows go before what the other side lacks is set aside",
 		"file": "packages/device-sync/src/period.ts",
-		"find": "return log.vault()?.beside === endOf(receipts);",
+		"find": "return log.vault()?.beside === endOf(receipts, how);",
 		"replace": "return true;",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: X6: the copy may go once all that the server's rows lack is set aside, and only where the person said yes"
@@ -841,8 +841,8 @@
 		"id": "pd.leave-keeps",
 		"what": "On again, the rows of before wait for the new vault",
 		"file": "packages/device-sync/src/period.ts",
-		"find": "await held.bind(id, said === \"whole\" ? undefined : rowsNow());",
-		"replace": "await held.bind(id);",
+		"find": "else await keepWaiting(id);",
+		"replace": "else await held.bind(id, new Map());",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: stopped before any write of the way over, nothing is lost and each loss is listed once"
 		]
@@ -862,5 +862,55 @@
 		"find": "rowsOf(entry).some((id) => asides.rows.has(id))",
 		"replace": "false",
 		"tests": ["packages/device-account/src/end-period.test.ts"]
+	},
+	{
+		"id": "hl.other-keys",
+		"what": "Another key set drops no row a phone holds without a word",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "await period.keepWaiting(id);",
+		"replace": "await held.bind(id, new Map());",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: whole: on again twice with new keys, the second time before the first pull"
+		]
+	},
+	{
+		"id": "hl.by-row",
+		"what": "What is held is told by the row, whatever key set its record is of",
+		"file": "packages/device-sync/src/holding.ts",
+		"find": "return [{ name: nameOf(table, rowId), table, row, one }];",
+		"replace": "return [{ name: `${table}:${rowId}?`, table, row, one }];",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: whole: off, by a receipt that lacks an upload"
+		]
+	},
+	{
+		"id": "hl.cut-off",
+		"what": "Half a first pull is no proof that a phone has all",
+		"file": "packages/device-sync/src/holding.ts",
+		"find": "if (!complete) return \"cut_off\";",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a receipt that covers every upload is no proof of rows that no head accounts for"
+		]
+	},
+	{
+		"id": "pd.word",
+		"what": "The person's word ends nothing on a phone in a period",
+		"file": "packages/device-sync/src/period.ts",
+		"find": "!log.vault()?.period &&",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: the person's word is enough on a phone in no period only, and with its keys not over a record it could not read"
+		]
+	},
+	{
+		"id": "sy.listed-by-row",
+		"what": "A listed deletion is looked up by its row, not by a record of the old keys",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "isBack(aside, (table, rowId) => now(table, rowId)?.p)",
+		"replace": "isBack(aside, () => held.records.get(aside.rows[0]?.record ?? \"\")?.p)",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a deletion that was listed stays listed when protection is on again with new keys"
+		]
 	}
 ]

@@ -46,6 +46,8 @@ interface Owed {
 	period: number;
 	/** Whoever ended that period had it, or changed it since. */
 	isKnown?: true;
+	/** It came with a first pull that never ended: a restore under that lets it go (src/holding.ts). */
+	isHalf?: true;
 }
 type Book = Awaited<ReturnType<typeof openRound>>["book"];
 /** What the server has of each row: in the vault, or in the clear. */
@@ -120,18 +122,30 @@ const sayOf = ({ place, had }: Owed) =>
 /** What the phone holds by now is owed to it from here on. */
 async function noteHeld(e: Ends, phone: Phone): Promise<Map<string, Payload>> {
 	const held = await heldOn(phone);
+	const [feed] = await phone.cache().entries("feed");
+	const isHalf = !!feed && !JSON.parse(feed[1]).complete;
 	const mine = e.owed.get(phone) ?? new Map<string, Owed>();
 	e.owed.set(phone, mine);
 	for (const [place, had] of held) {
 		const name = `${place}:${contentOf(had)}`;
 		if (!mine.has(name) && !e.decided.get(phone)?.has(name))
-			mine.set(name, { place, had, period: e.period });
+			mine.set(name, {
+				place,
+				had,
+				period: e.period,
+				...(isHalf && { isHalf }),
+			});
 	}
 	return held;
 }
 
-/** After every step. `before`: what was listed before it. */
-async function check(e: Ends, phone: Phone, before: readonly Listed[]) {
+/** After every step. `before`: what was listed before it. `isSync`: it was a sync. */
+async function check(
+	e: Ends,
+	phone: Phone,
+	before: readonly Listed[],
+	isSync = false,
+) {
 	const { r } = e;
 	const held = await noteHeld(e, phone);
 	const side = await sideOf(e);
@@ -152,7 +166,7 @@ async function check(e: Ends, phone: Phone, before: readonly Listed[]) {
 			(!!theirs && r.lineage.knew(id, had, theirs)) ||
 			// In the period it is of, the later change of a field stands.
 			(period === e.period && r.lineage.covers(id, had, theirs));
-		if (!isKnown && !isThere)
+		if (!isKnown && !isThere && !(isSync && one.isHalf))
 			throw new Error(
 				`Phone ${r.phones.indexOf(phone)}: gone without a word: ${sayOf(one)}`,
 			);
@@ -198,7 +212,7 @@ async function step(
 	phone.faults.crashIn = undefined;
 	note(r, phone, `${what}${died ? ", died" : ""}: ${JSON.stringify(said)}`);
 	if (died || (!r.calm && r.dice.chance(0.15))) await start(phone);
-	await check(e, phone, before);
+	await check(e, phone, before, what === "sync");
 	if (!sends) {
 		const now = new Set([
 			...(await waitingOn(phone)),
@@ -226,9 +240,9 @@ const sync = (e: Ends, phone: Phone) =>
 	);
 
 /** A pull that the connection cuts off after some pages. */
-async function cutOff(e: Ends, phone: Phone) {
+async function cutOff(e: Ends, phone: Phone, pages = 1 + e.r.dice.below(4)) {
 	const { changes } = phone.faults;
-	let left = 1 + e.r.dice.below(4);
+	let left = pages;
 	phone.faults.changes = async (q) => {
 		if (left-- <= 0) throw new TypeError("Network request failed");
 		return e.r.w.vault.changes(q);
@@ -327,6 +341,12 @@ async function loseUploads(e: Ends, by: Phone, other: Phone) {
 	const backup = { wires: await r.w.pulled(), server: r.lineage.backup() };
 	for (let n = 1 + r.dice.below(3); n > 0; n--) await act(r, other);
 	await sync(e, other);
+	// The newest come last in the feed: half of them is there when it is cut off.
+	if (r.dice.chance(0.3)) {
+		await clear(e, other);
+		await cutOff(e, other, 1 + r.dice.below(12));
+		reach(e, "half a first pull");
+	}
 	await r.w.restore(backup.wires);
 	r.lineage.restored(backup.server);
 	note(r, by, "never hears of what a restore took");

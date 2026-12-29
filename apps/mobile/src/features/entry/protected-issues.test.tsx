@@ -452,19 +452,23 @@ describe("a choice while protection is off", () => {
 		expect(named(tree, EXPORT)?.disabled).toBe(false);
 	});
 
-	it("without room for the file it says so, and the row goes on", async () => {
-		const full = jest.spyOn(File.prototype, "create").mockImplementation(() => {
-			throw new Error("no space left");
-		});
-		const tree = await opened(whole);
-		await exported(tree);
-		full.mockRestore();
-		expect(world.toast.show).toHaveBeenCalledWith({
-			message: "Couldn't export.",
-		});
-		expect(named(tree, EXPORT)?.disabled).toBe(false);
-		expect(named(tree, "Discard, Taxi")?.disabled).toBe(false);
-	});
+	it.each(["create", "write"] as const)(
+		"without room for the file (%s) it says so, leaves none of it, and the row goes on",
+		async (step) => {
+			const full = jest.spyOn(File.prototype, step).mockImplementation(() => {
+				throw new Error("no space left");
+			});
+			const tree = await opened(whole);
+			await exported(tree);
+			full.mockRestore();
+			expect(world.toast.show).toHaveBeenCalledWith({
+				message: "Couldn't export.",
+			});
+			expect([...disk.keys()].join()).not.toContain("records.json");
+			expect(named(tree, EXPORT)?.disabled).toBe(false);
+			expect(named(tree, "Discard, Taxi")?.disabled).toBe(false);
+		},
+	);
 
 	it("two quick taps ask once, and the answer No lets it be asked again", async () => {
 		const tree = await opened(whole);
