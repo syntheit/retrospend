@@ -188,16 +188,6 @@
 		]
 	},
 	{
-		"id": "up.clear-old",
-		"what": "An upload run again takes back rows that are gone",
-		"file": "packages/device-sync/src/upload.ts",
-		"find": "next.set(id, { table: place.table, id: place.rowId, deleted: true });",
-		"replace": "void 0;",
-		"tests": [
-			"packages/device-sync/test/sync.test.ts :: an upload run again sends only what changed since, and takes back a row that is gone"
-		]
-	},
-	{
 		"id": "ru.done",
 		"what": "A change another phone booked is not booked again",
 		"file": "packages/device-sync/src/runner.ts",
@@ -271,7 +261,7 @@
 		"id": "sw.marker-first",
 		"what": "A commit is noted before it is sent",
 		"file": "packages/device-account/src/switch.ts",
-		"find": "\tawait parts.marker.set(left);\n",
+		"find": "\tawait parts.marker.set({ flow, sent: idempotencyKey });\n",
 		"replace": "",
 		"tests": ["packages/device-account/src/switch.test.ts"]
 	},

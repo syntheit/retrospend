@@ -188,8 +188,6 @@ async function newServer() {
 		online: true,
 		/** Until a password reset deletes the key set. */
 		hasKeys: true,
-		/** Another one is another key set, or another password. */
-		salt: KDF.salt,
 		receipts: [] as Receipt[],
 		/** The account's rows in the clear, as the server has them while protection is off. */
 		rows: [] as WireRecord[],
@@ -249,7 +247,7 @@ async function newServer() {
 								};
 					case "/me/protection/keys":
 						if (!self.hasKeys) throw { status: 404, code: "not_found" };
-						return { kdf: { ...KDF, salt: self.salt } };
+						return { kdf: KDF };
 					case "/me/protection/rows":
 						return { rows: self.rows, nextCursor: null };
 					case "/auth/prelogin":

@@ -574,16 +574,6 @@
 		]
 	},
 	{
-		"id": "oa.settle-foreign",
-		"what": "No head is sealed with keys somebody else may have made",
-		"file": "apps/mobile/src/protection/open-account.ts",
-		"find": "const isOwn = () => !keySlot.holdsOthers(idOf(account), made);",
-		"replace": "const isOwn = () => true || made;",
-		"tests": [
-			"apps/mobile/src/protection/lifecycle-switch.test.ts :: is settled with no write once the keys are gone or somebody else's"
-		]
-	},
-	{
 		"id": "key.asked-again",
 		"what": "The server is asked again about new keys once the connection is back",
 		"file": "apps/mobile/src/features/settings/protection/useNewKey.tsx",

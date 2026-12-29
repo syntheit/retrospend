@@ -169,8 +169,8 @@
 		"id": "commit.lockVault.version",
 		"what": "Vault head must stand at the version the phone names",
 		"file": "src/server/services/protection/commit.ts",
-		"find": "\t\t  AND \"version\" = ${head.version} AND \"deletedAt\" IS NULL`;",
-		"replace": "\t\t  AND ${head.version}::int IS NOT NULL AND \"deletedAt\" IS NULL`;",
+		"find": "\t\t  AND \"version\" = ${head.version} AND \"deletedAt\" IS NULL\n",
+		"replace": "\t\t  AND ${head.version}::int IS NOT NULL AND \"deletedAt\" IS NULL\n",
 		"tests": [
 			"src/server/api/v1/protection/__tests__/turn-on.pg.test.ts :: P38: refuses when the vault's head is not the version the phone wrote"
 		]

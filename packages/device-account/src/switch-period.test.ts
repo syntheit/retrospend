@@ -271,6 +271,25 @@ describe("a turn-on that was sent and never answered", () => {
 		expect(marker).toBeNull();
 	});
 
+	it("is settled for a commit after it too: one that is refused leaves nothing in doubt", async () => {
+		expect(await run()).toMatchObject({ reason: "password" });
+		expect(commits).toHaveLength(1);
+		expect(marker).toBeNull();
+	});
+
+	it("stays noted when the phone can't write down that a later run began", async () => {
+		const mine = parts();
+		const { set } = mine.marker;
+		let writes = 0;
+		mine.marker.set = async (next) => {
+			if (++writes === 1) throw new Error("disk full");
+			return set(next);
+		};
+		expect(await turnOn(mine)).toMatchObject({ reason: "failed" });
+		expect(empties).toEqual([]);
+		expect(marker).toEqual(SENT);
+	});
+
 	it("that landed ends a later run well: nothing is uploaded, no second commit goes out, and the marker waits for the phone to follow", async () => {
 		onEmpty = async () => {
 			state = "ON";
