@@ -378,8 +378,8 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		why: "Takes a protected_account refusal for no answer, so nothing is settled by it; it reads no state.",
 	},
 	"packages/device-account/src/switch.ts": {
-		tags: ["protection-state", "vault-feed"],
-		why: "Turning on, and what both switches share: waits when the feed is asked too much at once. The server's OFF settles a turn-on without an answer only after the proof that it can no longer land (settleOn).",
+		tags: ["vault-feed"],
+		why: "Turning on, and what both switches share: waits when the feed is asked too much at once. What GET /me says of the account settles a turn-on without an answer only after the vault it was made over was emptied (settleOn).",
 	},
 	"packages/device-account/src/turn-off.ts": {
 		tags: ["protection-state"],
