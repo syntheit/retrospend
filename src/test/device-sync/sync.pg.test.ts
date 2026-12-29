@@ -18,6 +18,9 @@ vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
 	cookies: async () => ({ get: () => undefined }),
 }));
+// Whole days of two phones, each call through the real routes. On a busy machine
+// of GitHub that takes eight times as long; what hangs is still found.
+vi.setConfig({ testTimeout: 120_000 });
 afterAll(cleanUpVaultTests);
 
 const world = async () => newWorld(await routes());
