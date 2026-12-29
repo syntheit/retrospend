@@ -270,34 +270,50 @@ export function givenUpSuite(newWorld: NewWorld) {
 		});
 	});
 
-	/** The record as the vault has it, with these bytes changed. */
+	/**
+	 * From here on the phones it is shown to get this record with bytes changed. The
+	 * store itself takes none with another header.
+	 */
 	const changedTo = async (
 		w: World,
 		id: string,
 		change: (bytes: Buffer) => void,
-	) =>
-		w.restore(
-			(await w.pulled()).map((r) => {
-				if (r.id !== id) return r;
-				const bytes = Buffer.from(r.ciphertext as string, "base64url");
-				change(bytes);
-				return { ...r, ciphertext: bytes.toString("base64url") };
-			}),
-		);
+	) => {
+		const stored = async () =>
+			(await w.pulled()).find((r) => r.id === id)?.ciphertext as string;
+		const bytes = Buffer.from(await stored(), "base64url");
+		change(bytes);
+		// The feed gives it once more.
+		await w.backend.damage(id);
+		const was = await stored();
+		const ciphertext = bytes.toString("base64url");
+		return (phone: Phone) => {
+			phone.faults.changes = async (query) => {
+				const page = await w.vault.changes(query);
+				const records = page.records.map((r) =>
+					r.ciphertext === was ? { ...r, ciphertext } : r,
+				);
+				return { ...page, records };
+			};
+		};
+	};
 	const spoil = (bytes: Buffer) => {
 		bytes[bytes.length - 1] = 255 - (bytes.at(-1) as number);
 	};
 
 	it("a header of a form this app does not know may be a newer app's as well as damage, and is never given up", async () => {
-		const w = await newWorld();
-		await w.phones(1);
 		for (const at of [0, 1]) {
-			await changedTo(w, lunchIn(w), (bytes) => {
+			const w = await newWorld();
+			await w.phones(1);
+			const show = await changedTo(w, lunchIn(w), (bytes) => {
 				bytes[at] = 9;
-				if (at === 0) spoil(bytes);
+				spoil(bytes);
 			});
 			// No phone at hand has a copy, and it does not open as one of this form.
 			const phone = await w.fresh();
+			show(phone);
+			await phone.wipeCache();
+			await phone.sync();
 			expect(await about(phone, lunchIn(w))).toMatchObject({
 				why: "newer_app",
 				discarding: "refused",
@@ -311,11 +327,13 @@ export function givenUpSuite(newWorld: NewWorld) {
 				const w = await newWorld();
 				const [a] = await w.phones(1);
 				const id = which === "head" ? headId(p, w.keys) : lunchIn(w);
-				await changedTo(w, id, (bytes) => {
+				const show = await changedTo(w, id, (bytes) => {
 					bytes[at] = 9;
 				});
 				for (const phone of [a, await w.fresh()]) {
 					const name = `${which} ${at}`;
+					show(phone);
+					if (phone !== a) await phone.wipeCache();
 					for (let n = 0; n < 2; n++) await phone.sync();
 					expect(await phone.issues(), name).toEqual([]);
 					expect(await titleOf(phone, w.id.lunch), name).toBe("Lunch");
@@ -333,10 +351,11 @@ export function givenUpSuite(newWorld: NewWorld) {
 			const w = await newWorld();
 			const [a] = await w.phones(1);
 			const id = which === "head" ? headId(p, w.keys) : lunchIn(w);
-			await changedTo(w, id, (bytes) => {
+			const show = await changedTo(w, id, (bytes) => {
 				bytes[0] = 9;
 				spoil(bytes);
 			});
+			show(a);
 			for (let n = 0; n < 2; n++) await a.sync();
 			if (which === "head") {
 				expect(await about(a, id)).toMatchObject({
