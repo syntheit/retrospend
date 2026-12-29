@@ -36,8 +36,6 @@ export interface Aside {
 	id: string;
 	/** When the loss was found. */
 	at: string;
-	/** The end of a period it was found at (period.ts): what a run that stopped halfway listed is found by it. */
-	end?: string;
 	/** Nothing was restored: a period ended without it, here or before this phone went on in the next one. */
 	ended?: true;
 	/** Kept once, and listed again by the undo of that, whose key is its id. */

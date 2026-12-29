@@ -203,7 +203,7 @@ export function createSync(core: Core) {
 		const { vault: from = id } = held.feed();
 		if (from !== id) {
 			// In no period, so none says whose they are, or that they may go.
-			await period.keepWaiting(id);
+			await period.keepWaiting(id, []);
 			rows.forget();
 		}
 		if (vault?.head === id) return true;
@@ -336,17 +336,28 @@ export function createSync(core: Core) {
 			/** Before a page is held against anything. */
 			const notice = async (page: Pulled) => {
 				await judging.noticeRestore(page, cursor);
-				// The pages of a first pull that a restore cut off are of a vault that is
-				// gone: what the phone is to be told of it, its mark of the head says.
 				if (!page.isFirst || !page.restored || held.feed().complete) return;
-				await hold(() => held.bind(idOfHead(), new Map()));
+				// What there is of a first pull is of a vault that is gone. When the
+				// period ended with it, this phone's own rows wait until it leaves that.
+				// When the server was restored, its mark of the head says so.
+				const { receipts } = await fromVault(() => host.protection());
+				await hold(async () => {
+					const id = idOfHead();
+					const isEnd = period.read(receipts) !== null;
+					await (isEnd
+						? period.keepWaiting(id, receipts)
+						: held.bind(id, new Map()));
+				});
 			};
 			const store = async (page: Pulled) => {
 				if (page.isFirst) await notice(page);
+				// Rows wait for the end of this pull, so nothing is taken in before.
+				if (held.feed().complete) return false;
 				await hold(async () => {
 					const merged = merge(page, false);
 					count(await takeIn(merged, page, false, "unknown", false));
 				});
+				return true;
 			};
 			const pages = await pullPages(host, from, complete ? undefined : store);
 			doubts.fromStart = false;
@@ -569,7 +580,8 @@ export function createSync(core: Core) {
 				between(async () => {
 					const end = period.endOf(receipts, how);
 					if (!end) throw new Error("No receipt of this period");
-					await period.setBeside(await keepBeside(given, end));
+					const lacks = period.lacks(receipts);
+					await period.setBeside(await keepBeside(given, { end, lacks }));
 				}),
 			settleKnown: (receipts: readonly Receipt[]) =>
 				between(() => period.settleKnown(receipts)),
@@ -582,7 +594,7 @@ export function createSync(core: Core) {
 					// Checked where the rows are dropped, whatever the host asked before.
 					const said = period.read(receipts);
 					isDone = said !== null && period.isEnded(receipts, how);
-					if (said && isDone) await period.leave(said);
+					if (said && isDone) await period.leave(said, receipts);
 				});
 				return isDone;
 			},

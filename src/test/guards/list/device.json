@@ -841,7 +841,7 @@
 		"id": "pd.leave-keeps",
 		"what": "On again, the rows of before wait for the new vault",
 		"file": "packages/device-sync/src/period.ts",
-		"find": "else await keepWaiting(id);",
+		"find": "else await keepWaiting(id, receipts);",
 		"replace": "else await held.bind(id, new Map());",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: stopped before any write of the way over, nothing is lost and each loss is listed once"
@@ -867,7 +867,7 @@
 		"id": "hl.other-keys",
 		"what": "Another key set drops no row a phone holds without a word",
 		"file": "packages/device-sync/src/sync.ts",
-		"find": "await period.keepWaiting(id);",
+		"find": "await period.keepWaiting(id, []);",
 		"replace": "await held.bind(id, new Map());",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: whole: on again twice with new keys, the second time before the first pull"
@@ -885,12 +885,12 @@
 	},
 	{
 		"id": "hl.cut-off",
-		"what": "Half a first pull is no proof that a phone has all",
+		"what": "Half a first pull is listed only when a period ended without an upload the phone knows of",
 		"file": "packages/device-sync/src/holding.ts",
-		"find": "if (!complete) return \"cut_off\";",
-		"replace": "",
+		"find": "holdingOf(source) === \"cut_off\" && !lacks ? new Map() : rowsHeld(source);",
+		"replace": "rowsHeld(source);",
 		"tests": [
-			"packages/device-sync/test/sync.test.ts :: a receipt that covers every upload is no proof of rows that no head accounts for"
+			"packages/device-sync/test/sync.test.ts :: half a first pull is not listed when the end covers every upload the phone knows of, or it knows of none"
 		]
 	},
 	{
@@ -911,6 +911,16 @@
 		"replace": "isBack(aside, () => held.records.get(aside.rows[0]?.record ?? \"\")?.p)",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: a deletion that was listed stays listed when protection is on again with new keys"
+		]
+	},
+	{
+		"id": "hl.heard-by-sync",
+		"what": "Half a first pull waits when a sync hears that its period ended",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "const isEnd = period.read(receipts) !== null;",
+		"replace": "const isEnd = false;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: cut_off: on again with the same keys, and heard of by a sync"
 		]
 	}
 ]

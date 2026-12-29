@@ -46,8 +46,14 @@ interface Owed {
 	period: number;
 	/** Whoever ended that period had it, or changed it since. */
 	isKnown?: true;
-	/** It came with a first pull that never ended: a restore under that lets it go (src/holding.ts). */
-	isHalf?: true;
+	/** It came with a first pull that never ended, and was shown to nobody or, as `headless`, under a head nobody can read. */
+	half?: "cut_off" | "headless";
+}
+/** What a phone could say of itself, read from its stores: its period, and every upload it ever knew of in it. */
+interface Facts {
+	secret?: string;
+	knows: Record<string, number>;
+	half?: Owed["half"];
 }
 type Book = Awaited<ReturnType<typeof openRound>>["book"];
 /** What the server has of each row: in the vault, or in the clear. */
@@ -63,6 +69,9 @@ interface Ends {
 	period: number;
 	/** The rows in the clear, while protection is off. */
 	clear: WireRecord[] | null;
+	facts: Map<Phone, Facts>;
+	/** Every end of a period: which one, and what the phone that ended it knew. */
+	ends: Facts[];
 	/** The person took the server's word on this phone, and it forgot the account. */
 	isOut: Set<Phone>;
 	/** What was reached, so that a run that never gets anywhere is seen. */
@@ -103,14 +112,25 @@ async function sideOf(e: Ends): Promise<Side> {
 		}),
 	);
 }
-const listedOn = async (phone: Phone) =>
-	(await phone.actions.entries("aside:")).flatMap(
-		([, text]) => (JSON.parse(text) as Aside).rows,
+const asidesOn = async (phone: Phone) =>
+	(await phone.actions.entries("aside:")).map(
+		([, text]) => JSON.parse(text) as Aside,
 	);
+const listedOn = async (phone: Phone) =>
+	(await asidesOn(phone)).flatMap(({ rows }) => rows);
 type Listed = Awaited<ReturnType<typeof listedOn>>[number];
 const saysOf = ({ table, mine }: Listed): string =>
 	contentOf(mine && ({ table, row: mine } as Payload));
 const placeIn = ({ table, rowId }: Listed) => `${table}:${rowId}`;
+const isAllIn = (rows: readonly Listed[], others: readonly Listed[]) =>
+	rows.every((x) =>
+		others.some(
+			(y) =>
+				placeIn(x) === placeIn(y) &&
+				x.change === y.change &&
+				saysOf(x) === saysOf(y),
+		),
+	);
 
 const idOf = ({ w }: Round, place: string) => {
 	const [table = "", rowId = ""] = place.split(/:(.*)/);
@@ -119,21 +139,64 @@ const idOf = ({ w }: Round, place: string) => {
 const sayOf = ({ place, had }: Owed) =>
 	`${place.slice(0, 24)} ${had.row ? contentOf(had).slice(0, 160) : "a deletion"}`;
 
+async function factsOf(e: Ends, phone: Phone): Promise<Facts> {
+	const [feed] = await phone.cache().entries("feed");
+	const now = feed ? JSON.parse(feed[1]) : { complete: false };
+	const vault = JSON.parse((await phone.actions.get("vault")) ?? "{}");
+	const before = e.facts.get(phone);
+	const isSame = before?.secret === vault.period;
+	const knows: Record<string, number> = { ...(isSame && before?.knows) };
+	// Remembered here for as long as the period lasts, whatever the phone forgets.
+	for (const known of [vault.knows, vault.period && now.knows])
+		for (const [writer, count] of Object.entries(known ?? {}))
+			knows[writer] = Math.max(knows[writer] ?? 0, Number(count));
+	const isHalf = !now.complete && (await heldOn(phone)).size > 0;
+	return {
+		...(vault.period && { secret: vault.period }),
+		knows,
+		...(isHalf && { half: now.partial ? "headless" : "cut_off" }),
+	};
+}
+/**
+ * What the ends of a phone's period say of half a first pull. Pages nobody was
+ * shown are the server's: they go with an end that covers every upload the phone
+ * knew of, or when it knew no period. Rows that were shown are its own. A
+ * restore lets go of both: half an expense may be among them.
+ */
+function wordOn(e: Ends, was: Facts | undefined, isSync: boolean) {
+	const ends = e.ends.filter((x) => was?.secret && x.secret === was.secret);
+	const isCovered =
+		!was?.secret ||
+		ends.some(({ knows }) =>
+			Object.entries(was.knows).every(([w, n]) => (knows[w] ?? 0) >= n),
+		);
+	const isRestore = isSync && ends.length === 0;
+	return {
+		isCovered,
+		mayGo: (half: Owed["half"]) =>
+			half !== undefined && (isRestore || (half === "cut_off" && isCovered)),
+	};
+}
+
 /** What the phone holds by now is owed to it from here on. */
 async function noteHeld(e: Ends, phone: Phone): Promise<Map<string, Payload>> {
 	const held = await heldOn(phone);
-	const [feed] = await phone.cache().entries("feed");
-	const isHalf = !!feed && !JSON.parse(feed[1]).complete;
+	const facts = await factsOf(e, phone);
+	e.facts.set(phone, facts);
+	const { half } = facts;
 	const mine = e.owed.get(phone) ?? new Map<string, Owed>();
 	e.owed.set(phone, mine);
 	for (const [place, had] of held) {
 		const name = `${place}:${contentOf(had)}`;
+		const one = mine.get(name);
+		// The pull went on to its end, or the rows were kept for the next vault.
+		if (one && !half) delete one.half;
 		if (!mine.has(name) && !e.decided.get(phone)?.has(name))
 			mine.set(name, {
 				place,
 				had,
 				period: e.period,
-				...(isHalf && { isHalf }),
+				...(half && { half }),
 			});
 	}
 	return held;
@@ -147,6 +210,8 @@ async function check(
 	isSync = false,
 ) {
 	const { r } = e;
+	const was = e.facts.get(phone);
+	const word = wordOn(e, was, isSync);
 	const held = await noteHeld(e, phone);
 	const side = await sideOf(e);
 	const listed = await listedOn(phone);
@@ -166,13 +231,25 @@ async function check(
 			(!!theirs && r.lineage.knew(id, had, theirs)) ||
 			// In the period it is of, the later change of a field stands.
 			(period === e.period && r.lineage.covers(id, had, theirs));
-		if (!isKnown && !isThere && !(isSync && one.isHalf))
+		if (!isKnown && !isThere && !word.mayGo(one.half))
 			throw new Error(
 				`Phone ${r.phones.indexOf(phone)}: gone without a word: ${sayOf(one)}`,
 			);
 		mine.delete(name);
 	}
 	const known = new Set(before.map((x) => placeIn(x) + saysOf(x)));
+	const fault = (what: string) => {
+		throw new Error(`Phone ${r.phones.indexOf(phone)}: ${what}`);
+	};
+	if (was?.half === "cut_off" && word.isCovered)
+		for (const row of listed)
+			if (!known.has(placeIn(row) + saysOf(row)))
+				fault(`listed, and only half a pull had it: ${placeIn(row)}`);
+	const choices = (await asidesOn(phone)).filter((x) => x.ended && !x.undone);
+	for (const one of choices)
+		for (const other of choices)
+			if (one !== other && isAllIn(one.rows, other.rows))
+				fault(`listed twice: ${one.rows.map(placeIn)}`);
 	for (const row of listed) {
 		if (known.has(placeIn(row) + saysOf(row)) || row.brought) continue;
 		if (contentOf(side.get(placeIn(row))) === saysOf(row))
@@ -385,6 +462,8 @@ async function turnOff(e: Ends, by: Phone): Promise<boolean> {
 			if (r.lineage.covers(idOf(r, one.place), one.had, now))
 				one.isKnown = true;
 		}
+	const { half: _, ...facts } = await factsOf(e, by);
+	e.ends.push(facts);
 	e.clear = rows;
 	w.protection.state = "OFF";
 	w.protection.receipts.push(receipt);
@@ -493,6 +572,8 @@ export async function endsRound(seed: number) {
 		decided: new Map(),
 		period: 0,
 		clear: null,
+		facts: new Map(),
+		ends: [],
 		isOut: new Set(),
 		reached: new Map(),
 	};

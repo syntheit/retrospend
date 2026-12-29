@@ -28,7 +28,7 @@ import {
 	onServer,
 	sameContent,
 } from "./held";
-import { rowsHeld } from "./holding";
+import { rowsOwn } from "./holding";
 import { nameOf, placeIn } from "./namers";
 import { type Payload, placeOf, rowIdOf } from "./records";
 import type { FullRow, SetAsideRow } from "./types";
@@ -118,14 +118,41 @@ export function createRestore(core: Core) {
 		return id;
 	}
 
+	/** Whether a choice lists the loss of this row already: by the row and its content, whichever end it was found at. */
+	const isListedIn = ({ rows }: Aside, lost: SetAsideRow): boolean =>
+		rows.some(
+			(r) =>
+				r.table === lost.table &&
+				r.rowId === lost.rowId &&
+				r.change === lost.change &&
+				sameContent(r.mine as Payload | null, lost.mine as Payload | null) &&
+				(lost.columns ?? []).every((c) => r.columns?.includes(c)),
+		);
+	/** A choice of the end of a period that another one lists whole goes, so each loss is asked about once. */
+	async function dropListedTwice(): Promise<void> {
+		for (const one of log.asides())
+			if (
+				one.ended &&
+				!one.undone &&
+				log
+					.asides()
+					.some(
+						(other) =>
+							other.id !== one.id &&
+							one.rows.every((lost) => isListedIn(other, lost)),
+					)
+			)
+				await log.dropAside(one.id);
+	}
+
 	/** `others`: the records the pull gave, this phone's own ones or not. `ended`: the period is over (keepBeside). */
 	async function putAside(
 		found: readonly SetAsideRow[],
 		now: (record: string) => Held | null | undefined,
 		others: Iterable<string>,
 		ended?: { end: string; side: Side },
-	): Promise<Aside[]> {
-		if (found.length === 0) return [];
+	): Promise<void> {
+		if (found.length === 0) return;
 		const { held: own, nameOf: named } = ended?.side ?? vaultOfNow;
 		const lost = withParts(found, now, own);
 		const mineOf = (table: string, id: string) =>
@@ -158,7 +185,6 @@ export function createRestore(core: Core) {
 			const then = timesOf(has?.theirs ?? has?.p ?? null)?.[ROW] ?? "";
 			if (then > at) at = then;
 		}
-		const stored: Aside[] = [];
 		for (const rows of choicesOf(lost)) {
 			const parents = parentsOf(rows, mineOf, mine.entries);
 			const asks = parents.flatMap(({ table, id }) => {
@@ -176,20 +202,23 @@ export function createRestore(core: Core) {
 					const one = held.records.get(record);
 					return one?.v === 0 && one.s === 0;
 				});
+			// Listed while protection was off, and the rows did not go before it was on.
+			const isListed = log
+				.asides()
+				.some((one) => rows.every((lost) => isListedIn(one, lost)));
+			if (isEnded && isListed) continue;
 			const aside: Aside = {
 				id: choiceName(before, rows),
 				at,
 				rows,
 				parents,
 				counts: copiesOf(rows, parents, lost, mine, theirs),
-				...(end && { end }),
 				...(isEnded && { ended: true }),
 				...(asks.length > 0 && { asks }),
 			};
 			await log.setAside(aside);
-			stored.push(aside);
 		}
-		return stored;
+		await dropListedTwice();
 	}
 
 	/** Changes that a newer version does not know of: written since the restore, by a phone that had the older copy, or by this one over a copy from before it. */
@@ -295,14 +324,15 @@ export function createRestore(core: Core) {
 
 	/**
 	 * The period ended without all this phone has: what the server's rows, in the
-	 * clear by now, lack of it is set aside. `end` names the end. An earlier run,
-	 * stopped halfway or for another end, may have found other rows there: what it
-	 * listed goes once it is all listed anew, and not when this phone holds
+	 * clear by now, lack of it is set aside. `end` names the end, and `lacks` says
+	 * whether it was without an upload this phone knows of. An earlier run, stopped
+	 * halfway or for another end, may have found other rows there: what it listed
+	 * goes once another choice lists all of it, and not when this phone holds
 	 * something else since.
 	 */
 	async function keepBeside(
 		rows: readonly WireRecord[],
-		end: string,
+		{ end, lacks }: { end: string; lacks: boolean },
 	): Promise<LookedAt> {
 		const theirs = new Map(
 			rows.map(({ table, row }): [string, Held] => {
@@ -312,24 +342,13 @@ export function createRestore(core: Core) {
 			}),
 		);
 		const now = (name: string) => theirs.get(name) ?? null;
-		const mine = rowsHeld(held);
+		const mine = rowsOwn(held, lacks);
 		const lost = [...mine].flatMap(
 			([name, { p }]) =>
 				(p && lostOf(name, p, now(name)?.p ?? null, true)) ?? [],
 		);
 		const side = { held: mine, nameOf };
-		const before = log.asides().filter((aside) => aside.end !== undefined);
-		const stored = await putAside(lost, now, theirs.keys(), { end, side });
-		const said = stored.flatMap((aside) => aside.rows);
-		const isSaid = ({ record, mine }: SetAsideRow) =>
-			said.some(
-				(r) =>
-					r.record === record &&
-					sameContent(r.mine as Payload | null, mine as Payload | null),
-			);
-		for (const { id, rows: old } of before)
-			if (!stored.some((aside) => aside.id === id) && old.every(isSaid))
-				await log.dropAside(id);
+		await putAside(lost, now, theirs.keys(), { end, side });
 		return { end } as LookedAt;
 	}
 

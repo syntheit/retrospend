@@ -28,15 +28,16 @@ interface Given extends Awaited<ReturnType<typeof endedByB>> {
 	receipts: Receipt[];
 }
 /** The vault goes on in a new period, made of the server's rows. */
-async function onAgain({ w, rows }: Given, keys: "same" | "new") {
+async function onAgain({ w, rows, receipts }: Given, keys: "same" | "new") {
+	w.protection.receipts = [...receipts];
 	if (keys === "new") await w.newKeySet();
 	await w.restore([]);
 	await w.upload(rows, newPeriod(p));
 }
 /** A phone with its cache cleared, whose first pull ends after the rows the server is about to lack: the rest, and the head, never come. */
-async function cutOff({ w, a }: Given) {
+async function cutOff({ w, a }: Pick<Given, "w" | "a">, whole = a) {
 	const all = await w.pulled();
-	const mine = await a.rows();
+	const mine = await whole.rows();
 	const lunch = recordId(p, w.keys, "Expense", w.id.lunch);
 	const isMine = (id: string) =>
 		id === lunch ||
@@ -141,11 +142,32 @@ const WAYS: Record<
 		how: "receipt",
 		go: (g) => goOver(g, "same", 0),
 	},
+	"on again with the same keys, and heard of by a sync": {
+		how: "receipt",
+		go: (g) => goOver(g, "same", 1),
+	},
+	"on again with the same keys, and heard of by a pull that is cut off and one that is not":
+		{
+			how: "receipt",
+			async go(g) {
+				g.w.backend.pageSize = 3;
+				let calls = 0;
+				g.a.faults.changes = async (q) => {
+					if (calls++ > 1) throw new TypeError("Network request failed");
+					return g.w.vault.changes(q);
+				};
+				await onAgain(g, "same");
+				await g.a.sync();
+				await g.a.restart();
+				g.a.faults.changes = undefined;
+				await goOver(g, null, 1);
+			},
+		},
 	"on again with new keys, and over to it before a sync": {
 		how: "receipt",
 		go: (g) => goOver(g, "new", 0),
 	},
-	"on again with new keys, and over to it after a sync": {
+	"on again with new keys, and heard of by a sync": {
 		how: "receipt",
 		go: (g) => goOver(g, "new", 1),
 	},
@@ -180,8 +202,9 @@ async function goOut(
 	expect(await period.mayGo(receipts, how)).toBe(true);
 	await a.wipeCache();
 }
-async function goOver(g: Given, keys: "same" | "new", syncs: number) {
-	await onAgain(g, keys);
+/** `keys` null: it is on again already. */
+async function goOver(g: Given, keys: "same" | "new" | null, syncs: number) {
+	if (keys) await onAgain(g, keys);
 	for (let n = 0; n < syncs; n++) await g.a.sync();
 	expect(await g.a.store.period.startOver(g.receipts, YES)).toBe(true);
 	for (let n = 0; n < 2; n++) await g.a.sync();
@@ -216,7 +239,8 @@ export function holdingSuite(newWorld: NewWorld) {
 				["nothing", "whole"],
 				["whole", "whole"],
 				["unsure", "incomplete"],
-				["cut_off", "incomplete"],
+				// Its rows are the server's, and not its own.
+				["cut_off", "whole"],
 				["headless", "incomplete"],
 			] as const) {
 				const w = await newWorld();
@@ -229,6 +253,87 @@ export function holdingSuite(newWorld: NewWorld) {
 			}
 		});
 
+		it("half a first pull is not listed when the end covers every upload the phone knows of, or it knows of none", async () => {
+			for (const way of [
+				"off",
+				"heard of by a sync",
+				"over to it",
+				"a new phone, other keys",
+				"a new phone, off by the word",
+				"its entry of the vault is gone",
+			] as const) {
+				const w = await newWorld();
+				const { receipt: _, ...ended } = await endedByB(w);
+				await ended.b.sync();
+				const whole = (await ended.b.store.period.receiptFor()) as Receipt;
+				// What only half a pull had by then: a taxi that was deleted since.
+				const rows = (await rowsOf(w, ended.b)).filter(
+					({ table, row }) => table !== "AccountLeg" && row.title !== "Taxi",
+				);
+				const isNew = way.startsWith("a new phone");
+				const a = isNew ? w.phone() : ended.a;
+				if (isNew) await a.restart();
+				const g = { ...ended, a, w, rows, receipt: whole, receipts: [whole] };
+				if (way === "its entry of the vault is gone")
+					await a.actions.delete("vault");
+				await cutOff({ ...g, a }, ended.a);
+				expect(await stateOf(a), way).toBe("cut_off");
+				expect((await lossesHeld(g, a)).length, way).toBeGreaterThan(1);
+				const { period } = a.store;
+				if (way === "off") {
+					expect(await period.mayGo(g.receipts)).toBe(true);
+					await period.keepBeside(rows, g.receipts);
+				} else if (way.endsWith("word") || way.startsWith("its entry")) {
+					await period.keepBeside(rows, g.receipts, WORD);
+					expect(await period.mayGo(g.receipts, WORD)).toBe(true);
+				} else {
+					await onAgain(g, way === "a new phone, other keys" ? "new" : "same");
+					if (way === "heard of by a sync") await a.sync();
+					if (!isNew) expect(await period.startOver(g.receipts)).toBe(true);
+					for (let n = 0; n < 2; n++) await a.sync();
+					expect(await a.rows()).toEqual(await (await w.fresh()).rows());
+				}
+				expect(await choicesOn(a), way).toEqual([]);
+			}
+		});
+
+		it("a server that is restored under half a first pull is no end of a period: nothing waits for one", async () => {
+			const w = await newWorld();
+			const { receipt, ...ended } = await endedByB(w);
+			const g: Given = { ...ended, receipt, w, receipts: [receipt] };
+			const backup = await w.pulled();
+			await cutOff(g);
+			await w.restore(backup);
+			await g.a.sync();
+			expect(await stateOf(g.a)).toBe("whole");
+			expect(await choicesOn(g.a)).toEqual([]);
+		});
+
+		it("nothing goes while the server does not say whether the period ended", async () => {
+			const w = await newWorld();
+			const { receipt, ...ended } = await endedByB(w);
+			const g: Given = { ...ended, receipt, w, receipts: [receipt] };
+			await cutOff(g);
+			await onAgain(g, "same");
+			g.a.faults.noProtection = true;
+			expect(await g.a.sync()).toMatchObject({ status: "offline" });
+			expect(await lossesHeld(g, g.a)).toEqual(LOSSES);
+			g.a.faults.noProtection = undefined;
+			await goOver(g, null, 1);
+			expect((await choicesOn(g.a)).flat().sort()).toEqual([...LOSSES].sort());
+		});
+
+		it("each loss is listed once: at the end, and again on the way over", async () => {
+			for (const keys of ["same", "new"] as const) {
+				const w = await newWorld();
+				const { receipt, ...ended } = await endedByB(w);
+				const g: Given = { ...ended, receipt, w, receipts: [receipt] };
+				await g.a.store.period.keepBeside(g.rows, g.receipts);
+				await goOver(g, keys, 1);
+				expect(await choicesOn(g.a), keys).toEqual(LACKED);
+			}
+		});
+
 		it("a phone that has nothing but a record it could not read is not one that has nothing", async () => {
 			const w = await newWorld();
 			const { a, b } = await endedByB(w);
@@ -237,8 +342,7 @@ export function holdingSuite(newWorld: NewWorld) {
 			const records = await a.cache().entries("record:");
 			const unread = JSON.stringify({ v: 0, s: 1, p: null, bad: "altered" });
 			const [[feed, text] = ["", "{}"]] = await a.cache().entries("feed");
-			// Of a first pull that was cut off after that very one.
-			const cut = JSON.stringify({ ...JSON.parse(text), complete: false });
+			const cut = JSON.stringify({ ...JSON.parse(text), unsure: true });
 			await a
 				.cache()
 				.commit(

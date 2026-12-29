@@ -13,11 +13,17 @@
 //   waiting    complete, fromStart    of a vault this phone left; the first pull
 //                                     of the next sets aside what that lacks
 //
-// A first pull that never came to its end (`cut_off`, `headless`) starts over
-// when the server is restored under it, and what it had then goes: half an
-// expense may be among it, which nobody is to keep. That the vault is another
-// one, the phone's mark of the head says, or the receipt. At the end of a period,
-// and under another key set, those rows count like all others.
+// The pages of a first pull that never came to its end (`cut_off`) are the
+// server's and not this phone's, as nobody was shown them. They count only when
+// a period ended without an upload this phone knows of (`rowsOwn`): then they may
+// be the last copy of it. What it knows of outlives a cleared cache (naming.ts,
+// `noteHead`). A new phone, or one whose entry of the vault is gone, knows of
+// none, and says so by listing none. Rows that were shown (`headless`) are its
+// own, as in every other state.
+//
+// A server that is restored under either lets both go, as before (sync.ts,
+// `notice`): half an expense may be among them, which nobody is to keep, and the
+// phone's mark of the head says that the vault is another one.
 //
 // In any of them the records may carry the ids of another key set than the one
 // this phone has by now, or it may have no keys at all. So a row goes by the row
@@ -64,6 +70,10 @@ export function rowsHeld({
 		),
 	);
 }
+
+/** Those of them that are this phone's own when its period ends, or its key set is another one. `lacks`: the period ended without an upload it knows of. */
+export const rowsOwn = (source: Source, lacks: boolean): Map<string, Held> =>
+	holdingOf(source) === "cut_off" && !lacks ? new Map() : rowsHeld(source);
 
 /** Whether it holds a version that it has no copy of and could not read: nobody here can say what that is. */
 export const holdsUnread = ({ records }: Pick<Source, "records">): boolean =>

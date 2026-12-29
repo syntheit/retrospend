@@ -21,12 +21,12 @@ export interface Pulled {
  * `onPage` stores a page before the next one is asked for: only for the first
  * pull ever, which may be long and shows nothing until it is whole. Later pulls
  * are taken in at the end, so the rows never show half of another phone's
- * upload.
+ * upload. False: it was not stored, and stays for the end.
  */
 export async function pullPages(
 	host: Pick<Host, "vault">,
 	from: string | undefined,
-	onPage?: (page: Pulled) => Promise<void>,
+	onPage?: (page: Pulled) => Promise<boolean>,
 ): Promise<Pulled> {
 	let cursor = from;
 	let ids = new Set<string>();
@@ -42,8 +42,7 @@ export async function pullPages(
 			cursor = page.cursor;
 			const pulled = { wires, cursor, ids, whole, restored, isFirst };
 			if (!page.hasMore) return pulled;
-			if (onPage) {
-				await onPage(pulled);
+			if (await onPage?.(pulled)) {
 				wires = [];
 				isFirst = false;
 			}

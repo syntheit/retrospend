@@ -19,7 +19,7 @@ import {
 import type { Vault } from "./action-log";
 import type { Core } from "./core";
 import { inReceipt, isKnownTo, together } from "./counts";
-import { holdingOf, holdsUnread, rowsHeld } from "./holding";
+import { holdingOf, holdsUnread, rowsOwn } from "./holding";
 import { toCheck } from "./mend";
 import { gapIn } from "./mended";
 import { placeIn } from "./namers";
@@ -98,11 +98,21 @@ export function createPeriod(core: Core) {
 			return null;
 		}
 	}
-	/** Whether `knows` speaks for every row that is held. */
-	const isAccountedFor = () => ["nothing", "whole"].includes(holdingOf(held));
+	/** Whether `knows` speaks for every row that is this phone's own. */
+	const isAccountedFor = () =>
+		["nothing", "whole", "cut_off"].includes(holdingOf(held));
+	/** The uploads this phone knows of. The cache is written before the durable store: either may know more. */
+	const knownUploads = () => together(log.vault()?.knows, held.feed().knows);
+	/** Whether the period ended, and every receipt of that lacks an upload this phone knows of. */
+	function lacks(receipts: readonly Receipt[]): boolean {
+		const mine = knownUploads();
+		const ends = receipts.flatMap((receipt) => open(receipt) ?? []);
+		return (
+			ends.length > 0 && !ends.some(({ theirs }) => isKnownTo(mine, theirs))
+		);
+	}
 	function read(receipts: readonly Receipt[]): PeriodEnd | null {
-		// The cache is written before the durable store: either may know more.
-		const mine = together(log.vault()?.knows, held.feed().knows);
+		const mine = knownUploads();
 		const said = receipts.map((receipt) => {
 			const opened = open(receipt);
 			if (!opened) return null;
@@ -147,16 +157,22 @@ export function createPeriod(core: Core) {
 		if (read(receipts) === "whole") return true;
 		return log.vault()?.beside === endOf(receipts, how);
 	}
-	/** What this phone holds, by the ids it has under the account key of now, to wait for the next vault. */
-	const toWait = (): Map<string, Payload> =>
-		new Map(
-			[...rowsHeld(held)].map(([name, { p }]) => [
-				core.idOf(...placeIn(name)),
-				p as Payload,
-			]),
+	/**
+	 * The records are of a vault this phone has left: what of them is its own
+	 * waits for the first pull of this one, by the ids it has under the account key
+	 * of now. `receipts`: what the server lists, when any of them can be of the
+	 * period those rows are from.
+	 */
+	const keepWaiting = (vault: string, receipts: readonly Receipt[]) =>
+		held.bind(
+			vault,
+			new Map(
+				[...rowsOwn(held, lacks(receipts))].map(([name, { p }]) => [
+					core.idOf(...placeIn(name)),
+					p as Payload,
+				]),
+			),
 		);
-	/** The records are of a vault this phone has left: whatever it holds of them waits for the first pull of this one. */
-	const keepWaiting = (vault: string) => held.bind(vault, toWait());
 	/** Made under the period's secret, over the uploads this phone knows. */
 	function receiptOf(
 		secret: Uint8Array,
@@ -214,6 +230,7 @@ export function createPeriod(core: Core) {
 	return {
 		known,
 		read,
+		lacks,
 		isEnded,
 		mayGo,
 		endOf,
@@ -247,15 +264,15 @@ export function createPeriod(core: Core) {
 		},
 		/**
 		 * Leaves the period for whatever vault the server has. The actions stay
-		 * pending. `said`: what the receipts came to. After anything but `whole` this
+		 * pending. `said`: what these receipts came to. After anything but `whole` this
 		 * phone may have rows that nobody handed back: they wait for the first pull
 		 * of the new vault (held.ts, `bind`).
 		 */
-		async leave(said: PeriodEnd): Promise<void> {
+		async leave(said: PeriodEnd, receipts: readonly Receipt[]): Promise<void> {
 			const { period, left = [] } = log.vault() ?? {};
 			const id = idOfHead();
 			if (said === "whole") await held.bind(id, new Map());
-			else await keepWaiting(id);
+			else await keepWaiting(id, receipts);
 			rows.forget();
 			for (const batch of [...log.batches.values()]) await log.forget(batch.id);
 			await log.setVault({
