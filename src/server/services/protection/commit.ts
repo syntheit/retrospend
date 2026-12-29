@@ -133,7 +133,7 @@ export async function lockUser(
 }
 
 /** The second lock: the key set, which every vault write reads FOR SHARE, so the vault stands still. */
-async function lockKeySet(tx: Tx, userId: string): Promise<void> {
+export async function lockKeySet(tx: Tx, userId: string): Promise<void> {
 	await tx.$executeRaw`
 		SELECT 1 FROM "protection_key_set" WHERE "userId" = ${userId} FOR UPDATE`;
 }

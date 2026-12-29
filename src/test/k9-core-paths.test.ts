@@ -208,8 +208,8 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 	},
 	// The vault feed: the contract, the route, the service and the read.
 	"packages/api-contract/src/vault/index.ts": {
-		tags: ["vault-feed"],
-		why: "Defines GET /vault/changes. No client reads it today; vault-pull.ts (PR3) is the one reader.",
+		tags: ["protection-state", "vault-feed"],
+		why: "Defines GET /vault/changes. No client reads it today; vault-pull.ts (PR3) is the one reader. The prose of DELETE /vault names POST /me/protection/on; it reads no state.",
 	},
 	"packages/api-contract/src/openapi.ts": {
 		tags: ["protection-state", "vault-feed"],

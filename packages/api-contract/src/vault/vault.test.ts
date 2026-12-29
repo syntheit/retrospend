@@ -21,13 +21,14 @@ const write = {
 };
 
 describe("vault contract", () => {
-	it("scopes both routes to the vault session scope, and registers its event", () => {
+	it("scopes every route to the vault session scope, and registers its event", () => {
 		expect(isSessionScope("vault")).toBe(true);
 		expect(isScope("vault")).toBe(false);
 		expect(parseScopeList("read vault").unknown).toEqual(["vault"]);
 		for (const route of Object.values(vaultContract))
 			expect(route["~orpc"].meta.scope).toBe("vault");
-		expect(vaultContract.writes["~orpc"].meta.event).toBe("vault.changed");
+		for (const route of [vaultContract.writes, vaultContract.empty])
+			expect(route["~orpc"].meta.event).toBe("vault.changed");
 		expect(EVENT_TYPES).toContain("vault.changed");
 	});
 
