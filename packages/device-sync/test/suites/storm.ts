@@ -14,8 +14,8 @@
 import { createHash } from "node:crypto";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { canonicalJson } from "@retrospend/crypto";
-import { keepKeyOf } from "../../src/action-log";
 import { confirmedIn } from "../../src";
+import { keepKeyOf } from "../../src/action-log";
 import type { Aside } from "../../src/aside";
 import { LEASE_MS } from "../../src/lease";
 import { DiscardRefused } from "../../src/mend";

@@ -824,6 +824,16 @@ describe("P38: anything that changed", () => {
 			409,
 			"protection_rows_changed",
 		);
+		// The nonce of the record that is there, with another version.
+		const { version } = other.head;
+		await expectProblem(
+			await turnOn(
+				{ ...s.phone, head: { ...other.head, version: version + 1 } },
+				s.sealed,
+			),
+			409,
+			"protection_rows_changed",
+		);
 		await untouched(s.userId);
 	});
 

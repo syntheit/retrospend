@@ -5,7 +5,7 @@
  */
 import { expect, it } from "vitest";
 import { confirmedIn, remainingIn } from "../../src";
-import { headId, sealOf } from "../../src/records";
+import { headId, openWire, sealOf, sealWrite } from "../../src/records";
 import { type NewWorld, ok, type Phone, p, type World } from "../world";
 
 const headIn = (w: World) => headId(p, w.keys);
@@ -67,6 +67,55 @@ export function sealSuite(newWorld: NewWorld) {
 
 		await w.restore(backup);
 		for (let n = 0; n < 3; n++) await a.sync();
+		expect(await held(w, a)).toEqual(await headOn(w));
+	});
+
+	it("is the one of the newest head while this phone still has to say what an older copy of it lacks", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const head = headIn(w);
+		await rename(w, b, "one");
+		await w.backend.damage(head);
+		for (let n = 0; n < 2; n++) await a.sync();
+		await a.discard(head);
+		await a.sync();
+		// It knows what the head that went lacked, and can't send it yet.
+		b.faults.writes = async () => {
+			throw new Error("offline");
+		};
+		await b.sync();
+		expect(await held(w, b)).toEqual(await headOn(w));
+		await rename(w, a, "two");
+		await b.sync();
+		expect(await held(w, b)).toEqual(await headOn(w));
+		b.faults.writes = undefined;
+		await b.sync();
+		expect(await held(w, b)).toEqual(await headOn(w));
+		expect(await b.store.period.owed()).toEqual([]);
+	});
+
+	it("is the server's also when that has another head under the version and the name of this phone's own upload", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const head = headIn(w);
+		a.faults.writes = async ({ writes }) => {
+			a.faults.writes = undefined;
+			await w.vault.writes({
+				writes: writes.map((write) => {
+					if (write.id !== head) return write;
+					const opened = openWire(p, w.keys, {
+						...write,
+						version: write.baseVersion + 1,
+						deletedAt: null,
+					});
+					if (!("payload" in opened)) throw new Error("Not opened");
+					const other = { ...opened.payload, more: "words" };
+					return sealWrite(p, w.keys, head, write.baseVersion, other);
+				}),
+			});
+		};
+		await rename(w, a, "one");
+		await a.sync();
 		expect(await held(w, a)).toEqual(await headOn(w));
 	});
 
