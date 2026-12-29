@@ -34,7 +34,7 @@ const timesOf = (payload: Payload | null | undefined) =>
 	(payload?.times ?? {}) as Times;
 
 /** What a record says; "" when there is no such row. */
-function contentOf(payload: Payload | null | undefined): string {
+export function contentOf(payload: Payload | null | undefined): string {
 	const row = rowOf(payload);
 	if (!row) return "";
 	const skip = [...STAMPS, ...(UNTYPED[String(payload?.table)] ?? [])];

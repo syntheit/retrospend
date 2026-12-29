@@ -70,7 +70,7 @@ interface Edited {
 	gone?: true;
 }
 /** A write the person was told is saved. */
-interface Saved {
+export interface Saved {
 	key: string;
 	/** The row it made. */
 	id: string;
@@ -161,7 +161,7 @@ interface Filed {
 	/** Who deleted it last, with the undo of that. */
 	goneBy?: { by: Phone; undo: string };
 }
-interface Round {
+export interface Round {
 	/** Balances that were typed, with the undo of each. */
 	typings: { by: Phone; account: string; undo: string }[];
 	/** Choices that were kept, with the undo of each. */
@@ -225,9 +225,9 @@ interface Round {
 	/** What happened, to read when a round went wrong. */
 	log: string[];
 }
-const short = (id: string | undefined) => id?.slice(0, 4);
+export const short = (id: string | undefined) => id?.slice(0, 4);
 /** Notes what a phone, or the server, did. */
-const note = (r: Round, phone: Phone | null, what: string) =>
+export const note = (r: Round, phone: Phone | null, what: string) =>
 	void r.log.push(`${phone ? r.phones.indexOf(phone) : "-"} ${what}`);
 
 const wrote = (rows: Record<string, SealedRow>, id: string) =>
@@ -236,7 +236,7 @@ const namesRow = (issue: Issue, id: string) =>
 	issue.kind === "set_aside" && issue.rows.some((r) => r.rowId === id);
 
 /** The app may die in it; it is started again then. False: it died. */
-async function survives(work: () => Promise<unknown>) {
+export async function survives(work: () => Promise<unknown>) {
 	try {
 		await work();
 	} catch (error) {
@@ -247,7 +247,7 @@ async function survives(work: () => Promise<unknown>) {
 }
 /** Once at a time: a task of the other phone that is still at it may start this one as well. */
 const starting = new WeakMap<Phone, Promise<void>>();
-const start = (phone: Phone): Promise<void> => {
+export const start = (phone: Phone): Promise<void> => {
 	phone.faults.crashIn = undefined;
 	const begun =
 		starting.get(phone) ??
@@ -670,7 +670,7 @@ function goneBy(action: Action, about: readonly (Saved | undefined)[]) {
 }
 
 /** One write, asked again with the same key until it is answered, as the outbox does. */
-async function act(
+export async function act(
 	r: Round,
 	phone: Phone,
 	through?: ProtectedStore,
@@ -1340,7 +1340,7 @@ async function sync(r: Round, phone: Phone) {
 	if (isWhole) r.watch.tookIn(phone);
 }
 
-interface Backup {
+export interface Backup {
 	wires: Awaited<ReturnType<World["pulled"]>>;
 	server: ReturnType<Lineage["backup"]>;
 }
@@ -1369,7 +1369,7 @@ async function restore(r: Round, { wires, server }: Backup) {
 }
 
 /** A dump is of one moment: nobody writes meanwhile, or holds the feed back. */
-async function backUp(r: Round): Promise<Backup> {
+export async function backUp(r: Round): Promise<Backup> {
 	// The task beside an app that slept may still be at it, and do both.
 	await Promise.all(r.tasks.splice(0));
 	await r.release?.();
@@ -1630,7 +1630,7 @@ function brew(r: Round, phone: Phone) {
 	};
 }
 
-async function happen(r: Round, keepsUpTo: { backup: Backup }) {
+export async function happen(r: Round, keepsUpTo: { backup: Backup }) {
 	const { w, dice: d } = r;
 	const phone = d.pick(r.phones);
 	if (r.rots && d.chance(0.12)) return damage(r);
@@ -2116,9 +2116,8 @@ async function countsIncome(w: World) {
 	});
 }
 
-export async function stormRound(
-	seed: number,
-): Promise<Tally & { wrong: string | null; log: string[] }> {
+/** An account with two phones, and the model of what each may lose, before anything happened. */
+export async function openRound(seed: number) {
 	const d = dice(seed);
 	const backend = await memoryBackend();
 	backend.pageSize = d.pick([2, 4, 9, 50]);
@@ -2146,12 +2145,14 @@ export async function stormRound(
 	lineage.covers = (id, had, now) =>
 		covers(id, had, now) || seen.knew(id, had, now);
 	const past: Past = { from: new Map(), rows: new Map() };
+	/** What is written of every upload; the next period has another lineage. */
+	const book = { w, past, log, lineage };
 	const uploads = createHash("sha256");
 	const store = backend.vault.writes;
 	backend.vault.writes = async (batch) => {
 		const answer = await store(batch);
 		uploads.update(JSON.stringify(batch.writes));
-		remember({ w, past, log, lineage }, batch.writes);
+		remember(book, batch.writes);
 		seen.wrote(batch.writes);
 		return answer;
 	};
@@ -2211,6 +2212,14 @@ export async function stormRound(
 		tasks: [],
 		log,
 	};
+	return { r, uploads, book };
+}
+
+export async function stormRound(
+	seed: number,
+): Promise<Tally & { wrong: string | null; log: string[] }> {
+	const { r, uploads } = await openRound(seed);
+	const { phones } = r;
 	for (const phone of phones) brew(r, phone);
 	try {
 		const kept = { backup: await backUp(r) };
