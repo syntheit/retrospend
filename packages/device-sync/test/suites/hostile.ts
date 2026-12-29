@@ -387,6 +387,34 @@ export function hostileSuite(newWorld: NewWorld) {
 				return async () => expect(await lunchOn(c, w)).toBe("900000");
 			},
 		);
+		holds(
+			"an account that goes back from an older copy asks for its balance, also when the number says that it is the newest one",
+			async (w) => {
+				const [a, b] = await w.phones(2);
+				const cash = recordId(p, w.keys, "AssetAccount", w.id.cash);
+				const spent = {
+					...{ title: "Taxi", amount: "100", currency: "ARS" },
+					...{ date: "2026-12-24", accountId: w.id.cash },
+				};
+				ok(await b.do("expenses.create", spent));
+				await syncs(b, 2);
+				const { other, show } = await secondHistory(w);
+				const wires = (await w.pulled()).map((r) => {
+					if (r.id !== cash) return r;
+					const bytes = Buffer.from(r.ciphertext ?? "", "base64url");
+					bytes[bytes.length - 1] = 255 - (bytes.at(-1) as number);
+					const ciphertext = bytes.toString("base64url");
+					return { ...r, version: 1, ciphertext };
+				});
+				await other.restore(wires);
+				show(a);
+				await syncs(a);
+				return async () => {
+					expect(await kinds(a)).toEqual(["check_balance"]);
+					expect(await a.store.period.owed()).toEqual([cash]);
+				};
+			},
+		);
 		for (const isLater of [false, true])
 			holds(
 				`a number that is too low makes an older copy neither the newest nor the gap a closed one (${isLater ? "the very number of the copy" : "above it"})`,

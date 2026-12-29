@@ -1141,12 +1141,12 @@
 	},
 	{
 		"id": "md.low-number",
-		"what": "A number that is too low does not make an older copy the newest",
+		"what": "A number that is too low does not make an older copy the newest, so its balance is asked about",
 		"file": "packages/device-sync/src/mend.ts",
 		"find": "const newest = isIt ? v : Math.max(s, v + 1);",
 		"replace": "const newest = isIt ? v : s;",
 		"tests": [
-			"packages/device-sync/test/sync.test.ts :: a number that is too low makes an older copy neither the newest nor the gap a closed one (the very number of the copy)"
+			"packages/device-sync/test/sync.test.ts :: an account that goes back from an older copy asks for its balance, also when the number says that it is the newest one"
 		]
 	},
 	{
