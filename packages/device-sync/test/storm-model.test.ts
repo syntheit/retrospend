@@ -1001,6 +1001,49 @@ describe("an edit a restore took, under a deletion by somebody who never saw it 
 	});
 });
 
+it("a row that a Keep only brought along is no loss while the choice has its copy, and is one without (seed 21000245)", async () => {
+	const w = await newWorld(await memoryBackend());
+	const [a] = await w.phones(1);
+	const empty = await w.pulled();
+	const made = await a.do("categories.create", { name: "Fares" });
+	const { id } = ok<{ id: string }>(made);
+	await a.sync();
+	const there = await w.pulled();
+	const taxi = { ...spend(w, "Taxi", "5"), categoryId: id };
+	ok(await a.do("expenses.create", taxi));
+	await a.sync();
+	await w.restore(there);
+	await a.sync();
+	// Only the taxi is lost. Then its category is gone too, and the phone's copy of that.
+	const { rows } = await choiceOn(a);
+	expect(rows.map((r) => r.table).sort()).toEqual(["AccountLeg", "Expense"]);
+	await w.restore(empty);
+	await a.wipeCache();
+	for (let n = 0; n < 6; n++) {
+		await a.sync();
+		const older = (await a.issues()).find((i) => i.kind === "older");
+		if (older) await a.discard(older.id);
+	}
+	const [[key, text] = ["", ""]] = await a.actions.entries("aside:");
+	const { parents, ...one } = JSON.parse(text);
+	const fares = parents.find((x: { id: string }) => x.id === id);
+	const record = recordId(p, w.keys, "Category", id);
+	const along = { record, table: "Category", rowId: id, change: "added" };
+	const watch = createWatch(w, createLineage());
+	for (const [brought, copies, isLoss] of [
+		[true, parents, false],
+		[true, [], true],
+		[undefined, parents, true],
+	] as const) {
+		await a.actions.set(key, JSON.stringify({ ...one, parents: copies }));
+		const lost = { ...along, mine: fares.row, was: null, madeAt: [] };
+		watch.owesAgain(a, [{ ...lost, brought } as SetAsideRow]);
+		const said = await watch.look(a);
+		if (isLoss) expect(said).toContain("lost without a word: Category");
+		else expect(said).toBeNull();
+	}
+});
+
 it("the undo of a kept transfer reads its own rows and the accounts it moves, so a record of any of them explains a refusal, and no other (seed 54)", () => {
 	const at = { was: null, madeAt: [] };
 	const move = { id: "move", fromAccountId: "bank", toAccountId: "cash" };
