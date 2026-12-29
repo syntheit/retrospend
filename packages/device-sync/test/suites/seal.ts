@@ -16,6 +16,7 @@ import {
 	sealHead,
 	sealOf,
 } from "../../src/records";
+import { spend } from "../ledger";
 import { type NewWorld, ok, type Phone, p, type World } from "../world";
 
 const headIn = (w: World) => headId(p, w.keys);
@@ -206,6 +207,41 @@ export function sealSuite(newWorld: NewWorld) {
 				},
 			});
 		}
+	});
+
+	it("of a leg of this phone's own upload that it never pulled, when that goes back with its entry", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const { expense } = ok<{ expense: { id: string } }>(
+			await a.do("expenses.create", spend(w, "Taxi", "100")),
+		);
+		const sent = new Map<string, string>();
+		a.faults.writes = async (batch) => {
+			a.faults.writes = undefined;
+			await w.vault.writes(batch);
+			for (const write of batch.writes) sent.set(write.id, sealOf(write));
+			throw new Error("the connection dropped");
+		};
+		await a.sync();
+		await b.sync();
+		const [leg = ""] =
+			Object.entries(await b.rows()).find(
+				([, r]) => r.row.expenseId === expense.id,
+			) ?? [];
+		ok(await b.do("expenses.delete", { params: { id: expense.id } }));
+		await b.sync();
+		// Nobody can read what became of the entry, so A's copies go back.
+		await w.backend.damage(recordId(p, w.keys, "Expense", expense.id));
+		a.faults.writes = async () => {
+			throw new Error("offline");
+		};
+		for (let n = 0; n < 2; n++) await a.sync();
+		const { records } = await openHeld(onlyRead(a.cache()));
+		expect(sent.get(leg)).toBeTruthy();
+		expect(records.get(leg)).toMatchObject({
+			...{ v: 1, s: 2, fix: "put_back" },
+			own: { name: sent.get(leg), seen: [expect.stringMatching(/^1:/)] },
+		});
 	});
 
 	it("a cache of a build that kept no seals counts as a cleared one, and nothing of it is left", async () => {
