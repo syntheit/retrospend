@@ -372,6 +372,7 @@
 			"record_unreadable": "Dieses Telefon kann etwas, das dafür nötig ist, gerade nicht lesen.",
 			"not_listed": "Ein anderes Telefon hat das bereits erledigt.",
 			"undo_not_valid": "Das lässt sich nicht mehr rückgängig machen.",
+			"still_used": "Andere Einträge verwenden das inzwischen.",
 			"discard": "Das kann gerade nicht verworfen werden.",
 			"month_closed_removal": "Dieser Monat ist abgeschlossen, Löschen ist daher nicht möglich.",
 			"make_again_removal": "Diese Budgetänderung lässt sich nicht wiederholen. Prüfe sie im Budget.",

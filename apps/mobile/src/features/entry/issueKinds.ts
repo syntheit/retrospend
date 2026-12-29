@@ -82,6 +82,7 @@ export const REFUSALS = {
 	record_unreadable: "refusal.record_unreadable",
 	not_listed: "refusal.not_listed",
 	undo_not_valid: "refusal.undo_not_valid",
+	still_used: "refusal.still_used",
 	DiscardRefused: "refusal.discard",
 } as const satisfies Record<
 	KeepRefusal | UndoKeepRefusal | DiscardRefusal,

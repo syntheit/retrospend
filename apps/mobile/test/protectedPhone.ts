@@ -48,6 +48,10 @@ export const mockApp = {
 	opened: 0,
 	/** The store's file cannot be opened. */
 	openFails: false,
+	/** The store opened last. */
+	store: null as
+		| Awaited<ReturnType<typeof OpenAccount.openAccount>>["store"]
+		| null,
 	/** Stands in for a whole turn-on when a test sets it. */
 	switchOn: null as typeof OpenAccount.switchOn | null,
 };
@@ -62,7 +66,10 @@ jest.mock("@/protection/open-account", () => {
 		openAccount: (...given: Parameters<typeof actual.openAccount>) => {
 			mockApp.opened++;
 			if (mockApp.openFails) return Promise.reject(new Error("no file"));
-			return actual.openAccount(...given);
+			return actual.openAccount(...given).then((open) => {
+				mockApp.store = open.store;
+				return open;
+			});
 		},
 		switchOn: (...given: Parameters<typeof actual.switchOn>) =>
 			(mockApp.switchOn ?? actual.switchOn)(...given),

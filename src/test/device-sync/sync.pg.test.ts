@@ -10,6 +10,7 @@ import { periodSuite } from "../../../packages/device-sync/test/suites/period";
 import { pullSuite } from "../../../packages/device-sync/test/suites/pull";
 import { pushSuite } from "../../../packages/device-sync/test/suites/push";
 import { replaySuite } from "../../../packages/device-sync/test/suites/replay";
+import { undoKeepSuite } from "../../../packages/device-sync/test/suites/undo-keep";
 import { newWorld } from "../../../packages/device-sync/test/world";
 import { routes } from "./sync-routes";
 
@@ -17,6 +18,9 @@ vi.mock("next/headers", () => ({
 	headers: async () => new Headers(),
 	cookies: async () => ({ get: () => undefined }),
 }));
+// Whole days of two phones, each call through the real routes. On a busy machine
+// of GitHub that takes eight times as long; what hangs is still found.
+vi.setConfig({ testTimeout: 120_000 });
 afterAll(cleanUpVaultTests);
 
 const world = async () => newWorld(await routes());
@@ -26,3 +30,4 @@ replaySuite(world);
 periodSuite(world);
 givenUpSuite(world);
 doubtSuite(world);
+undoKeepSuite(world);

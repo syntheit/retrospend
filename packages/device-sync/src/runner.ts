@@ -8,6 +8,7 @@ import {
 import type { WireRow } from "@retrospend/api-contract/protection-rows";
 import { canonicalJson, rowPrint } from "@retrospend/crypto";
 import type { ActionLog, Entry } from "./action-log";
+
 import { LEG_MOVES } from "./derived";
 import {
 	editOf,
@@ -19,15 +20,17 @@ import {
 	timesAfter,
 } from "./edits";
 import {
-	areThere,
-	isAnyThere,
+	isAsWanted,
 	isKeep,
 	isUndoKeep,
 	keepInputOf,
 	keepRows,
 	turnedAround,
 } from "./keep";
+import { areThere, isAnyThere } from "./keep-tables";
 import { runOnWhatIsLeft } from "./left";
+import { MADE_AGAIN, nameOf as nameOfRow } from "./namers";
+import { chosenIn, rowsOfToken, standingKeeps } from "./other-keeps";
 import { type Payload, rowIdOf } from "./records";
 import type { Rows } from "./rows";
 import type { Action, Clash, FullRow, Host, Outcome, RowChange } from "./types";
@@ -85,6 +88,8 @@ export interface Ran {
 	clashes: Clash[];
 	/** The new times of each record it changed. */
 	times: Map<string, Times>;
+	/** Of the undo of a Keep: the rows it took out that nobody had chosen, by name (undo-keep.ts). */
+	took: readonly string[];
 }
 /** What the actions run so far on these rows came to, and when each record they changed last changed. */
 export interface Pass {
@@ -103,6 +108,8 @@ export function createRunner(
 		timesOf(recordId: string): Times | undefined;
 		isUnknown(recordId: string): boolean;
 		isOpenLoss(recordId: string): boolean;
+		/** The person is asked about the balance of this account (mend.ts). */
+		isAsked(recordId: string): boolean;
 		/** Of the whole account: records nobody here can read, or none but ones that were given up. */
 		loss(): "none" | "unread" | "gone";
 	},
@@ -156,24 +163,26 @@ export function createRunner(
 		return standInsFor(rows.db(), input, undone, userId(), isLost);
 	};
 
-	const nameOf = (c: RowChange) => `${c.table}:${c.id}`;
+	const nameOf = (c: RowChange) => nameOfRow(c.table, c.id);
 	const printOf = (row: FullRow["row"] | null) =>
 		row ? rowPrint(p, [], row as Payload) : "";
 	const sealed = (changes: readonly RowChange[]) =>
 		changes.filter((c) => isRecordModel(c.table));
 	/** A print of each row an undo changes, as it was before. */
-	const undone = (changes: readonly RowChange[]) =>
+	const undone = (changes: readonly RowChange[], took: readonly string[]) =>
 		Object.fromEntries(
 			sealed(changes)
-				.filter((c) => !MOVED_TOGETHER.has(c.table))
+				.filter(
+					(c) => !MOVED_TOGETHER.has(c.table) && !took.includes(nameOf(c)),
+				)
 				.map((c): [string, string] => [nameOf(c), printOf(c.before)]),
 		);
 	/** What to remember of the rows as they were: an undo of all it changes, any action of what it deletes. */
 	function prints(
 		undoes: Entry["undoes"],
-		changes: readonly RowChange[],
+		{ changes, took }: Pick<Ran, "changes" | "took">,
 	): Entry["saw"] {
-		if (undoes) return undone(changes);
+		if (undoes) return undone(changes, took);
 		const gone = sealed(changes).filter((c) => !c.after);
 		return gone.length > 0
 			? Object.fromEntries(gone.map((c) => [nameOf(c), printOf(c.before)]))
@@ -195,12 +204,12 @@ export function createRunner(
 	const timesOf = (id: string, pass: Pass) =>
 		pass.times.get(id) ?? records.timesOf(id);
 
-	/** What the undone action came to last: it may have run again since the person got its token. */
+	/** What an action came to last: it may have run again since the person was told. */
+	const cameTo = ({ action, sentOutcome, outcome }: Entry, pass: Pass) =>
+		pass.outcomes.get(action.key) ?? sentOutcome ?? outcome;
 	const targetOf = (undoes: NonNullable<Entry["undoes"]>, pass: Pass) => {
 		const entry = log.entries.get(undoes.key);
-		return (
-			pass.outcomes.get(undoes.key) ?? entry?.sentOutcome ?? entry?.outcome
-		);
+		return entry ? cameTo(entry, pass) : pass.outcomes.get(undoes.key);
 	};
 	function withNewestToken(
 		input: unknown,
@@ -250,6 +259,8 @@ export function createRunner(
 		}: Pick<Entry, "action" | "undoes" | "saw" | "base">,
 		changes: readonly RowChange[],
 		pass: Pass,
+		/** Rows it took out that nobody chose: it goes by the rows as they are now. */
+		took: readonly string[],
 	): Pick<Ran, "times" | "clashes"> & { changedSince: boolean } {
 		const times = new Map<string, Times>();
 		const clashes: Clash[] = [];
@@ -258,7 +269,7 @@ export function createRunner(
 			undoes !== undefined &&
 			saw !== undefined &&
 			!pass.outcomes.has(undoes.key) &&
-			canonicalJson(saw) !== canonicalJson(undone(changes));
+			canonicalJson(saw) !== canonicalJson(undone(changes, took));
 		for (const change of sealed(changes)) {
 			const id = idOf(change);
 			const known = timesOf(id, pass);
@@ -266,6 +277,7 @@ export function createRunner(
 			if (
 				change.after ||
 				!saw ||
+				took.includes(nameOf(change)) ||
 				saw[nameOf(change)] === printOf(change.before)
 			)
 				continue;
@@ -287,12 +299,17 @@ export function createRunner(
 
 	/**
 	 * Whether what a kept action was to do is so already. Its rows are there: its
-	 * upload was taken for lost, and another phone put them back. Or what it was
+	 * upload was taken for lost, and another phone put them back. The rows of a
+	 * Keep anybody may put back, so all it is about is asked. Or what it was
 	 * to take back is gone: a restore or another phone took it. Not while it is
 	 * only that nobody here can read it.
 	 */
-	const isDone = async ({ made }: Pick<Entry, "made">) =>
-		made !== undefined && (await areThere(rows.db(), made));
+	const isDone = async ({ made, action }: Pick<Entry, "made" | "action">) => {
+		if (!made || !(await areThere(rows.db(), made))) return false;
+		const { route, input } = action;
+		const isOwn = isKeep(route) || isUndoKeep(route);
+		return !isOwn || isAsWanted(rows.db(), keepInputOf(route, input));
+	};
 	const isTakenBack = async ({ undoes }: Pick<Entry, "undoes">) => {
 		const made = undoes && log.entries.get(undoes.key)?.made;
 		if (!made || (await isAnyThere(rows.db(), made))) return false;
@@ -321,6 +338,7 @@ export function createRunner(
 			changes: [],
 			clashes: [],
 			times: new Map(),
+			took: [],
 		});
 		if (broken.has(action.key)) return stopped(refuse("internal", 500));
 		const target = undoes && targetOf(undoes, pass);
@@ -342,7 +360,15 @@ export function createRunner(
 		const standIns = isOwn ? [] : await standIn(input, undoes);
 		db.load(standIns);
 		const kept = keepInputOf(action.route, input);
-		const { outcome: done, clashes } = isOwn
+		const keeps = isOwn
+			? standingKeeps(log, entry, (e) => cameTo(e, pass))
+			: [];
+		const {
+			outcome: done,
+			clashes,
+			counts,
+			took = [],
+		} = isOwn
 			? await keepRows(db, kept, action.at, {
 					isUnknown,
 					move: async (row) => {
@@ -351,12 +377,19 @@ export function createRunner(
 						const call = { row, at, userId: userId(), timeZone: zone };
 						return checkMove?.(db, call) ?? refuse("cannot_keep", 409);
 					},
+					undoing: {
+						isChosen: (name) => keeps.some(({ chosen }) => chosen.has(name)),
+						isIncomplete: records.loss() !== "none",
+						took: entry.took,
+					},
 				})
 			: {
 					outcome: await onRows(input, () =>
 						handle({ ...action, input }, zone, action.key),
 					),
 					clashes: fit.clashes,
+					counts: undefined,
+					took: undefined,
 				};
 		db.unload(standIns);
 		const changes = done.ok ? db.changesSince(tx) : [];
@@ -367,29 +400,50 @@ export function createRunner(
 			tx.commit();
 			return stopped(refuse("record_unreadable", 409));
 		}
-		const outcome: Outcome =
-			done.ok && isKeep(action.route)
-				? { ok: true, value: { undo: undoOf(action.key, changes) } }
-				: done;
-		tx.commit();
+		let outcome: Outcome = done;
+		if (done.ok && isKeep(action.route)) {
+			const undo = turnedAround(changes, idOf, counts ?? [], chosenIn(kept));
+			undo.rows = await rowsOfToken(db, kept, undo.rows, keeps, {
+				idOf: records.idOf,
+				timesOf: (id) => timesOf(id, pass),
+			});
+			const asks = undo.parents.flatMap(({ table, id }) =>
+				records.isAsked(records.idOf(table, id)) ? [id] : [],
+			);
+			if (asks.length > 0) undo.asks = asks;
+			// Named, as two that found nothing to do would have the same one.
+			const token = JSON.stringify({ kept: action.key, ...undo });
+			outcome = { ok: true, value: { undo: token } };
+		}
+		// What a refused one did by then is out before anybody looks at the rows.
+		if (!outcome.ok) tx.rollback();
 		if (!outcome.ok && told && (await isTakenBack(entry))) return stopped(told);
 		const {
 			times,
 			clashes: more,
 			changedSince,
-		} = compared(entry, changes, pass);
+		} = compared(entry, changes, pass, took);
+		// The undo of a Keep that finds nothing of the choice there is done as well:
+		// a restore took what was kept. What that had brought along stays then.
+		const isNothing =
+			outcome.ok &&
+			sealed(changes).every(
+				(c) => took.includes(nameOf(c)) || MADE_AGAIN.includes(c.table),
+			);
+		if (isNothing && changedSince && told && isUndoKeep(action.route)) {
+			tx.rollback();
+			return stopped(told);
+		}
+		if (outcome.ok) tx.commit();
 		return {
 			outcome:
 				outcome.ok && changedSince ? refuse("changed_since", 409) : outcome,
 			changes,
 			clashes: [...clashes, ...more],
 			times,
+			took,
 		};
 	}
-
-	/** `kept`: the token names its Keep, as two that found nothing to do would have the same one. */
-	const undoOf = (kept: string, changes: readonly RowChange[]) =>
-		JSON.stringify({ kept, ...turnedAround(changes, idOf) });
 
 	/** Runs a step again, on a new database, when a stored action broke off: it is refused the next time. */
 	async function startingOver<T>(work: () => Promise<T>): Promise<T> {

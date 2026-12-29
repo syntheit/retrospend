@@ -124,8 +124,11 @@ function questionAfter(
 	state: Payload | null | undefined,
 	account: string,
 	{ typed, gone, twice, isUntyped }: ReturnType<typeof wordOnBalances>,
+	asks: readonly string[],
 ): Payload {
 	const { check, checked } = state ?? {};
+	// Written anew by a Keep, with the question it had when it was lost.
+	if (!state?.row && asks.includes(account)) return { check: true };
 	const isTakenBack = checked !== undefined && (isUntyped || gone.has(checked));
 	// One that was given up comes back from an older copy: its legs went on.
 	if (isTakenBack || twice.has(account) || isGivenUp(state))
@@ -156,6 +159,8 @@ export function withChanges(
 	held: ReadonlyMap<string, Held>,
 	timesOf: (recordId: string) => Times,
 	word?: Word,
+	/** The accounts whose balance was in question when a choice was made of them. */
+	asks: readonly string[] = [],
 ): Plan | Refusal {
 	const writes = new Map(plan.writes);
 	const undo = new Map(plan.undo);
@@ -183,7 +188,7 @@ export function withChanges(
 		const state = writes.get(id)?.payload ?? now?.p;
 		const known: Payload = {
 			...withoutQuestion(now?.p),
-			...(table === "AssetAccount" && questionAfter(state, rowId, said)),
+			...(table === "AssetAccount" && questionAfter(state, rowId, said, asks)),
 		};
 		const mended = now?.p?.mended;
 		const mark: Payload = mended === undefined ? {} : { mended };

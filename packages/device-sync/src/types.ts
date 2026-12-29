@@ -241,7 +241,8 @@ export interface ProtectedStore {
 	 * Run a refused action again, keep what was set aside, or read a record
 	 * again. Of a kept choice the value is `{undo}`, a token: written with the
 	 * route ["sync", "undo"] as `{token}`, it takes the rows out again and lists
-	 * the choice as before. A record the server went back on is kept: this phone's change of it
+	 * the choice as before. It is refused (`still_used`) while something else uses
+	 * a row the person chose (undo-keep.ts). A record the server went back on is kept: this phone's change of it
 	 * is made again on the server's copy. A refusal leaves the issue.
 	 *
 	 * `kind`: what the list said of this id when the person looked, as one id can
@@ -256,8 +257,11 @@ export interface ProtectedStore {
 	/**
 	 * Drop a refused action or what was set aside. A record: what its `discarding`
 	 * says, at the next sync; one that is `refused` rejects. `kind` as for `retry`.
+	 * `seen`: of a `check_balance`, what the list carried when the person looked:
+	 * their word is on that balance and no other. `changed_since`: it is another
+	 * one by now, or none was given, and the question stays.
 	 */
-	discard(id: string, kind: Issue["kind"]): Promise<"done" | "not_listed">;
+	discard(id: string, kind: Issue["kind"], seen?: string): Promise<Discarded>;
 	/** What the router must still know after a restart. Durable before `set` and `delete` answer. */
 	notes: {
 		all(): Promise<[key: string, value: unknown][]>;
@@ -344,6 +348,8 @@ export interface ProtectedStore {
 /** `newer_app`: a phone's own work, or what may be that, in a form this app does not know. `missing_key`: no key for the key id it names. */
 export type UnreadableWhy = "newer_app" | "missing_key";
 
+export type Discarded = "done" | "not_listed" | "changed_since";
+
 /**
  * What `discard` does with a record's issue.
  * - `takes_servers`: the server's copy counts, and what this phone's has more
@@ -388,6 +394,8 @@ export type Issue =
 			budget: { id: string; name: string } | null;
 			/** `refused` while the account's own record has an issue, or the vault does not add up. */
 			discarding: "confirms" | "refused";
+			/** A print of what the account holds and of all that is in it, as listed. */
+			seen: string;
 	  }
 	| {
 			id: string;
@@ -415,6 +423,12 @@ export interface SetAsideRow {
 	columns?: string[];
 	/** When the actions ran whose work is lost here, in order. */
 	madeAt: string[];
+	/**
+	 * Nobody chose it: a Keep brought it along because a row of the choice names
+	 * it, and the undo of that took it out again. Keeping the choice once more
+	 * brings it along in the same way (undo-keep.ts).
+	 */
+	brought?: true;
 }
 
 /** Fields two phones both changed, as the contract names them. The later change stays. A deleted row is `{deleted: true}`. */

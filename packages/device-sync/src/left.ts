@@ -8,7 +8,7 @@ import {
 	isRecordModel,
 	SEALED_MODELS,
 } from "@retrospend/api-contract/protection-inventory";
-import { removeRow } from "./keep";
+import { removeRow } from "./keep-tables";
 import type { Rows } from "./rows";
 import type { Outcome, RowChange } from "./types";
 import { textsIn } from "./unread";

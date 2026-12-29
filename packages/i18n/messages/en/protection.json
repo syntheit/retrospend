@@ -372,6 +372,7 @@
 			"record_unreadable": "This phone can't read something this needs right now.",
 			"not_listed": "Another phone already settled this.",
 			"undo_not_valid": "This can't be undone anymore.",
+			"still_used": "Other entries use this now.",
 			"discard": "This can't be discarded right now.",
 			"month_closed_removal": "That month is closed, so this can't be deleted.",
 			"make_again_removal": "This budget change can't be redone. Check it in Budget.",

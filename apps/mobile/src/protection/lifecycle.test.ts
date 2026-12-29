@@ -671,6 +671,23 @@ it("a store that cannot be read is an error, not an action that is gone", async 
 	).rejects.toThrow("locked");
 });
 
+it("hands the store the balance that a word on one is about", async () => {
+	const app = await startApp(server);
+	await app.protectionState.learn(SCOPE, { protection: "ON" });
+	await attached(app);
+	await app.keySlot.adopt(app.account, accountKeys());
+	await until(() => isOpen(app));
+	const store = mockApp.store as NonNullable<typeof mockApp.store>;
+	const discard = jest
+		.spyOn(store, "discard")
+		.mockResolvedValueOnce("changed_since");
+	const { lifecycle } = app.protectedAccount;
+	expect(await lifecycle.discard("m", "check_balance", "1018")).toBe(
+		"changed_since",
+	);
+	expect(discard.mock.calls).toEqual([["m", "check_balance", "1018"]]);
+});
+
 it("what a restored server lost is previewed, kept and taken out again, or let go of, by its id and kind", async () => {
 	const app = await startApp(server);
 	await app.protectionState.learn(SCOPE, { protection: "ON" });

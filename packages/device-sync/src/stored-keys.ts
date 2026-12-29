@@ -99,10 +99,13 @@ export function openStored(store: DurableStore) {
 			await store.delete(key);
 			seen.delete(key);
 		},
-		/** Every entry `name:<id>`, by id, in ascending order. */
+		/** Every entry `name:<id>`, by id, in ascending order. One that another opener deleted is forgotten, or it could never be written again. */
 		async all<T>(name: StoredName): Promise<[id: string, value: T][]> {
 			const out: [string, T][] = [];
-			for (const key of await keysOf(store, name)) {
+			const keys = new Set(await keysOf(store, name));
+			for (const key of seen.keys())
+				if (key.startsWith(`${name}:`) && !keys.has(key)) seen.delete(key);
+			for (const key of keys) {
 				const id = key.slice(name.length + 1);
 				const value = await read<T>(name, id);
 				if (value !== null) out.push([id, value]);

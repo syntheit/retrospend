@@ -9,7 +9,6 @@
 // - A choice carries a copy of every row it names, so it can be kept when its
 //   account or category is gone too.
 import {
-	recordSpec,
 	SEALED_COLUMNS,
 	type SealedColumns,
 } from "@retrospend/api-contract/protection-inventory";
@@ -23,8 +22,11 @@ import {
 } from "@retrospend/domain/accounts/apply-legs";
 import { rowIdOfFrozenKey } from "@retrospend/domain/envelope/valuer";
 import { dec } from "@retrospend/domain/precise-decimal";
+import type { CountedCopy, Entries } from "./counted";
 import { follows, LEG_MOVES } from "./derived";
 import { deletedAt, ROW, type Times, timeOf } from "./edits";
+import { mendedIn } from "./mended";
+import { inRings, MADE_AGAIN, namedBy, nameOf } from "./namers";
 import { isGivenUp, type Payload, placeOf } from "./records";
 import type { FullRow, SetAsideRow } from "./types";
 
@@ -39,10 +41,12 @@ export interface Aside {
 	rows: SetAsideRow[];
 	/** Copies of the rows these name, for one that is gone when they are kept. An account's is as it was before its legs. */
 	parents: FullRow[];
+	/** What there is to know of the units each account it touches counts; none from before there was a rule (counted.ts). */
+	counts?: CountedCopy[];
+	/** The accounts among them whose balance was in question (mend.ts): the question comes back with them. */
+	asks?: string[];
 }
 
-/** Rows made from other rows when a budget is read or a month closes: the phones make them again. */
-export const MADE_AGAIN: readonly string[] = ["MonthClose", "BudgetRowValue"];
 /** Rows that stand by themselves: one that only names such a row is not part of it. */
 const STANDS_ALONE: readonly string[] = [
 	"User",
@@ -80,17 +84,33 @@ function madeAt(table: string, row: Row, times: Times | undefined): string {
 }
 
 /**
+ * This version is a deletion some phone put back as a copy of no known age
+ * (mended.ts; later ones carry the mark on, and are somebody's own), after a
+ * restore: it may be older than somebody's word that the row stays, which left
+ * no trace in the row, so whoever has the row is asked. Not of a leg that only
+ * went with its expense or transfer (mend.ts), which says of itself when it went.
+ */
+function mayBeOld(theirs: Payload | null, version: number): boolean {
+	const { from, at } = mendedIn(theirs) ?? {};
+	const isPutBack = from === 0 && at === version;
+	return theirs?.deleted === true && theirs.check !== true && isPutBack;
+}
+
+/**
  * What the server lost of `mine`, a record's content on this phone, given what
  * it has now, or null for nothing. `sure`: the server's copy is an older or
  * another one. Otherwise it is newer, and only a change of this phone that the
  * copy's own times do not know of is lost. A record that was given up knows of
- * nothing, so under it all this phone had is lost, whoever wrote it and when.
+ * nothing, so under it all this phone had is lost, whoever wrote it and when,
+ * and so it is under a deletion nobody knows the age of.
  */
 export function lostOf(
 	record: string,
 	mine: Payload,
 	theirs: Payload | null,
 	sure: boolean,
+	/** The version of `theirs`. */
+	version = 0,
 ): SetAsideRow | null {
 	const place = placeOf(mine);
 	if (!place || place.table === "MonthClose") return null;
@@ -100,7 +120,7 @@ export function lostOf(
 	const [myTimes, theirTimes] = [timesOf(mine), timesOf(theirs)];
 	const myTime = myTimes?.[ROW] ?? "";
 	const base = { record, table, rowId };
-	const isAll = isGivenUp(theirs);
+	const isAll = isGivenUp(theirs) || mayBeOld(theirs, version);
 	if (has && was) {
 		// A column nobody changed on this phone's side is only what it was before.
 		const columns = columnsApart(table, has, was).filter((c) => {
@@ -138,15 +158,6 @@ export function lostOf(
 		: null;
 }
 
-/** The rows a row names, by column. */
-export const namedBy = (table: string, row: Row) =>
-	Object.entries(recordSpec(table as SetAsideRow["table"]).refs).flatMap(
-		([column, to]) =>
-			typeof row[column] === "string" && to !== "User"
-				? [{ column, table: to, id: row[column] }]
-				: [],
-	);
-
 /** The rows it is part of. */
 export function wholesOf({
 	table,
@@ -162,7 +173,11 @@ export function wholesOf({
 		.map((ref) => `${ref.table}:${ref.id}`);
 }
 
-/** The lost rows in choices. A row that is made again goes with the one it was made of, or not at all. */
+/**
+ * The lost rows in choices. A row that is made again goes with the one it was
+ * made of, or not at all. Rows that name each other are one choice, as a group
+ * and its main envelope: neither stands or goes without the other.
+ */
 export function choicesOf(lost: readonly SetAsideRow[]): SetAsideRow[][] {
 	const parent = new Map<string, string>();
 	const top = (name: string): string => {
@@ -170,17 +185,22 @@ export function choicesOf(lost: readonly SetAsideRow[]): SetAsideRow[][] {
 		return up === name ? name : top(up);
 	};
 	const join = (a: string, b: string) => void parent.set(top(a), top(b));
-	const nameOf = (r: SetAsideRow) => `${r.table}:${r.rowId}`;
-	const names = new Set(lost.map(nameOf));
+	const nameIn = (r: SetAsideRow) => nameOf(r.table, r.rowId);
+	const names = new Set(lost.map(nameIn));
 	for (const row of lost) {
 		const wholes = wholesOf(row);
 		if (!MADE_AGAIN.includes(row.table))
-			for (const at of row.madeAt) if (at) join(nameOf(row), `at:${at}`);
-		for (const whole of wholes) if (names.has(whole)) join(nameOf(row), whole);
+			for (const at of row.madeAt) if (at) join(nameIn(row), `at:${at}`);
+		// The legs of an entry the server still has too: one that was deleted and
+		// taken back has another leg since, and nobody can want just one half of that.
+		for (const whole of wholes)
+			if (names.has(whole) || row.table === "AccountLeg")
+				join(nameIn(row), whole);
 	}
+	for (const [a, b] of inRings(lost)) join(a, b);
 	const groups = new Map<string, SetAsideRow[]>();
 	for (const row of lost) {
-		const name = top(nameOf(row));
+		const name = top(nameIn(row));
 		groups.set(name, [...(groups.get(name) ?? []), row]);
 	}
 	return [...groups.values()].filter((rows) =>
@@ -192,17 +212,18 @@ export function choicesOf(lost: readonly SetAsideRow[]): SetAsideRow[][] {
 export function parentsOf(
 	choice: readonly SetAsideRow[],
 	mine: (table: string, id: string) => Row | undefined,
-	legsOf: (accountId: string) => Row[],
+	entries: Entries,
 ): FullRow[] {
 	const found = new Map<string, FullRow>();
+	const before = (account: Row, id: string) =>
+		balanceBefore(account, entries.legs.get(id) ?? []);
 	const visit = (table: string, row: Row) => {
 		for (const ref of namedBy(table, row)) {
 			const name = `${ref.table}:${ref.id}`;
 			const copy = found.has(name) ? undefined : mine(ref.table, ref.id);
 			if (!copy) continue;
 			const { table: to, id } = ref;
-			const stored =
-				to === "AssetAccount" ? beforeLegs(copy, legsOf(id)) : copy;
+			const stored = to === "AssetAccount" ? before(copy, id) : copy;
 			found.set(name, { table: to, id, row: stored });
 			visit(to, copy);
 		}
@@ -213,7 +234,7 @@ export function parentsOf(
 			found.set(`${table}:${rowId}`, {
 				table,
 				id: rowId,
-				row: beforeLegs(row, legsOf(rowId)),
+				row: before(row, rowId),
 			});
 		visit(table, row);
 	}
@@ -245,18 +266,26 @@ export const legAccount = (row: Row): LegAccount => ({
 	exchangeRate: row.exchangeRate === null ? null : String(row.exchangeRate),
 });
 
-/** The account without what these legs brought or took. */
-function beforeLegs(account: Row, legs: readonly Row[]): Row {
+/** The balance of an account with the money of these legs put in, or taken out. */
+export function balanceWith(
+	account: Row,
+	legs: readonly Row[],
+	op: "insert" | "delete",
+): string {
 	const id = String(account.id);
-	const changes = legs.map(
-		(leg): LegChange => ({ op: "delete", leg: movingLeg(leg) }),
-	);
+	const changes = legs.map((leg): LegChange => ({ op, leg: movingLeg(leg) }));
 	const { accounts } = applyLegs(
 		{ accounts: new Map([[id, legAccount(account)]]), snapshots: [] },
 		changes,
 	);
-	return { ...account, ...moneyOf(accounts.get(id) as LegAccount) };
+	return dec(String(accounts.get(id)?.balance)).toFixed();
 }
+
+/** The account before these legs. What it counts then is not in there: counted.ts says. */
+export const balanceBefore = (account: Row, legs: readonly Row[]): Row => ({
+	...account,
+	balance: balanceWith(account, legs, "delete"),
+});
 
 /** What legs move in an account, as text. */
 export const moneyOf = ({ balance, countedUnits }: LegAccount) => ({
@@ -269,8 +298,10 @@ export function isBack(
 	{ rows, at, undone }: Aside,
 	held: (record: string) => Payload | null | undefined,
 ): boolean {
-	return rows.every(({ record, table, rowId, change, mine, columns }) => {
-		if (MADE_AGAIN.includes(table)) return true;
+	return rows.every((lost) => {
+		const { record, table, rowId, change, mine, columns } = lost;
+		// The next Keep brings such a row along when it is needed.
+		if (MADE_AGAIN.includes(table) || lost.brought) return true;
 		const now = held(record) ?? null;
 		const row = rowOf(now) ?? clearedLink(table, rowId);
 		if (change === "removed") return !row;

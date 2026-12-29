@@ -144,6 +144,205 @@ export function withheldSuite(newWorld: NewWorld) {
 		expect(await (await w.fresh()).issues()).toEqual([]);
 	});
 
+	it("no false alarm when the head of a restored server is damaged and has the number of the one this phone remembers (seed 9000035)", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const head = headId(p, w.keys);
+		const versionOf = async () =>
+			(await w.pulled()).find(({ id }) => id === head)?.version;
+		const backup = await w.pulled();
+		ok(await a.do("categories.update", { id: w.id.red, name: "Rojo" }));
+		await a.sync();
+		const remembered = await versionOf();
+		await w.restore(backup);
+		await made(b, w, "Tea");
+		await b.sync();
+		expect(await versionOf()).toBe(remembered);
+		await w.backend.damage(head);
+		await a.sync();
+		expect(await kinds(a)).toEqual(["altered", "older"]);
+		// The person lets the head be written again, and takes the server's rows.
+		await a.discard(head);
+		await a.discard(recordId(p, w.keys, "Category", w.id.red));
+		a.faults.writes = async () => {
+			throw new Error("offline");
+		};
+		for (let n = 0; n < 2; n++) {
+			expect(await a.sync()).toMatchObject({ status: "offline" });
+			expect(await a.issues()).toEqual([]);
+		}
+		a.faults.writes = undefined;
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+		expect(await b.sync()).toMatchObject({ status: "ok", issues: 0 });
+		expect(await a.rows()).toEqual(await b.rows());
+	});
+
+	it("a server restored in the middle of a first pull is not said to have forked records nobody was shown (seed 9701499)", async () => {
+		// Noticed at the first call after it, or between two pages of one pull.
+		for (const isBetween of [false, true]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			// Dinner ends a page, and the head comes after it.
+			w.backend.pageSize = 3;
+			// The feed may give the head of an upload before its rows.
+			const { writes } = w.vault;
+			w.vault.writes = (batch) =>
+				writes({ writes: [...batch.writes].reverse() });
+			const lunch = recordId(p, w.keys, "Expense", w.id.lunch);
+			const backup = await w.pulled();
+			const edit = async (phone: Phone, title: string) => {
+				const { accountId: _, ...rest } = spend(w, title);
+				ok(await phone.do("expenses.update", { ...rest, id: w.id.lunch }));
+				await phone.sync();
+			};
+			await edit(b, "Dinner");
+			// The phone remembers a higher head than the restored server will have.
+			await made(b, w, "Tea");
+			await b.sync();
+			await a.sync();
+			await a.wipeCache();
+			const restore = async () => {
+				await w.restore(backup);
+				// Another version under the same number, on the page after the head's.
+				await edit(await w.fresh(), "Brunch");
+				w.backend.pageSize = 2;
+			};
+			// The first pull gets as far as Dinner.
+			let isGiven = false;
+			let after = 0;
+			a.faults.changes = async (q) => {
+				if (isGiven && !isBetween) throw new Error("offline");
+				if (isGiven && after++ === 0) await restore();
+				// And the one from the start, once it was restored, one page far.
+				if (after > 2) throw new Error("offline");
+				const page = await w.vault.changes(q);
+				isGiven ||= page.records.some(({ id }) => id === lunch);
+				return page;
+			};
+			await a.sync();
+			if (!isBetween) {
+				await restore();
+				let pages = 0;
+				a.faults.changes = async (q) => {
+					if (pages > 0) throw new Error("offline");
+					const page = await w.vault.changes(q);
+					pages++;
+					return page;
+				};
+				await a.sync();
+			}
+			a.faults.changes = undefined;
+			await a.sync();
+			// Only that the server is older than it was, which is for the person.
+			expect(await kinds(a), String(isBetween)).toEqual(["older"]);
+			await a.discard(headId(p, w.keys));
+			expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+			expect(await a.read("expenses.get", { id: w.id.lunch })).toMatchObject({
+				title: "Brunch",
+			});
+		}
+	});
+
+	it("pages of a first pull from before a restore are held against nothing and hide nothing: the second one in a pull, one between two looks, one that leaves a single page", async () => {
+		/** Dinner instead of lunch, then tea: of both uploads the feed gives a row after the head. */
+		const started = async () => {
+			for (;;) {
+				const w = await newWorld();
+				const [a, b] = await w.phones(2);
+				const [head, lunch] = [
+					headId(p, w.keys),
+					recordId(p, w.keys, "Expense", w.id.lunch),
+				];
+				// The one in memory goes by the order of the writes.
+				const { writes } = w.vault;
+				w.vault.writes = (batch) =>
+					writes({ writes: [...batch.writes].reverse() });
+				const backup = await w.pulled();
+				const edit = async (phone: Phone, title: string) => {
+					const { accountId: _, ...rest } = spend(w, title);
+					ok(await phone.do("expenses.update", { ...rest, id: w.id.lunch }));
+					await phone.sync();
+				};
+				const order = async () => (await w.pulled()).map(({ id }) => id);
+				await edit(b, "Dinner");
+				const ids = await order();
+				// The phone remembers a higher head than the restored server will have.
+				await made(b, w, "Tea");
+				await b.sync();
+				// The real server goes by the ids, which are random: then another world.
+				const isFirst = ids.indexOf(head) < ids.indexOf(lunch);
+				if (isFirst && (await order()).at(-1) !== head)
+					return { w, a, head, lunch, backup, edit };
+			}
+		};
+		for (const how of ["twice", "between looks", "one page"] as const) {
+			const { w, a, head, lunch, backup, edit } = await started();
+			const red = recordId(p, w.keys, "Category", w.id.red);
+			await a.sync();
+			await a.wipeCache();
+			// Seen for the first time, it has the phone look at the whole vault again.
+			if (how === "between looks") await w.backend.damage(red);
+			w.backend.pageSize = 1;
+			// Each restore has another version of it under the same number.
+			const restores = how === "twice" ? ["Brunch", "Supper"] : ["Supper"];
+			let isDue = false;
+			let isOver = false;
+			a.faults.changes = async (q) => {
+				if (isOver) throw new Error("offline");
+				if (isDue) {
+					isDue = false;
+					const title = restores.shift() as string;
+					await w.restore(backup);
+					w.backend.pageSize = 100;
+					const other = await w.fresh();
+					await edit(other, title);
+					if (restores.length > 0) {
+						await made(other, w, "Coffee");
+						await other.sync();
+					}
+					if (how !== "one page") w.backend.pageSize = 1;
+				}
+				const page = await w.vault.changes(q);
+				const has = (id: string) => page.records.some((r) => r.id === id);
+				const isEnough = {
+					twice: has(lunch),
+					"between looks": !page.hasMore,
+					"one page": has(head),
+				};
+				if (restores.length > 0) isDue = isEnough[how];
+				// The last vault, as far as the head: Supper is on the page after it.
+				else isOver = has(head) && page.hasMore;
+				return page;
+			};
+			await a.sync();
+			expect([restores, isOver], how).toEqual([[], how !== "one page"]);
+			a.faults.changes = undefined;
+			await a.sync();
+			// Only that the server is older than it was, which is for the person.
+			expect(await kinds(a), how).toEqual(["older"]);
+			await a.discard(head);
+			expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+			expect(await a.read("expenses.get", { id: w.id.lunch })).toMatchObject({
+				title: "Supper",
+			});
+		}
+	});
+
+	it("a first pull that a restore cut off goes over the vault once more, and no more than that", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		await a.wipeCache();
+		w.backend.pageSize = 2;
+		const looks: (string | undefined)[] = [];
+		a.faults.changes = async (q) => {
+			looks.push(q.cursor);
+			if (looks.length === 3) await w.restore(await w.pulled());
+			return w.vault.changes(q);
+		};
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+		expect(looks.filter((cursor) => cursor === undefined)).toHaveLength(2);
+	});
+
 	it("a feed that is behind loses, refuses and accuses nothing, and says it is syncing", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);

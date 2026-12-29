@@ -71,8 +71,8 @@ export function createSync(core: Core) {
 		});
 
 	const { prepare } = createPrepare(core);
-	const { adopt, keepLostUnder } = createRestore(core);
-	const { settleKnown } = createSettling(core);
+	const { adopt, holdParts, keepLostUnder, waitedUnder } = createRestore(core);
+	const { settleKnown, storedIn } = createSettling(core);
 	const naming = createNaming(core);
 	const pullPlain = createPlain(core, hold);
 	const period = createPeriod(core);
@@ -232,12 +232,17 @@ export function createSync(core: Core) {
 			await keepLostUnder({ ...merged, replaced });
 			// Told of the restore just now or, under a head nobody could read, before.
 			await (verdict === "whole" ? adopt(merged) : keepLostUnder(merged));
-		} else await keepLostUnder({ ...merged, replaced: mend.closeGaps(merged) });
+		} else {
+			const covered = mend.closeGaps(merged);
+			const replaced = new Map([...waitedUnder(merged), ...covered]);
+			await keepLostUnder({ ...merged, replaced });
+		}
+		if (verdict !== "whole") holdParts(merged);
 		if (verdict === "whole" && merged.given) {
 			const after = new Map(judging.after(merged));
 			mend.putBack(merged, after, merged.given.payload);
 		}
-		mend.askBalances(merged);
+		mend.settleMoney(merged);
 		return isBack;
 	}
 
@@ -270,7 +275,7 @@ export function createSync(core: Core) {
 				count(await takeIn(merged, pages, false, "unknown", how));
 			return null;
 		}
-		judging.compareOwn(merged);
+		for (const batch of storedIn(merged)) judging.compareOwn(merged, batch);
 		// Without a head yet there is nothing to tell a period by.
 		const { given } = merged;
 		const isOther = !!given && isOtherPeriod(log.vault(), given.payload);
@@ -323,8 +328,17 @@ export function createSync(core: Core) {
 		await persist(host, async () => {
 			const { cursor, complete, fromStart } = held.feed();
 			const from = doubts.fromStart || fromStart ? undefined : cursor;
-			const store = (page: Pulled) =>
-				hold(async () => {
+			/** Before a page is held against anything. */
+			const notice = async (page: Pulled) => {
+				await judging.noticeRestore(page, cursor);
+				// The pages of a first pull that a restore cut off are of a vault that is
+				// gone: what the phone is to be told of it, its mark of the head says.
+				if (!page.isFirst || !page.restored || held.feed().complete) return;
+				await hold(() => held.bind(idOfHead()));
+			};
+			const store = async (page: Pulled) => {
+				if (page.isFirst) await notice(page);
+				await hold(async () => {
 					const merged = merge(page, false);
 					count(
 						await takeIn(merged, page, false, "unknown", {
@@ -333,9 +347,10 @@ export function createSync(core: Core) {
 						}),
 					);
 				});
+			};
 			const pages = await pullPages(host, from, complete ? undefined : store);
 			doubts.fromStart = false;
-			await judging.noticeRestore(pages, cursor);
+			await notice(pages);
 			const next = await hold(() => turn(pages, doubts, count));
 			if (next === "again") {
 				await host.sleep(waitAfter(doubts.tries));
@@ -361,6 +376,10 @@ export function createSync(core: Core) {
 		inStep: (isInStep: boolean) => void,
 	): Promise<"ok" | "syncing"> {
 		if (!(await hold(isInVault))) return "syncing";
+		// The app died before all of an upload was settled. That is finished before
+		// the server is asked: once it was restored its head does not name the
+		// upload, and the rest would run again after newer actions.
+		if (core.takenIn()) await hold(settleKnown);
 		const askRates = async () => {
 			const came = await pullPlain();
 			inStep(came === "in step");
@@ -521,7 +540,8 @@ export function createSync(core: Core) {
 			await naming.takeNewName();
 			const changed: Merged["changed"] = new Map();
 			const given = held.feed().head;
-			const merged: Merged = { changed, given, replaced: new Map() };
+			const [replaced, own] = [new Map(), new Map()];
+			const merged: Merged = { changed, given, replaced, own };
 			await adopt(merged, { anyway: true });
 			const found = [...changed.keys()].map((id): [string, null] => [id, null]);
 			await held.startOver(changed, new Map(found));

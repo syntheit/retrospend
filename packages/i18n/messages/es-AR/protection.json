@@ -372,6 +372,7 @@
 			"record_unreadable": "Ahora este teléfono no puede leer algo que esto necesita.",
 			"not_listed": "Otro teléfono ya lo resolvió.",
 			"undo_not_valid": "Esto ya no se puede deshacer.",
+			"still_used": "Otros registros usan esto ahora.",
 			"discard": "Esto no se puede descartar en este momento.",
 			"month_closed_removal": "Ese mes está cerrado, así que esto no se puede eliminar.",
 			"make_again_removal": "Este cambio del presupuesto no se puede repetir. Revisalo en Presupuesto.",

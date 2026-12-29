@@ -13,6 +13,8 @@ export interface Pulled {
 	whole: boolean;
 	/** The server no longer knew the cursor: it was restored. */
 	restored: boolean;
+	/** With the first page of a look at the whole vault. */
+	isFirst: boolean;
 }
 
 /**
@@ -30,6 +32,7 @@ export async function pullPages(
 	let ids = new Set<string>();
 	let whole = from === undefined;
 	let restored = false;
+	let isFirst = whole;
 	let wires: WireRecordDto[] = [];
 	for (;;) {
 		try {
@@ -37,10 +40,12 @@ export async function pullPages(
 			wires.push(...page.records);
 			for (const { id } of page.records) ids.add(id);
 			cursor = page.cursor;
-			if (!page.hasMore) return { wires, cursor, ids, whole, restored };
+			const pulled = { wires, cursor, ids, whole, restored, isFirst };
+			if (!page.hasMore) return pulled;
 			if (onPage) {
-				await onPage({ wires, cursor, ids, whole: false, restored });
+				await onPage(pulled);
 				wires = [];
+				isFirst = false;
 			}
 		} catch (error) {
 			// The server was restored, or the cursor is from another key set.
@@ -50,6 +55,7 @@ export async function pullPages(
 			restored = true;
 			ids = new Set();
 			whole = true;
+			isFirst = true;
 			wires = [];
 		}
 	}

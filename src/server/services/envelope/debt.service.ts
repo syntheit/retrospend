@@ -254,6 +254,11 @@ export async function revertPayoffPlan(
 			);
 	}
 	const p = undo.plan;
+	if (p?.envelopeId && !book.envelopes.some((e) => e.id === p.envelopeId))
+		throw new EnvelopeError(
+			"NOT_FOUND",
+			"the envelope the earlier plan paid from is gone",
+		);
 	const restored = await tx.payoffPlan.update({
 		where: { id: row.id },
 		data: {

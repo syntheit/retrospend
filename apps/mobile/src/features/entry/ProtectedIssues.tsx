@@ -178,8 +178,12 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 			const seen = now?.find((i) => i.kind === kind && i.id === issue.id);
 			if (seen && actionsOf(seen).away !== actions.away)
 				return { ok: false, reason: "failed", detail: "DiscardRefused" };
-			const done = await lifecycle?.discard(issue.id, kind);
-			return done === "not_listed"
+			// The word on a balance is on the one that was listed.
+			const done =
+				issue.kind === "check_balance"
+					? await lifecycle?.discard(issue.id, kind, issue.seen)
+					: await lifecycle?.discard(issue.id, kind);
+			return done === "not_listed" || done === "changed_since"
 				? { ok: false, reason: "failed", detail: done }
 				: { ok: true };
 		});

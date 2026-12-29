@@ -372,6 +372,7 @@
 			"record_unreadable": "Ce téléphone ne peut pas lire pour l’instant un élément nécessaire.",
 			"not_listed": "Un autre téléphone l’a déjà réglé.",
 			"undo_not_valid": "Il n'est plus possible d'annuler.",
+			"still_used": "D'autres entrées utilisent ceci maintenant.",
 			"discard": "Ceci ne peut pas être supprimé pour le moment.",
 			"month_closed_removal": "Ce mois est clos, la suppression est donc impossible.",
 			"make_again_removal": "Ce changement de budget ne peut pas être refait. Vérifie dans Budget.",

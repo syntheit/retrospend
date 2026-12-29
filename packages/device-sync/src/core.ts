@@ -17,6 +17,7 @@ import {
 	isUnread as isUnreadRecord,
 	openHeld,
 } from "./held";
+import { keepInputOf } from "./keep";
 import { createLease } from "./lease";
 import { type Plan, withChanges, wordOf } from "./plan";
 import { headId, isGivenUp, type Payload, recordId } from "./records";
@@ -65,11 +66,15 @@ export async function openCore(host: Host) {
 	const knownTimes = (id: string) =>
 		held.records.get(id)?.p?.times as Times | undefined;
 
+	/** The person is asked about the balance of this account (mend.ts). */
+	const isAsked = (id: string) => held.records.get(id)?.p?.check === true;
+
 	const runner = createRunner(host, rows, log, () => keys().userId, {
 		idOf,
 		timesOf: knownTimes,
 		isUnknown: (id) => isUnknown(held.records.get(id)),
 		isOpenLoss: (id) => isOpenLoss(held.records.get(id)),
+		isAsked,
 		loss: () => (!isPartial() ? "none" : isUnread() ? "unread" : "gone"),
 	});
 	const checksum = createChecksum(p, keys);
@@ -127,6 +132,19 @@ export async function openCore(host: Host) {
 		for (const batch of batches.values()) if (batch.local) return batch;
 		const phones = held.feed().head?.payload.phones as Payload | undefined;
 		return batches.get(String(phones?.[phone()]));
+	}
+
+	/**
+	 * The stored upload, once all of it is in the held rows: what a restore takes
+	 * of it from then on is listed. While they lack any of it, it is not over.
+	 */
+	function takenIn(): Batch | undefined {
+		const batch = storedBatch();
+		if (!batch || batch.local) return batch;
+		const isIn = Object.entries(batch.wrote).every(
+			([id, { version }]) => (held.records.get(id)?.v ?? 0) >= version,
+		);
+		return held.feed().complete && isIn ? batch : undefined;
 	}
 
 	/** Whether the held records add up to the newest head, but for ones nobody could open. */
@@ -219,6 +237,7 @@ export async function openCore(host: Host) {
 		keys,
 		idOf,
 		idOfHead,
+		isAsked,
 		head,
 		step,
 		reload,
@@ -228,6 +247,7 @@ export async function openCore(host: Host) {
 			stale = true;
 		},
 		storedBatch,
+		takenIn,
 		catchUp,
 		/** Reads what another opener stored since. */
 		async upToDate() {
@@ -284,6 +304,7 @@ export async function openCore(host: Host) {
 					action.route,
 					undoes && log.entries.get(undoes.key)?.action.route,
 				),
+				keepInputOf(action.route, action.input).asks,
 			),
 		changed,
 		settle,

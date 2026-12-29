@@ -58,6 +58,8 @@ export interface Entry {
 	/** What it came to when it was sent: its undo token is the one that works. */
 	sentOutcome?: Outcome;
 	sentAt?: number;
+	/** Of the undo of a Keep: the brought-along rows it took out when the person asked, which are listed (undo-keep.ts). */
+	took?: string[];
 }
 /** An action that was refused or undone: its number, its key and what that key answers. */
 interface Gone {

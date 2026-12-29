@@ -31,7 +31,15 @@ const people = () =>
 	});
 
 beforeEach(async () => {
-	await adminDb.$executeRaw`TRUNCATE "user" CASCADE`;
+	// What a sign-up of the test before still writes, unawaited, can deadlock with
+	// it: Postgres then stops one of the two, and the next try finds it gone.
+	for (let left = 5; ; left--)
+		try {
+			await adminDb.$executeRaw`TRUNCATE "user" CASCADE`;
+			return;
+		} catch (error) {
+			if (left === 0 || !String(error).includes("40P01")) throw error;
+		}
 });
 
 describe("the first account of a server", () => {

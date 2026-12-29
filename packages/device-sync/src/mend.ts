@@ -13,8 +13,15 @@
 // types the balance or says that it is right.
 import { wholesOf } from "./aside";
 import type { Core } from "./core";
-import { type Held, isUnread, type Merged } from "./held";
+import {
+	type Held,
+	isForgottenBy,
+	isUnread,
+	type Merged,
+	sameContent,
+} from "./held";
 import { gapAfter, gapIn, originOf, standing, withGap } from "./mended";
+import { placeIn } from "./namers";
 import { isGivenUp, type Payload, sealWrite } from "./records";
 import type { Discarding, FullRow, Issue } from "./types";
 
@@ -125,6 +132,69 @@ export function createMend(core: Core) {
 		}
 	}
 
+	/** The records of the rows this one is part of. */
+	const wholesIn = ({ table, row }: Payload): string[] =>
+		wholesOf({
+			table: table as "AccountLeg",
+			mine: row as Row,
+			was: null,
+		}).map((name) => idOf(...placeIn(name)));
+
+	/**
+	 * The other way round: when nobody here can read what became of an entry, a
+	 * leg of it that was deleted keeps what this phone had. Once the entry goes
+	 * back from this phone's copy, by itself or at the person's word, the leg does
+	 * too, and its account is asked about: the entry would move no money otherwise.
+	 * Whoever has the deletions writes them on top of all of it. Not a leg that
+	 * went by itself: its account is gone, or the entry was taken back and has
+	 * another. `replaced`: what this phone had before this pull.
+	 */
+	function bringLegs(
+		changed: Merged["changed"],
+		replaced: ReadonlyMap<string, Payload> = new Map(),
+	): void {
+		const now = (id: string) =>
+			(changed.has(id) ? changed.get(id) : held.records.get(id)) ?? undefined;
+		for (const [id, p] of replaced) {
+			const has = changed.get(id);
+			if (p.table !== "AccountLeg" || !p.row || !has?.p?.deleted) continue;
+			const { v = 0 } = held.records.get(id) ?? {};
+			changed.set(id, { ...has, had: { v, p } });
+		}
+		for (const id of new Set([...held.records.keys(), ...changed.keys()])) {
+			const is = now(id);
+			if (!is?.had || !is.p?.deleted) continue;
+			const { had, ...leg } = is;
+			const wholes = wholesIn(had.p).map(now);
+			const goesBack = wholes.some((w) => w?.fix === "put_back" && !!w.p?.row);
+			const row = had.p.row as Row;
+			const account = now(idOf("AssetAccount", String(row.accountId)));
+			const isApart = () =>
+				account?.p?.deleted === true || hasOther(row, changed);
+			if (goesBack && !isApart()) {
+				const theirs = leg.theirs ?? is.p;
+				changed.set(id, { ...had, s: leg.s, theirs, fix: "put_back" });
+			} else if (goesBack || !wholes.some((w) => isUnread(w) && !!w?.p?.row))
+				changed.set(id, leg);
+		}
+	}
+	/** Whether an entry has another leg for the same account. */
+	const hasOther = (
+		{ id, accountId, expenseId, transferId }: Row,
+		changed: Merged["changed"],
+	) =>
+		[...new Map([...held.records, ...changed]).values()].some((r) => {
+			const p = r?.p;
+			const row = p?.table === "AccountLeg" && (p.row as Row | undefined);
+			return (
+				!!row &&
+				row.id !== id &&
+				row.accountId === accountId &&
+				row.expenseId === expenseId &&
+				row.transferId === transferId
+			);
+		});
+
 	/**
 	 * A part of a row somebody deleted since is deleted too, as the database would
 	 * have done. It still says whose balance it moved, and that nobody took it out
@@ -137,10 +207,8 @@ export function createMend(core: Core) {
 		const { table, times } = p;
 		const mine = p.row as Row | undefined;
 		if (!mine) return p;
-		const wholes = wholesOf({ table: table as "AccountLeg", mine, was: null });
-		const isGone = wholes.some((name) => {
-			const at = name.indexOf(":");
-			const whole = now(idOf(name.slice(0, at), name.slice(at + 1)))?.p;
+		const isGone = wholesIn(p).some((id) => {
+			const whole = now(id)?.p;
 			return whole?.deleted === true && !isGivenUp(whole);
 		});
 		if (!isGone) return p;
@@ -160,6 +228,7 @@ export function createMend(core: Core) {
 			!checksum.counted(record.p, held.records);
 		const now: Held = { ...record, fix, ...(isOther && { v: 0 }) };
 		const changed: Merged["changed"] = new Map([[id, now]]);
+		bringLegs(changed);
 		askBalances(changed);
 		await held.commit(changed, new Map([[id, null]]));
 	}
@@ -200,10 +269,12 @@ export function createMend(core: Core) {
 		for (const [id, record] of after) {
 			const { s, p, bad, theirs, fix } = record;
 			if (id === idOfHead() || !p) continue;
-			if (!bad && fix === "put_back" && theirs) {
+			const isNewer = !bad && fix === "put_back" && !!theirs;
+			if (isNewer && !isForgottenBy(theirs, p)) {
 				changed.set(id, { v: s, s, p: theirs });
 				taken.set(id, p);
-			} else if (isUnread(record)) changed.set(id, { ...record, v: 0 });
+			} else if (isNewer || isUnread(record))
+				changed.set(id, { ...record, v: 0 });
 		}
 		return taken;
 	}
@@ -211,13 +282,15 @@ export function createMend(core: Core) {
 	/**
 	 * Somebody changed a record that had been written again without this phone's
 	 * newer copy. The change stays, and the gap closes with what this phone knew.
-	 * Answers what it had of each. Not after a restore: the numbers were used
-	 * again since, and restore.ts sets aside whatever was lost.
+	 * Answers what it had of each, and what this phone writes over. Not after a
+	 * restore: the numbers were used again since, and restore.ts sets aside
+	 * whatever was lost.
 	 */
-	function closeGaps({ changed, replaced }: Merged): Map<string, Payload> {
+	function closeGaps({ changed, replaced, own }: Merged): Map<string, Payload> {
 		const covered = new Map<string, Payload>();
 		for (const [id, mine] of replaced) {
-			const [before, now] = [held.records.get(id), changed.get(id)];
+			const before = own.get(id) ?? held.records.get(id);
+			const now = changed.get(id);
 			if (!before || !now?.p || now.bad || now.fix) continue;
 			// A copy of no known age gives way, and what it had more is not lost.
 			const isAged = originOf(before) > 0 || isGivenUp(mine);
@@ -236,7 +309,24 @@ export function createMend(core: Core) {
 			const p = isAccount ? { ...closed, check: true } : closed;
 			changed.set(id, { ...now, p, theirs: now.p, fix: "rewrite" });
 		}
+		for (const [id, theirs] of writtenOver(changed)) covered.set(id, theirs);
 		return covered;
+	}
+
+	/**
+	 * The copies that this phone's own go on top of. One of no known age may say
+	 * what was lost in a restore and is not in this phone's. Whoever wrote it lists
+	 * that too, but may never wake, and drops it when a receipt of this phone says
+	 * that it may. Once each: they come again while this phone's is on its way.
+	 */
+	function* writtenOver(
+		changed: Merged["changed"],
+	): Generator<[string, Payload]> {
+		for (const [id, now] of changed) {
+			if (now?.fix !== "put_back" || !now.theirs) continue;
+			const was = held.records.get(id)?.theirs;
+			if (!was || !sameContent(was, now.theirs)) yield [id, now.theirs];
+		}
 	}
 
 	/**
@@ -278,7 +368,11 @@ export function createMend(core: Core) {
 		putBack,
 		forgetAges,
 		closeGaps,
-		askBalances: ({ changed }: Merged) => askBalances(changed),
+		/** What else goes back with the rows that do, and what all of it does to the balances. */
+		settleMoney({ changed, replaced }: Merged): void {
+			bringLegs(changed, replaced);
+			askBalances(changed);
+		},
 		/** The person says that the balance is right. */
 		async confirm(id: string, record: Held): Promise<void> {
 			const { check: _check, ...p } = record.p as Payload;

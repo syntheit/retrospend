@@ -6,7 +6,7 @@
  * STORM_LOG names a file that gets what happened in each round.
  */
 import { appendFileSync } from "node:fs";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { stormRound } from "./suites/storm";
 
 const from = Number(process.env.STORM_FROM ?? 1);
@@ -59,3 +59,30 @@ it("whatever happens, each write is stored once, pending or listed, no undone on
 		[],
 	);
 }, 7_200_000);
+
+it("a round made again from its number is the same round, whatever the clock of this machine says and however busy it is", async () => {
+	const again = async (seed: number, now: string, isBusy: boolean) => {
+		vi.useFakeTimers({ toFake: ["Date"], now: new Date(now) });
+		const { setTimeout: real } = globalThis;
+		const spy = vi.spyOn(globalThis, "setTimeout");
+		let n = 0;
+		if (isBusy)
+			spy.mockImplementation(((work: () => void, ms?: number) =>
+				real(() => {
+					const until = performance.now() + (n++ % 40 === 0 ? 3 : 0);
+					while (performance.now() < until);
+					work();
+				}, ms)) as typeof setTimeout);
+		try {
+			const { print, wrong, log } = await stormRound(seed);
+			return { print, wrong, log };
+		} finally {
+			spy.mockRestore();
+			vi.useRealTimers();
+		}
+	};
+	for (const seed of [2, 5, 50957]) {
+		const first = await again(seed, "2026-12-24T12:00:00Z", false);
+		expect(await again(seed, "2027-03-01T02:59:59Z", true)).toEqual(first);
+	}
+}, 600_000);

@@ -498,6 +498,269 @@ export function doubtSuite(newWorld: NewWorld) {
 		expect(await cash(w, a)).toBe("900");
 	});
 
+	it("an upload whose answer was lost is this phone's good copy, whatever became of its record before the next pull (seed 9300314)", async () => {
+		const letGo = async (phone: Phone) => {
+			for (const issue of await phone.issues())
+				if ("discarding" in issue && issue.discarding === "gives_up")
+					await phone.discard(issue.id);
+			await phone.sync();
+		};
+		const givenUp = async (w: World) => letGo(await w.fresh());
+		const edit = (w: World, phone: Phone, over: object) =>
+			phone.do("expenses.update", { ...lunch(w, "Lunch"), ...over });
+		const since: Record<
+			string,
+			(w: World, b: Phone, a: Phone) => Promise<unknown>
+		> = {
+			"given up": givenUp,
+			"given up, and its own cache cleared": async (w, _b, a) => {
+				await givenUp(w);
+				await a.wipeCache();
+			},
+			"damaged, under another version": async () => {},
+			"an older copy went back": (_w, b) => b.sync(),
+			"an older copy went back and was changed": async (w, b) => {
+				await b.sync();
+				ok(await edit(w, b, { amount: "13" }));
+				await b.sync();
+			},
+		};
+		for (const [name, happens] of Object.entries(since))
+			for (const isNew of [true, false]) {
+				// Nobody else ever had an older copy of a new one.
+				if (isNew && name.startsWith("an older")) continue;
+				const w = await newWorld();
+				const [a, b] = await w.phones(2);
+				const id = isNew
+					? (await buy(w, a, "Taxi")).expense.id
+					: ok<{ expense: { id: string } }>(
+							await edit(w, a, { title: "Dinner" }),
+						).expense.id;
+				losesAnswer(w, a);
+				expect(await a.sync()).toMatchObject({ status: "offline" });
+				const raised = name.startsWith("damaged") && { raised: true as const };
+				const record = recordId(p, w.keys, "Expense", id);
+				await w.backend.damage(record, { ...raised });
+				await happens(w, b, a);
+				for (const phone of [a, a, b, a]) await phone.sync();
+
+				const what = `${name}, ${isNew ? "new" : "edited"}`;
+				const isChanged = name.endsWith("changed");
+				const all = isNew ? ["Lunch", "Taxi"] : ["Dinner"];
+				const fresh = await w.fresh();
+				for (const phone of [a, b, fresh])
+					expect(await titles(phone), what).toEqual(
+						isChanged ? ["Lunch"] : all,
+					);
+				// What somebody changed since stays, and the person is told what it lacks.
+				expect(await kinds(a), what).toEqual(isChanged ? ["set_aside"] : []);
+				for (const [stored, byLegs] of Object.values(await books(fresh)))
+					expect(stored, what).toBe(byLegs);
+			}
+	});
+
+	it("a newer copy than its own upload is not given up for it, when the head that names the upload comes late", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const c = await w.fresh();
+		const [head, record] = [
+			headId(p, w.keys),
+			recordId(p, w.keys, "Expense", w.id.lunch),
+		];
+		ok(await a.do("expenses.update", lunch(w, "Dinner")));
+		losesAnswer(w, a);
+		await a.sync();
+		await b.sync();
+		await c.sync();
+		ok(await c.do("expenses.update", lunch(w, "Supper")));
+		await c.sync();
+		// The phone takes Supper in under a head it cannot read. Then only it has that.
+		await w.backend.damage(head);
+		await a.sync();
+		expect(await titles(a)).toEqual(["Supper"]);
+		await w.backend.damage(record);
+		await b.sync();
+		await b.discard(head);
+		await b.sync();
+		await b.sync();
+		expect(await titles(b)).toEqual(["Dinner"]);
+		for (const phone of [a, b]) await phone.sync();
+		for (const phone of [a, b, await w.fresh()])
+			expect(await titles(phone)).toEqual(["Supper"]);
+	});
+
+	it("an upload no head names any more is known by its rows though one was given up: that goes back, and what was deleted since stays deleted (seed 12001226)", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const { expense } = await buy(w, a, "Taxi");
+		const some = { from: w.id.cash, to: w.id.bank, amount: "30" };
+		const { id } = ok<{ id: string }>(await a.do("transfers.create", some));
+		losesAnswer(w, a);
+		await a.sync();
+		// The head goes back from a copy that is older than the upload.
+		const head = headId(p, w.keys);
+		await w.backend.damage(head);
+		await b.sync();
+		await b.discard(head);
+		await b.sync();
+		const [leg] = Object.entries(await b.rows()).find(
+			([, { row }]) => row.transferId === id && row.accountId === w.id.bank,
+		) as [string, unknown];
+		ok(await b.do("expenses.delete", { params: { id: expense.id } }));
+		await b.sync();
+		await w.backend.damage(leg);
+		const c = await w.fresh();
+		await c.discard(leg);
+		await c.sync();
+		for (const phone of [a, a]) await phone.sync();
+		const fresh = await w.fresh();
+		expect(await titles(fresh)).toEqual(["Lunch"]);
+		expect((await a.issues()).map((i) => i.kind)).not.toContain("refused");
+		expect(Object.keys(await fresh.rows())).toContain(leg);
+		expect(await cash(w, fresh)).toBe("970");
+		expect(await balanceOf(fresh, w.id.bank)).toBe("1030");
+	});
+
+	it("an older head is said to be older, though it names an upload of this phone that was not settled", async () => {
+		let isMet = false;
+		for (let crashIn = 0; !isMet; crashIn++) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			ok(await a.do("expenses.update", lunch(w, "Dinner")));
+			losesAnswer(w, a);
+			await a.sync();
+			await b.sync();
+			await buy(w, b, "Tea");
+			await b.sync();
+			const backup = await w.pulled();
+			await buy(w, b, "Milk");
+			await b.sync();
+			const { version } = (await w.pulled()).find(
+				({ id }) => id === headId(p, w.keys),
+			) as { version: number };
+			// The app dies once it has marked the newest head, before it settles.
+			a.faults.crashIn = crashIn;
+			await a.sync().catch(() => undefined);
+			expect(a.faults.crashIn).toBeUndefined();
+			const [[, vault] = ["", "{}"]] = await a.actions.entries("vault");
+			const isMarked = JSON.parse(vault).mark === version;
+			isMet = isMarked && (await a.actions.entries("batch:")).length > 0;
+			if (!isMet) continue;
+			await a.wipeCache();
+			await w.restore(backup);
+			await a.sync();
+			expect(await kinds(a)).toEqual(["older"]);
+		}
+	});
+
+	it("the copy a delete leaves for its undo is there wherever the app dies while it settles, also when no head names the upload", async () => {
+		for (let crashIn = 0, isOver = false; !isOver; crashIn++) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const { undo } = ok<{ undo: string }>(
+				await a.do("expenses.delete", { params: { id: w.id.lunch } }),
+			);
+			losesAnswer(w, a);
+			await a.sync();
+			// The head goes back from a copy that is older than the upload.
+			const head = headId(p, w.keys);
+			await w.backend.damage(head);
+			await b.sync();
+			await b.discard(head);
+			await b.sync();
+			a.faults.crashIn = crashIn;
+			await a.sync().catch(() => undefined);
+			isOver = a.faults.crashIn !== undefined;
+			a.faults.crashIn = undefined;
+			await a.restart();
+			await a.sync();
+			ok(await a.do("expenses.undo", { token: undo }));
+			for (const phone of [a, b, a]) await phone.sync();
+			expect(await kinds(a), String(crashIn)).toEqual([]);
+			expect(await titles(b), String(crashIn)).toEqual(["Lunch"]);
+		}
+	});
+
+	it("a delete that was stored is not listed as refused while the account waits to go back with a question on it (seed 9502327)", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const tea = await buy(w, a, "Tea");
+		const { expense } = await buy(w, a, "Taxi");
+		await a.sync();
+		await b.sync();
+		const leg = Object.entries(await a.rows()).find(
+			([, { row }]) => row.expenseId === tea.expense.id,
+		)?.[0] as string;
+		ok(await a.do("expenses.delete", { params: { id: expense.id } }));
+		losesAnswer(w, a);
+		expect(await a.sync()).toMatchObject({ status: "offline" });
+		const head = headId(p, w.keys);
+		await w.backend.damage(head);
+		// The rows are in, and no head says that they are this phone's.
+		await a.sync();
+		expect(await kinds(a)).toEqual(["altered"]);
+		// The other phone writes the head again, and an older copy of the account.
+		await w.backend.damage(recordId(p, w.keys, "AssetAccount", w.id.cash));
+		await b.sync();
+		await b.discard(head);
+		await b.sync();
+		// A new one gives up an entry of it, which leaves the balance unexplained.
+		await w.backend.damage(leg);
+		const c = await w.fresh();
+		await c.discard(leg);
+		await c.sync();
+		await a.sync();
+		expect(await kinds(a)).toEqual(["check_balance"]);
+		const fresh = await w.fresh();
+		expect(await titles(a)).toEqual(["Lunch", "Tea"]);
+		expect(await titles(fresh)).toEqual(["Lunch", "Tea"]);
+		expect(await cash(w, fresh)).toBe("900");
+	});
+
+	it("an old try of an upload is not taken for the one that was stored on the same head after a restore (seed 9600878)", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		ok(await b.do("categories.update", { id: w.id.red, name: "Rojo" }));
+		await b.sync();
+		await a.sync();
+		// Two actions are tried on this head, and never get there.
+		const { expense } = await buy(w, a, "Taxi");
+		await buy(w, a, "Tea");
+		a.faults.writes = async () => {
+			throw new Error("offline");
+		};
+		await a.sync();
+		a.faults.writes = undefined;
+		// The restored server takes them on the head before it.
+		await w.restore(backup);
+		expect(await a.sync()).toMatchObject({ status: "ok" });
+		for (const { id } of await a.issues()) await a.discard(id);
+		await b.sync();
+		for (const { id } of await b.issues()) await b.discard(id);
+		const tried = (await a.actions.entries("batch:")).length;
+		expect(tried).toBeGreaterThan(0);
+		// And the delete on the same one as the try.
+		ok(await a.do("expenses.delete", { params: { id: expense.id } }));
+		losesAnswer(w, a);
+		expect(await a.sync()).toMatchObject({ status: "offline" });
+		const bases = (await a.actions.entries("batch:")).map(
+			([, text]) => JSON.parse(text).base,
+		);
+		expect(bases).toHaveLength(tried + 1);
+		expect(new Set(bases).size).toBe(1);
+		// Then the head is damaged, and written again by a phone that knows neither.
+		const head = headId(p, w.keys);
+		await w.backend.damage(head);
+		await b.sync();
+		await b.discard(head);
+		await b.sync();
+		await a.sync();
+		expect(await kinds(a)).toEqual([]);
+		expect(await titles(a)).toEqual(["Lunch", "Tea"]);
+		expect(await titles(await w.fresh())).toEqual(["Lunch", "Tea"]);
+	});
+
 	it("a crash while actions that come to nothing are settled lists none of them", async () => {
 		for (let crashIn = 0; ; crashIn++) {
 			const w = await newWorld();
@@ -591,11 +854,11 @@ export function doubtSuite(newWorld: NewWorld) {
 		});
 	});
 
-	it("an upload is settled by the head the server has now, not by one this phone remembers", async () => {
+	it("an upload this phone took in before the server was restored is listed, not sent again", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		const backup = await w.pulled();
-		await buy(w, a, "Taxi");
+		const taxi = await buy(w, a, "Taxi");
 		losesAnswer(w, a);
 		await a.sync();
 		// The pull that names it is stored, and the app stops before it is settled.
@@ -616,13 +879,56 @@ export function doubtSuite(newWorld: NewWorld) {
 		};
 		await a.restart();
 		for (let n = 0; n < 2; n++) await a.sync();
-		expect(await countUnsent(a.actions)).toBe(1);
+		// It is what the phone had confirmed, so it is listed and not sent again.
+		expect(await countUnsent(a.actions)).toBe(0);
+		expect(await a.issues()).toContainEqual(
+			expect.objectContaining({ kind: "missing", rowId: taxi.expense.id }),
+		);
 		a.faults.changes = undefined;
 		for (let n = 0; n < 2; n++) {
 			for (const issue of await a.issues()) await a.retry(issue.id);
 			await a.sync();
 		}
 		expect(await titles(await w.fresh())).toEqual(["Lunch", "Taxi"]);
+	});
+
+	it("an upload whose rows never all came in is sent again after a restore, whatever head this phone remembers", async () => {
+		for (const what of ["a row held back", "a first pull cut off"]) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const backup = await w.pulled();
+			const { expense } = await buy(w, a, "Taxi");
+			losesAnswer(w, a);
+			await a.sync();
+			const hidden = recordId(p, w.keys, "Expense", expense.id);
+			const isCut = what.startsWith("a first");
+			if (isCut) await a.wipeCache();
+			// The pull that names it is stored, and the app stops before it is settled.
+			let asked = 0;
+			a.faults.changes = async (q) => {
+				if (isCut && asked++ > 0) throw new Error("offline");
+				const page = isCut
+					? { ...(await w.vault.changes(q)), hasMore: true }
+					: await w.vault.changes(q);
+				if (isCut) return page;
+				const records = page.records.filter(({ id }) => id !== hidden);
+				return { ...page, records };
+			};
+			w.backend.pageSize = 100;
+			const { swap } = a.actions;
+			a.actions.swap = async (key, from, to) => {
+				if (key === "vault" && !isCut) throw new Crash("stopped");
+				return swap(key, from, to);
+			};
+			await a.sync().catch(() => undefined);
+			a.actions.swap = swap;
+			a.faults.changes = undefined;
+			expect(await a.actions.entries("batch:"), what).toHaveLength(1);
+			await w.restore(backup);
+			await a.restart();
+			for (let n = 0; n < 2; n++) await a.sync();
+			expect(await titles(await w.fresh()), what).toEqual(["Lunch", "Taxi"]);
+		}
 	});
 
 	it("wherever the app dies while it settles an edit that was refused and its undo, nobody is told of an undo that failed", async () => {

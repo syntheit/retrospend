@@ -5,6 +5,7 @@
  * from the action's seed and times from its clock, as the real ones will.
  */
 import { createHash } from "node:crypto";
+import { SEALED_MODELS } from "@retrospend/api-contract/protection-inventory";
 import type { PrismaClient } from "~prisma";
 import type { Handlers, Outcome } from "../src/types";
 import { fullRow } from "./fake-db";
@@ -49,10 +50,23 @@ const fields = (input: Input) => ({
 
 const token = (op: string, value: Input) => JSON.stringify({ op, value });
 
+async function accountOf(db: PrismaClient, id: unknown) {
+	const row = await db.assetAccount.findUnique({ where: { id: text(id) } });
+	if (!row) throw new Refused("not_found", 404);
+	return row;
+}
+
+/** A category an entry is filed under has to be there (category-id-validators.ts). */
+const isCategory = async (db: PrismaClient, id: unknown) =>
+	(await db.category.findUnique({ where: { id: text(id) } })) !== null;
+
 async function createExpense({ db, input, userId, at, id }: Call) {
 	const expenseId = orNull(input.id) ?? id();
 	if (await db.expense.findUnique({ where: { id: expenseId } }))
 		throw new Refused("id_taken", 409);
+	if (input.accountId) await accountOf(db, input.accountId);
+	if (input.categoryId && !(await isCategory(db, input.categoryId)))
+		throw new Refused("not_found", 404);
 	await db.expense.create({
 		data: {
 			id: expenseId,
@@ -92,6 +106,8 @@ async function updateExpense({ db, input, at }: Call) {
 	const expected = input.expectedUpdatedAt;
 	if (expected && row.updatedAt.toISOString() !== expected)
 		throw new Refused("expense_changed", 409);
+	if (input.categoryId && !(await isCategory(db, input.categoryId)))
+		throw new Refused("not_found", 404);
 	await db.expense.update({
 		where: { id },
 		data: { ...fields(input), updatedAt: at },
@@ -105,21 +121,95 @@ async function removeExpense({ db, userId, at, id: newId }: Call, id: string) {
 	const expense = await db.expense.findUnique({ where: { id } });
 	if (!expense) throw new Refused("not_found", 404);
 	const legs = await db.accountLeg.findMany({ where: { expenseId: id } });
-	const stash = newId();
+	const stash = await putStash(
+		{ db, userId, at, id: newId },
+		{ expense, legs },
+	);
+	await db.accountLeg.deleteMany({ where: { expenseId: id } });
+	await db.expense.delete({ where: { id } });
+	return token("restore", { stash });
+}
+
+/** Keeps what a delete took, as undo-stash.ts does. */
+async function putStash(
+	{ db, userId, at, id }: Omit<Call, "input">,
+	body: object,
+): Promise<string> {
+	const stash = id();
 	await db.idempotencyKey.create({
 		data: {
 			id: stash,
 			userId,
 			key: `undo:${stash}`,
 			requestHash: "undo-stash",
-			responseBody: JSON.parse(JSON.stringify({ expense, legs })),
+			responseBody: JSON.parse(JSON.stringify(body)),
 			createdAt: at,
 			expiresAt: new Date(at.getTime() + 86_400_000),
 		},
 	});
-	await db.accountLeg.deleteMany({ where: { expenseId: id } });
-	await db.expense.delete({ where: { id } });
-	return token("restore", { stash });
+	return stash;
+}
+/** And gives it out once, for a day. */
+async function takeStash<T>({ db, at }: Call, id: unknown): Promise<T> {
+	const where = { id: text(id) };
+	const kept = await db.idempotencyKey.findUnique({ where });
+	if (!kept || kept.expiresAt <= at) throw new Refused("undo_not_valid", 400);
+	await db.idempotencyKey.delete({ where });
+	return kept.responseBody as T;
+}
+
+/** Deletes a category: what is filed under it stays, with none (merge.mutation.ts and its holders). */
+async function removeCategory(call: Call) {
+	const { db, input, at } = call;
+	const { id } = input.params as { id: string };
+	const category = await db.category.findUnique({ where: { id } });
+	if (!category) throw new Refused("not_found", 404);
+	// A rule that matches it would send money elsewhere (holders-loose.ts).
+	const rule = { matchKind: "CATEGORY", matchValue: id } as const;
+	if (await db.incomeRule.findFirst({ where: rule }))
+		throw new Refused("category_income_rule", 409);
+	const [where, data] = [
+		{ categoryId: id },
+		{ categoryId: null, updatedAt: at },
+	];
+	const select = { id: true };
+	const expenses = await db.expense.findMany({ where, select });
+	const templates = await db.recurringTemplate.findMany({ where, select });
+	await db.expense.updateMany({ where, data });
+	await db.recurringTemplate.updateMany({ where, data });
+	const held = { category, expenses, templates, at };
+	const stash = await putStash(call, held);
+	await db.category.delete({ where: { id } });
+	return { id, undo: token("category", { stash }) };
+}
+/** Takes that back, and files every row again; refused as a whole when one is not as it left them (holder.ts, swapAll). */
+async function restoreCategory(call: Call) {
+	const { db, input, at } = call;
+	const { value } = JSON.parse(text(input.token)) as { value: Input };
+	type Held = Record<"expenses" | "templates", { id: string }[]> & {
+		category: { id: string };
+		at: string;
+	};
+	const held = await takeStash<Held>(call, value.stash);
+	const { id } = held.category;
+	if (await isCategory(db, id)) throw new Refused("id_taken", 409);
+	await db.category.create({ data: held.category as never });
+	const data = { categoryId: id, updatedAt: at };
+	const asLeft = (rows: { id: string }[]) => ({
+		id: { in: rows.map((r) => r.id) },
+		categoryId: null,
+		updatedAt: new Date(held.at),
+	});
+	const [{ count: expenses }, { count: templates }] = [
+		await db.expense.updateMany({ where: asLeft(held.expenses), data }),
+		await db.recurringTemplate.updateMany({
+			where: asLeft(held.templates),
+			data,
+		}),
+	];
+	if (expenses !== held.expenses.length || templates !== held.templates.length)
+		throw new Refused("undo_not_valid", 409);
+	return { id };
 }
 
 async function undo(call: Call) {
@@ -139,30 +229,29 @@ async function undo(call: Call) {
 		});
 		return { id: expense.id, redo };
 	}
-	const where = { id: text(value.stash) };
-	const kept = await db.idempotencyKey.findUnique({ where });
-	if (!kept) throw new Refused("undo_not_valid", 400);
-	const { expense, legs } = kept.responseBody as unknown as {
-		expense: { id: string };
+	const { expense, legs } = await takeStash<{
+		expense: { id: string; categoryId: string | null };
 		legs: object[];
-	};
-	await db.idempotencyKey.delete({ where });
+	}>(call, value.stash);
+	const { categoryId } = expense;
+	// Nor is it filed under a category that is gone by then.
+	if (categoryId && !(await isCategory(db, categoryId)))
+		expense.categoryId = null;
 	await db.expense.create({ data: expense as never });
-	for (const leg of legs) await db.accountLeg.create({ data: leg as never });
+	// The leg of an account that is gone went with it. One that comes back is a
+	// new row, as the undo of a deleted income writes it (income/add.mutation.ts).
+	for (const leg of legs as { accountId: string }[])
+		if (await db.assetAccount.findUnique({ where: { id: leg.accountId } }))
+			await db.accountLeg.create({
+				data: { ...leg, id: call.id(), createdAt: call.at } as never,
+			});
 	return { id: expense.id, redo: token("delete", { id: expense.id }) };
 }
 
 async function transfer({ db, input, userId, at, id }: Call) {
 	const transferId = id();
 	const { from, to, amount } = input;
-	const account = async (accountId: unknown) => {
-		const row = await db.assetAccount.findUnique({
-			where: { id: text(accountId) },
-		});
-		if (!row) throw new Refused("not_found", 404);
-		return row;
-	};
-	const [source, target] = [await account(from), await account(to)];
+	const [source, target] = [await accountOf(db, from), await accountOf(db, to)];
 	await db.transfer.create({
 		data: {
 			id: transferId,
@@ -184,6 +273,21 @@ async function transfer({ db, input, userId, at, id }: Call) {
 			createdAt: at,
 		},
 	});
+	// What the budget counts already moves first, as the real one does it: the
+	// legs then hold it to the balance.
+	const counted = Number(input.counted ?? 0);
+	for (const [row, by] of [
+		[source, -counted],
+		[target, counted],
+	] as const)
+		if (counted)
+			await db.assetAccount.update({
+				where: { id: row.id },
+				data: {
+					countedUnits: Math.max(0, Number(row.countedUnits) + by),
+					updatedAt: at,
+				},
+			});
 	for (const [row, sign] of [
 		[source, "-"],
 		[target, ""],
@@ -201,19 +305,6 @@ async function transfer({ db, input, userId, at, id }: Call) {
 				createdAt: at,
 			},
 		});
-	// What the budget counts already moves with the money, as the real one does it.
-	for (const [accountId, sign] of [
-		[source.id, "decrement"],
-		[target.id, "increment"],
-	] as const)
-		if (input.counted)
-			await db.assetAccount.update({
-				where: { id: accountId },
-				data: {
-					countedUnits: { [sign]: text(input.counted) },
-					updatedAt: at,
-				},
-			});
 	return { id: transferId };
 }
 
@@ -228,6 +319,18 @@ export async function heldIn(db: PrismaClient, envelopeId: string) {
 		(await sum({ toEnvelopeId: envelopeId })) -
 		(await sum({ fromEnvelopeId: envelopeId }))
 	);
+}
+
+/** The person's own budget. */
+const bookOf = async (db: PrismaClient): Promise<string> => {
+	const book = await db.budgetBook.findFirst({ where: { isPersonal: true } });
+	if (!book) throw new Refused("no_book", 409);
+	return book.id;
+};
+async function envelopeOf(db: PrismaClient, id: unknown) {
+	const row = await db.envelope.findUnique({ where: { id: text(id) } });
+	if (!row) throw new Refused("not_found", 404);
+	return row;
 }
 
 async function moveMoney({ db, input, userId, at }: Call) {
@@ -311,9 +414,7 @@ async function createAccount({ db, input, userId, at, id }: Call) {
 /** A typed balance: the difference is a leg the trigger leaves alone, so the handler writes the account and the day's snapshot. */
 async function updateBalance({ db, input, userId, at, id }: Call) {
 	const accountId = text(input.id);
-	const account = await db.assetAccount.findUniqueOrThrow({
-		where: { id: accountId },
-	});
+	const account = await accountOf(db, accountId);
 	const day = new Date(`${at.toISOString().slice(0, 10)}T00:00:00.000Z`);
 	const balance = text(input.balance);
 	const isOwed = account.type.startsWith("LIABILITY_");
@@ -367,7 +468,7 @@ async function undoBalance(call: Call) {
 	const { db, input, at } = call;
 	const { value } = JSON.parse(text(input.token)) as { value: Input };
 	const where = { id: text(value.accountId) };
-	const account = await db.assetAccount.findUniqueOrThrow({ where });
+	const account = await accountOf(db, value.accountId);
 	const leg = value.legId
 		? await db.accountLeg.findUnique({ where: { id: text(value.legId) } })
 		: null;
@@ -388,6 +489,7 @@ const editAccount =
 	async (call: Call) => {
 		const { db, input, at } = call;
 		const where = { id: text(input.id) };
+		await accountOf(db, input.id);
 		const data = { ...change(call), updatedAt: at };
 		const account = await db.assetAccount.update({ where, data });
 		const isClosing = data.closedAt instanceof Date;
@@ -452,6 +554,7 @@ const ROUTES: Record<string, (call: Call) => Promise<unknown>> = {
 	"accounts.close": editAccount(({ at }) => ({ closedAt: at })),
 	"accounts.reopen": editAccount(() => ({ closedAt: null })),
 	"accounts.delete": async ({ db, input }) => {
+		await accountOf(db, input.id);
 		await db.assetAccount.delete({ where: { id: text(input.id) } });
 		return {};
 	},
@@ -460,11 +563,82 @@ const ROUTES: Record<string, (call: Call) => Promise<unknown>> = {
 		await db.category.create({ data: { ...data, color: "blue" } });
 		return { id: data.id };
 	},
+	"categories.delete": removeCategory,
+	"categories.undo": restoreCategory,
 	"transfers.create": transfer,
 	"budget.move": moveMoney,
 	/** A budget taken back whole, as the undo of its setup does. */
 	"budget.remove": async ({ db, input }) => {
 		await db.budgetBook.delete({ where: { id: text(input.id) } });
+		return {};
+	},
+	/** A group, then an envelope in it, then that as its main one: each by itself, as a person edits them. */
+	"budget.group": async ({ db, input, at, id }) => {
+		const stamps = { createdAt: at, updatedAt: at };
+		const bookId = await bookOf(db);
+		const data = { id: id(), bookId, name: text(input.name), sortOrder: 0 };
+		await db.envelopeGroup.create({ data: { ...data, ...stamps } });
+		return { id: data.id };
+	},
+	"budget.envelope": async ({ db, input, at, id }) => {
+		const groupId = text(input.groupId);
+		if (!(await db.envelopeGroup.findUnique({ where: { id: groupId } })))
+			throw new Refused("not_found", 404);
+		const stamps = { createdAt: at, updatedAt: at };
+		const bookId = await bookOf(db);
+		const data = { id: id(), bookId, groupId, name: text(input.name) };
+		await db.envelope.create({ data: { ...data, sortOrder: 9, ...stamps } });
+		return { id: data.id };
+	},
+	"budget.main": async ({ db, input, at }) => {
+		const envelope = await envelopeOf(db, input.id);
+		if (!envelope.groupId) throw new Refused("not_found", 404);
+		await db.envelopeGroup.update({
+			where: { id: envelope.groupId },
+			data: { mainEnvelopeId: envelope.id, updatedAt: at },
+		});
+		return {};
+	},
+	/** A limit funds the envelope, and leaves the copy its own undo reads (limits.service.ts). */
+	"budget.limit": async ({ db, input, userId, at, id }) => {
+		const envelope = await envelopeOf(db, input.id);
+		const amount = text(input.amount);
+		const movementId = id();
+		await db.budgetMovement.create({
+			data: {
+				id: movementId,
+				bookId: envelope.bookId,
+				month: 202612,
+				toEnvelopeId: envelope.id,
+				amount,
+				kind: "ASSIGN",
+				actorUserId: userId,
+				createdAt: at,
+			},
+		});
+		const { targetMode, targetCadence } = envelope;
+		const limitUndo = {
+			previousTarget: { targetAmount: null, targetMode, targetCadence },
+			leftover: null,
+			month: 202612,
+			scope: "FROM_NOW_ON",
+			movementId,
+		};
+		await db.envelope.update({
+			where: { id: envelope.id },
+			data: { targetAmount: amount, limitUndo, updatedAt: at },
+		});
+		return {};
+	},
+	"budget.name": async ({ db, input, at }) => {
+		const { id } = await envelopeOf(db, input.id);
+		const data = { name: text(input.name), updatedAt: at };
+		await db.envelope.update({ where: { id }, data });
+		return {};
+	},
+	"budget.nameGroup": async ({ db, input, at }) => {
+		const data = { name: text(input.name), updatedAt: at };
+		await db.envelopeGroup.update({ where: { id: text(input.id) }, data });
 		return {};
 	},
 	/** A new envelope with money in it. */
@@ -536,6 +710,20 @@ const ROUTES: Record<string, (call: Call) => Promise<unknown>> = {
 				where: { id: text(input.id) },
 			})
 		).balance.toFixed(),
+	/** Every sealed row, for a test of what a phone shows. */
+	"test.ledger": async ({ db }) => {
+		const tables = db as unknown as Record<
+			string,
+			{ findMany(): Promise<object[]> } | undefined
+		>;
+		const all: { table: string; row: object }[] = [];
+		for (const table of SEALED_MODELS) {
+			const of = tables[`${table[0]?.toLowerCase()}${table.slice(1)}`];
+			for (const row of (await of?.findMany()) ?? [])
+				all.push({ table, row: fullRow(table, row as never) });
+		}
+		return all;
+	},
 	"test.rates": async ({ db }) =>
 		(await db.exchangeRate.findMany({ orderBy: { date: "asc" } })).map((r) =>
 			r.rate.toFixed(),

@@ -7,7 +7,7 @@ import {
 import type { WireRow } from "@retrospend/api-contract/protection-rows";
 import type { Batch, Entry } from "./action-log";
 import type { Core } from "./core";
-import { onServer, sameContent } from "./held";
+import { type Held, type Merged, onServer, sameContent } from "./held";
 import { mendedIn } from "./mended";
 import { isGivenUp, type Payload, placeOf, rowIdOf } from "./records";
 
@@ -21,6 +21,12 @@ function isOnlyOurs(payload: Payload): boolean {
 	);
 }
 
+/** The records an upload is looked for in. */
+type Get = (id: string) => Held | null | undefined;
+
+/** What a version said, but for the question on a balance: a phone puts its own into a copy that waits to go back. */
+const bare = ({ check: _check, ...payload }: Payload): Payload => payload;
+
 export function createSettling(core: Core) {
 	const { log, held, idOf, idOfHead } = core;
 
@@ -30,44 +36,57 @@ export function createSettling(core: Core) {
 	 * written once: when a row of it is missing or older, or holds something else
 	 * under the version it gave, it never was. Answers how many of its rows show
 	 * that it was: they hold what it wrote, or it made them, whatever became of
-	 * them since. 0: nothing says so.
+	 * them since. One that was given up says nothing: where the others show the
+	 * upload was stored, this phone's copy goes back over it (judge.ts), and where
+	 * none does, all of it runs again. 0: nothing says so.
 	 */
-	function shownOf({ wrote }: Batch, head: Payload): number {
+	function shownOf({ wrote }: Batch, head: Payload, get: Get): number {
 		if (!mendedIn(head)) return 0;
 		let shown = 0;
 		for (const [id, { version, payload }] of Object.entries(wrote)) {
 			if (id === idOfHead()) continue;
-			const now = held.records.get(id);
-			// Of one given up this phone has the only copy: it runs again, and is listed.
-			if (!now || now.s < version || isGivenUp(now.p)) return 0;
+			const now = get(id);
+			if (!now || now.s < version) return 0;
+			if (isGivenUp(now.p)) continue;
 			const there =
 				now.s === version
 					? onServer(now)
 					: now.v === version
 						? now.p
 						: undefined;
-			if (there && !sameContent(there, payload)) return 0;
+			if (there && !sameContent(bare(there), bare(payload))) return 0;
 			if (there || (version === 1 && now.p && isOnlyOurs(now.p))) shown++;
 		}
 		return shown;
 	}
+
+	/** Something it sent is not known to be stored yet. */
+	const isOpen = ({ settles }: Batch) =>
+		settles.some(({ key }) => {
+			const entry = log.entries.get(key);
+			return entry && !entry.sentAt;
+		});
 
 	/**
 	 * The uploads that are stored although no head names them. Only one got in on
 	 * a head, and the one that did has all the rows that show another one was,
 	 * and what the other lacks. When nothing tells them apart any more it is the
 	 * one that did less: what the other did beyond it runs again, and is stored or
-	 * listed then.
+	 * listed then. One with nothing left to settle comes last: after a restore an
+	 * old try is on the same head, and its rows are there by a later upload.
 	 */
-	function unnamed(over: readonly Batch[], head: Payload): Batch[] {
+	function unnamed(over: readonly Batch[], head: Payload, get: Get): Batch[] {
 		const found = new Map<number, { batch: Batch; shown: number }>();
 		const byWork = [...over].sort(
 			(a, b) => a.settles.length - b.settles.length,
 		);
-		for (const batch of byWork) {
-			const shown = shownOf(batch, head);
-			if (shown > (found.get(batch.base)?.shown ?? 0))
-				found.set(batch.base, { batch, shown });
+		for (const some of [byWork.filter(isOpen), byWork]) {
+			const settled = new Set(found.keys());
+			for (const batch of some) {
+				const shown = settled.has(batch.base) ? 0 : shownOf(batch, head, get);
+				if (shown > (found.get(batch.base)?.shown ?? 0))
+					found.set(batch.base, { batch, shown });
+			}
 		}
 		return [...found.values()]
 			.map(({ batch }) => batch)
@@ -90,7 +109,26 @@ export function createSettling(core: Core) {
 				await log.dropIssue(id);
 	}
 
+	/** The uploads in the journal that a head is past. */
+	const under = ({ version }: { version: number }) =>
+		[...log.batches.values()].filter(({ base }) => version > base);
+
 	return {
+		/**
+		 * The uploads this pull shows to be stored: the one its head names, or else
+		 * the ones its rows tell of. Not one with nothing left to settle: a later
+		 * upload sent all of it, so what this phone holds may be newer (judge.ts
+		 * writes what they say over a record nobody can read).
+		 */
+		storedIn({ changed, given }: Merged): Batch[] {
+			if (!given) return [];
+			const phones = given.payload.phones as Payload | undefined;
+			const named = log.batches.get(String(phones?.[log.phone()]));
+			if (named) return [named];
+			const get: Get = (id) =>
+				changed.has(id) ? changed.get(id) : held.records.get(id);
+			return unnamed(under(given).filter(isOpen), given.payload, get);
+		},
 		/** Settles every upload a head speaks about: stored, or never to be. */
 		async settleKnown(): Promise<void> {
 			for (;;) {
@@ -104,10 +142,8 @@ export function createSettling(core: Core) {
 			}
 			const given = held.feed().head;
 			if (!given) return;
-			const over = [...log.batches.values()].filter(
-				({ base }) => given.version > base,
-			);
-			const stored = unnamed(over, given.payload);
+			const over = under(given);
+			const stored = unnamed(over, given.payload, (id) => held.records.get(id));
 			// The others first: once the stored one is gone, one of them would fit.
 			for (const batch of over)
 				if (!stored.includes(batch)) await log.forget(batch.id);

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Issue } from "@retrospend/device-server";
+import type { Discarded, Issue } from "@retrospend/device-server";
 import { useState } from "react";
 import { PartialNote } from "@/features/read/PartialNote";
 import { loadMessages, SUPPORTED_LOCALES } from "@/lib/i18n";
@@ -77,6 +77,7 @@ const issues = [
 		account: { id: "acc-1", name: "Wallet" },
 		budget: { id: "b1", name: "Personal" },
 		discarding: "confirms",
+		seen: "1018",
 	},
 	{
 		id: "k",
@@ -116,7 +117,8 @@ const issues = [
 
 const retry = jest.fn(async () => ({ ok: false, reason: "offline" }) as const);
 const discard = jest.fn(
-	async (_id: string, _kind: string): Promise<"done" | "not_listed"> => "done",
+	async (_id: string, _kind: string, _seen?: string): Promise<Discarded> =>
+		"done",
 );
 const ars = (minor: number) => ({ minor, currency: "ARS" });
 const taxi = {
@@ -924,8 +926,23 @@ describe("an account whose balance has to be looked at", () => {
 		mockAlert.mockClear();
 		const screen = await screenOf([wallet]);
 		await screen.press("It's right, Wallet");
-		expect(discard).toHaveBeenCalledWith("m", "check_balance");
+		expect(discard).toHaveBeenCalledWith("m", "check_balance", "1018");
 		expect(mockAlert).not.toHaveBeenCalled();
+	});
+
+	it("gives its word on the balance that was drawn, and says so when that is another one by now", async () => {
+		let listed = [wallet];
+		const screen = await screenOf([], { issues: async () => listed });
+		listed = [{ ...wallet, seen: "1000" } as Issue];
+		discard.mockClear();
+		discard.mockResolvedValueOnce("changed_since");
+		world.toast.show.mockClear();
+		await screen.press("It's right, Wallet");
+		expect(discard.mock.calls).toEqual([["m", "check_balance", "1018"]]);
+		expect(said()).toEqual([
+			"This was changed since, so it stays as it is now.",
+		]);
+		expect(screen.has("It's right, Wallet")).toBe(true);
 	});
 
 	const older = { id: "m", kind: "older", discarding: "takes_servers" };
@@ -946,8 +963,8 @@ describe("an account whose balance has to be looked at", () => {
 	});
 
 	it.each([
-		["It's right, Wallet", wallet, "check_balance"],
-		["Discard, A record", older, "older"],
+		["It's right, Wallet", wallet, ["check_balance", "1018"]],
+		["Discard, A record", older, ["older"]],
 	])(
 		"%s names what the person saw, and says nothing when that is not listed any more",
 		async (label, shown, kind) => {
@@ -956,7 +973,7 @@ describe("an account whose balance has to be looked at", () => {
 			discard.mockResolvedValueOnce("not_listed");
 			world.toast.show.mockClear();
 			await screen.press(label);
-			expect(discard.mock.calls).toEqual([["m", kind]]);
+			expect(discard.mock.calls).toEqual([["m", ...kind]]);
 			expect(said()).toEqual([]);
 		},
 	);

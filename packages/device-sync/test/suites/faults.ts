@@ -578,9 +578,9 @@ export function faultsSuite(newWorld: NewWorld) {
 				expect(await kinds(phone), `leg ${isLeg}`).toContain("check_balance");
 				expect(await receipt(phone)).toBeNull();
 			}
-			// What it asks for is needed: the vault has the tea, and the balance not.
+			// The tea counts, though the copy that went in is from before it.
 			const [stored, byLegs] = (await books(fresh))[w.id.cash] ?? [];
-			expect(stored).not.toBe(byLegs);
+			expect(stored).toBe(byLegs);
 			ok(
 				await a.do("accounts.updateBalance", {
 					id: w.id.cash,

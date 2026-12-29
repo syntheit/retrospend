@@ -34,6 +34,10 @@ export interface Held {
 	 * what the server has.
 	 */
 	fix?: "put_back" | "give_up" | "rewrite";
+	/** A leg that somebody deleted, held until its entry is asked about (restore.ts). Its account went on without it. */
+	part?: true;
+	/** Of a deleted leg, while nobody here can read what became of its entry: the leg as this phone had it, to go back with the entry (mend.ts). */
+	had?: { v: number; p: Payload };
 }
 
 export const sameContent = (a: Payload, b: Payload) =>
@@ -66,10 +70,21 @@ export const onServer = (held: Held | undefined) =>
 export const isApart = ({ bad, p }: Held) =>
 	p !== null && (bad === "older" || bad === "forked" || bad === "missing");
 
+/**
+ * This phone's deletion over a record that was given up since, which knows of no
+ * deletion. Nobody could be shown the row it is about, so it is not listed: it
+ * goes back, and whoever still has the row writes that on top, which lists it.
+ */
+export const isForgottenBy = (
+	theirs: Payload | null | undefined,
+	mine: Payload | null,
+): boolean => isGivenUp(theirs) && mine?.deleted === true && !isGivenUp(mine);
+
 /** `held` without what was said of the version the server had. */
 function bare(held: Held): Held {
-	const { v, s, p, theirs, fix } = held;
-	return { v, s, p: fix === "rewrite" ? (theirs ?? p) : p };
+	const { v, s, p, theirs, fix, part, had } = held;
+	const own = fix === "rewrite" ? (theirs ?? p) : p;
+	return { v, s, p: own, ...(part && { part }), ...(had && { had }) };
 }
 
 /** What a record from the feed does to what is held. A refused one never touches the content that is held. */
@@ -95,9 +110,14 @@ export function take(
 		const closed = closedAgain(held, version, payload);
 		if (closed) return closed;
 	}
+	// Also of a deletion that was written again.
+	const stillHad = kept.had && payload.deleted && { had: kept.had };
 	if (version < kept.v) return { ...kept, bad: "older", theirs: payload };
 	if (version > kept.v || !kept.p) {
-		const isNewer = !isHead && standing(kept, version, payload) === "newer";
+		const isNewer =
+			!isHead &&
+			(standing(kept, version, payload) === "newer" ||
+				isForgottenBy(payload, kept.p));
 		return isNewer
 			? {
 					...kept,
@@ -105,10 +125,10 @@ export function take(
 					counted: gapIn(payload)?.[1],
 					fix: "put_back",
 				}
-			: { v: version, s: version, p: payload };
+			: { v: version, s: version, p: payload, ...stillHad };
 	}
 	return sameContent(kept.p, payload)
-		? { v: version, s: version, p: kept.p }
+		? { v: version, s: version, p: kept.p, ...stillHad }
 		: { ...kept, bad: "forked", theirs: payload };
 }
 
@@ -170,6 +190,8 @@ export interface Merged {
 	given: Feed["head"];
 	/** Records a newer version replaced, with what this phone had. */
 	replaced: Map<string, Payload>;
+	/** Copies this phone has of its own upload and never pulled: a newer version was there by then. */
+	own: Map<string, Held>;
 }
 
 /** What taking in a page needs to know about the head record. */
@@ -274,7 +296,7 @@ export async function openHeld(cache: LeasedCache) {
 			const had = feed.complete && held.p;
 			changed.set(id, had ? { ...bare(held), s: 0, bad: "missing" } : null);
 		}
-		return { changed, given, replaced };
+		return { changed, given, replaced, own: new Map() };
 	}
 
 	await load();

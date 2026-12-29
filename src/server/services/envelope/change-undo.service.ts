@@ -10,6 +10,10 @@
  * because the movement ledger is append-only and its rows keep the envelope.
  */
 import { randomUUID } from "node:crypto";
+import {
+	type IdTarget,
+	idsIn,
+} from "@retrospend/api-contract/protection-row-ids";
 import { EnvelopeError } from "@retrospend/domain/envelope/errors";
 import { toMinor } from "@retrospend/domain/envelope/units";
 import type {
@@ -17,7 +21,6 @@ import type {
 	UndoChangeResult,
 } from "~/lib/schemas/envelope-crud";
 import type { Prisma } from "~prisma";
-import { type IdTarget, idsIn } from "../protection/row-ids";
 import { removeAdjustment } from "./adjustment";
 import { begin, restoreLinks, writeAndList } from "./crud-shared";
 import {
@@ -93,7 +96,8 @@ function refuseForeign(): never {
  * Refuses an edit whose undo would write an envelope or a group that is not in
  * the person's book: a project's routing and an envelope's group take any that
  * exists, and the JSON can come back from a device. Which ids `before` holds
- * is protection/row-ids.ts's to say; one that is not in `LOOKED_UP` is written.
+ * is for api-contract's protection/row-ids.ts to say; one that is not in
+ * `LOOKED_UP` is written.
  */
 async function requireOwnBefore(tx: Tx, s: Snapshot, before: unknown) {
 	const written = idsIn("EnvelopeChange.before", before).filter(
@@ -312,6 +316,9 @@ export async function undoChange(
 		await assertEnvelopeVersion(tx, envelopeId, input.expectedVersion);
 	const need = () => {
 		if (!envelopeId) throw new EnvelopeError("INVALID", "no envelope to undo");
+		// Gone since: a protected phone may take it out with the undo of a Keep.
+		if (!ownEnvelopes(s).has(envelopeId))
+			throw new EnvelopeError("NOT_FOUND", "no such envelope");
 		return envelopeId;
 	};
 	await requireOwnBefore(tx, s, row.before);
