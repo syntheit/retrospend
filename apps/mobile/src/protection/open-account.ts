@@ -43,6 +43,7 @@ import {
 	type DurableStore,
 	holdsRecords,
 	openProtectedStore,
+	type PeriodEnd,
 	type ProtectedStore,
 	remainingIn,
 } from "@retrospend/device-sync";
@@ -424,7 +425,7 @@ export const sendWithoutKeys = (account: OpenedAccount): Promise<TurnResult> =>
 export async function readEnd(
 	account: OpenedAccount,
 	{ store }: Pick<OpenStore, "store">,
-): Promise<"whole" | "incomplete" | null> {
+): Promise<PeriodEnd | null> {
 	const receipts = await receiptsOf(account);
 	return store.period.read(receipts);
 }

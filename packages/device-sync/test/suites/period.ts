@@ -130,7 +130,7 @@ export function periodSuite(newWorld: NewWorld) {
 				});
 				expect(await b.store.period.fits(bad)).toBe(false);
 				// The first is true, and knows less than this phone.
-				expect(await b.store.period.read(bad)).toBe("incomplete");
+				expect(await b.store.period.read(bad)).toBe("lacking");
 				expect(await b.store.period.read(bad.slice(1))).toBeNull();
 				expect(await b.store.period.startOver(bad)).toBe(false);
 				expect(await b.issues()).toMatchObject([
@@ -283,7 +283,7 @@ export function periodSuite(newWorld: NewWorld) {
 
 	// ── What a receipt knew ─────────────────────────────────────────────────
 
-	it("a phone that knew nothing of a restore turns off: the one that lost uploads in it reads incomplete, though the head is higher", async () => {
+	it("a phone that knew nothing of a restore turns off: the one that lost uploads in it reads lacking, though the head is higher", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const backup = await w.pulled();
@@ -299,7 +299,7 @@ export function periodSuite(newWorld: NewWorld) {
 		}
 		const receipt = (await a.store.period.receiptFor()) as Receipt;
 		expect(receipt.head).toBe(8);
-		expect(await b.store.period.read([receipt])).toBe("incomplete");
+		expect(await b.store.period.read([receipt])).toBe("lacking");
 		expect(await b.store.period.startOver([receipt])).toBe(false);
 		expect((await titles(b)).filter((t) => t.startsWith("Only"))).toHaveLength(
 			5,
@@ -369,7 +369,7 @@ export function periodSuite(newWorld: NewWorld) {
 		expect((await a.issues()).map((i) => i.kind)).toEqual(["set_aside"]);
 		await d.sync();
 		const early = (await d.store.period.receiptFor()) as Receipt;
-		expect(await b.store.period.read([early])).toBe("incomplete");
+		expect(await b.store.period.read([early])).toBe("lacking");
 		// Kept and confirmed, it is told with the same sync.
 		ok(await a.retry((await a.issues())[0]?.id as string));
 		await a.sync();
@@ -393,14 +393,14 @@ export function periodSuite(newWorld: NewWorld) {
 		await a.sync();
 		const receipt = (await a.store.period.receiptFor()) as Receipt;
 		expect(receipt.head).toBe(1);
-		expect(await b.store.period.read([receipt])).toBe("incomplete");
+		expect(await b.store.period.read([receipt])).toBe("lacking");
 		// For somebody else's receipt it still remembers.
 		const fresh = await w.fresh();
 		const theirs = (await fresh.store.period.receiptFor()) as Receipt;
-		expect(await a.store.period.read([theirs])).toBe("incomplete");
+		expect(await a.store.period.read([theirs])).toBe("lacking");
 	});
 
-	it("a counter that fell out of the 32 reads incomplete for a phone that slept, and one that was awake follows", async () => {
+	it("with 34 names in a period, whoever knows one that a receipt has no room for is asked: awake or asleep, its own receipt too", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		await buy(w, a, "Taxi", "100");
@@ -408,6 +408,11 @@ export function periodSuite(newWorld: NewWorld) {
 		await b.sync();
 		// A phone after another is new, writes once and is gone.
 		const awake = await w.fresh();
+		let uploads = 0;
+		awake.faults.writes = async (batch) => {
+			uploads++;
+			return w.vault.writes(batch);
+		};
 		for (let n = 0; n < 33; n++) {
 			const guest = await w.fresh();
 			await buy(w, guest, `Guest ${n}`, "1");
@@ -416,14 +421,33 @@ export function periodSuite(newWorld: NewWorld) {
 		}
 		const receipt = (await awake.store.period.receiptFor()) as Receipt;
 		expect(receipt.knows).toHaveLength(1419);
-		expect(await b.store.period.read([receipt])).toBe("incomplete");
-		expect(await awake.store.period.read([receipt])).toBe("whole");
+		for (const phone of [awake, b])
+			expect(await phone.store.period.read([receipt])).toBe("lacking");
+		// The newest 32 names are the ones it has.
 		const last = await w.fresh();
+		expect(await last.store.period.read([receipt])).toBe("whole");
 		const theirs = (await last.store.period.receiptFor()) as Receipt;
-		expect(await awake.store.period.read([theirs])).toBe("whole");
-		// Awake again, it knows that all of it is in there.
+		expect(await awake.store.period.read([theirs])).toBe("lacking");
+		// Awake again B knows all the same: what it knew it does not forget.
 		await b.sync();
-		expect(await b.store.period.read([theirs])).toBe("whole");
+		expect(await b.store.period.read([theirs])).toBe("lacking");
+		expect(await b.store.period.fits([theirs], { without: true })).toBe(true);
+		// Nor without its cache, whose head has 32 names.
+		await b.wipeCache();
+		await b.sync();
+		expect(await b.store.period.read([theirs])).toBe("lacking");
+		// Nobody writes a head again and again for what it has no room for.
+		await awake.sync();
+		expect(uploads).toBe(0);
+		// A's own name fell out: it goes on under another one, as after a restore.
+		const nameOf = async () =>
+			JSON.parse((await a.actions.get("vault")) ?? "{}").writer;
+		const before = await nameOf();
+		await a.sync();
+		const after = await nameOf();
+		expect(after).not.toBe(before);
+		await a.sync();
+		expect(await nameOf()).toBe(after);
 	}, 60_000);
 
 	it("an upload without an answer that the phone which ended the period knew of is not sent again, and only that", async () => {
@@ -672,7 +696,7 @@ export function periodSuite(newWorld: NewWorld) {
 		}
 	});
 
-	it("a phone without any account key reads whole and incomplete", async () => {
+	it("a phone without any account key reads whole, lacking and incomplete", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		await buy(w, a, "Taxi", "100");
@@ -694,10 +718,14 @@ export function periodSuite(newWorld: NewWorld) {
 		b.lock();
 		for (const start of [() => b.restart(), () => b.wipeCache()]) {
 			await start();
-			expect(await b.store.period.read([early])).toBe("incomplete");
+			expect(await b.store.period.read([early])).toBe("lacking");
 			expect(await b.store.period.read([late, early])).toBe("whole");
 			expect(await b.store.period.read([said])).toBe("incomplete");
+			expect(await b.store.period.read([early, said])).toBe("incomplete");
 			expect(await b.store.period.fits([said, early])).toBe(false);
+			// Either only where the person said yes to it.
+			for (const one of [said, early])
+				expect(await b.store.period.fits([one], { without: true })).toBe(true);
 			expect(await b.store.period.read([])).toBeNull();
 		}
 	});
@@ -744,7 +772,7 @@ export function periodSuite(newWorld: NewWorld) {
 		const c = await w.fresh();
 		expect(await titles(c)).toContain("Taxi");
 		const receipt = (await c.store.period.receiptFor()) as Receipt;
-		expect(await b.store.period.read([receipt])).toBe("incomplete");
+		expect(await b.store.period.read([receipt])).toBe("lacking");
 		await b.sync();
 		expect(await b.issues()).toEqual([]);
 		await buy(w, b, "Tea", "1");
@@ -803,7 +831,7 @@ export function periodSuite(newWorld: NewWorld) {
 		await c.sync();
 		const receipt = (await c.store.period.receiptFor()) as Receipt;
 		expect(await titles(c)).toEqual(["Lunch", "One", "Two"]);
-		expect(await b.store.period.read([receipt])).toBe("incomplete");
+		expect(await b.store.period.read([receipt])).toBe("lacking");
 	});
 
 	it("a phone whose cache was cleared before a restore does not count on under the name of what it lost", async () => {
@@ -827,7 +855,7 @@ export function periodSuite(newWorld: NewWorld) {
 		await b.sync();
 		for (const phone of [a, b]) {
 			const receipt = (await phone.store.period.receiptFor()) as Receipt;
-			expect(await c.store.period.read([receipt])).toBe("incomplete");
+			expect(await c.store.period.read([receipt])).toBe("lacking");
 			expect(await c.store.period.startOver([receipt])).toBe(false);
 		}
 		expect(await titles(c)).toContain("Taxi");
@@ -877,7 +905,7 @@ export function periodSuite(newWorld: NewWorld) {
 			for (let n = 0; n < 2; n++) await a.sync();
 			const receipt = (await a.store.period.receiptFor()) as Receipt;
 			expect(receipt, how).not.toBeNull();
-			expect(await c.store.period.read([receipt]), how).toBe("incomplete");
+			expect(await c.store.period.read([receipt]), how).toBe("lacking");
 		}
 	});
 
@@ -896,6 +924,6 @@ export function periodSuite(newWorld: NewWorld) {
 		await w.restore(backup);
 		const d = await w.fresh();
 		const receipt = (await d.store.period.receiptFor()) as Receipt;
-		expect(await a.store.period.read([receipt])).toBe("incomplete");
+		expect(await a.store.period.read([receipt])).toBe("lacking");
 	});
 }

@@ -179,9 +179,19 @@ export interface Receipt {
 }
 
 /**
- * What a person goes on with. `without`: they were told that records are lost
- * and said yes with their password. Only that confirm sets it, never an answer
- * of the server.
+ * What the receipts say of a period that ended on purpose.
+ * - `whole`: the phone that turned it off handed back all that this one knew of.
+ * - `lacking`: it handed back all it had, and did not know of an upload this
+ *   phone knows.
+ * - `incomplete`: it said itself that records were lost; or it knew all that
+ *   this phone can count, and this one took rows in that nothing accounts for.
+ */
+export type PeriodEnd = "whole" | "lacking" | "incomplete";
+
+/**
+ * What a person goes on with. `without`: they were told that records are lost,
+ * or that this phone may have some the server has not, and said yes with their
+ * password. Only that confirm sets it, never an answer of the server.
  */
 export interface Accepted {
 	without?: true;
@@ -291,14 +301,11 @@ export interface ProtectedStore {
 		/** The ids of the records another phone may have a newer copy of than the vault: given up, or put back from an older one. */
 		owed(): Promise<string[]>;
 		/**
-		 * What they say of this phone's period. `whole`: it ended on purpose, and the
-		 * phone that turned it off handed back all that this one knew of.
-		 * `incomplete`: it ended on purpose, but that phone did not know of an upload
-		 * this one knows, or said itself that records were lost; the rows stay until
-		 * the person decides. Null: nothing. It needs no account key.
+		 * What they say of this phone's period; null: nothing. After anything but
+		 * `whole` the rows stay until the person decides. It needs no account key.
 		 */
-		read(receipts: readonly Receipt[]): Promise<"whole" | "incomplete" | null>;
-		/** Whether one of them reads as `whole`, or as `incomplete` where the person accepted that. */
+		read(receipts: readonly Receipt[]): Promise<PeriodEnd | null>;
+		/** Whether one of them reads as `whole`, or as anything else where the person accepted that. */
 		fits(receipts: readonly Receipt[], how?: Accepted): Promise<boolean>;
 		/**
 		 * Before the actions go to the server as ordinary calls: the ones in an upload

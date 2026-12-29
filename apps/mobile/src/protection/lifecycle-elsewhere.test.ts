@@ -19,6 +19,7 @@ import {
 } from "../../test/protectedPhone";
 import type * as EndProtection from "./endProtection";
 import type * as KeyHolder from "./key-holder";
+import type * as OpenAccount from "./open-account";
 
 // Protection that another phone turned off (test/protectedPhone.ts).
 
@@ -71,6 +72,7 @@ describe("protection turned off on another phone", () => {
 			global.fetch = real;
 		}
 	}
+	const heavy = () => require("./open-account") as typeof OpenAccount;
 	const posts = () => server.requests.filter((r) => r === "POST /expenses");
 
 	it("P47: until the person decides nothing changes: it reads, takes writes and counts them, also after a restart", async () => {
@@ -236,6 +238,36 @@ describe("protection turned off on another phone", () => {
 		expect(posts()).toHaveLength(1);
 		expect(await rowsOf(app)).toBe(0);
 		expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
+	});
+
+	/** A phone in use, whose own upload the one that ended the period did not know of. */
+	async function endedLacking() {
+		const app = await startApp(server);
+		await app.protectionState.learn(SCOPE, { protection: "ON" });
+		await attached(app);
+		await app.keySlot.adopt(app.account, accountKeys());
+		const isIn = () => app.protectedAccount.lifecycle.status().sync === "ok";
+		await until(isIn);
+		await book(app);
+		await until(async () => isIn() && (await unsentOf(app)) === 0);
+		server.receipts = [await receiptOf(app, true)];
+		server.before = async (path) => {
+			if (path === "/vault/writes") throw new TypeError("no vault");
+		};
+		return app;
+	}
+	const unsentOf = (app: App) => heavy().waitingOf(app.account);
+
+	it("a turn-off by a phone that did not know of an upload of this one is told as that", async () => {
+		const app = await endedLacking();
+		server.protection = "OFF";
+		await saysOff(app);
+		await until(() => waiting(app)?.way === "lacking");
+		expect(await confirm(app)).toEqual({
+			ok: false,
+			reason: "server_incomplete",
+		});
+		expect(await rowsOf(app)).toBeGreaterThan(0);
 	});
 
 	it("asks for that proof again before this phone's copy goes, and the word alone is none", async () => {

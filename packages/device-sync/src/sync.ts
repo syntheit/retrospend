@@ -15,7 +15,7 @@ import { type Aside, isBack } from "./aside";
 import { balancesToCheck } from "./check";
 import type { Core } from "./core";
 import { Locked } from "./core";
-import { learned, ownIn, together } from "./counts";
+import { ownIn, together, uploadsIn } from "./counts";
 import { type Held, isUnknown, isUnread, type Merged } from "./held";
 import { createJudge, type Verdict } from "./judge";
 import { createMend } from "./mend";
@@ -89,11 +89,10 @@ export function createSync(core: Core) {
 		{ cursor }: Pulled,
 		complete: boolean,
 		verdict: Verdict,
-		/** `isEnd`: the pull is over, this is not one of its first pages. `wentBack`: the vault does not follow from what is held. */
-		{ isEnd, wentBack }: { isEnd: boolean; wentBack: boolean },
+		/** The pull is over, this is not one of its first pages. */
+		isEnd: boolean,
 	): Promise<number> {
 		const id = idOfHead();
-		const before = core.head()?.p;
 		const { changed, given } = merged;
 		const fresh = [...changed].filter(
 			([record, now]) =>
@@ -119,9 +118,10 @@ export function createSync(core: Core) {
 		const knows =
 			!complete || !head || badHead
 				? feed.knows
-				: isBlind
-					? together(feed.knows, ownIn(head, log.vault()?.writer))
-					: learned(feed.knows, before, head, { next: !wentBack });
+				: together(
+						feed.knows,
+						isBlind ? ownIn(head, log.vault()?.writer) : uploadsIn(head),
+					);
 		const isNews = changed.size + said.length > 0 || feed.cursor !== cursor;
 		const isOther = feed.complete !== complete || !!feed.partial !== partial;
 		if (isNews || isOther)
@@ -143,7 +143,7 @@ export function createSync(core: Core) {
 		// partial, and a screen that reads again on each would sync again.
 		if (partial && (isNews || isOther)) core.changed();
 		if (!complete) return fresh.length;
-		await naming.noteHead(before, !wentBack);
+		await naming.noteHead();
 		const wrote = core.storedBatch()?.wrote ?? {};
 		await settleKnown();
 		if (fresh.length > 0) {
@@ -217,12 +217,12 @@ export function createSync(core: Core) {
 		core.changed();
 	}
 
-	/** Decides what this phone's own copies are to the vault's, before anything is stored. Answers whether the server went back. */
+	/** Decides what this phone's own copies are to the vault's, before anything is stored. */
 	async function sortOut(
 		merged: Merged,
 		verdict: Verdict,
 		restored: boolean,
-	): Promise<boolean> {
+	): Promise<void> {
 		const isBack = restored || wentBack(merged);
 		if (isBack || naming.isForgotten(merged.given?.payload))
 			await naming.takeNewName();
@@ -243,7 +243,6 @@ export function createSync(core: Core) {
 			mend.putBack(merged, after, merged.given.payload);
 		}
 		mend.settleMoney(merged);
-		return isBack;
 	}
 
 	/** One pull is in: takes it in when it adds up, and answers what to send, `again` for another pull, or null at the end. */
@@ -270,9 +269,8 @@ export function createSync(core: Core) {
 			if (head) return { writes: [head] };
 			// Every look was in vain. A phone that has shown nothing yet shows what
 			// there is; the next sync takes the head when it was only behind.
-			const how = { isEnd: true, wentBack: false };
 			if (pages.whole && !held.feed().complete)
-				count(await takeIn(merged, pages, false, "unknown", how));
+				count(await takeIn(merged, pages, false, "unknown", true));
 			return null;
 		}
 		for (const batch of storedIn(merged)) judging.compareOwn(merged, batch);
@@ -291,11 +289,10 @@ export function createSync(core: Core) {
 		const verdict = judge(merged);
 		if (verdict === "wrong" && !accused() && !isProven(pages, merged))
 			return again(true);
-		const isBack = await sortOut(merged, verdict, doubts.restored);
+		await sortOut(merged, verdict, doubts.restored);
 		// A first pull that met no head it adds up to may hold half an upload.
 		const isWhole = held.feed().complete || verdict !== "unknown";
-		const how = { isEnd: true, wentBack: isBack };
-		count(await takeIn(merged, pages, isWhole, verdict, how));
+		count(await takeIn(merged, pages, isWhole, verdict, true));
 		doubts.restored = false;
 		doubts.behind = !core.ready();
 		if (doubts.behind) return null;
@@ -340,12 +337,7 @@ export function createSync(core: Core) {
 				if (page.isFirst) await notice(page);
 				await hold(async () => {
 					const merged = merge(page, false);
-					count(
-						await takeIn(merged, page, false, "unknown", {
-							isEnd: false,
-							wentBack: false,
-						}),
-					);
+					count(await takeIn(merged, page, false, "unknown", false));
 				});
 			};
 			const pages = await pullPages(host, from, complete ? undefined : store);

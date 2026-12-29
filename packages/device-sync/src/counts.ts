@@ -15,6 +15,10 @@
 // the old name speaks of rows the server lost, so it is only passed on once
 // nothing of them is left to decide (prepare.ts), and the phone goes on under a
 // new name.
+//
+// What a phone knew it knows for good. A head has room for so many names only,
+// and one that fell out of it is not known to whoever comes later: a phone that
+// still knows it is asked before it lets go of anything.
 import {
 	type KnownUploads,
 	type Primitives,
@@ -68,36 +72,42 @@ export const isNews = (known: KnownUploads, head: Payload): boolean =>
 	!isKnownTo(known, uploadsIn(head));
 
 /**
- * What is known once a head is accepted. `next`: it follows from the one held
- * before. A writer it no longer has although it is full had to make room, and
- * whoever saw that knows its rows are in there.
+ * What a receipt says of what is known: it has room for as many as a head, and
+ * those in the head go first, as every phone meets them. One that is left out
+ * reads as not known, so whoever knows it is asked.
  */
-export function learned(
-	known: KnownUploads | undefined,
-	before: Payload | null | undefined,
-	head: Payload,
-	{ next }: { next: boolean },
+export function inReceipt(
+	known: KnownUploads,
+	head: Payload | null | undefined,
 ): KnownUploads {
-	const now = uploadsIn(head);
-	const had = uploadsIn(before);
-	const isFull = Object.keys(now).length >= MOST_WRITERS;
-	const kept = Object.entries(known ?? {}).filter(
-		([writer]) =>
-			!(next && isFull && had[writer] !== undefined && !(writer in now)),
+	const first = uploadsIn(head);
+	const names = Object.keys(known).sort(
+		(a, b) => Number(b in first) - Number(a in first) || (a < b ? -1 : 1),
 	);
-	return together(Object.fromEntries(kept), now);
+	return Object.fromEntries(
+		names.slice(0, MOST_WRITERS).map((name) => [name, known[name] as number]),
+	);
 }
 
-/** The counts of the next head: what the last one had, what this phone may pass on, and its own upload. The one that wrote longest ago makes room. */
+/**
+ * The counts of the next head: what the last one had, what this phone may pass
+ * on, and its own upload. For that the one that wrote longest ago makes room;
+ * what is only passed on takes what room is left, and pushes nobody out.
+ */
 export function countsAfter(
 	last: Payload | null | undefined,
 	passedOn: KnownUploads,
 	own: { writer: string; count: number; at: number },
 ): InHead {
 	const counts = countsIn(last);
-	for (const [writer, count] of Object.entries(passedOn))
-		if (count > (counts[writer]?.[0] ?? 0))
-			counts[writer] = [count, counts[writer]?.[1] ?? own.at];
+	const names = new Set([...Object.keys(counts), own.writer]);
+	for (const [writer, count] of Object.entries(passedOn)) {
+		const [known = 0, at = own.at] = counts[writer] ?? [];
+		if (count <= known) continue;
+		if (!names.has(writer) && names.size >= MOST_WRITERS) continue;
+		names.add(writer);
+		counts[writer] = [count, at];
+	}
 	counts[own.writer] = [own.count, own.at];
 	const oldest = Object.keys(counts)
 		.filter((writer) => writer !== own.writer)

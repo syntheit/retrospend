@@ -3,7 +3,7 @@
 
 import type { Vault } from "./action-log";
 import type { Core } from "./core";
-import { learned, newWriter, together, uploadsIn } from "./counts";
+import { newWriter, together, uploadsIn } from "./counts";
 import { periodIn } from "./period";
 import type { Payload } from "./records";
 
@@ -14,7 +14,7 @@ export function createNaming(core: Core) {
 	const { host, p, log, held, keys, idOfHead } = core;
 
 	/** Remembers the accepted head, and what it knows, beyond the cache. */
-	async function noteHead(before: Payload | null | undefined, next: boolean) {
+	async function noteHead() {
 		const vault = log.vault();
 		const { v = 0, p: head } = core.head() ?? {};
 		if (!vault || !head || v === 0) return;
@@ -25,7 +25,7 @@ export function createNaming(core: Core) {
 			mark: v,
 			highest: Math.max(vault.highest, v),
 			userId: keys().userId,
-			knows: learned(vault.knows, before, head, { next }),
+			knows: together(vault.knows, uploadsIn(head)),
 			...(period ? { period } : {}),
 		});
 	}
@@ -83,7 +83,8 @@ export function createNaming(core: Core) {
 		noteHead,
 		/**
 		 * Whether a head counts fewer uploads of this phone than it knows it made:
-		 * the server went back, though without its cache the phone was not told.
+		 * the server went back, though without its cache the phone was not told. Or
+		 * its name fell out of a full head, and another one costs nothing.
 		 */
 		isForgotten(head: Payload | undefined): boolean {
 			const { writer = "", knows } = log.vault() ?? {};

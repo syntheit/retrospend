@@ -1235,7 +1235,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await titles(b)).toEqual(["Lunch", "Tea"]);
 		const said = await receipt(b);
 		expect(said).not.toBeNull();
-		expect(await a.store.period.read(said ? [said] : [])).toBe("incomplete");
+		expect(await a.store.period.read(said ? [said] : [])).toBe("lacking");
 	});
 
 	it("an old try whose writes got there by a later upload says nothing of a damaged record: what this phone did since stays (seed 12801601)", async () => {

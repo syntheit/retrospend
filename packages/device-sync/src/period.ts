@@ -18,12 +18,12 @@ import {
 } from "@retrospend/crypto";
 import type { Vault } from "./action-log";
 import type { Core } from "./core";
-import { isKnownTo, together } from "./counts";
+import { inReceipt, isKnownTo, together } from "./counts";
 import { toCheck } from "./mend";
 import { gapIn } from "./mended";
 import type { Payload } from "./records";
 import { openStored } from "./stored-keys";
-import type { Accepted, DurableStore, Host, Receipt } from "./types";
+import type { Accepted, DurableStore, Host, PeriodEnd, Receipt } from "./types";
 import type { Confirmed } from "./upload";
 
 export const newPeriod = (p: Pick<Primitives, "randomBytes">): string =>
@@ -95,23 +95,26 @@ export function createPeriod(core: Core) {
 			return null;
 		}
 	}
-	function read(receipts: readonly Receipt[]): "whole" | "incomplete" | null {
+	function read(receipts: readonly Receipt[]): PeriodEnd | null {
 		// The cache is written before the durable store: either may know more.
 		const mine = together(log.vault()?.knows, held.feed().knows);
 		const said = receipts.map((receipt) => {
 			const opened = open(receipt);
 			if (!opened) return null;
 			const { isWhole, theirs } = opened;
-			return isWhole && isKnownTo(mine, theirs) ? "whole" : "incomplete";
+			if (!isWhole) return "incomplete";
+			return isKnownTo(mine, theirs) ? "whole" : "lacking";
 		});
 		if (said.includes("whole"))
 			return held.feed().unsure ? "incomplete" : "whole";
-		return said.includes("incomplete") ? "incomplete" : null;
+		// That records were lost says more than that some may be.
+		if (said.includes("incomplete")) return "incomplete";
+		return said.includes("lacking") ? "lacking" : null;
 	}
 	/** Whether they are proof enough that the period ended: the one place that says which are. */
 	function isEnded(receipts: readonly Receipt[], how?: Accepted): boolean {
 		const said = read(receipts);
-		return said === "whole" || (said === "incomplete" && !!how?.without);
+		return said === "whole" || (said !== null && !!how?.without);
 	}
 	/** Made under the period's secret, over the uploads this phone knows. */
 	function receiptOf(
@@ -121,7 +124,8 @@ export function createPeriod(core: Core) {
 		purpose?: ReceiptPurpose,
 	): Receipt {
 		const { knows: known = {} } = held.feed();
-		const knows = sealKnownUploads(p, secret, userId, known);
+		const told = inReceipt(known, core.head()?.p);
+		const knows = sealKnownUploads(p, secret, userId, told);
 		const tag = receiptTag(p, secret, userId, { head, knows }, purpose);
 		return { head, knows, tag };
 	}

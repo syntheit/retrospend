@@ -2,6 +2,7 @@
 // more, and what is left of it once the person confirmed that: the changes the
 // server refused, which wait for them.
 import { durablePart } from "@retrospend/device-account/durable-part";
+import type { PeriodEnd } from "@retrospend/device-sync/types";
 import {
 	type Account,
 	type AccountSession,
@@ -22,7 +23,7 @@ export function createElsewhere(
 	const { holder, tell } = session;
 	let waiting: { scope: string; unsent: number; way: WayOut } | null = null;
 	/** What the receipts came to, for as long as the server says the same of the account. */
-	let read: { of: string; end: "whole" | "incomplete" | null } | null = null;
+	let read: { of: string; end: PeriodEnd | null } | null = null;
 	/** Refused changes of an account that is ordinary again. */
 	let refused: { scope: string; issues: number } | null = null;
 
@@ -47,8 +48,9 @@ export function createElsewhere(
 			read = { of, end: await heavy().readEnd(account, open) };
 		}
 		const { end } = read;
-		if (!isOff) return end === "incomplete" ? "again" : null;
-		if (end === "incomplete") return "accept";
+		if (end === "incomplete") return isOff ? "accept" : "again";
+		if (end === "lacking") return isOff ? "lacking" : "lackingAgain";
+		if (!isOff) return null;
 		return end === "whole" || (await offerToEnd(account)) ? "confirm" : "leave";
 	}
 

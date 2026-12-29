@@ -4,6 +4,7 @@ import { useSession } from "@/auth/session";
 import { useProtectionIssues } from "@/features/entry/ProtectedIssues";
 import { SyncIssues } from "@/features/entry/SyncIssues";
 import {
+	goesOnProtected,
 	type ProtectionLifecycle,
 	useLifecycle,
 } from "@/protection/lifecycle-context";
@@ -92,7 +93,7 @@ function StateRow({
 	const { scope } = useProtectionRun();
 	const { doubt, asking, next, check, isUnread } = inDoubt;
 	const elsewhere = useTurnedOffElsewhere() !== null;
-	const isAgain = useWayOut() === "again";
+	const isAgain = goesOnProtected(useWayOut());
 	if (elsewhere)
 		return (
 			<ListRow

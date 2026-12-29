@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
 	countsAfter,
 	countsIn,
+	inReceipt,
 	isKnownTo,
 	isNews,
-	learned,
 	MOST_WRITERS,
 } from "../src/counts";
 import type { Payload } from "../src/records";
@@ -20,26 +20,22 @@ const many = (count: number, first = 0) =>
 		(_, n) => `w${String(n + first).padStart(2, "0")}`,
 	);
 
-describe("a writer the next head no longer has", () => {
-	const known = { old: 4, w01: 1 };
-	const before = head("old", ...many(MOST_WRITERS - 1));
-	const full = head(...many(MOST_WRITERS));
-
-	it("made room in a full one that follows, and is known to be in there", () => {
-		expect(learned(known, before, full, { next: true })).not.toHaveProperty(
-			"old",
+describe("what a receipt has room for", () => {
+	it("is all that is known, up to 32 names, those in the head first", () => {
+		const few = { a: 1, b: 2 };
+		expect(inReceipt(few, head("a"))).toEqual(few);
+		expect(inReceipt(few, null)).toEqual(few);
+		// "a..." would come first by its name.
+		const known = Object.fromEntries(
+			[...many(MOST_WRITERS), "a1", "a2"].map((name) => [name, 3]),
 		);
-	});
-	it("is still known when the head is not full: it was written anew", () => {
-		const anew = head("w01");
-		expect(learned(known, before, anew, { next: true }).old).toBe(4);
-	});
-	it("is still known when the server went back", () => {
-		expect(learned(known, before, full, { next: false }).old).toBe(4);
-	});
-	it("is still known when the head before did not have it either: it is of before a restore", () => {
-		const without = head(...many(MOST_WRITERS - 1));
-		expect(learned(known, without, full, { next: true }).old).toBe(4);
+		const told = inReceipt(known, head(...many(MOST_WRITERS)));
+		expect(Object.keys(told).sort()).toEqual(many(MOST_WRITERS));
+		const last = inReceipt(known, head("a2", ...many(MOST_WRITERS - 1)));
+		expect(last).toHaveProperty("a2");
+		expect(last).not.toHaveProperty("a1");
+		expect(last).not.toHaveProperty(`w${MOST_WRITERS - 1}`);
+		expect(isKnownTo(known, last)).toBe(false);
 	});
 });
 
@@ -50,11 +46,25 @@ describe("the next head", () => {
 		expect(Object.keys(counts)).toHaveLength(MOST_WRITERS);
 		expect(counts).not.toHaveProperty("w00");
 		expect(counts.aa).toEqual([1, 40]);
-		// Passed on all at once, they are as new as its own.
+	});
+	it("passes on what there is room for, and pushes nobody out for it", () => {
+		const own = { writer: "aa", count: 1, at: 40 };
 		const known = Object.fromEntries(many(MOST_WRITERS + 4).map((w) => [w, 2]));
 		const crowded = countsAfter(null, known, own);
 		expect(Object.keys(crowded)).toHaveLength(MOST_WRITERS);
 		expect(crowded.aa).toEqual([1, 40]);
+		// In a full head the ones it has are raised, and no name is new.
+		const full = head(...many(MOST_WRITERS - 1), "aa");
+		const next = countsAfter(full, { ...known, new: 9 }, own);
+		expect(Object.keys(next).sort()).toEqual(
+			["aa", ...many(MOST_WRITERS - 1)].sort(),
+		);
+		expect(next.w00).toEqual([2, 1]);
+		// One place left is the writer's own, and nobody goes for the others.
+		const almost = head(...many(MOST_WRITERS - 1));
+		expect(Object.keys(countsAfter(almost, { new: 9 }, own)).sort()).toEqual(
+			["aa", ...many(MOST_WRITERS - 1)].sort(),
+		);
 	});
 	it("never lowers a count, and reads only counts", () => {
 		const own = { writer: "me", count: 3, at: 9 };
