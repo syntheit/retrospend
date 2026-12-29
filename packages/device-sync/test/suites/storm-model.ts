@@ -64,6 +64,9 @@ const printOf = ({ row, times, deleted, id }: Payload) =>
 const wentWithWhole = (payload: Payload) =>
 	payload.deleted === true && payload.check === true;
 
+/** What the server has of each record, and which write that was, of all there were. */
+type OnServer = Map<string, { name: string; n: number }>;
+
 /** Which contents each version of each record was made from. */
 export function createLineage() {
 	const versions = new Map<string, Set<string>>();
@@ -77,8 +80,10 @@ export function createLineage() {
 	 * and whoever deletes that has all it said before.
 	 */
 	const firsts = new Map<string, Set<string>>();
-	/** What the server has of each record, also of one nobody can read. */
-	let server = new Map<string, string>();
+	/** Also of one nobody can read. */
+	let server: OnServer = new Map();
+	/** The writes so far, of every phone. A restore takes none back. */
+	let writes = 0;
 	const key = (id: string, payload: Payload) => `${id}:${printOf(payload)}`;
 
 	function put(id: string, payload: Payload, from: Iterable<string>): void {
@@ -87,7 +92,7 @@ export function createLineage() {
 		versions.set(name, new Set([...known, ...from, contentOf(payload)]));
 		const content = `${id}:${contentOf(payload)}`;
 		made.set(content, new Set([...(made.get(content) ?? []), ...from]));
-		server.set(id, name);
+		server.set(id, { name, n: ++writes });
 		contents.set(id, (contents.get(id) ?? new Set()).add(contentOf(payload)));
 	}
 	function sentBefore(id: string, payload: Payload): Iterable<string> {
@@ -103,19 +108,25 @@ export function createLineage() {
 			const { at } = (payload.mended ?? {}) as { at?: number };
 			const own = versions.get(key(id, payload));
 			const base =
-				versions.get(server.get(id) ?? "") ?? sentBefore(id, payload);
+				versions.get(server.get(id)?.name ?? "") ?? sentBefore(id, payload);
 			// A copy that was put back knows nothing of what it went over.
 			const copy = own ?? (wentWithWhole(payload) ? contents.get(id) : null);
 			put(id, payload, at === version ? (copy ?? []) : base);
 		},
 		/** What of `now` the server has when a backup is taken, to be given back with it. */
-		backup: () => new Map(server),
-		restored(before: Map<string, string>) {
+		backup: (): OnServer => new Map(server),
+		restored(before: OnServer) {
 			server = new Map(before);
 		},
 		/** Whether the server has a row there now, readable or not. */
 		isThere: (id: string) =>
-			!(server.get(id) ?? '"row":null').includes('"row":null'),
+			!(server.get(id)?.name ?? '"row":null').includes('"row":null'),
+		/** The writes there were by now. */
+		count: () => writes,
+		/** Whether the server has a row there that was written before that many writes: nobody who wrote since put it there. */
+		hadBefore(id: string, count: number): boolean {
+			return this.isThere(id) && (server.get(id)?.n ?? 0) <= count;
+		},
 		/** Whether a row with this content was made from `had`: who has it has all that `had` says. */
 		isFrom: (id: string, row: Payload, had: Payload): boolean =>
 			made.get(`${id}:${contentOf(row)}`)?.has(contentOf(had)) ?? false,

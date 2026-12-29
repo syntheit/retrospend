@@ -153,6 +153,8 @@ interface Kept extends KeptChoice {
 	isAlone: boolean;
 	/** The restores there were before it. */
 	restores: number;
+	/** The writes the server had taken before it. */
+	writes: number;
 	/** It was taken back, or may have been: the app died in that. */
 	isOver?: true;
 }
@@ -778,7 +780,12 @@ async function takeBack(
 			r.keeps.some((k) => k.by !== phone && namesIn(k, rowId)) ||
 			!!writerOf(r, rowId, rows)?.touched.has(otherThan(r, phone)) ||
 			// The person had brought it back by the undo of its deletion.
-			!!writerOf(r, rowId, rows)?.undoneBy.some((u) => u.back);
+			!!writerOf(r, rowId, rows)?.undoneBy.some((u) => u.back) ||
+			// The server has it by a write from before the Keep, which a restore
+			// brought back: the Keep found it there, and put nothing in.
+			rows.some(
+				(x) => x.rowId === rowId && r.lineage.hadBefore(x.record, kept.writes),
+			);
 		const isChosen = (k: Kept, id: string) =>
 			[...chosenIn(k), ...changedIn(k)].some((name) => name.endsWith(`:${id}`));
 		const mayStay = (rowId: string) =>
@@ -1074,6 +1081,7 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 					after,
 					isAlone: naps === r.naps,
 					restores: r.restores,
+					writes: r.lineage.count(),
 				}
 			: undefined;
 		if (kept) r.keeps.push(kept);

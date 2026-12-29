@@ -1174,5 +1174,15 @@
 		"find": ".filter((pair) => versionIn(pair) !== versionIn(next))",
 		"replace": "",
 		"tests": ["packages/device-sync/test/words.test.ts"]
+	},
+	{
+		"id": "ok.not-ours",
+		"what": "A row that the server had by itself is not taken out by the undo of a Keep",
+		"file": "packages/device-sync/src/other-keeps.ts",
+		"find": "if (!isOurs && !isLoose) continue;",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a row that a restore brought back before the Keep was sent is not the Keep's: its undo leaves all as if nothing had been kept (seed 22000902)"
+		]
 	}
 ]
