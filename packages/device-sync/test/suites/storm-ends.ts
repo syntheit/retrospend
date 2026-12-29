@@ -12,6 +12,7 @@
  */
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { canonicalJson } from "@retrospend/crypto";
+import type { Batch } from "../../src/action-log";
 import type { Aside } from "../../src/aside";
 import { newPeriod } from "../../src/period";
 import { openWire, type Payload, placeOf, recordId } from "../../src/records";
@@ -72,6 +73,8 @@ interface Ends {
 	facts: Map<Phone, Facts>;
 	/** Every end of a period: which one, and what the phone that ended it knew. */
 	ends: Facts[];
+	/** Listed, and in an upload of the phone's own that it did not see stored yet: looked at once it did. */
+	unseen: Map<Phone, Set<string>>;
 	/** The person took the server's word on this phone, and it forgot the account. */
 	isOut: Set<Phone>;
 	/** What was reached, so that a run that never gets anywhere is seen. */
@@ -178,17 +181,41 @@ function wordOn(e: Ends, was: Facts | undefined, isSync: boolean) {
 	};
 }
 
+/** The rows an unsent Keep of this phone puts back, with when the person said so. */
+async function keptOn(phone: Phone): Promise<Map<string, string>> {
+	const all = (await phone.actions.entries("action:")).flatMap(([, text]) => {
+		const { action, sentAt } = JSON.parse(text);
+		if (sentAt || action?.route.join(".") !== "sync.keep") return [];
+		const rows = action.input.rows as Listed[];
+		return rows
+			.filter(({ change }) => change === "added")
+			.map((row): [string, string] => [placeIn(row), action.at]);
+	});
+	return new Map(all);
+}
+/** The records in the uploads this phone did not see stored yet. */
+const sentBy = async (phone: Phone): Promise<Set<string>> =>
+	new Set(
+		(await phone.actions.entries("batch:")).flatMap(([, text]) =>
+			Object.keys(JSON.parse(text).wrote),
+		),
+	);
+
 /** What the phone holds by now is owed to it from here on. */
 async function noteHeld(e: Ends, phone: Phone): Promise<Map<string, Payload>> {
 	const held = await heldOn(phone);
 	const facts = await factsOf(e, phone);
 	e.facts.set(phone, facts);
 	const { half } = facts;
+	const kept = await keptOn(phone);
 	const mine = e.owed.get(phone) ?? new Map<string, Owed>();
 	e.owed.set(phone, mine);
 	for (const [place, had] of held) {
 		const name = `${place}:${contentOf(had)}`;
 		const one = mine.get(name);
+		// The person wants the row back since: its deletion is not owed any more.
+		const { row: goneAt = "" } = (had.times ?? {}) as { row?: string };
+		if (!one && !had.row && (kept.get(place) ?? "") > goneAt) continue;
 		// The pull went on to its end, or the rows were kept for the next vault.
 		if (one && !half) delete one.half;
 		if (!mine.has(name) && !e.decided.get(phone)?.has(name))
@@ -237,7 +264,10 @@ async function check(
 			);
 		mine.delete(name);
 	}
-	const known = new Set(before.map((x) => placeIn(x) + saysOf(x)));
+	const unseen = e.unseen.get(phone) ?? new Set<string>();
+	const known = new Set(
+		before.map((x) => placeIn(x) + saysOf(x)).filter((x) => !unseen.has(x)),
+	);
 	const fault = (what: string) => {
 		throw new Error(`Phone ${r.phones.indexOf(phone)}: ${what}`);
 	};
@@ -250,9 +280,15 @@ async function check(
 		for (const other of choices)
 			if (one !== other && isAllIn(one.rows, other.rows))
 				fault(`listed twice: ${one.rows.map(placeIn)}`);
+	const sent = await sentBy(phone);
+	const waits = new Set<string>();
+	e.unseen.set(phone, waits);
 	for (const row of listed) {
-		if (known.has(placeIn(row) + saysOf(row)) || row.brought) continue;
-		if (contentOf(side.get(placeIn(row))) === saysOf(row))
+		const name = placeIn(row) + saysOf(row);
+		if (known.has(name) || row.brought) continue;
+		if (contentOf(side.get(placeIn(row))) !== saysOf(row)) continue;
+		if (sent.has(idOf(r, placeIn(row)))) waits.add(name);
+		else
 			throw new Error(
 				`Phone ${r.phones.indexOf(phone)}: listed, and the server has it: ${row.change} ${placeIn(row)}`,
 			);
@@ -267,6 +303,27 @@ async function waitingOn(phone: Phone): Promise<string[]> {
 	});
 }
 
+/** The changes in an upload that the phone's own head names, and whose rows it holds: sent, whether it noted that before the app died or not. */
+async function takenInOn(phone: Phone): Promise<Set<string>> {
+	const [feed] = await phone.cache().entries("feed");
+	const named = Object.values(
+		(feed && JSON.parse(feed[1]).head?.payload.phones) ?? {},
+	);
+	const records = new Map(await phone.cache().entries("record:"));
+	const versionOf = (id: string) =>
+		JSON.parse(records.get(`record:${id}`) ?? "{}").v ?? 0;
+	const uploads = (await phone.actions.entries("batch:"))
+		.map(([, text]) => JSON.parse(text) as Batch)
+		.filter(
+			({ id, wrote }) =>
+				named.includes(id) &&
+				Object.entries(wrote).every(
+					([x, { version }]) => versionOf(x) >= version,
+				),
+		);
+	return new Set(uploads.flatMap((x) => x.settles.map(({ key }) => key)));
+}
+
 /** One step of a phone, in which the app may stop; what it held is looked for after it. */
 async function step(
 	e: Ends,
@@ -278,7 +335,8 @@ async function step(
 ): Promise<boolean> {
 	const { r } = e;
 	const before = await listedOn(phone);
-	const waiting = await waitingOn(phone);
+	const taken = await takenInOn(phone);
+	const waiting = (await waitingOn(phone)).filter((key) => !taken.has(key));
 	const isArmed = !r.calm && r.dice.chance(0.3);
 	if (isArmed) phone.faults.crashIn = r.dice.below(24);
 	let said: unknown;
@@ -574,6 +632,7 @@ export async function endsRound(seed: number) {
 		clear: null,
 		facts: new Map(),
 		ends: [],
+		unseen: new Map(),
 		isOut: new Set(),
 		reached: new Map(),
 	};

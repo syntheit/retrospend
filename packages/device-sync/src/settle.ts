@@ -109,6 +109,19 @@ export function createSettling(core: Core) {
 				await log.dropIssue(id);
 	}
 
+	/** Settles the uploads the newest head names. Needs no key. */
+	async function settleStored(): Promise<void> {
+		for (;;) {
+			const stored = core.storedBatch();
+			if (!stored) return;
+			// Nor did any other on the same head get in. They go first: with this one
+			// out of the journal, one of them would seem to be the stored one.
+			for (const { id, base } of [...log.batches.values()])
+				if (base === stored.base && id !== stored.id) await log.forget(id);
+			await core.settle(stored);
+		}
+	}
+
 	/** The uploads in the journal that a head is past. */
 	const under = ({ version }: { version: number }) =>
 		[...log.batches.values()].filter(({ base }) => version > base);
@@ -129,17 +142,10 @@ export function createSettling(core: Core) {
 				changed.has(id) ? changed.get(id) : held.records.get(id);
 			return unnamed(under(given).filter(isOpen), given.payload, get);
 		},
+		settleStored,
 		/** Settles every upload a head speaks about: stored, or never to be. */
 		async settleKnown(): Promise<void> {
-			for (;;) {
-				const stored = core.storedBatch();
-				if (!stored) break;
-				// Nor did any other on the same head get in. They go first: with this one
-				// out of the journal, one of them would seem to be the stored one.
-				for (const { id, base } of [...log.batches.values()])
-					if (base === stored.base && id !== stored.id) await log.forget(id);
-				await core.settle(stored);
-			}
+			await settleStored();
 			const given = held.feed().head;
 			if (!given) return;
 			const over = under(given);

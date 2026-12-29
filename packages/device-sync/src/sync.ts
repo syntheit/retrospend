@@ -74,7 +74,7 @@ export function createSync(core: Core) {
 	const { prepare } = createPrepare(core);
 	const { adopt, holdParts, keepBeside, keepLostUnder, waitedUnder } =
 		createRestore(core);
-	const { settleKnown, storedIn } = createSettling(core);
+	const { settleKnown, settleStored, storedIn } = createSettling(core);
 	const naming = createNaming(core);
 	const pullPlain = createPlain(core, hold);
 	const period = createPeriod(core);
@@ -226,6 +226,15 @@ export function createSync(core: Core) {
 			...(left && { left }),
 		});
 		return true;
+	}
+	/**
+	 * The same as in `run`, before the rows of a period that ended are held against
+	 * the server's or wait for another vault. No head there names the upload: what
+	 * it did would be listed as lost, and run again as well. A phone without keys
+	 * comes here too.
+	 */
+	async function finishTakenIn(): Promise<void> {
+		if (core.takenIn()) await settleStored();
 	}
 	async function markOther(isOther: boolean) {
 		const now = log.vault();
@@ -597,6 +606,7 @@ export function createSync(core: Core) {
 				between(async () => {
 					const end = period.endOf(receipts, how);
 					if (!end) throw new Error("No receipt of this period");
+					await finishTakenIn();
 					const lacks = period.lacks(receipts);
 					await period.setBeside(await keepBeside(given, { end, lacks }));
 				}),
@@ -611,7 +621,9 @@ export function createSync(core: Core) {
 					// Checked where the rows are dropped, whatever the host asked before.
 					const said = period.read(receipts);
 					isDone = said !== null && period.isEnded(receipts, how);
-					if (said && isDone) await period.leave(said, receipts);
+					if (!said || !isDone) return;
+					await finishTakenIn();
+					await period.leave(said, receipts);
 				});
 				return isDone;
 			},
