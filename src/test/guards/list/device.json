@@ -895,5 +895,25 @@
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: an account whose entries went while nobody could read its record takes its question into the new vault"
 		]
+	},
+	{
+		"id": "sy.taken-in-leave",
+		"what": "A change that was taken in as the app died does not run again in the vault of the next period",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "\t\t\t\t\tawait finishTakenIn();\n\t\t\t\t\tawait period.leave(said, receipts);",
+		"replace": "\t\t\t\t\tawait period.leave(said, receipts);",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a change that was taken in as the app died is listed or runs again, never both: over to the new vault (seed 80)"
+		]
+	},
+	{
+		"id": "sy.taken-in-beside",
+		"what": "Nor is it listed and sent as an ordinary call, once protection is off",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "\t\t\t\t\tawait finishTakenIn();\n\t\t\t\t\tconst lacks",
+		"replace": "\t\t\t\t\tconst lacks",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a change that was taken in as the app died is listed or waits, never both: held against the server's rows (seed 80)"
+		]
 	}
 ]
