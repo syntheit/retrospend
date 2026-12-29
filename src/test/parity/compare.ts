@@ -36,19 +36,25 @@ export async function serverRead(
 	ids: readonly string[],
 	narrowing: Record<string, string> = {},
 ): Promise<Read> {
-	return userTransaction(adminDb, userId, async (tx) => {
-		const pass = new FigurePass();
-		const readings = await readFiguresIn(
-			tx,
-			ids.map((id) => figures.get(id)),
-			{ ...narrowing, userId },
-			pass,
-		);
-		return {
-			readings,
-			missing: new Map(ids.map((id) => [id, pass.missingRates(id)])),
-		};
-	});
+	return userTransaction(
+		adminDb,
+		userId,
+		async (tx) => {
+			const pass = new FigurePass();
+			const readings = await readFiguresIn(
+				tx,
+				ids.map((id) => figures.get(id)),
+				{ ...narrowing, userId },
+				pass,
+			);
+			return {
+				readings,
+				missing: new Map(ids.map((id) => [id, pass.missingRates(id)])),
+			};
+			// A busy machine reads a large ledger slower than the server's own limit.
+		},
+		{ timeout: 60_000 },
+	);
 }
 
 /** The device side of a read: the engine's own reading function. */

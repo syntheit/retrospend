@@ -6,6 +6,12 @@
  * docs/roadmap/plan-content-binding.md.
  */
 import { randomUUID } from "node:crypto";
+import {
+	RECORD_MODELS,
+	type RecordModel,
+	recordSpec,
+} from "@retrospend/api-contract/protection-inventory";
+import type { WireRow } from "@retrospend/api-contract/protection-rows";
 import { describe, expect, it, vi } from "vitest";
 import {
 	type EndResult,
@@ -16,8 +22,15 @@ import {
 	dropAllButRefused,
 	openSendOn,
 } from "../../../packages/device-account/src/send-on";
+import { exported } from "../../../packages/device-account/src/switch";
 import { protectedClient } from "../../../packages/device-server/src";
-import type { Issue } from "../../../packages/device-sync/src";
+import {
+	type Issue,
+	openProtectedStore,
+} from "../../../packages/device-sync/src";
+import { follows } from "../../../packages/device-sync/src/derived";
+import { timeNameOf } from "../../../packages/device-sync/src/edits";
+import { MADE_AGAIN } from "../../../packages/device-sync/src/namers";
 import { adminDb, openTransactionsEnded } from "../pg-harness";
 import { openPhone, stamps, timed } from "./phone-kit";
 import { on, stateOf, switchSuite } from "./protection-switch-support";
@@ -68,9 +81,15 @@ const clientOf = (w: World, phone: Phone) =>
 	});
 const today = () => new Date().toISOString().slice(0, 10);
 const key = () => ({ context: { idempotencyKey: randomUUID() } });
+/** These tests ask so much at once that the server's limit on calls may refuse the rates. A new phone shows nothing without them, and its next sync asks again. */
 const synced = async (phone: Phone) => {
-	await openTransactionsEnded();
-	expect(await phone.store.sync()).toMatchObject({ status: "ok" });
+	for (let n = 0; ; n++) {
+		await openTransactionsEnded();
+		const said = await phone.store.sync();
+		if (!said.ratesWait || n === 5)
+			return expect(said).toMatchObject({ status: "ok" });
+		await phone.host.sleep(1000);
+	}
 };
 async function newExpense(w: World, phone: Phone, title: string) {
 	const { expense } = await clientOf(w, phone).expenses.create(
@@ -247,4 +266,82 @@ it("D: an upload the phone was told failed is stored in another history, which i
 	expect(await end(w, a, YES)).toMatchObject({ ok: true });
 	expect(lossesIn(await a.store.issues())).toEqual(["edited Expense Rent"]);
 	expect(await titlesOnServer(w)).toContain("Breakfast");
+});
+
+/** Another value of a column of that type. */
+function otherOf(type: string, value: unknown): unknown {
+	if (type.startsWith("Boolean")) return !value;
+	if (type.startsWith("Date")) return "2001-01-01T00:00:00.000Z";
+	if (type.startsWith("Decimal")) return value === "7.5" ? "7" : "7.5";
+	if (type.startsWith("Int")) return Number(value) + 1;
+	return `not ${value}`;
+}
+
+it("every kind of record comes back from the server as this phone holds it, so none is listed when nothing was changed, and each is when it was", async () => {
+	const w = await on();
+	const a = w.phone;
+	await synced(a);
+	const b = await openPhone(w.input);
+	await synced(b);
+	expect(await w.off({}, b)).toEqual({ ok: true });
+	const { receipts } = await w.input.api.protection.state();
+	const rows = await exported({ api: w.input.api, timed });
+	const records = await a.cache.entries("record:");
+	/** What is listed when A holds its rows changed like that. Each column says that somebody typed it, so one that comes back in another form is listed. Not a picture's bytes: the server encodes them anew, and no phone can change one. */
+	const listedAfter = async (
+		change: (table: RecordModel, row: WireRow) => WireRow,
+	) => {
+		const at = new Date().toISOString();
+		await a.cache.commit(
+			records.map(([key, text]): [string, string] => {
+				const { p, ...held } = JSON.parse(text);
+				if (!p?.row) return [key, text];
+				const row = change(p.table, p.row);
+				return [
+					key,
+					JSON.stringify({
+						...held,
+						p: {
+							...p,
+							row,
+							times: Object.fromEntries(
+								Object.keys(row)
+									.filter((name) => name !== "image")
+									.map((name) => [timeNameOf(p.table, name), at]),
+							),
+						},
+					}),
+				];
+			}),
+			Number.MAX_SAFE_INTEGER,
+		);
+		const store = await openProtectedStore(a.host);
+		await store.period.keepBeside(rows, receipts);
+		return (await store.issues()).flatMap((issue) =>
+			issue.kind === "set_aside" ? issue.rows : [],
+		);
+	};
+	const same = await listedAfter((_, row) => row);
+	expect(same.map(({ table, columns }) => [table, columns])).toEqual([]);
+
+	const listed = await listedAfter((table, row) => {
+		const { key, refs, columns } = recordSpec(table);
+		const isTyped = (name: string) =>
+			!key.includes(name) && !refs[name] && !follows(table, name);
+		return Object.fromEntries(
+			Object.entries(row).map(([name, value]) => [
+				name,
+				// An account shows its picture as before.
+				isTyped(name) && name !== "iconKind"
+					? otherOf(String(columns[name]), value)
+					: value,
+			]),
+		) as WireRow;
+	});
+	const kinds = new Set<string>(listed.map(({ table }) => table));
+	expect(
+		RECORD_MODELS.filter(
+			(table) => !kinds.has(table) && !MADE_AGAIN.includes(table),
+		),
+	).toEqual([]);
 });
