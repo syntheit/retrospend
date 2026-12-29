@@ -334,10 +334,11 @@ async function forget(phone: Phone) {
 /** The other phone uploads, and a restore takes that before anybody else hears of it. */
 async function loseUploads(e: Ends, by: Phone, other: Phone) {
 	const { r } = e;
-	const isOne = async (phone: Phone) =>
-		!(await phone.sync()).otherPeriod && !(await phone.store.isUnsure());
-	if (e.clear || e.isOut.has(other) || !(await isOne(other))) return;
-	await check(e, other, await listedOn(other));
+	if (e.clear || e.isOut.has(other)) return;
+	const before = await listedOn(other);
+	const { otherPeriod } = await other.sync();
+	await check(e, other, before, true);
+	if (otherPeriod || (await other.store.isUnsure())) return;
 	const backup = { wires: await r.w.pulled(), server: r.lineage.backup() };
 	for (let n = 1 + r.dice.below(3); n > 0; n--) await act(r, other);
 	await sync(e, other);
@@ -361,7 +362,7 @@ async function turnOff(e: Ends, by: Phone): Promise<boolean> {
 	// may not know its period, and nobody could read its receipt (types.ts).
 	const before = await listedOn(by);
 	await by.sync();
-	await check(e, by, before);
+	await check(e, by, before, true);
 	const { period } = by.store;
 	const [theirs] = (await w.pulled())
 		.map((wire) => ({ wire, opened: openWire(p, w.keys, wire) }))
