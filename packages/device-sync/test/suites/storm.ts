@@ -54,6 +54,7 @@ import {
 	changedIn,
 	chosenIn,
 	type KeptChoice,
+	readBy,
 	reasonAgainst,
 	reasonAgainstKeep,
 	wrongUndo,
@@ -839,10 +840,19 @@ async function mayRefuse(
 	if (kept.isOver && code === "undo_not_valid") return;
 	// Its cache was cleared, and it is not all here yet.
 	if (code === "not_ready" && !(await isReady(kept.by))) return;
+	// Of an upload whose answer was lost the refusal is told when it is found to be
+	// stored: what nobody could read when it ran may be whole again by then.
+	const wasHurt = readBy(kept).some((name) => {
+		const [table = "", rowId = ""] = name.split(/:(.*)/);
+		return r.hurt.has(recordId(p, r.w.keys, table, rowId));
+	});
 	const how = {
 		code,
 		// Also while its own good copy is on its way back.
-		isPartial: (await kept.by.store.isPartial()) || (await isHurt(kept.by)),
+		isPartial:
+			(await kept.by.store.isPartial()) ||
+			(await isHurt(kept.by)) ||
+			(isLater && wasHurt),
 		isOthers: r.keeps.some(
 			(k) => k.by !== kept.by && kept.rows.some((x) => namesIn(k, x.rowId)),
 		),

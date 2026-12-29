@@ -12,6 +12,7 @@ import {
 } from "./suites/storm-model";
 import { createSeen } from "./suites/storm-seen";
 import {
+	readBy,
 	reasonAgainst,
 	reasonAgainstKeep,
 	wrongUndo,
@@ -858,4 +859,26 @@ it("a deletion by somebody who never saw an edit is no reason not to list it, wh
 		const watch = createWatch(w, lineage);
 		expect(await watch.isNeedless(a, listed)).toBe(isSeen);
 	}
+});
+
+it("the undo of a kept transfer reads its own rows and the accounts it moves, so a record of any of them explains a refusal, and no other (seed 54)", () => {
+	const at = { was: null, madeAt: [] };
+	const move = { id: "move", fromAccountId: "bank", toAccountId: "cash" };
+	const leg = { id: "leg", transferId: "move", accountId: "bank" };
+	const rows = [
+		{
+			...{ ...at, record: "r1", table: "Transfer", rowId: "move" },
+			...{ change: "added", mine: move },
+		},
+		{
+			...{ ...at, record: "r2", table: "AccountLeg", rowId: "leg" },
+			...{ change: "added", mine: leg },
+		},
+	] as SetAsideRow[];
+	expect([...new Set(readBy({ rows }))].sort()).toEqual([
+		"AccountLeg:leg",
+		"AssetAccount:bank",
+		"AssetAccount:cash",
+		"Transfer:move",
+	]);
 });

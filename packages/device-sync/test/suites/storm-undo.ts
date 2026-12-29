@@ -305,6 +305,13 @@ export function reasonAgainstKeep(
 	return isMove ? "the budget says no" : null;
 }
 
+/** The rows of a choice and those they name, whose money it moves: the undo needs to read all of them. */
+export const readBy = ({ rows }: Pick<KeptChoice, "rows">): string[] =>
+	rows.flatMap((one) => {
+		const row = one.mine ?? one.was;
+		return [nameIn(one), ...(row ? namesIn({ table: one.table, row }) : [])];
+	});
+
 /** Why an undo may be refused, by the rows the phone shows; null when nothing in them says so. */
 export function reasonAgainst(
 	kept: KeptChoice,
