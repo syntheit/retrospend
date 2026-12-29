@@ -313,6 +313,42 @@ export function holdingSuite(newWorld: NewWorld) {
 		}
 	});
 
+	it("a choice says that a period ended without it, also once it was kept and that was taken back; after a restore it says no such thing", async () => {
+		const saysEnded = async (phone: Phone) =>
+			(await phone.issues()).flatMap((i) =>
+				i.kind === "set_aside" ? [i.ended === true] : [],
+			);
+		const given = async () => {
+			const w = await newWorld();
+			const { receipt, ...ended } = await endedByB(w);
+			return { ...ended, receipt, w, receipts: [receipt] };
+		};
+		const off = await given();
+		await off.a.store.period.keepBeside(off.rows, off.receipts);
+		expect(await saysEnded(off.a)).toEqual([true, true, true]);
+
+		const on = await given();
+		await goOver(on, "same", 1);
+		expect(await saysEnded(on.a)).toEqual([true, true, true]);
+		const [{ id, kind } = { id: "", kind: "refused" as const }] =
+			await on.a.issues();
+		const { undo } = ok<{ undo: string }>(await on.a.store.retry(id, kind));
+		await on.a.sync();
+		expect(await saysEnded(on.a)).toEqual([true, true]);
+		const back = { ...on.w.action("x", { token: undo }) };
+		ok(await on.a.store.write({ ...back, route: ["sync", "undo"] }));
+		expect(await saysEnded(on.a)).toEqual([true, true, true]);
+
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const backup = await w.pulled();
+		ok(await a.do("expenses.create", spend(w, "Taxi", "100")));
+		await a.sync();
+		await w.restore(backup);
+		await a.sync();
+		expect(await saysEnded(a)).toEqual([false]);
+	});
+
 	it("what was written since goes over as well", async () => {
 		const w = await newWorld();
 		const { receipt, ...ended } = await endedByB(w);

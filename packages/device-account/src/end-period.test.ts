@@ -173,10 +173,10 @@ describe("turned off by a phone that lacked an upload of this one", () => {
 			issues.flatMap((i) => (i.kind === "refused" ? [i.error.code] : [])),
 		).toEqual(["held", "held", "held"]);
 		const choices = issues.flatMap((i) => (i.kind === "set_aside" ? [i] : []));
-		expect(choices.map(({ keeps }) => keeps)).toEqual([
-			"export",
-			"export",
-			"export",
+		expect(choices.map(({ keeps, ended }) => [keeps, ended])).toEqual([
+			["export", true],
+			["export", true],
+			["export", true],
 		]);
 		expect(await countToSend(a.actions)).toBe(6);
 		// Tried again it waits as long as nobody decided about the choice.
