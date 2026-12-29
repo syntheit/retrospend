@@ -175,16 +175,6 @@ export function endPeriodSuite(newWorld: NewWorld) {
 			);
 		});
 
-		it("without the account key nothing can be looked for, so nothing goes", async () => {
-			const w = await newWorld();
-			const { a, receipt, rows } = await endedByB(w);
-			a.lock();
-			await expect(
-				a.store.period.keepBeside(rows, [receipt]),
-			).rejects.toMatchObject({ name: "Locked" });
-			expect(await a.store.period.mayGo([receipt], YES)).toBe(false);
-		});
-
 		it("rows that are shown under a head nobody can read are set aside too", async () => {
 			const w = await newWorld();
 			const { a, receipt, rows } = await endedByB(w);

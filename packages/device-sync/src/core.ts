@@ -270,11 +270,12 @@ export async function openCore(host: Host) {
 			...[...held.problems.values()].map(told),
 			...log.listed(),
 			...log.asides().map(
-				({ id, at, rows: lost }): Issue => ({
+				({ id, at, rows: lost, ended }): Issue => ({
 					id,
 					kind: "set_aside",
 					at,
 					rows: lost,
+					...(ended && { ended }),
 				}),
 			),
 		],

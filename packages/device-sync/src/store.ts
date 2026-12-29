@@ -257,7 +257,9 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	const asideWith = (record: string): Aside | undefined =>
 		log
 			.asides()
-			.find(({ rows: lost }) => lost.some((r) => r.record === record));
+			.find(({ rows: lost }) =>
+				lost.some((r) => core.idOf(r.table, r.rowId) === record),
+			);
 
 	const keepAction = ({
 		id,
@@ -265,6 +267,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		parents,
 		counts,
 		asks,
+		ended,
 	}: Aside): Action => ({
 		key: keepKeyOf(id),
 		route: KEEP_ROUTE,
@@ -273,6 +276,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			parents,
 			...(counts && { counts }),
 			...(asks && { asks }),
+			...(ended && { ended }),
 		} satisfies KeepInput,
 		at: new Date(host.now()).toISOString(),
 		seed: toBase64Url(core.p.randomBytes(32)),

@@ -49,7 +49,10 @@ export const isKeep = (route: readonly string[]) =>
 export const UNDO_KEEP_ROUTE: readonly string[] = ["sync", "undo"];
 export const isUndoKeep = (route: readonly string[]) =>
 	route.join(".") === UNDO_KEEP_ROUTE.join(".");
-export type KeepInput = Pick<Aside, "rows" | "parents" | "counts" | "asks"> & {
+export type KeepInput = Pick<
+	Aside,
+	"rows" | "parents" | "counts" | "asks" | "ended"
+> & {
 	/** It takes a kept choice back, so nothing that was changed since is touched. */
 	isUndo?: true;
 };

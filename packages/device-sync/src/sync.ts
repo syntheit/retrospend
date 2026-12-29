@@ -159,13 +159,15 @@ export function createSync(core: Core) {
 		// and is stored before it.
 		const isUndoing = ({ id, undone }: Aside) =>
 			undone && !log.entries.get(id)?.sentAt;
+		const now = (table: string, rowId: string) =>
+			held.records.get(core.idOf(table, rowId));
 		const isOpen = ({ rows: lost }: Aside) =>
-			lost.some(({ record }) => isUnknown(held.records.get(record)));
+			lost.some(({ table, rowId }) => isUnknown(now(table, rowId)));
 		for (const aside of log.asides())
 			if (
 				!isUndoing(aside) &&
 				!isOpen(aside) &&
-				isBack(aside, (record) => held.records.get(record)?.p)
+				isBack(aside, (table, rowId) => now(table, rowId)?.p)
 			)
 				await log.dropAside(aside.id);
 		return fresh.filter(([record, now]) => wrote[record]?.version !== now?.v)
@@ -198,10 +200,10 @@ export function createSync(core: Core) {
 			await markOther(true);
 			return false;
 		}
-		const { vault: from = id, partial } = held.feed();
+		const { vault: from = id } = held.feed();
 		if (from !== id) {
-			// Shown under a head nobody could read, so no period says whose they are.
-			await held.bind(id, partial ? period.rowsNow() : undefined);
+			// In no period, so none says whose they are, or that they may go.
+			await period.keepWaiting(id);
 			rows.forget();
 		}
 		if (vault?.head === id) return true;
@@ -286,7 +288,7 @@ export function createSync(core: Core) {
 		await markOther(isOther);
 		if (isOther) {
 			// Of a first pull some pages are stored already: they are not ours.
-			if (!held.feed().complete) await held.bind(idOfHead());
+			if (!held.feed().complete) await held.bind(idOfHead(), new Map());
 			doubts.behind = true;
 			return null;
 		}
@@ -337,7 +339,7 @@ export function createSync(core: Core) {
 				// The pages of a first pull that a restore cut off are of a vault that is
 				// gone: what the phone is to be told of it, its mark of the head says.
 				if (!page.isFirst || !page.restored || held.feed().complete) return;
-				await hold(() => held.bind(idOfHead()));
+				await hold(() => held.bind(idOfHead(), new Map()));
 			};
 			const store = async (page: Pulled) => {
 				if (page.isFirst) await notice(page);
@@ -562,12 +564,12 @@ export function createSync(core: Core) {
 			keepBeside: (
 				given: readonly WireRecord[],
 				receipts: readonly Receipt[],
+				how?: Accepted,
 			): Promise<void> =>
 				between(async () => {
-					const end = period.endOf(receipts);
+					const end = period.endOf(receipts, how);
 					if (!end) throw new Error("No receipt of this period");
-					await keepBeside(given, end);
-					await period.setBeside(end);
+					await period.setBeside(await keepBeside(given, end));
 				}),
 			settleKnown: (receipts: readonly Receipt[]) =>
 				between(() => period.settleKnown(receipts)),

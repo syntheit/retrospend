@@ -283,11 +283,12 @@ export async function openSendOn(parts: SendOnParts) {
 		[...log.issues.values()].flatMap((i) => (i.kind === "refused" ? [i] : []));
 	/** What was set aside and nobody decided about. There are no rows here to keep it in. */
 	const setAside = (): Issue[] =>
-		log.asides().map(({ id, at, rows }) => ({
+		log.asides().map(({ id, at, rows, ended }) => ({
 			id,
 			kind: "set_aside",
 			at,
 			rows,
+			...(ended && { ended }),
 			keeps: "export",
 		}));
 

@@ -28,11 +28,24 @@ import {
 	onServer,
 	sameContent,
 } from "./held";
-import { placeIn } from "./namers";
+import { rowsHeld } from "./holding";
+import { nameOf, placeIn } from "./namers";
 import { type Payload, placeOf, rowIdOf } from "./records";
 import type { FullRow, SetAsideRow } from "./types";
 
 type Row = FullRow["row"];
+/** This phone's rows, and how each is named in them. */
+interface Side {
+	held: ReadonlyMap<string, Held>;
+	nameOf(table: string, rowId: string): string;
+}
+declare const looked: unique symbol;
+/** All that this phone holds was held against the server's rows, and what they lack of it is set aside. Only `keepBeside` makes one. */
+export interface LookedAt {
+	readonly [looked]: true;
+	/** Which end that was for. */
+	end: string;
+}
 
 /** Whether the server has no such row any more; of one it has in a version nobody could read, nobody knows. */
 const isGone = (now: Held | null | undefined): boolean =>
@@ -44,8 +57,7 @@ export function createRestore(core: Core) {
 	const { host, log, held, idOf, idOfHead } = core;
 
 	/** What this phone has: the content it accepted, whatever the server says now. */
-	const mineOf = (table: string, id: string) =>
-		held.records.get(idOf(table, id))?.p?.row as Row | undefined;
+	const vaultOfNow: Side = { held: held.records, nameOf: idOf };
 	/** The entries in these payloads, by account. */
 	const entriesIn = (payloads: Iterable<Payload | null | undefined>) =>
 		entriesOf(
@@ -62,6 +74,7 @@ export function createRestore(core: Core) {
 	function withParts(
 		lost: readonly SetAsideRow[],
 		now: (record: string) => Held | null | undefined,
+		mine: Side["held"],
 	): SetAsideRow[] {
 		const all = [...lost];
 		const listed = new Set(lost.map((r) => r.record));
@@ -70,7 +83,7 @@ export function createRestore(core: Core) {
 			if (row.change !== "added") continue;
 			const name = `${row.table}:${row.rowId}`;
 			const wholes = wholesOf(row);
-			for (const [id, { p: own, had }] of held.records) {
+			for (const [id, { p: own, had }] of mine) {
 				// A deleted leg as well, while nobody can read what became of its entry.
 				const p = own?.row ? own : had?.p;
 				if (!p?.row || listed.has(id) || !isGone(now(id))) continue;
@@ -98,30 +111,30 @@ export function createRestore(core: Core) {
 	 * same head again, and the journal takes a name it knows for one that is on
 	 * its way back (action-log.ts), so nobody would be told.
 	 */
-	function nameOf(before: Payload, rows: readonly SetAsideRow[]): string {
+	function choiceName(before: Payload, rows: readonly SetAsideRow[]): string {
 		const sorted = [...rows].sort((a, b) => (a.record < b.record ? -1 : 1));
 		let id = core.print({ before, rows: sorted as unknown as Payload[] });
 		while (log.entries.get(keepKeyOf(id))?.sentAt) id = core.print({ id });
 		return id;
 	}
 
-	/** `others`: the records the pull gave, this phone's own ones or not. `end`: the period is over (keepBeside). */
+	/** `others`: the records the pull gave, this phone's own ones or not. `ended`: the period is over (keepBeside). */
 	async function putAside(
 		found: readonly SetAsideRow[],
 		now: (record: string) => Held | null | undefined,
 		others: Iterable<string>,
-		end?: string,
+		ended?: { end: string; side: Side },
 	): Promise<Aside[]> {
-		const { complete, partial } = held.feed();
-		// Of a first pull that was cut off nothing was ever shown. Under a head
-		// nobody can read the rows are, and nothing comes after the end.
-		if (found.length === 0 || !(complete || (end && partial))) return [];
-		const lost = withParts(found, now);
+		if (found.length === 0) return [];
+		const { held: own, nameOf: named } = ended?.side ?? vaultOfNow;
+		const lost = withParts(found, now, own);
+		const mineOf = (table: string, id: string) =>
+			own.get(named(table, id))?.p?.row as Row | undefined;
 		const mine = {
 			account: (id: string) => mineOf("AssetAccount", id),
 			// What its accounts hold is without the ones that wait.
 			entries: entriesIn(
-				[...held.records.values()].flatMap(({ p, part }) => (part ? [] : [p])),
+				[...own.values()].flatMap(({ p, part }) => (part ? [] : [p])),
 			),
 		};
 		const theirsOf = (record: string) => {
@@ -130,11 +143,12 @@ export function createRestore(core: Core) {
 		};
 		const theirs = {
 			account: (id: string) =>
-				theirsOf(idOf("AssetAccount", id))?.row as Row | undefined,
+				theirsOf(named("AssetAccount", id))?.row as Row | undefined,
 			entries: entriesIn(
-				[...new Set([...held.records.keys(), ...others])].map(theirsOf),
+				[...new Set([...own.keys(), ...others])].map(theirsOf),
 			),
 		};
+		const end = ended?.end;
 		const before = end ? { end } : (held.records.get(idOfHead())?.p ?? {});
 		// Not before what the server has of these rows by now, whatever this phone's
 		// clock says: only what is written after that was done by somebody who saw it.
@@ -148,20 +162,28 @@ export function createRestore(core: Core) {
 		for (const rows of choicesOf(lost)) {
 			const parents = parentsOf(rows, mineOf, mine.entries);
 			const asks = parents.flatMap(({ table, id }) => {
-				const has = held.records.get(idOf(table, id));
+				const has = own.get(named(table, id));
 				// One that already waited apart from the server's: its entries may have
 				// gone on without it, so nobody can say what it held before them.
 				const isBehind = !!has && isApart(has);
 				const isAsked = has?.p?.check === true || isBehind;
 				return table === "AssetAccount" && isAsked ? [id] : [];
 			});
+			// What waited for this vault is of a period that ended (holding.ts).
+			const isEnded =
+				!!end ||
+				rows.some(({ record }) => {
+					const one = held.records.get(record);
+					return one?.v === 0 && one.s === 0;
+				});
 			const aside: Aside = {
-				id: nameOf(before, rows),
+				id: choiceName(before, rows),
 				at,
 				rows,
 				parents,
 				counts: copiesOf(rows, parents, lost, mine, theirs),
 				...(end && { end }),
+				...(isEnded && { ended: true }),
 				...(asks.length > 0 && { asks }),
 			};
 			await log.setAside(aside);
@@ -281,21 +303,23 @@ export function createRestore(core: Core) {
 	async function keepBeside(
 		rows: readonly WireRecord[],
 		end: string,
-	): Promise<void> {
+	): Promise<LookedAt> {
 		const theirs = new Map(
 			rows.map(({ table, row }): [string, Held] => {
 				const wire = toWireRow(table, row);
 				const p = { table, row: wire } as Payload;
-				return [idOf(table, rowIdOf(table, wire)), { v: 0, s: 1, p }];
+				return [nameOf(table, rowIdOf(table, wire)), { v: 0, s: 1, p }];
 			}),
 		);
-		const now = (id: string) => theirs.get(id) ?? null;
-		const lost = [...held.records].flatMap(([id, { p }]) => {
-			if (!p || id === idOfHead()) return [];
-			return lostOf(id, p, now(id)?.p ?? null, true) ?? [];
-		});
+		const now = (name: string) => theirs.get(name) ?? null;
+		const mine = rowsHeld(held);
+		const lost = [...mine].flatMap(
+			([name, { p }]) =>
+				(p && lostOf(name, p, now(name)?.p ?? null, true)) ?? [],
+		);
+		const side = { held: mine, nameOf };
 		const before = log.asides().filter((aside) => aside.end !== undefined);
-		const stored = await putAside(lost, now, theirs.keys(), end);
+		const stored = await putAside(lost, now, theirs.keys(), { end, side });
 		const said = stored.flatMap((aside) => aside.rows);
 		const isSaid = ({ record, mine }: SetAsideRow) =>
 			said.some(
@@ -306,6 +330,7 @@ export function createRestore(core: Core) {
 		for (const { id, rows: old } of before)
 			if (!stored.some((aside) => aside.id === id) && old.every(isSaid))
 				await log.dropAside(id);
+		return { end } as LookedAt;
 	}
 
 	return {

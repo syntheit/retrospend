@@ -196,6 +196,8 @@ export type PeriodEnd = "whole" | "lacking" | "incomplete";
  */
 export interface Accepted {
 	without?: true;
+	/** Their password alone, on a phone that is in no period and so can read no receipt. */
+	word?: true;
 }
 
 /** Provided by packages/device-sync. */
@@ -306,7 +308,7 @@ export interface ProtectedStore {
 		 * `whole` the rows stay until the person decides. It needs no account key.
 		 */
 		read(receipts: readonly Receipt[]): Promise<PeriodEnd | null>;
-		/** Whether one of them reads as `whole`, or as anything else where the person accepted that. */
+		/** Whether one of them reads as `whole`, or as anything else where the person accepted that; or the person's word is enough. */
 		fits(receipts: readonly Receipt[], how?: Accepted): Promise<boolean>;
 		/**
 		 * Sets aside what this phone has confirmed and `rows`, all the server has now
@@ -314,11 +316,13 @@ export interface ProtectedStore {
 		 * the period lacked some of it. Remembered for these very receipts; stopped
 		 * halfway it is done again and lists the same. Rows in the clear say nothing
 		 * of when they were changed, so what was changed there since is listed too.
-		 * It needs the account key: a record can only be found by its name.
+		 * Whatever this phone holds is looked at, also half a first pull or rows
+		 * that wait for the next vault (holding.ts), and it needs no account key.
 		 */
 		keepBeside(
 			rows: readonly WireRecord[],
 			receipts: readonly Receipt[],
+			how?: Accepted,
 		): Promise<void>;
 		/**
 		 * Whether this phone's copy may go: they read as `whole`; or the person
@@ -353,8 +357,8 @@ export interface ProtectedStore {
  * - `overwritten`: for information: two phones changed the same field.
  * - `held`: an unsent action of a protection period that is not the server's.
  *   It stays pending, and cannot be tried again before the host starts over.
- * - `set_aside`: the server was restored and no longer has these rows, which
- *   this phone does: one choice, to keep or to discard whole.
+ * - `set_aside`: the server was restored, or a period ended (`ended`), without
+ *   these rows, which this phone has: one choice, to keep or to discard whole.
  * - `unreadable`: made by a newer app or under a key this phone lacks; `why`
  *   says which.
  * - `altered`: not what a phone of this account sealed for that place. A phone
@@ -417,6 +421,8 @@ export type Issue =
 			kind: "set_aside";
 			at: string;
 			rows: SetAsideRow[];
+			/** The server was not restored: a period ended without this. */
+			ended?: true;
 			/** It can't be kept while the account is not protected: a file is all there is until then. */
 			keeps?: "export";
 	  }
@@ -445,7 +451,7 @@ export type Issue =
 
 /** One row the server lost, or lost a change of. */
 export interface SetAsideRow {
-	/** The record's id in the vault. */
+	/** Tells the row from the others that are lost: the record's id in the vault it was lost from, or the row's own name when a period ended. Never to find it by: another key set gives it another id. */
 	record: string;
 	table: RecordModel;
 	rowId: string;

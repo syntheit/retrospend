@@ -139,7 +139,7 @@ export function listedAgain(
 	},
 ): Aside {
 	const idOf = ({ table, id }: RowChange) => records.idOf(table, id);
-	const { rows, parents, counts, asks = [] } = kept;
+	const { rows, parents, counts, asks = [], ended } = kept;
 	const gone = changes.filter((c) => took.includes(nameOf(c.table, c.id)));
 	const back = turnedAround(gone, idOf, []);
 	const copies = new Map(
@@ -166,5 +166,6 @@ export function listedAgain(
 		parents: [...copies.values()],
 		...(counts && { counts }),
 		...(all.length > 0 && { asks: all }),
+		...(ended && { ended }),
 	};
 }

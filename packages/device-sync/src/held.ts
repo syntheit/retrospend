@@ -262,12 +262,13 @@ export async function openHeld(cache: LeasedCache) {
 	/**
 	 * The records are of another vault: nothing of them, or of its marks, counts
 	 * here. `kept`: rows that wait for the first pull of this one, by the ids they
-	 * have here, as copies of no known age. That pull sets aside what the vault
-	 * lacks of them. One step: a crash in between must not lose them.
+	 * have here, as copies of no known age (holding.ts says which). That pull sets
+	 * aside what the vault lacks of them. One step: a crash in between must not
+	 * lose them.
 	 */
 	async function bind(
 		vault: string,
-		kept: ReadonlyMap<string, Payload> = new Map(),
+		kept: ReadonlyMap<string, Payload>,
 	): Promise<void> {
 		const next = new Map<string, Held | null>();
 		for (const id of records.keys()) next.set(id, null);

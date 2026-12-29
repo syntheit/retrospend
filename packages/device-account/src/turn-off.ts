@@ -9,6 +9,7 @@ import {
 	type Issue,
 	type ProtectedStore,
 	type Receipt,
+	withoutUnshownPictures,
 } from "@retrospend/device-sync";
 import type { Marker, StagedMark } from "./durable-part";
 import { goOnInNewVault } from "./end-period";
@@ -25,7 +26,6 @@ import {
 	WAIT_MS,
 } from "./switch";
 import { KEEPS_ON, type Reason, type TurnResult } from "./turn";
-import { withoutUnshownPictures } from "./without-lost";
 
 const STAGED_PAGE = 250;
 /** The server's proxy takes 12 MB of a body and drops the rest; pictures are the only rows that get near it. */

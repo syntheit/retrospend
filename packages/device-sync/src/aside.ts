@@ -38,6 +38,8 @@ export interface Aside {
 	at: string;
 	/** The end of a period it was found at (period.ts): what a run that stopped halfway listed is found by it. */
 	end?: string;
+	/** Nothing was restored: a period ended without it, here or before this phone went on in the next one. */
+	ended?: true;
 	/** Kept once, and listed again by the undo of that, whose key is its id. */
 	undone?: true;
 	rows: SetAsideRow[];
@@ -298,13 +300,14 @@ export const moneyOf = ({ balance, countedUnits }: LegAccount) => ({
 /** Whether the server's rows have all of the choice by now: another phone kept it, or did the same. */
 export function isBack(
 	{ rows, at, undone }: Aside,
-	held: (record: string) => Payload | null | undefined,
+	/** By the row and not by its record's id: that may be of the key set of before. */
+	held: (table: string, rowId: string) => Payload | null | undefined,
 ): boolean {
 	return rows.every((lost) => {
-		const { record, table, rowId, change, mine, columns } = lost;
+		const { table, rowId, change, mine, columns } = lost;
 		// The next Keep brings such a row along when it is needed.
 		if (MADE_AGAIN.includes(table) || lost.brought) return true;
-		const now = held(record) ?? null;
+		const now = held(table, rowId) ?? null;
 		const row = rowOf(now) ?? clearedLink(table, rowId);
 		if (change === "removed") return !row;
 		// Back, and deleted by somebody who saw it: not by the undo that lists it.
