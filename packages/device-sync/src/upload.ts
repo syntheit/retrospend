@@ -10,11 +10,10 @@ import {
 } from "@retrospend/api-contract/protection-rows";
 import type { VaultWriteDto } from "@retrospend/api-contract/vault";
 import { rowPrint, rowsDigest, sealedSize } from "@retrospend/crypto";
-import { createChecksum, type Sealed } from "./checksum";
+import { createChecksum, type Sealed, unprovenIn } from "./checksum";
 import { type Held, isUnread, openHeld } from "./held";
 import { onlyRead } from "./lease";
 import { memoryStore } from "./memory";
-import { unprovenIn } from "./mend";
 import { gapIn } from "./mended";
 import {
 	fromVault,

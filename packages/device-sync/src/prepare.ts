@@ -58,6 +58,9 @@ export function createPrepare(core: Core) {
 		if (period === undefined) throw new Error("No period to write in");
 		return period;
 	}
+	/** Only of a head that opened: the nonce of another one is the server's word. */
+	const nameToMark = (head: Held | undefined): string =>
+		!head || head.bad ? "" : head.seal.name;
 	/** The head of an upload, on the head the server has now. */
 	function headPayload(
 		batch: string,
@@ -70,7 +73,7 @@ export function createPrepare(core: Core) {
 			held.records,
 			writes,
 		);
-		const mended = head?.fix && mendedPayload(head).mended;
+		const mended = head?.fix && mendedPayload(head, undefined).mended;
 		const mark: Payload = mended ? { mended } : {};
 		const phones = head?.p?.phones as Payload | undefined;
 		return {
@@ -85,7 +88,7 @@ export function createPrepare(core: Core) {
 				at: (head?.s ?? 0) + 1,
 			}),
 			...sums,
-			...markOf(head?.p, isAnew ? (head?.seal.name ?? "") : undefined),
+			...markOf(head?.p, isAnew ? nameToMark(head) : undefined),
 		};
 	}
 
@@ -176,9 +179,13 @@ export function createPrepare(core: Core) {
 		const at = idOfHead();
 		let writes: Plan["writes"] = new Map();
 		const room = roomForHead();
+		const names = core.vouchedNames();
 		for (const [id, record] of held.records) {
 			if (id === at || !isDueNow(record)) continue;
-			const next = new Map(writes).set(id, planned(mendedPayload(record)));
+			const next = new Map(writes).set(
+				id,
+				planned(mendedPayload(record, names?.get(id))),
+			);
 			if (writes.size > 0 && !fits({ ...EMPTY_PLAN, writes: next }, room))
 				break;
 			writes = next;

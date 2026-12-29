@@ -57,13 +57,14 @@ import type { Keys, UnreadableWhy } from "./types";
 
 export type Payload = { [key: string]: Json };
 export type WireRecordDto = VaultChangesDto["records"][number];
-export type Opened =
-	/** `seen`: what its writer had seen of the record (sealing.ts); empty for a head. */
-	| { payload: Payload; seen: string[] }
+type Bad =
 	| { bad: "unreadable"; why: UnreadableWhy }
 	/** `isForeign`: a phone of this account sealed it for this very place, in another protection period. */
 	| { bad: "altered"; isForeign?: true };
-const NEWER: Opened = { bad: "unreadable", why: "newer_app" };
+export type Opened =
+	/** `seen`: what its writer had seen of the record (sealing.ts); empty for a head. */
+	{ payload: Payload; seen: string[] } | Bad;
+const NEWER: Bad = { bad: "unreadable", why: "newer_app" };
 
 export const isGivenUp = (payload: Payload | null | undefined) =>
 	payload?.deleted === true && payload.givenUp === true;
@@ -133,27 +134,67 @@ export const withWords = (payload: Payload, { era, seen }: Words): Payload => ({
 export const aboutIn = (payload: Payload | null | undefined): Payload =>
 	payload?.about === undefined ? {} : { about: payload.about };
 
+/** What a record that opened says, or why it is none of this app's: the one place that knows both, for the reader and the writer. */
+function readRecord(
+	p: Primitives,
+	keys: Keys,
+	id: string,
+	{ era, seen, ...payload }: Payload,
+): { era: string; opened: Extract<Opened, { payload: Payload }> } | Bad {
+	// It is a phone's own work, in a form this one does not know.
+	const isKnown =
+		isEra(era) &&
+		(seen === undefined || isSeen(seen)) &&
+		(payload.about === undefined || isAbout(payload.about));
+	if (!isKnown) return NEWER;
+	const said = { era, opened: { payload, seen: isSeen(seen) ? seen : [] } };
+	if (isGivenUp(payload)) return said;
+	const place = placeOf(payload);
+	if (!place) return NEWER;
+	const isIts = recordId(p, keys, place.table, place.rowId) === id;
+	return isIts ? said : { bad: "altered" };
+}
+
+/** What a phone knows that opens the records of one pull. */
+interface Reader {
+	/** The label of the period it is in; none before it knows one. */
+	era?: string;
+	/** The name of the sealing its own copy of a record is from. */
+	nameOfOwn?: (id: string) => string | undefined;
+}
+
 /**
  * Opens the records of one pull. It never throws: one that is not ours says why
- * instead. `era`: the label of the period this phone is in. A record with another
- * one is an old copy put in the place of a newer one. A phone that knows no period
- * yet compares nothing, and the checksum finds it (sync.ts, `takeIn`). The head
- * has no label: whose it is, `isOtherPeriod` says, before anything is taken in.
+ * instead. A record with the label of another period is an old copy put in the
+ * place of a newer one. A phone that knows no period yet compares nothing, and the
+ * checksum finds it (sync.ts, `takeIn`). The head has no label: whose it is,
+ * `isOtherPeriod` says, before anything is taken in.
  */
 export function opener(
 	p: Primitives,
 	keys: Keys,
-	era?: string,
+	{ era, nameOfOwn }: Reader = {},
 ): (wire: WireRecordDto) => Opened {
 	const idOfHead = headId(p, keys);
-	return (wire) => opened(p, keys, wire, wire.id === idOfHead, era);
+	return (wire) => {
+		const isOwn = () => nameOfOwn?.(wire.id) === sealOf(wire);
+		return opened(p, keys, wire, wire.id === idOfHead, era, isOwn);
+	};
 }
 export const openWire = (
 	p: Primitives,
 	keys: Keys,
 	wire: WireRecordDto,
-	era?: string,
-) => opener(p, keys, era)(wire);
+	reader?: Reader,
+) => opener(p, keys, reader)(wire);
+
+/** The bytes with the two first ones as this app writes them. They are bound to the content, so what opens like that was sealed with them, and only they are damaged. */
+function asOurs(sealed: Uint8Array): Uint8Array {
+	const bytes = sealed.slice();
+	bytes[0] = FORMAT_VERSION;
+	bytes[1] = ALGORITHM_XCHACHA20_POLY1305;
+	return bytes;
+}
 
 function opened(
 	p: Primitives,
@@ -161,49 +202,38 @@ function opened(
 	wire: WireRecordDto,
 	head: boolean,
 	wanted: string | undefined,
+	isOwn: () => boolean,
 ): Opened {
 	// A deletion is a sealed record too: nobody but a device can delete.
 	if (wire.ciphertext === null) return { bad: "altered" };
+	let isOther = false;
 	try {
 		const sealed = decodeSealed(wire.ciphertext);
 		const header = readHeader(sealed);
-		// Nothing vouches for these two bytes yet, but a newer form of a record
-		// looks the same as a damaged one here, and must never be given up.
-		if (
+		isOther =
 			header.version !== FORMAT_VERSION ||
-			header.algorithm !== ALGORITHM_XCHACHA20_POLY1305
-		)
-			return NEWER;
-		if (!keys.find(header.keyId))
+			header.algorithm !== ALGORITHM_XCHACHA20_POLY1305;
+		if (!isOther && !keys.find(header.keyId))
 			return { bad: "unreadable", why: "missing_key" };
 		const { schemaVersion, record } = openRecord(
 			p,
 			keys.find,
 			placeInVault(keys, wire.id, wire.version, head),
-			sealed,
+			isOther ? asOurs(sealed) : sealed,
 		);
 		if (schemaVersion > RECORD_SCHEMA_VERSION) return NEWER;
 		// No account ever had one of before.
 		if (schemaVersion !== RECORD_SCHEMA_VERSION) return { bad: "altered" };
 		if (head) return { payload: record, seen: [] };
-		const { era, seen, ...payload } = record;
-		// It is a phone's own work, in a form this one does not know.
-		const isKnown =
-			isEra(era) &&
-			(seen === undefined || isSeen(seen)) &&
-			(payload.about === undefined || isAbout(payload.about));
-		if (!isKnown) return NEWER;
-		if (wanted !== undefined && era !== wanted)
-			return { bad: "altered", isForeign: true };
-		const opened = { payload, seen: isSeen(seen) ? seen : [] };
-		if (isGivenUp(payload)) return opened;
-		const place = placeOf(payload);
-		if (!place) return NEWER;
-		return recordId(p, keys, place.table, place.rowId) === wire.id
-			? opened
-			: { bad: "altered" };
+		const said = readRecord(p, keys, wire.id, record);
+		if ("bad" in said) return said;
+		return wanted !== undefined && said.era !== wanted
+			? { bad: "altered", isForeign: true }
+			: said.opened;
 	} catch {
-		return { bad: "altered" };
+		// Another form of a newer app looks like a damaged one here, and must never
+		// be given up. It is no newer app's when this phone has that very sealing.
+		return isOther && !isOwn() ? NEWER : { bad: "altered" };
 	}
 }
 
@@ -240,8 +270,9 @@ function sealed(
 
 /**
  * The write that makes `payload` version `base + 1` of the record. It throws on
- * anything a reader would refuse: words of another form, or an app would write
- * what no phone can read again.
+ * anything a reader would refuse (`readRecord`): words of another form, a table
+ * nobody knows, a row under another one's id. An app would write what no phone can
+ * read again.
  */
 export function sealWrite(
 	p: Primitives,
@@ -251,13 +282,12 @@ export function sealWrite(
 	payload: Payload,
 	words: Words,
 ): VaultWriteDto {
-	const isSound =
-		isEra(words.era) &&
-		(words.seen.length === 0 || isSeen([...words.seen])) &&
-		(payload.about === undefined || isAbout(payload.about)) &&
-		!("era" in payload || "seen" in payload);
-	if (!isSound) throw new Error("A record can't say that of itself");
-	return sealed(p, keys, id, base, withWords(payload, words), false);
+	const record = withWords(payload, words);
+	// A payload that carries them itself would hide what the words say.
+	const isTwice = "era" in payload || "seen" in payload;
+	if (isTwice || "bad" in readRecord(p, keys, id, record))
+		throw new Error("A record can't say that of itself");
+	return sealed(p, keys, id, base, record, false);
 }
 
 /** The same for the head, which goes last and says none of that. */

@@ -568,23 +568,19 @@ export function proofSuite(newWorld: NewWorld) {
 			}
 		});
 
-		it("an edit beside a head that lost its nonce, under which this phone's older copy says nothing, leaves the mark with the name that is left", async () => {
+		it("an older copy of a damaged head leaves the mark, without the name that only the server gave", async () => {
 			const w = await newWorld();
 			const [a, b] = await w.phones(2);
 			ok(await edit(w, b, "Dinner"));
 			await b.sync();
 			await w.backend.damage(headIn(w));
-			const damaged = (await w.pulled()).find(({ id }) => id === headIn(w));
 			await syncs(a);
 			await a.discard(headIn(w));
 			await syncs(a);
-			const nonce = Buffer.from(damaged?.ciphertext ?? "", "base64url");
-			expect((await headNow(w)).unproven).toBe(
-				nonce.subarray(18, 42).toString("base64url"),
-			);
+			expect((await headNow(w)).unproven).toBe("");
 			// It closes nothing: the records are all there, and nobody vouches for them.
 			await syncs(b);
-			expect((await headNow(w)).unproven).toBeTruthy();
+			expect((await headNow(w)).unproven).toBe("");
 			expect(await b.issues()).toEqual([]);
 			expect(await b.store.period.owed()).toContain(headIn(w));
 		});

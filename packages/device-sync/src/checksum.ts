@@ -36,9 +36,16 @@ export interface Counting {
 
 /** The newest head the server gave that this phone opened (`Feed.head`), to hold the records against. It may not be the one the server has now, which nobody can read then. */
 export const asGiven = (
-	{ payload, seal }: NonNullable<Feed["head"]>,
-	now: Pick<Held, "seal"> | null | undefined,
-): Counting => ({ payload, isServers: seal === now?.seal.name });
+	{ version, payload, seal }: NonNullable<Feed["head"]>,
+	now: Pick<Held, "s" | "seal"> | null | undefined,
+): Counting => ({
+	payload,
+	isServers: seal === now?.seal.name && version === now.s,
+});
+
+/** The mark of a head whose sums were made anew from what one phone was given (mend.ts, `markOf`). */
+export const unprovenIn = (head: Payload | null | undefined) =>
+	typeof head?.unproven === "string" ? head.unproven : undefined;
 
 export function createChecksum(p: Primitives, keys: () => Keys) {
 	/** The last term of each record in either sum, so a pull only hashes what is new. */
@@ -128,6 +135,23 @@ export function createChecksum(p: Primitives, keys: () => Keys) {
 		return null;
 	}
 
+	/**
+	 * The sealing of each record that this head vouches for: it is in the sum, and
+	 * the server did not only say so. Null when nothing proves the vault, and under
+	 * a head with the mark: whatever names the server gave were counted there.
+	 */
+	function vouched(
+		counting: Counting,
+		records: ReadonlyMap<string, Held>,
+	): ReadonlyMap<string, string> | null {
+		if (unprovenIn(counting.payload) !== undefined) return null;
+		const hurt = proves(counting, records);
+		return (
+			hurt &&
+			new Map([...records].map(([id, h]) => [id, hurt.get(id) ?? h.seal.name]))
+		);
+	}
+
 	/** These sums once the writes are stored. `was`: the sealing that was counted for a record, where it is not the given one. */
 	function moved(
 		{ seals, sum }: Record<keyof Sums, Uint8Array>,
@@ -161,6 +185,7 @@ export function createChecksum(p: Primitives, keys: () => Keys) {
 	return {
 		fits,
 		proves,
+		vouched,
 		anew,
 		/** Whether every record is there at the version the head counts, whatever is in it. */
 		isAll: (head: Payload, records: Records): boolean =>

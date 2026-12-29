@@ -101,8 +101,8 @@
 		"id": "rec.place",
 		"what": "A record in another one's place is refused",
 		"file": "packages/device-sync/src/records.ts",
-		"find": "return recordId(p, keys, place.table, place.rowId) === wire.id",
-		"replace": "return true",
+		"find": "return isIts ? said : { bad: \"altered\" };",
+		"replace": "return said;",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: P11: an authentic row sealed under another row's record id is refused"
 		]
@@ -121,8 +121,8 @@
 		"id": "rec.newer-header",
 		"what": "A record of a newer app is never given up as damaged",
 		"file": "packages/device-sync/src/records.ts",
-		"find": "\t\tif (\n\t\t\theader.version !== FORMAT_VERSION ||\n\t\t\theader.algorithm !== ALGORITHM_XCHACHA20_POLY1305\n\t\t)\n\t\t\treturn NEWER;\n",
-		"replace": "",
+		"find": "return isOther && !isOwn() ? NEWER : { bad: \"altered\" };",
+		"replace": "return { bad: \"altered\" };",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: a header of a form this app does not know may be a newer app's as well as damage, and is never given up"
 		]
@@ -1031,7 +1031,7 @@
 		"id": "rec.writes-readable",
 		"what": "No record is sealed that no app could read again",
 		"file": "packages/device-sync/src/records.ts",
-		"find": "if (!isSound) throw new Error(\"A record can't say that of itself\");",
+		"find": " || \"bad\" in readRecord(p, keys, id, record)",
 		"replace": "",
 		"tests": ["packages/device-sync/test/words.test.ts"]
 	},
@@ -1039,8 +1039,8 @@
 		"id": "rec.era",
 		"what": "A record of an earlier period is not taken for one of this",
 		"file": "packages/device-sync/src/records.ts",
-		"find": "if (wanted !== undefined && era !== wanted)",
-		"replace": "if (false as boolean)",
+		"find": "return wanted !== undefined && said.era !== wanted\n",
+		"replace": "return (false as boolean)\n",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: B: one of an earlier period, same id and version"
 		]
@@ -1049,8 +1049,8 @@
 		"id": "sg.line",
 		"what": "The versions of another history push out none of the vault's own",
 		"file": "packages/device-sync/src/sealing.ts",
-		"find": "const kept = other.slice(0, free);",
-		"replace": "const kept = other.slice(0, MOST_SEEN);",
+		"find": "const kept = newestOf(other, free);",
+		"replace": "const kept = newestOf(other, MOST_SEEN);",
 		"tests": ["packages/device-sync/test/words.test.ts"]
 	},
 	{
@@ -1098,5 +1098,81 @@
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: a change whose upload a head names is not taken for sent before its rows are here too: half a pull, and the period ends"
 		]
+	},
+	{
+		"id": "md.vouched",
+		"what": "A gap names only a sealing that the head vouches for, never one the server gave",
+		"file": "packages/device-sync/src/prepare.ts",
+		"find": "mendedPayload(record, names?.get(id))",
+		"replace": "mendedPayload(record, record.seal.name)",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: nor does one on the newest version itself, that the person lets an older copy go over"
+		]
+	},
+	{
+		"id": "md.carried",
+		"what": "A gap that is carried on keeps the name it has",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "(counted !== undefined && missedIn(theirs)) || {",
+		"replace": "(false as boolean) || {",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an old nonce on a copy that went back does not close its gap: no tap, two repairs"
+		]
+	},
+	{
+		"id": "md.marked",
+		"what": "A head whose sums were made anew vouches for no name",
+		"file": "packages/device-sync/src/checksum.ts",
+		"find": "if (unprovenIn(counting.payload) !== undefined) return null;",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: nor one that a head counts only because the person let another record go"
+		]
+	},
+	{
+		"id": "md.old-head",
+		"what": "An old nonce does not make this phone's copy of a head the exact one",
+		"file": "packages/device-sync/src/sealing.ts",
+		"find": "own === null || (v === s && own.name",
+		"replace": "own === null || (own.name",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: nor under a head that has the nonce of the one this phone remembers"
+		]
+	},
+	{
+		"id": "md.low-number",
+		"what": "A number that is too low does not make an older copy the newest",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "const newest = isIt ? v : Math.max(s, v + 1);",
+		"replace": "const newest = isIt ? v : s;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a number that is too low makes an older copy neither the newest nor the gap a closed one (the very number of the copy)"
+		]
+	},
+	{
+		"id": "md.by-name",
+		"what": "A gap that names a sealing is closed by whoever has that one, not by a number",
+		"file": "packages/device-sync/src/mended.ts",
+		"find": "(over === undefined ? v >= upTo : name === over)",
+		"replace": "(name === over || v >= upTo)",
+		"tests": ["packages/device-sync/test/mended.test.ts"]
+	},
+	{
+		"id": "rec.own-damage",
+		"what": "A phone's own sealing under another header is damage, not a newer app's",
+		"file": "packages/device-sync/src/records.ts",
+		"find": "return isOther && !isOwn() ? NEWER",
+		"replace": "return isOther ? NEWER",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: with its content damaged too it is damage to a phone that has that very sealing, which puts it back"
+		]
+	},
+	{
+		"id": "sg.whole",
+		"what": "No version is named by half in what a writer had seen",
+		"file": "packages/device-sync/src/sealing.ts",
+		"find": ".filter((pair) => versionIn(pair) !== versionIn(next))",
+		"replace": "",
+		"tests": ["packages/device-sync/test/words.test.ts"]
 	}
 ]

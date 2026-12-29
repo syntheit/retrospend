@@ -6,7 +6,12 @@
  */
 import { describe, expect, it } from "vitest";
 import { newPeriod } from "../../src/period";
-import { headId, recordId, type WireRecordDto } from "../../src/records";
+import {
+	headId,
+	openWire,
+	recordId,
+	type WireRecordDto,
+} from "../../src/records";
 import { memoryBackend } from "../memory-vault";
 import {
 	type NewWorld,
@@ -200,6 +205,212 @@ export function hostileSuite(newWorld: NewWorld) {
 				};
 			},
 		);
+	});
+
+	/**
+	 * Lunch is 12.5, then 500, then 900,000. A server damages records and gives
+	 * them under the nonces it likes, so that somebody puts an older copy back.
+	 */
+	describe("a name or a number that only the server gave", () => {
+		const nonceOf = (text: string) =>
+			Buffer.from(text, "base64url").subarray(18, 42);
+		const NOBODYS = Buffer.alloc(24, 7);
+		const wireOf = async (w: World, id: string) =>
+			(await w.pulled()).find((r) => r.id === id) as WireRecordDto;
+		/** From here on the phones get garbage for a record, under this nonce or the one it has. */
+		function liar(w: World, phones: readonly Phone[]) {
+			const lies = new Map<string, string>();
+			for (const phone of phones)
+				phone.faults.changes = async (q) => {
+					const page = await w.vault.changes(q);
+					const records = page.records.map((r) => ({
+						...r,
+						ciphertext: lies.get(r.ciphertext ?? "") ?? r.ciphertext,
+					}));
+					return { ...page, records };
+				};
+			return async (id: string, nonce?: Buffer) => {
+				const bytes = Buffer.from(
+					(await wireOf(w, id)).ciphertext ?? "",
+					"base64url",
+				);
+				nonce?.copy(bytes, 18);
+				bytes[bytes.length - 1] = 255 - (bytes.at(-1) as number);
+				// The feed gives it once more.
+				await w.backend.damage(id);
+				const now = await wireOf(w, id);
+				lies.set(now.ciphertext ?? "", bytes.toString("base64url"));
+			};
+		}
+		/** A has the first Lunch, or the second too; B the second one, and C all three. */
+		async function three(w: World, { isLater = false } = {}) {
+			const [a, b] = await w.phones(2);
+			const c = await w.fresh();
+			ok(await b.do("expenses.update", edit(w, "Lunch", "500")));
+			await b.sync();
+			if (isLater) await a.sync();
+			const second = nonceOf((await wireOf(w, lunchOf(w))).ciphertext ?? "");
+			await c.sync();
+			ok(await c.do("expenses.update", edit(w, "Lunch", "900000")));
+			await syncs(c, 2);
+			return { a, b, c, second };
+		}
+		/** What C typed is there for it, or it is told; and nobody says that nothing is missing. */
+		async function requireKept(w: World, c: Phone, others: readonly Phone[]) {
+			const isShown = (await lunchOn(c, w)) === "900000";
+			if (!isShown)
+				expect(await kinds(c)).toEqual(
+					expect.arrayContaining([
+						expect.stringMatching(/^(set_aside|forked|older)$/),
+					]),
+				);
+			for (const phone of isShown ? [] : others)
+				expect(await phone.store.period.receiptFor()).toBeNull();
+		}
+		const mendedNow = async (w: World) => {
+			const opened = openWire(p, w.keys, await wireOf(w, lunchOf(w)));
+			return "payload" in opened ? opened.payload.mended : undefined;
+		};
+
+		holds(
+			"an old nonce on a copy that went back does not close its gap: no tap, two repairs",
+			async (w) => {
+				const { a, b, c, second } = await three(w);
+				const third = nonceOf((await wireOf(w, lunchOf(w))).ciphertext ?? "");
+				const gives = liar(w, [a, b, c]);
+				await gives(lunchOf(w));
+				await syncs(a);
+				const over = third.toString("base64url");
+				const gap = { gap: [1, 3], over };
+				expect(await mendedNow(w)).toEqual({ from: 1, at: 4, ...gap });
+				await gives(lunchOf(w), second);
+				await syncs(a);
+				// Its own copy is exact, so it only carries on what it had said.
+				expect(await mendedNow(w)).toEqual({ from: 1, at: 5, ...gap });
+				await syncs(b);
+				// B has a newer one, and not the newest, which it names as A did.
+				const next = { from: 2, at: 6, gap: [2, 3], over };
+				expect(await mendedNow(w)).toEqual(next);
+				await syncs(c);
+				await syncs(a);
+				return async () => {
+					expect(await lunchOn(c, w)).toBe("900000");
+					expect(await lunchOn(a, w)).toBe("900000");
+					expect(await c.issues()).toEqual([]);
+				};
+			},
+		);
+		holds(
+			"nor does one on the newest version itself, that the person lets an older copy go over",
+			async (w) => {
+				const { a, b, c, second } = await three(w);
+				await liar(w, [a, b, c])(lunchOf(w), second);
+				await syncs(a);
+				expect((await kinds(a)).sort()).toEqual(["altered", "withheld"]);
+				await a.discard(lunchOf(w));
+				await syncs(a);
+				expect(await mendedNow(w)).toEqual({ from: 1, at: 4, gap: [1, 3] });
+				await syncs(b);
+				await syncs(c);
+				await syncs(a);
+				return async () => {
+					expect(await lunchOn(c, w)).toBe("900000");
+					expect(await lunchOn(a, w)).toBe("900000");
+				};
+			},
+		);
+		holds(
+			"nor beside another damaged record, of which this phone has the very copy",
+			async (w) => {
+				const { a, b, c, second } = await three(w);
+				const gives = liar(w, [a, b, c]);
+				await gives(recordId(p, w.keys, "Category", w.id.blue), NOBODYS);
+				await gives(lunchOf(w), second);
+				await syncs(a);
+				// The copy of the one proves nothing of the name of the other.
+				expect(await kinds(a)).toContain("withheld");
+				expect((await wireOf(w, lunchOf(w))).version).toBe(3);
+				await syncs(b);
+				await syncs(c);
+				await syncs(a);
+				return () => requireKept(w, c, [a, b]);
+			},
+		);
+		holds(
+			"nor under a head that has the nonce of the one this phone remembers",
+			async (w) => {
+				const head = headId(p, w.keys);
+				const [first] = await w.phones(1);
+				const remembered = async () =>
+					nonceOf((await wireOf(w, head)).ciphertext ?? "");
+				const a = first;
+				const b = await w.fresh();
+				const c = await w.fresh();
+				ok(await b.do("expenses.update", edit(w, "Lunch", "500")));
+				await b.sync();
+				await a.sync();
+				const old = await remembered();
+				await c.sync();
+				ok(await c.do("expenses.update", edit(w, "Lunch", "900000")));
+				await syncs(c, 2);
+				const gives = liar(w, [a, b, c]);
+				await gives(lunchOf(w), NOBODYS);
+				await gives(head, old);
+				await syncs(a);
+				await a.discard(head);
+				await syncs(a, 4);
+				const now = openWire(p, w.keys, await wireOf(w, head));
+				// It is an older copy, whatever the nonce says: nobody vouches for it.
+				expect(now).toMatchObject({ payload: { unproven: "" } });
+				await syncs(b);
+				await syncs(c);
+				await syncs(a);
+				return () => requireKept(w, c, [a, b]);
+			},
+		);
+		holds(
+			"nor one that a head counts only because the person let another record go",
+			async (w) => {
+				const { a, b, c, second } = await three(w, { isLater: true });
+				const red = recordId(p, w.keys, "Category", w.id.red);
+				const gives = liar(w, [a, b, c]);
+				await gives(red, NOBODYS);
+				await gives(lunchOf(w), second);
+				await syncs(a);
+				await a.discard(red);
+				// Lunch is counted under the old name now, which is the one of A's own.
+				await syncs(a, 4);
+				expect(await mendedNow(w)).toEqual({ from: 2, at: 4, gap: [2, 3] });
+				await syncs(b);
+				await syncs(c);
+				await syncs(a);
+				return async () => expect(await lunchOn(c, w)).toBe("900000");
+			},
+		);
+		for (const isLater of [false, true])
+			holds(
+				`a number that is too low makes an older copy neither the newest nor the gap a closed one (${isLater ? "the very number of the copy" : "above it"})`,
+				async (w) => {
+					const { a, b, c } = await three(w, { isLater });
+					const { other, show } = await secondHistory(w);
+					const wires = (await w.pulled()).map((r) => {
+						if (r.id !== lunchOf(w)) return r;
+						const bytes = Buffer.from(r.ciphertext ?? "", "base64url");
+						bytes[bytes.length - 1] = 255 - (bytes.at(-1) as number);
+						const ciphertext = bytes.toString("base64url");
+						return { ...r, version: 2, ciphertext };
+					});
+					await other.restore(wires);
+					for (const phone of [a, b]) show(phone);
+					await syncs(a);
+					expect(await a.store.period.owed()).toEqual([lunchOf(w)]);
+					await syncs(b);
+					expect(await b.store.period.owed()).toEqual([lunchOf(w)]);
+					show(c);
+					await syncs(c);
+					return () => requireKept(w, c, [a, b]);
+				},
+			);
 	});
 
 	describe("two histories", () => {

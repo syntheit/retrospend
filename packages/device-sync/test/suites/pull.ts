@@ -7,7 +7,7 @@ import type { VaultChangesDto } from "@retrospend/api-contract/vault";
 import { encodeSealed, sealRecord, VAULT_ENTITIES } from "@retrospend/crypto";
 import { expect, it } from "vitest";
 import { pullPages } from "../../src/pull";
-import { headId, recordId, sealWrite } from "../../src/records";
+import { headId, recordId, sealWrite, withWords } from "../../src/records";
 import {
 	type NewWorld,
 	ok,
@@ -195,17 +195,10 @@ export function pullSuite(newWorld: NewWorld) {
 		const [a] = await w.phones(1);
 		const { lunch, rent } = places(w);
 		const newer = { ...w.rows.find((r) => r.table === "Expense")?.row };
-		const strange = sealWrite(
-			p,
-			{
-				...w.keys,
-				sealWith: { keyId: w.keys.sealWith.keyId, key: new Uint8Array(32) },
-			},
-			rent,
-			1,
-			{},
-			await w.words(),
-		);
+		const strange = w.sealAny(rent, 1, {}, undefined, {
+			keyId: w.keys.sealWith.keyId,
+			key: new Uint8Array(32),
+		});
 		await w.put({
 			// A row this app's database cannot hold.
 			[lunch]: { table: "Expense", row: { ...newer, date: "someday" } },
@@ -233,7 +226,7 @@ export function pullSuite(newWorld: NewWorld) {
 		const [a] = await w.phones(1);
 		const { lunch } = places(w);
 		const strange = { table: "Tomorrow", row: {} };
-		const sealed = sealWrite(p, w.keys, lunch, 1, strange, await w.words());
+		const sealed = w.sealAny(lunch, 1, withWords(strange, await w.words()));
 		await w.put({ [lunch]: sealed });
 		ok(await a.do("expenses.update", rename(w.id.lunch, "Cake")));
 		await a.sync();

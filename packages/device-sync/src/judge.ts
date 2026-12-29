@@ -17,7 +17,7 @@ import { fromVault, VaultFailure } from "./network";
 import { labelOf } from "./period";
 import type { Pulled } from "./pull";
 import { opener } from "./records";
-import { copyOf } from "./sealing";
+import { copyOf, nameOfCopy } from "./sealing";
 import type { RecordProblem } from "./types";
 
 /**
@@ -46,11 +46,16 @@ export function createJudge(core: Core) {
 		const { period } = log.vault() ?? {};
 		return period === undefined ? undefined : labelOf(p, period);
 	};
+	/** Of what this phone holds, read as each record is opened: before the pull changes any of it. */
+	const nameOfOwn = (id: string): string | undefined => {
+		const own = held.records.get(id);
+		return own?.p ? nameOfCopy(own) || undefined : undefined;
+	};
 	const merge = ({ wires, ids, whole }: Pulled, isLast: boolean): Merged =>
 		held.merge(
 			p,
 			wires,
-			opener(p, keys(), labelNow()),
+			opener(p, keys(), { era: labelNow(), nameOfOwn }),
 			isLast && whole ? ids : null,
 			{
 				id: idOfHead(),

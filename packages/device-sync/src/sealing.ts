@@ -53,9 +53,18 @@ export function copyOf(
 export const nameOfCopy = ({ own, seal }: Pick<Held, "own" | "seal">): string =>
 	(own ?? seal).name;
 
-/** Whether this phone's copy says exactly what the server has, also when nobody can open that any more: it is of the same sealing. */
-export const isOfServers = ({ own, seal }: Pick<Held, "own" | "seal">) =>
-	own === null || (own.name !== "" && own.name === seal.name);
+/**
+ * Whether this phone's copy says exactly what the server has, also when nobody can
+ * open that any more: it is of the same sealing and of that very version. The name
+ * alone says nothing: a server can put an old nonce on a newer record.
+ */
+export const isOfServers = ({
+	v,
+	s,
+	own,
+	seal,
+}: Pick<Held, "v" | "s" | "own" | "seal">) =>
+	own === null || (v === s && own.name !== "" && own.name === seal.name);
 
 const versionIn = (pair: string) => Number(pair.slice(0, pair.indexOf(":")));
 
@@ -79,8 +88,16 @@ export function mergedSeen(
 	const other = all.filter((pair) => versionIn(pair) >= at);
 	const line = all.filter((pair) => versionIn(pair) < at);
 	const free = Math.max(MOST_SEEN / 2, MOST_SEEN - line.length);
-	const kept = other.slice(0, free);
-	return [...kept, ...line.slice(0, MOST_SEEN - kept.length)];
+	const kept = newestOf(other, free);
+	return [...kept, ...newestOf(line, MOST_SEEN - kept.length)];
+}
+/** As many as fit of a list in order, and no version by half: one that names some of its contents would say that its writer did not know the others. */
+function newestOf(pairs: readonly string[], most: number): readonly string[] {
+	const next = pairs[most];
+	if (next === undefined) return pairs;
+	return pairs
+		.slice(0, most)
+		.filter((pair) => versionIn(pair) !== versionIn(next));
 }
 
 /**

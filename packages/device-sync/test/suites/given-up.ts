@@ -9,7 +9,7 @@ import { expect, it } from "vitest";
 import { LEASE_MS } from "../../src/lease";
 import { DiscardRefused } from "../../src/mend";
 import { pullPages } from "../../src/pull";
-import { headId, openWire, recordId, sealWrite } from "../../src/records";
+import { headId, openWire, recordId, withWords } from "../../src/records";
 import type { Issue } from "../../src/types";
 import { balanceOf, books, spend, titles } from "../ledger";
 import { Crash, type NewWorld, ok, type Phone, p, type World } from "../world";
@@ -224,7 +224,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 			);
 		const words = await w.words();
 		const sealed = (payload: object) => (version: number) =>
-			sealWrite(p, w.keys, lunch, version - 1, payload as never, words)
+			w.sealAny(lunch, version - 1, withWords(payload as never, words))
 				.ciphertext as string;
 		const newer = {
 			"a later schema": later,
@@ -270,27 +270,83 @@ export function givenUpSuite(newWorld: NewWorld) {
 		});
 	});
 
+	/** The record as the vault has it, with these bytes changed. */
+	const changedTo = async (
+		w: World,
+		id: string,
+		change: (bytes: Buffer) => void,
+	) =>
+		w.restore(
+			(await w.pulled()).map((r) => {
+				if (r.id !== id) return r;
+				const bytes = Buffer.from(r.ciphertext as string, "base64url");
+				change(bytes);
+				return { ...r, ciphertext: bytes.toString("base64url") };
+			}),
+		);
+	const spoil = (bytes: Buffer) => {
+		bytes[bytes.length - 1] = 255 - (bytes.at(-1) as number);
+	};
+
 	it("a header of a form this app does not know may be a newer app's as well as damage, and is never given up", async () => {
 		const w = await newWorld();
 		await w.phones(1);
 		for (const at of [0, 1]) {
-			const phone = w.phone();
-			phone.faults.changes = async (q) => {
-				const page = await w.vault.changes(q);
-				const records = page.records.map((r) => {
-					if (r.id !== lunchIn(w)) return r;
-					const bytes = Buffer.from(r.ciphertext as string, "base64url");
-					bytes[at] = 9;
-					return { ...r, ciphertext: bytes.toString("base64url") };
-				});
-				return { ...page, records };
-			};
-			await phone.restart();
-			await phone.sync();
+			await changedTo(w, lunchIn(w), (bytes) => {
+				bytes[at] = 9;
+				if (at === 0) spoil(bytes);
+			});
+			// No phone at hand has a copy, and it does not open as one of this form.
+			const phone = await w.fresh();
 			expect(await about(phone, lunchIn(w))).toMatchObject({
 				why: "newer_app",
 				discarding: "refused",
 			});
+		}
+	});
+
+	it("a record or a head of which only those two bytes are damaged is read as it is, and nobody is told", async () => {
+		for (const at of [0, 1])
+			for (const which of ["record", "head"]) {
+				const w = await newWorld();
+				const [a] = await w.phones(1);
+				const id = which === "head" ? headId(p, w.keys) : lunchIn(w);
+				await changedTo(w, id, (bytes) => {
+					bytes[at] = 9;
+				});
+				for (const phone of [a, await w.fresh()]) {
+					const name = `${which} ${at}`;
+					for (let n = 0; n < 2; n++) await phone.sync();
+					expect(await phone.issues(), name).toEqual([]);
+					expect(await titleOf(phone, w.id.lunch), name).toBe("Lunch");
+					expect(await receipt(phone), name).not.toBeNull();
+				}
+				// The next version is sealed anew, header and all.
+				await rename(w, a, "Dinner");
+				expect(await a.sync()).toMatchObject({ status: "ok", sent: 1 });
+				await agree(w, a);
+			}
+	});
+
+	it("with its content damaged too it is damage to a phone that has that very sealing, which puts it back", async () => {
+		for (const which of ["record", "head"]) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const id = which === "head" ? headId(p, w.keys) : lunchIn(w);
+			await changedTo(w, id, (bytes) => {
+				bytes[0] = 9;
+				spoil(bytes);
+			});
+			for (let n = 0; n < 2; n++) await a.sync();
+			if (which === "head") {
+				expect(await about(a, id)).toMatchObject({
+					...{ kind: "altered", discarding: "puts_back" },
+				});
+				await a.discard(id);
+			}
+			await a.sync();
+			expect(await versionOf(w, id), which).toBe(2);
+			await agree(w, a);
 		}
 	});
 

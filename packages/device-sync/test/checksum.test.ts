@@ -1,7 +1,7 @@
 /** What the two sums of a head prove of the records a phone was given, and what the next head says (src/checksum.ts). */
 import { setSumKey } from "@retrospend/crypto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { createChecksum } from "../src/checksum";
+import { asGiven, createChecksum } from "../src/checksum";
 import type { Held } from "../src/held";
 import type { Payload } from "../src/records";
 import type { Keys } from "../src/types";
@@ -95,6 +95,32 @@ describe("whether the vault is whole", () => {
 		const gone: Held = { ...good(2, ""), s: 0, bad: "missing" };
 		expect(says({ ...WHOLE, d: gone })).toEqual({});
 		expect(sums.isAll(headOf(WHOLE), of({ ...WHOLE, d: gone }))).toBe(true);
+	});
+
+	it("vouches for the name of each record it counts, and for none in doubt or under a head with the mark", () => {
+		const names = (all: All, more: Payload = {}, isServers = true) => {
+			const payload = { ...headOf(WHOLE), ...more };
+			const found = sums.vouched({ payload, isServers }, of(all));
+			return found && Object.fromEntries(found);
+		};
+		const ALL = { a: n("A"), b: n("B"), c: n("C") };
+		expect(names(WHOLE)).toEqual(ALL);
+		expect(names({ ...WHOLE, b: hurt(5, n("B")) })).toEqual(ALL);
+		// The one it counts, and not the one the server gave in its place.
+		const b = hurt(5, n("X"), [5, n("B")]);
+		expect(names({ ...WHOLE, b })).toEqual(ALL);
+		expect(names({ ...WHOLE, b: hurt(5, n("X")) })).toBeNull();
+		for (const unproven of ["", n("H")])
+			expect(names(WHOLE, { unproven })).toBeNull();
+	});
+
+	it("a head is the very one the server has by its name and its number", () => {
+		const given = { version: 4, payload: {}, seal: n("H") };
+		const isServers = (s: number, name: string) =>
+			asGiven(given, { s, seal: { name, seen: [] } }).isServers;
+		expect(isServers(4, n("H"))).toBe(true);
+		expect(isServers(5, n("H"))).toBe(false);
+		expect(isServers(4, n("K"))).toBe(false);
 	});
 
 	it("whether every record is there goes by the versions alone", () => {

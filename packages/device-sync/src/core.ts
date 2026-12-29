@@ -8,7 +8,7 @@
 // The database holds the view, over a snapshot of the confirmed rows (rows.ts).
 import { rowPrint, toBase64Url } from "@retrospend/crypto";
 import { type Batch, type Entry, openActionLog } from "./action-log";
-import { asGiven, type Counting, createChecksum } from "./checksum";
+import { asGiven, type Counting, createChecksum, unprovenIn } from "./checksum";
 import { isHeldUp, type VaultState } from "./due";
 import type { Times } from "./edits";
 import {
@@ -21,7 +21,6 @@ import {
 } from "./held";
 import { keepInputOf } from "./keep";
 import { createLease } from "./lease";
-import { unprovenIn } from "./mend";
 import { type Plan, withChanges, wordOf } from "./plan";
 import { headId, isGivenUp, type Payload, recordId } from "./records";
 import { openRows } from "./rows";
@@ -167,6 +166,12 @@ export async function openCore(host: Host) {
 		return isExact ? counting : null;
 	}
 
+	/** The sealing of each record that the server's head vouches for: what may be written into a record as known. Null when it vouches for none. */
+	function vouchedNames(): ReadonlyMap<string, string> | null {
+		const counting = headAsCounted();
+		return counting && checksum.vouched(counting, held.records);
+	}
+
 	/** What can be said of the held records by the head this phone holds (due.ts). */
 	function vaultState(): VaultState {
 		const now = head();
@@ -293,6 +298,7 @@ export async function openCore(host: Host) {
 		vaultState,
 		isGivenWhole,
 		headAsCounted,
+		vouchedNames,
 		ensureView,
 		keep,
 		/** What the pending actions came to on the view. */

@@ -7,7 +7,15 @@ import {
 	type Primitives,
 } from "@retrospend/crypto";
 import type { LeasedCache } from "./lease";
-import { gapIn, overIn, standing, withGap } from "./mended";
+import {
+	gapIn,
+	hasMissed,
+	type Missed,
+	missedIn,
+	sameGap,
+	standing,
+	withGap,
+} from "./mended";
 import {
 	aboutIn,
 	isGivenUp,
@@ -41,7 +49,7 @@ export interface Held {
 	why?: UnreadableWhy;
 	/** The server's content of version `s` when `p` is not that: refused, or to be written over. */
 	theirs?: Payload;
-	/** The newest version of a bad one that the head counted, when that is not `s`. */
+	/** The newest version there was of a record that this phone's copy goes over, when that is not `s`: a damaged number is not the true one. */
 	counted?: number;
 	/**
 	 * What the next upload writes over version `s` (mend.ts): `p` as the newest
@@ -185,19 +193,16 @@ export function take(
 	const given = { v: version, s: version, seal, own: null, ...stillHad };
 	if (version < kept.v) return { ...mine(), bad: "older", theirs: payload };
 	if (version > kept.v || !kept.p) {
+		const copy = { ...kept, name: held ? nameOfCopy(held) : "" };
 		const isNewer =
 			!isHead &&
-			(standing(kept, version, payload) === "newer" ||
+			(standing(copy, version, payload) === "newer" ||
 				isForgottenBy(payload, kept.p));
 		return isNewer
 			? {
 					...mine(),
 					theirs: payload,
-					// Its copy is the very sealing nobody could read: nothing is missing.
-					counted:
-						held && overIn(payload) === nameOfCopy(held)
-							? kept.v
-							: gapIn(payload)?.[1],
+					counted: countedFor(copy, missedIn(payload)),
 					fix: "put_back",
 				}
 			: { ...given, p: payload };
@@ -207,6 +212,15 @@ export function take(
 		: { ...mine(), bad: "forked", theirs: payload };
 }
 
+/** The newest version there was, for a copy that goes over what missed it: its own when that is the one. */
+function countedFor(
+	copy: { v: number; name: string },
+	missed: Missed | undefined,
+): number | undefined {
+	if (!missed) return undefined;
+	return hasMissed(copy, missed) ? copy.v : Math.max(missed.upTo, copy.v + 1);
+}
+
 /** This phone was about to close a gap, and somebody's change of the record still carries it. */
 function closedAgain(
 	{ p, theirs }: Held,
@@ -214,8 +228,8 @@ function closedAgain(
 	payload: Payload,
 ): Omit<Held, "seal"> | null {
 	const [before, now] = [gapIn(theirs), gapIn(payload)];
-	if (!p || !before || String(before) !== String(now)) return null;
-	if (String(gapIn(p)) === String(before)) return null;
+	if (!p || !before || !sameGap(before, now)) return null;
+	if (sameGap(gapIn(p), before)) return null;
 	// Whoever wrote it did not know of the balance this phone asks for either.
 	const asking = p.check === true ? { ...payload, check: true } : payload;
 	return {

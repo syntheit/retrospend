@@ -18,11 +18,12 @@ import {
 	toBase64Url,
 } from "@retrospend/crypto";
 import type { Vault } from "./action-log";
+import { unprovenIn } from "./checksum";
 import type { Core } from "./core";
 import { inReceipt, isKnownTo, together } from "./counts";
 import { isInDoubt } from "./held";
 import { holdingOf, holdsUnread, rowsOwn } from "./holding";
-import { toCheck, unprovenIn } from "./mend";
+import { toCheck } from "./mend";
 import { gapIn } from "./mended";
 import { placeIn } from "./namers";
 import type { Payload } from "./records";

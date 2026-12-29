@@ -9,10 +9,14 @@ import { createHash, randomBytes } from "node:crypto";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import type { VaultWriteDto } from "@retrospend/api-contract/vault";
 import {
+	encodeSealed,
 	NOT_CONTENT,
+	RECORD_SCHEMA_VERSION,
 	recordPrint,
 	rowIdKey,
+	sealRecord,
 	setSumKey,
+	VAULT_ENTITIES,
 } from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
 import type { PrismaClient } from "~prisma";
@@ -40,9 +44,9 @@ import {
 	type Payload,
 	sealHead,
 	sealOf,
-	sealWrite,
 	type WireRecordDto,
 	type Words,
+	withWords,
 } from "../src/records";
 import { seenAfter } from "../src/sealing";
 import type { Backend, Vault } from "./backend";
@@ -522,6 +526,32 @@ export async function newWorld(
 			).slice(0, n),
 	};
 
+	/** A record as whoever has the keys could seal it, also in a way that no app of this schema would. */
+	function sealAny(
+		id: string,
+		base: number,
+		record: Payload,
+		by: { randomBytes(n: number): Uint8Array } = p,
+		sealWith = keys.sealWith,
+	): VaultWriteDto {
+		const place = { ...VAULT_ENTITIES.row, userId, recordId: id };
+		const context = { ...place, version: base + 1 };
+		const all = { ...p, ...by };
+		const bytes = sealRecord(
+			all,
+			sealWith,
+			context,
+			RECORD_SCHEMA_VERSION,
+			record,
+		);
+		return {
+			id,
+			...VAULT_ENTITIES.row,
+			baseVersion: base,
+			ciphertext: encodeSealed(bytes),
+		};
+	}
+
 	/** Records written past any phone, with a head that speaks of them as a phone's upload would. */
 	async function put(
 		records: Record<string, Payload | VaultWriteDto>,
@@ -547,10 +577,15 @@ export async function newWorld(
 		const writes = Object.entries(records).map(([id, record]) =>
 			"ciphertext" in record
 				? (record as VaultWriteDto)
-				: sealWrite(own, keys, id, now.get(id)?.s ?? 0, record as Payload, {
-						era,
-						seen: seenAfter(p, now.get(id)),
-					}),
+				: sealAny(
+						id,
+						now.get(id)?.s ?? 0,
+						withWords(record as Payload, {
+							era,
+							seen: seenAfter(p, now.get(id)),
+						}),
+						own,
+					),
 		);
 		const base = now.get(head)?.s ?? 0;
 		const { sums } = createChecksum(p, () => keys).after(
@@ -577,6 +612,7 @@ export async function newWorld(
 		protection,
 		put,
 		words,
+		sealAny,
 		strange,
 		rate,
 		rates,

@@ -175,6 +175,37 @@ describe("a writer", () => {
 			expect(() => seals(payload, words), JSON.stringify(words)).toThrow();
 	});
 
+	it("throws on every record that a reader refuses, whoever asks for it", () => {
+		const cases: Payload[] = [
+			{ table: "Tomorrow", row: { id: "e" } },
+			{ table: "Expense" },
+			{ table: "Expense", row: { id: "another" } },
+			{ table: "Expense", id: "another", deleted: true },
+			{ table: "Category", id: "e", deleted: true },
+		];
+		for (const payload of cases) {
+			const name = JSON.stringify(payload);
+			expect(read({ ...payload, era }), name).toHaveProperty("bad");
+			expect(() => seals(payload), name).toThrow();
+		}
+		// A record that is given up can't say which row it was.
+		const gone: Payload = { deleted: true, givenUp: true };
+		expect(seals(gone).record).toEqual({ ...gone, era });
+	});
+
+	it("nests a payload at most 31 deep below its own level: that seals, reads and prints", () => {
+		const deep = (levels: number): Payload => {
+			let value: Json = 1;
+			for (let n = 0; n < levels; n++) value = [value];
+			return { ...row, x: value };
+		};
+		const most = deep(30);
+		expect(seals(most).record).toEqual({ ...most, era });
+		expect(read({ ...most, era })).toMatchObject({ payload: most });
+		expect(recordPrint(p, most)).toHaveLength(8);
+		expect(() => recordPrint(p, deep(31))).toThrow();
+	});
+
 	it("plans a record with all it may come to say, so an upload is never larger than was planned", () => {
 		const size = (words: Words) =>
 			decodeSealed(sealWrite(p, keys, ID, 3, row, words).ciphertext ?? "")
@@ -233,6 +264,25 @@ describe("the versions the next one names", () => {
 		expect(versions(mergedSeen(pairs(40, 1), 41))).toEqual(
 			versions(pairs(40, 9)),
 		);
+	});
+
+	it("no version is named by half: one whose contents do not all fit is left out", () => {
+		// Two histories of 40 versions, and one more on top.
+		const two = Array.from({ length: 40 }, (_, n) => 40 - n).flatMap((v) => [
+			`${v}:AAAAAAAA`,
+			`${v}:BBBBBBBB`,
+		]);
+		const list = mergedSeen(["45:CCCCCCCC", ...two], 46);
+		expect(list).toHaveLength(31);
+		expect(list.slice(-2)).toEqual(["26:AAAAAAAA", "26:BBBBBBBB"]);
+		// The same at the end of what the other line gets, and its place goes to this one.
+		const both = mergedSeen(["45:CCCCCCCC", ...two], 21);
+		expect(both.filter((pair) => Number(pair.split(":")[0]) >= 21)).toEqual([
+			"45:CCCCCCCC",
+			...two.slice(0, 14),
+		]);
+		expect(both).toHaveLength(31);
+		expect(both.at(-1)).toBe("13:BBBBBBBB");
 	});
 
 	it("numbers at or above the one that is written are of another line: they get 16 places, or what this one leaves free", () => {
