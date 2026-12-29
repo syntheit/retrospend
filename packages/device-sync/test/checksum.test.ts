@@ -53,6 +53,9 @@ describe("whether the vault is whole", () => {
 		expect(says(WHOLE)).toEqual({});
 		expect(says({ ...WHOLE, b: hurt(5, n("B")) })).toEqual({ b: n("B") });
 		expect(says({ ...WHOLE, b: hurt(77, n("B")) })).toEqual({ b: n("B") });
+		// This phone has another history's under the same number: that is not asked first.
+		const other = hurt(5, n("B"), [5, n("Y")]);
+		expect(says({ ...WHOLE, b: other })).toEqual({ b: n("B") });
 	});
 
 	it("by this phone's own copy of the very version given, where the nonce is gone", () => {

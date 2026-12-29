@@ -2,6 +2,7 @@
 // behind, whether the records are the ones the server's head speaks of, whether
 // the server went back, and what there is to say of it.
 import type { Batch } from "./action-log";
+import { asGiven } from "./checksum";
 import type { Core } from "./core";
 import {
 	type Held,
@@ -129,11 +130,9 @@ export function createJudge(core: Core) {
 		// After a restore the numbers are used again: the head this phone opened may
 		// be another one than the damaged one the server has under its number. By
 		// that one nobody is accused.
-		const { payload, seal } = given;
-		const isServers = seal === head.seal.name;
-		if (checksum.proves({ payload, isServers }, new Map(after(merged))))
-			return "whole";
-		return isServers ? "wrong" : "unknown";
+		const counting = asGiven(given, head);
+		if (checksum.proves(counting, new Map(after(merged)))) return "whole";
+		return counting.isServers ? "wrong" : "unknown";
 	}
 
 	/**

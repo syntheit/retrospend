@@ -16,7 +16,7 @@ import {
 	subtractSums,
 	toBase64Url,
 } from "@retrospend/crypto";
-import { type Held, isUnread } from "./held";
+import { type Feed, type Held, isUnread } from "./held";
 import { headId, type Payload } from "./records";
 import { nameOfCopy } from "./sealing";
 import type { Keys } from "./types";
@@ -33,6 +33,12 @@ export interface Counting {
 	/** It is the very one the server has now, by its sealing. */
 	isServers: boolean;
 }
+
+/** The newest head the server gave that this phone opened (`Feed.head`), to hold the records against. It may not be the one the server has now, which nobody can read then. */
+export const asGiven = (
+	{ payload, seal }: NonNullable<Feed["head"]>,
+	now: Pick<Held, "seal"> | null | undefined,
+): Counting => ({ payload, isServers: seal === now?.seal.name });
 
 export function createChecksum(p: Primitives, keys: () => Keys) {
 	/** The last term of each record in either sum, so a pull only hashes what is new. */

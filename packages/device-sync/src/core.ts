@@ -8,7 +8,7 @@
 // The database holds the view, over a snapshot of the confirmed rows (rows.ts).
 import { rowPrint, toBase64Url } from "@retrospend/crypto";
 import { type Batch, type Entry, openActionLog } from "./action-log";
-import { type Counting, createChecksum } from "./checksum";
+import { asGiven, type Counting, createChecksum } from "./checksum";
 import { isHeldUp, type VaultState } from "./due";
 import type { Times } from "./edits";
 import {
@@ -171,19 +171,15 @@ export async function openCore(host: Host) {
 	function vaultState(): VaultState {
 		const now = head();
 		if (!now?.p || now.bad) return "headless";
-		const { version, seal } = held.feed().head ?? {};
-		if (version !== now.s) return "some_missing";
-		const isServers = seal === now.seal.name;
-		if (checksum.proves({ payload: now.p, isServers }, held.records))
-			return "proven";
+		const given = held.feed().head;
+		if (given?.version !== now.s) return "some_missing";
+		if (checksum.proves(asGiven(given, now), held.records)) return "proven";
 		return checksum.isAll(now.p, held.records) ? "all_there" : "some_missing";
 	}
 	/** Whether the records are the ones the newest head the server gave speaks of, whatever this phone makes of that head: it may be older than the one it remembers. */
 	function isGivenWhole(): boolean {
-		const { seal, payload } = held.feed().head ?? {};
-		if (!payload) return false;
-		const isServers = seal === head()?.seal.name;
-		return checksum.proves({ payload, isServers }, held.records) !== null;
+		const given = held.feed().head;
+		return !!given && !!checksum.proves(asGiven(given, head()), held.records);
 	}
 	/** Whether the held records are the ones the newest head speaks of. */
 	const isSound = () => vaultState() === "proven";

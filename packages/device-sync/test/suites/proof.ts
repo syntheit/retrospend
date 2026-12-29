@@ -160,6 +160,34 @@ export function proofSuite(newWorld: NewWorld) {
 			},
 		);
 
+		it("a copy that was about to go back when the doubt came is listed then, and goes by itself when that is over", async () => {
+			for (const state of ["all_there", "some_missing"] as const) {
+				const w = await newWorld();
+				const [a] = await w.phones(1);
+				a.faults.writes = async () => {
+					throw new Error("offline");
+				};
+				await w.backend.damage(redIn(w));
+				await syncs(a);
+				// Its good copy is shown, and nobody need know.
+				expect(await a.issues(), state).toEqual([]);
+				const end = await comesInto(state, w, a);
+				a.faults.writes = undefined;
+				await syncs(a);
+				expect(await kinds(a), state).toEqual(
+					["altered", ...SAYS[state]].sort(),
+				);
+				expect(await about(a, redIn(w)), state).toMatchObject({
+					discarding: state === "all_there" ? "puts_back" : "refused",
+				});
+				expect((await inVault(w, redIn(w))).version, state).toBe(1);
+				await end();
+				await syncs(a);
+				expect((await inVault(w, redIn(w))).version, state).toBe(2);
+				expect(await a.issues(), state).toEqual([]);
+			}
+		});
+
 		it("a copy the person lets go back: with the mark when every record is there, refused when one is missing", async () => {
 			for (const state of ["all_there", "some_missing"] as const) {
 				const w = await newWorld();
@@ -506,6 +534,40 @@ export function proofSuite(newWorld: NewWorld) {
 			}
 		});
 
+		it("an exact copy of a damaged head goes back as it was also when a record is held back: the difference stays, and no mark hides it", async () => {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const hidden = await buy(w, b, "Hidden", { accountId: null });
+			await b.sync();
+			hides(w, a, recordOf(w, "Expense", hidden));
+			await syncs(a);
+			expect(await kinds(a)).toEqual(["withheld"]);
+			await w.backend.damage(headIn(w));
+			await syncs(a);
+			await a.discard(headIn(w));
+			await syncs(a);
+			expect((await headNow(w)).unproven).toBeUndefined();
+			expect(await kinds(a)).toEqual(["withheld"]);
+			await syncs(b);
+			expect(await b.issues()).toEqual([]);
+			expect(await b.store.period.receiptFor()).not.toBeNull();
+		});
+
+		it("a head that is gone is made again without the mark only where the records are the ones this phone's copy counts", async () => {
+			for (const isExact of [true, false]) {
+				const w = await newWorld();
+				const [a] = await w.phones(1);
+				const gone = [headIn(w), ...(isExact ? [] : [lunchIn(w)])];
+				await w.restore(
+					(await w.pulled()).filter(({ id }) => !gone.includes(id)),
+				);
+				await syncs(a, 4);
+				const { unproven, seals } = await headNow(w);
+				expect(seals, String(isExact)).toBeTruthy();
+				expect(unproven, String(isExact)).toBe(isExact ? undefined : "");
+			}
+		});
+
 		it("an edit beside a head that lost its nonce, under which this phone's older copy says nothing, leaves the mark with the name that is left", async () => {
 			const w = await newWorld();
 			const [a, b] = await w.phones(2);
@@ -595,6 +657,19 @@ export function proofSuite(newWorld: NewWorld) {
 					isCleared ? "not_found" : "Lunch",
 				);
 			}
+		});
+
+		it("a phone that knows no period writes nothing, and makes none up", async () => {
+			const w = await newWorld();
+			await w.upload();
+			// No app ever sealed such a head.
+			await w.put({}, { period: null });
+			const phone = await w.fresh();
+			const before = await w.pulled();
+			ok(await edit(w, phone, "Dinner"));
+			await expect(phone.sync()).rejects.toThrow("No period to write in");
+			expect(await w.pulled()).toEqual(before);
+			expect(await phone.kept()).toHaveLength(1);
 		});
 
 		it("a server restored to an earlier period calls no row altered, not on the way to the head either", async () => {

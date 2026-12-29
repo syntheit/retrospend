@@ -12,6 +12,7 @@
 // (`check` in the sealed record), and is listed on every phone until the person
 // types the balance or says that it is right.
 import { wholesOf } from "./aside";
+import { asGiven } from "./checksum";
 import type { Core } from "./core";
 import {
 	type Held,
@@ -286,11 +287,10 @@ export function createMend(core: Core) {
 	function putBack(
 		{ changed }: Merged,
 		after: ReadonlyMap<string, Held>,
-		{ payload, seal }: NonNullable<Merged["given"]>,
+		given: NonNullable<Merged["given"]>,
 	): void {
 		const head = idOfHead();
-		const isServers = after.get(head)?.seal.name === seal;
-		const counted = checksum.proves({ payload, isServers }, after);
+		const counted = checksum.proves(asGiven(given, after.get(head)), after);
 		for (const [id, record] of after) {
 			if (id === head || !isUnread(record)) continue;
 			const { counted: _was, ...rest } = record;

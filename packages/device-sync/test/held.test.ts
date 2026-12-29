@@ -1,6 +1,6 @@
 /** Whether anybody can say what an account held before its entries, by how its record waits. */
 import { expect, it } from "vitest";
-import { type Held, isInDoubt, openHeld } from "../src/held";
+import { type Held, isInDoubt, openHeld, take } from "../src/held";
 import { rowsHeld } from "../src/holding";
 import { memoryStore } from "../src/memory";
 import type { Payload, WireRecordDto } from "../src/records";
@@ -91,4 +91,31 @@ it("a leg that waits for its entry is held as it was: with its version, its row 
 	});
 	const [one] = rowsHeld({ records: new Map([["x", held]]) }).values();
 	expect(one).toMatchObject({ v: 2, p: leg, own: before, seal: now });
+});
+
+it("a later app's note alone is no other content: the server's is taken in, also under what is still to be written", () => {
+	const row: Payload = {
+		table: "Expense",
+		row: { id: "e" },
+		about: { by: "X" },
+	};
+	const now: Payload = { ...row, about: { by: "Y" } };
+	const given = { payload: now, seen: ["1:AAAAAAAA"] };
+	const by = { name: "N", isHead: false };
+	const taken = take(p, at({ p: row }), 2, given, by);
+	expect(taken).toEqual({
+		...{ v: 2, s: 2, own: null, p: now },
+		seal: { name: "N", seen: ["1:AAAAAAAA"] },
+	});
+	const word: Payload = { ...row, check: true };
+	const waits = at({ p: word, theirs: row, fix: "rewrite", asked: true });
+	expect(take(p, waits, 2, given, by)).toMatchObject({
+		...{ fix: "rewrite", asked: true, theirs: now },
+		p: { check: true, about: { by: "Y" } },
+	});
+	// Another content is another one, whatever its note.
+	const other = { payload: { ...now, row: { id: "e", title: "x" } }, seen: [] };
+	expect(take(p, at({ p: row }), 2, other, by)).toMatchObject({
+		...{ bad: "forked", p: row, theirs: other.payload },
+	});
 });

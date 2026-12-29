@@ -131,8 +131,8 @@
 		"id": "held.forked",
 		"what": "A fork is listed, and replaces nothing",
 		"file": "packages/device-sync/src/held.ts",
-		"find": ": { ...kept, bad: \"forked\", theirs: payload };",
-		"replace": ": { v: version, s: version, p: payload };",
+		"find": ": { ...mine(), bad: \"forked\", theirs: payload };",
+		"replace": ": { ...given, p: payload };",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: P52: a fork (same version, different content) is refused and listed"
 		]
@@ -141,7 +141,7 @@
 		"id": "held.older",
 		"what": "An older version replaces nothing",
 		"file": "packages/device-sync/src/held.ts",
-		"find": "\tif (version < kept.v) return { ...kept, bad: \"older\", theirs: payload };\n",
+		"find": "\tif (version < kept.v) return { ...mine(), bad: \"older\", theirs: payload };\n",
 		"replace": "",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: P12: an older version of a record never replaces a newer one"
@@ -151,10 +151,11 @@
 		"id": "cs.fits",
 		"what": "A vault that does not add up is noticed",
 		"file": "packages/device-sync/src/checksum.ts",
-		"find": "text(told(head)) === text(own(records));",
-		"replace": "true;",
+		"find": "if (isSame(wanted, sum)) return new Map(own);",
+		"replace": "return new Map(own);",
 		"tests": [
-			"packages/device-sync/test/sync.test.ts :: P12: an older version of a record never replaces a newer one"
+			"packages/device-sync/test/checksum.test.ts",
+			"packages/device-sync/test/sync.test.ts :: P57: a record the server holds back is noticed and listed once the phone is given a head that counts it, one that syncs and a new one"
 		]
 	},
 	{
@@ -544,10 +545,10 @@
 	},
 	{
 		"id": "seal.given",
-		"what": "The seal a commit names is of the head the server gave, also of one nobody can open",
+		"what": "The seal of a record is of the one the server gave, also of one nobody can open",
 		"file": "packages/device-sync/src/held.ts",
-		"find": "\t\ts: version,\n\t\t...head,\n",
-		"replace": "\t\ts: version,\n",
+		"find": "const kept = { v: 0, p: null, ...(held && bare(held)), s: version, seal };",
+		"replace": "const kept = {\n\t\t...{ v: 0, p: null, ...(held && bare(held)) },\n\t\t...{ s: version, seal: held?.seal ?? seal },\n\t};",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: of a head that is damaged it is still told"
 		]
@@ -556,8 +557,8 @@
 		"id": "seal.adopt",
 		"what": "And of the head of a restored server, once that is taken over",
 		"file": "packages/device-sync/src/restore.ts",
-		"find": "if (given && seal !== undefined) given.seal = seal;",
-		"replace": "",
+		"find": "taken.set(id, theirs ? { v, s, seal, own: null, p: theirs } : null);",
+		"replace": "taken.set(id, theirs ? { v, s, seal: record.own ?? seal, own: null, p: theirs } : null);",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: is the one of the head there is now, when a restored server uses its version again, or an older one is taken over"
 		]
@@ -932,10 +933,140 @@
 		"id": "pd.in-doubt",
 		"what": "And takes that question into the vault of the next period",
 		"file": "packages/device-sync/src/period.ts",
-		"find": "(isInDoubt(one) ? { ...one.p, check: true } : one.p) as Payload",
-		"replace": "one.p as Payload",
+		"find": "const asked = isInDoubt(one) && { check: true };",
+		"replace": "const asked = {};",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: an account whose entries went while nobody could read its record takes its question into the new vault"
 		]
+	},
+	{
+		"id": "cs.any-version",
+		"what": "A copy of another version counts only by the very head the server has",
+		"file": "packages/device-sync/src/checksum.ts",
+		"find": "isServers ? [false, true] : [false]",
+		"replace": "[false, true]",
+		"tests": ["packages/device-sync/test/checksum.test.ts"]
+	},
+	{
+		"id": "cs.anew",
+		"what": "Over a record whose sealing nobody knows the head says that nobody vouches for the contents",
+		"file": "packages/device-sync/src/checksum.ts",
+		"find": " || (isOverUnread && !was)",
+		"replace": "",
+		"tests": ["packages/device-sync/test/checksum.test.ts"]
+	},
+	{
+		"id": "du.table",
+		"what": "A copy goes back in a vault in doubt only after a tap, and with every record there",
+		"file": "packages/device-sync/src/due.ts",
+		"find": "return asked === true && (fix === \"rewrite\" || state === \"all_there\");",
+		"replace": "return true;",
+		"tests": ["packages/device-sync/test/due.test.ts"]
+	},
+	{
+		"id": "du.holds-up",
+		"what": "What waits holds up no other change",
+		"file": "packages/device-sync/src/prepare.ts",
+		"find": "].some(isDueNow);",
+		"replace": "].some((r) => r.fix);",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a rewrite this phone thinks of by itself waits, and holds up nothing: some_missing"
+		]
+	},
+	{
+		"id": "mk.owed",
+		"what": "No receipt under a head whose contents nobody vouches for",
+		"file": "packages/device-sync/src/period.ts",
+		"find": " || unprovenIn(p) !== undefined",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a copy the person lets go back: with the mark when every record is there, refused when one is missing"
+		]
+	},
+	{
+		"id": "mk.stays",
+		"what": "Nobody takes that mark off",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "const mark = unprovenIn(last) ?? over;",
+		"replace": "const mark = over;",
+		"tests": ["packages/device-sync/test/mended.test.ts"]
+	},
+	{
+		"id": "mk.exact",
+		"what": "Only an exact copy of a head goes back without it",
+		"file": "packages/device-sync/src/core.ts",
+		"find": "return isExact ? counting : null;",
+		"replace": "return counting;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a damaged head is written again only by a phone that has one, at the person's word"
+		]
+	},
+	{
+		"id": "st.keeps-choice",
+		"what": "One tap on a line of a vault that nothing proves loses nothing",
+		"file": "packages/device-sync/src/store.ts",
+		"find": "const isProven = core.isSound();",
+		"replace": "const isProven = true;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: one tap on a line loses nothing: what the server lacks of that very record is listed by its name"
+		]
+	},
+	{
+		"id": "rec.form",
+		"what": "A record in a form this app does not know is a newer app's, never damage",
+		"file": "packages/device-sync/src/records.ts",
+		"find": "if (!isKnown) return NEWER;",
+		"replace": "",
+		"tests": ["packages/device-sync/test/words.test.ts"]
+	},
+	{
+		"id": "rec.schema",
+		"what": "A record of an earlier schema is not read",
+		"file": "packages/device-sync/src/records.ts",
+		"find": "if (schemaVersion !== RECORD_SCHEMA_VERSION) return { bad: \"altered\" };",
+		"replace": "",
+		"tests": ["packages/device-sync/test/words.test.ts"]
+	},
+	{
+		"id": "rec.writes-readable",
+		"what": "No record is sealed that no app could read again",
+		"file": "packages/device-sync/src/records.ts",
+		"find": "if (!isSound) throw new Error(\"A record can't say that of itself\");",
+		"replace": "",
+		"tests": ["packages/device-sync/test/words.test.ts"]
+	},
+	{
+		"id": "rec.era",
+		"what": "A record of an earlier period is not taken for one of this",
+		"file": "packages/device-sync/src/records.ts",
+		"find": "if (wanted !== undefined && era !== wanted)",
+		"replace": "if (false as boolean)",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: B: one of an earlier period, same id and version"
+		]
+	},
+	{
+		"id": "sg.line",
+		"what": "The versions of another history push out none of the vault's own",
+		"file": "packages/device-sync/src/sealing.ts",
+		"find": "const kept = other.slice(0, free);",
+		"replace": "const kept = other.slice(0, MOST_SEEN);",
+		"tests": ["packages/device-sync/test/words.test.ts"]
+	},
+	{
+		"id": "vr.names",
+		"what": "The print of a content leaves out six names and no other",
+		"file": "packages/crypto/src/vault-record.ts",
+		"find": "\t\"about\",\n] as const;",
+		"replace": "\t\"about\",\n\t\"later\",\n] as const;",
+		"tests": ["packages/crypto/test/vault-record.test.ts"]
+	},
+	{
+		"id": "ct.format",
+		"what": "An app that seals an older form can't turn protection on",
+		"file": "packages/api-contract/src/protection/switch.ts",
+		"find": "format: z.literal(RECORD_FORMAT).meta({",
+		"replace": "format: z.literal(RECORD_FORMAT).optional().meta({",
+		"tests": ["packages/api-contract/src/protection/switch.test.ts"]
 	}
 ]

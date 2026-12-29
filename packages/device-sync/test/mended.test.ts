@@ -1,5 +1,6 @@
 /** What a phone's copy is to a version that was written without knowing it. */
 import { expect, it } from "vitest";
+import { markOf } from "../src/mend";
 import {
 	gapAfter,
 	mendedIn,
@@ -60,4 +61,14 @@ it("the sealing it went over stays as long as the gap does, and is one or is not
 	expect(withGap(open, undefined).mended).toEqual({ from: 1, at: 4 });
 	for (const none of ["", "short", 7 as never])
 		expect(overIn(withGap(from(1, 4), [1, 3], none))).toBeUndefined();
+});
+
+it("the mark of a head names what the first one went over, and nobody takes it off or gives it another name", () => {
+	expect(markOf({}, undefined)).toEqual({});
+	expect(markOf(null, "A")).toEqual({ unproven: "A" });
+	// Over a head without a name it says that, and that is a mark too.
+	expect(markOf(null, "")).toEqual({ unproven: "" });
+	for (const first of ["", "A"])
+		for (const over of ["B", "", undefined])
+			expect(markOf({ unproven: first }, over)).toEqual({ unproven: first });
 });

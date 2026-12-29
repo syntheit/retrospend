@@ -9,7 +9,7 @@ import { expect, it } from "vitest";
 import { LEASE_MS } from "../../src/lease";
 import { DiscardRefused } from "../../src/mend";
 import { pullPages } from "../../src/pull";
-import { headId, recordId, sealWrite } from "../../src/records";
+import { headId, openWire, recordId, sealWrite } from "../../src/records";
 import type { Issue } from "../../src/types";
 import { balanceOf, books, spend, titles } from "../ledger";
 import { Crash, type NewWorld, ok, type Phone, p, type World } from "../world";
@@ -1234,7 +1234,14 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await w.backend.damage(head);
 		for (let n = 0; n < 2; n++) await a.sync();
 		await a.discard(head);
-		for (const phone of [a, b, a, b])
+		await a.sync();
+		// Its number says nothing, so whoever comes later may know of something more.
+		const wire = (await w.pulled()).find(({ id }) => id === head);
+		const now = wire && openWire(p, w.keys, wire);
+		expect(now).toMatchObject({
+			payload: { mended: { from: 0, at: 3, gap: [0, 2] } },
+		});
+		for (const phone of [b, a, b])
 			expect(await phone.sync()).toMatchObject({ status: "ok" });
 		for (const phone of [a, b, await w.fresh()])
 			expect(await kinds(phone)).not.toContain("withheld");

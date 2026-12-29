@@ -249,6 +249,7 @@ describe("the versions the next one names", () => {
 		expect(versions(mergedSeen([...pairs(60, 21)], 21))).toEqual(
 			versions(pairs(60, 29)),
 		);
+		expect(mergedSeen(pairs(21, 20), 21)).toEqual(pairs(21, 20));
 		const few = [...pairs(23, 21), ...pairs(20, 1), ...pairs(40, 30, "B")];
 		expect(mergedSeen(few, 21)).toHaveLength(32);
 		// Written later, it stays among them for as long as there is room.
