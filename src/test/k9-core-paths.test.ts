@@ -365,6 +365,10 @@ const EXPECTED: Readonly<Record<string, Expected>> = {
 		tags: ["protection-state"],
 		why: "The poster plan's isProtected callback, which says no here: being protected is why the phone does the work. It reads no state.",
 	},
+	"packages/device-account/src/end-period.ts": {
+		tags: ["protection-state"],
+		why: "The one owner of the end of a period on a phone: asks for the receipts, and while the server says OFF reads its rows to set aside what they lack.",
+	},
 	"packages/device-account/src/host.ts": {
 		tags: ["protection-state", "vault-feed"],
 		why: "Hands GET /vault/changes to device-sync for a protected account's phone, with its keys, and the server's word on protection, which can only stop a new head from being written.",
