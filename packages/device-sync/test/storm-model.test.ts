@@ -528,6 +528,63 @@ it("a Keep may only be refused for what can be seen in the rows, and the model f
 	expect(why([of(taxi)], [trips], "not_enough_left")).toBeNull();
 });
 
+it("the undo of a Keep may leave a row that a restore brought back before the Keep, and none that the Keep put in (seed 22000902)", async () => {
+	const w = await newWorld(await memoryBackend());
+	const [a] = await w.phones(1);
+	const lineage = createLineage();
+	follow(w, lineage);
+	const backup = async () => ({
+		wires: await w.pulled(),
+		server: lineage.backup(),
+	});
+	const restore = async ({
+		wires,
+		server,
+	}: Awaited<ReturnType<typeof backup>>) => {
+		await w.restore(wires);
+		lineage.restored(server);
+	};
+	const none = await backup();
+	const money = { from: w.id.cash, to: w.id.bank };
+	const at = w.tick();
+	const move = async (amount: string) =>
+		ok<{ id: string }>(
+			await a.do("transfers.create", { ...money, amount }, { at }),
+		).id;
+	const back = await move("12");
+	await a.sync();
+	const half = await backup();
+	const own = await move("33");
+	await a.sync();
+	await restore(none);
+	await a.sync();
+	await restore(half);
+	const { id, rows } = await choiceOn(a);
+	const shown = () => a.read<SealedRow[]>("test.ledger");
+	const [before, writes] = [await shown(), lineage.count()];
+	const kept = ok<{ undo: string }>(await a.retry(id));
+	const choice = { rows, before, after: await shown() };
+	await a.sync();
+	const isOthers = (rowId: string) =>
+		rows.some((x) => x.rowId === rowId && lineage.hadBefore(x.record, writes));
+	expect([back, own].map(isOthers)).toEqual([true, false]);
+	const then = await shown();
+	ok(await a.do("sync.undo", { token: kept.undo }));
+	const [listed, after] = [(await choiceOn(a)).rows, await shown()];
+	const how = { listed, isAtOnce: false, isOthers, mayStay: () => false };
+	expect(wrongUndo(choice, then, after, how)).toBeNull();
+	// The 33 stays too, as a fault of the phone would leave it.
+	expect(wrongUndo(choice, then, then, how)).toContain("leaves");
+	const without = then.filter(
+		({ row }) => ![row.id, row.transferId].includes(own),
+	);
+	expect(wrongUndo(choice, then, without, how)).toBeNull();
+	// Nor is it there by itself once a restore took it again.
+	await restore(none);
+	await a.sync();
+	expect(isOthers(back)).toBe(false);
+});
+
 it("the undo of a Keep may only be refused for what can be seen in the rows", () => {
 	const { trips, taxi, hotel, own, kept } = keptTaxi();
 	const how = { code: "changed_since", isPartial: false };
