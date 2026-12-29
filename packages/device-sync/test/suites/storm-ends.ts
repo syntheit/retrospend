@@ -12,6 +12,7 @@
  */
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { canonicalJson } from "@retrospend/crypto";
+import type { Batch } from "../../src/action-log";
 import type { Aside } from "../../src/aside";
 import { newPeriod } from "../../src/period";
 import { openWire, type Payload, placeOf, recordId } from "../../src/records";
@@ -302,6 +303,27 @@ async function waitingOn(phone: Phone): Promise<string[]> {
 	});
 }
 
+/** The changes in an upload that the phone's own head names, and whose rows it holds: sent, whether it noted that before the app died or not. */
+async function takenInOn(phone: Phone): Promise<Set<string>> {
+	const [feed] = await phone.cache().entries("feed");
+	const named = Object.values(
+		(feed && JSON.parse(feed[1]).head?.payload.phones) ?? {},
+	);
+	const records = new Map(await phone.cache().entries("record:"));
+	const versionOf = (id: string) =>
+		JSON.parse(records.get(`record:${id}`) ?? "{}").v ?? 0;
+	const uploads = (await phone.actions.entries("batch:"))
+		.map(([, text]) => JSON.parse(text) as Batch)
+		.filter(
+			({ id, wrote }) =>
+				named.includes(id) &&
+				Object.entries(wrote).every(
+					([x, { version }]) => versionOf(x) >= version,
+				),
+		);
+	return new Set(uploads.flatMap((x) => x.settles.map(({ key }) => key)));
+}
+
 /** One step of a phone, in which the app may stop; what it held is looked for after it. */
 async function step(
 	e: Ends,
@@ -313,7 +335,8 @@ async function step(
 ): Promise<boolean> {
 	const { r } = e;
 	const before = await listedOn(phone);
-	const waiting = await waitingOn(phone);
+	const taken = await takenInOn(phone);
+	const waiting = (await waitingOn(phone)).filter((key) => !taken.has(key));
 	const isArmed = !r.calm && r.dice.chance(0.3);
 	if (isArmed) phone.faults.crashIn = r.dice.below(24);
 	let said: unknown;
