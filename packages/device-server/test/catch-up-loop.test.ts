@@ -60,7 +60,7 @@ it.each(["the phone holds the rows", "a phone that starts empty"])(
 			sleep: async () => undefined,
 			warn: () => undefined,
 		};
-		await uploadAll(host, []);
+		await uploadAll({ ...host, vault }, []);
 		const store = await openProtectedStore(host);
 		const api = protectedClient(
 			createRetrospendClient({

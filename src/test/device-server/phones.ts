@@ -30,6 +30,7 @@ import {
 	memoryStore,
 	openProtectedStore,
 	remainingIn,
+	type UploadHost,
 	uploadAll,
 } from "../../../packages/device-sync/src";
 import { openWire, sealWrite } from "../../../packages/device-sync/src/records";
@@ -118,10 +119,11 @@ export function phonesOf({
 	const hostOn = (
 		disk: ReturnType<typeof newDisk>,
 		warned: string[],
-	): Host => ({
+	): Host & UploadHost => ({
 		vault: {
 			changes: (q) => server.vault.changes(q),
 			writes: (w) => server.vault.writes(w),
+			empty: () => server.vault.empty(),
 		},
 		protection: () => server.protection.state(),
 		keys: () => keys,

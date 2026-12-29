@@ -514,19 +514,39 @@ describe("after a run that ended with nobody knowing", () => {
 		expect(turnOn).toHaveBeenCalledTimes(1);
 	});
 
-	it("without the keys, Try again asks for the password", async () => {
+	it("of a lost turn-off Try again asks for the password", async () => {
 		const tree = await ended();
-		mayLand = "on";
-		readMe.mockResolvedValue({ id: me, protection: "OFF" });
+		await protectionState.learn(doubted, { protection: "ON" });
+		mayLand = "off";
+		readMe.mockResolvedValue({ id: me, protection: "ON" });
 		settle.mockResolvedValue("password");
-		await act(async () => protectionRun.close());
+		await act(async () => {
+			protectionRun.close();
+			protectionRun.settle();
+			protectionRun.recall(doubted, "off");
+		});
 		await flush();
 		await tap(tree, "Try again");
 		expect(protectionRun.get(doubted)).toEqual({
 			phase: "confirm",
-			direction: "on",
+			direction: "off",
 		});
 		expect(turnOn).toHaveBeenCalledTimes(1);
+	});
+
+	it("a lost turn-on that can't be settled yet is looked at again without a password", async () => {
+		const tree = await ended();
+		mayLand = "on";
+		readMe.mockResolvedValue({ id: me, protection: "OFF" });
+		settle.mockResolvedValue("retry");
+		await act(async () => protectionRun.close());
+		await flush();
+		const asked = settle.mock.calls.length;
+		expect(says(tree)).not.toContain("Try again");
+		await tap(tree, "Check again");
+		await flush();
+		expect(settle).toHaveBeenCalledTimes(asked + 1);
+		expect(says(tree)).toContain("Check again");
 	});
 
 	it("OFF settles nothing while the turn-on that was sent may still land, and does once it can not", async () => {

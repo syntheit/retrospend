@@ -36,12 +36,16 @@ let address = 0;
 export async function routes(): Promise<Backend> {
 	const userId = await accountWithKeys();
 	const headers = await mobileHeaders(userId, (address++ % 250) + 1);
-	async function send<T>(path: string, body?: unknown): Promise<T> {
+	async function send<T>(
+		path: string,
+		body?: unknown,
+		method = body ? "POST" : "GET",
+	): Promise<T> {
 		const res = await call(path, {
-			method: body ? "POST" : "GET",
+			method,
 			headers,
 			body,
-			idempotent: body !== undefined,
+			idempotent: method !== "GET",
 		});
 		const answer = (await res.json()) as Record<string, unknown>;
 		if (res.ok) return answer as T;
@@ -61,6 +65,7 @@ export async function routes(): Promise<Backend> {
 				);
 			},
 			writes: (w: VaultWritesDto) => send("/vault/writes", w),
+			empty: () => send("/vault", undefined, "DELETE"),
 		},
 		async restore(records) {
 			await adminDb.$executeRaw`DELETE FROM "vault_record" WHERE "userId" = ${userId}`;

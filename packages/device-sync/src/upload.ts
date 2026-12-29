@@ -1,8 +1,7 @@
-// Turning protection on: seals every row, uploads them, and reads the vault
-// back into a fresh store for the caller to compare with the server's answers.
-// There is no progress to keep: each run pulls what the vault has and sends
-// what differs, so one that was interrupted, or whose answer was lost, goes on
-// where it stopped. The head goes last.
+// Turning protection on: empties the vault, seals every row, uploads them, and
+// reads the vault back into a fresh store for the caller to compare with the
+// server's answers. There is no progress to keep: one that was interrupted, or
+// whose answer was lost, starts over. The head goes last.
 import {
 	completeRecord,
 	recordKey,
@@ -11,7 +10,7 @@ import {
 } from "@retrospend/api-contract/protection-rows";
 import { rowPrint, rowsDigest } from "@retrospend/crypto";
 import { createChecksum } from "./checksum";
-import { type Held, isUnread, openHeld, sameContent } from "./held";
+import { type Held, isUnread, openHeld } from "./held";
 import { onlyRead } from "./lease";
 import { memoryStore } from "./memory";
 import { gapIn } from "./mended";
@@ -22,17 +21,15 @@ import {
 	VaultFailure,
 	waitAfter,
 } from "./network";
-import { newPeriod, periodIn } from "./period";
+import { newPeriod } from "./period";
 import { EMPTY_PLAN, fits, type Plan, planned } from "./plan";
-import { pullPages } from "./pull";
 import {
 	headId,
 	isGivenUp,
-	openWire,
 	type Payload,
-	placeOf,
 	recordId,
 	rowIdOf,
+	sealOf,
 	sealWrite,
 } from "./records";
 import { openProtectedStore } from "./store";
@@ -41,13 +38,16 @@ import type { CacheStore, Host, Keys, ProtectedStore } from "./types";
 /** Why an upload stopped, when it was not the connection. */
 export class UploadError extends Error {
 	override readonly name = "UploadError";
-	readonly code: "locked" | "row_too_large" | "not_read_back";
+	/** `conflict`: the vault is not only this upload's, as when two phones turn protection on at once. */
+	readonly code: "locked" | "row_too_large" | "not_read_back" | "conflict";
 	constructor(code: UploadError["code"], message: string) {
 		super(message);
 		this.code = code;
 	}
 }
 const locked = () => new UploadError("locked", "The keys are locked");
+const notAlone = () =>
+	new UploadError("conflict", "Somebody else wrote to the vault");
 
 /** What the vault gave this phone, and what the server checks a switch of protection by. */
 export interface Confirmed {
@@ -143,17 +143,31 @@ export async function remainingIn(
 	};
 }
 
+/** What a turn-on seals into: the host's vault, which it may empty. No store of a protected account gets that. */
+export type UploadHost = Omit<Host, "actions" | "cache"> & {
+	vault: {
+		/**
+		 * Deletes what the vault holds (DELETE /vault). It rejects unless the server
+		 * said that this very call did, and with an error of the host's own, which
+		 * ends the upload as it is.
+		 */
+		empty(): Promise<unknown>;
+	};
+};
+
 /**
- * `rows`: every sealed-class row of the account, from the export route.
- * `period`: the secret of the host's own run, made with `newPeriod` and kept
- * before the first call, so that a run that was cut off goes on in it. A period
- * found in the vault proves nothing: it may be one that ended, whose receipt is
- * still around.
+ * Empties the vault and fills it anew. `rows`: every sealed-class row of the
+ * account, from the export route. `period`: the secret of this vault, made with
+ * `newPeriod`; each vault has its own. Nothing of an earlier try is gone on from:
+ * what one left may be damaged, or of a row that is gone. So every record is at
+ * version 1, and what else is there is not this vault's: somebody turns protection
+ * on at the same time, or an upload of an earlier try came late. Then this ends
+ * (`conflict`), for the caller to begin again.
  */
 export async function uploadAll(
-	host: Omit<Host, "actions" | "cache">,
+	host: UploadHost,
 	rows: readonly WireRecord[],
-	{ period: own }: { period?: string } = {},
+	{ period = newPeriod(host.crypto) }: { period?: string } = {},
 ): Promise<Uploaded> {
 	const p = host.crypto;
 	// Asked for at each use, as in the store: a session end zeroes them.
@@ -175,65 +189,49 @@ export async function uploadAll(
 	}
 	const expected = rowsDigest(p, given);
 
-	const period = own ?? newPeriod(p);
-	let have: Map<string, Held> | null = null;
+	const checksum = createChecksum(p, keys);
+	const stored = new Map<string, Held>();
+	/** The name this phone sealed the head under. */
+	let seal = "";
+	const headPayload = (writes: Plan["writes"]): Payload => ({
+		period,
+		phones: {},
+		// The head goes last, over every record of this vault.
+		sum: checksum.after(
+			null,
+			stored,
+			[...writes.keys()].map((id) => ({ id, baseVersion: 0 })),
+		),
+	});
+	const room = planned(headPayload(new Map())).bytes;
+	await host.vault.empty();
 	await persist(host, async () => {
-		have ??= await vaultNow(host, keys);
-		const records = have;
-		// After a failed upload, what the vault has is read again.
-		have = null;
-		const last = records.get(head);
-		const checksum = createChecksum(p, keys);
-		const isOwn = !!last && !last.bad && periodIn(last.p) === period;
-		const headPayload = (writes: Plan["writes"]): Payload => ({
-			...(isOwn ? last.p : {}),
-			period,
-			phones: {},
-			// The head speaks of older rows until the end, so what is there counts.
-			sum: checksum.after(
-				null,
-				records,
-				[...writes.keys()].map((id) => ({
-					id,
-					baseVersion: records.get(id)?.s ?? 0,
-				})),
-			),
-		});
-		const room = planned(headPayload(new Map())).bytes;
-		const next = new Map(wanted);
-		for (const [id, held] of records) {
-			const place = held.p && placeOf(held.p);
-			if (place && !wanted.has(id))
-				next.set(id, { table: place.table, id: place.rowId, deleted: true });
-		}
 		let plan: Plan = EMPTY_PLAN;
 		let full = false;
-		for (const [id, payload] of next) {
-			const has = records.get(id);
-			if (has?.p && !has.bad && sameContent(has.p, payload)) continue;
+		for (const [id, payload] of wanted) {
+			if (stored.has(id)) continue;
 			const writes = new Map(plan.writes).set(id, planned(payload));
 			full = !fits({ ...plan, writes }, room);
 			if (full) break;
 			plan = { ...plan, writes };
 		}
-		if (plan.writes.size === 0) {
-			if (full)
-				throw new UploadError("row_too_large", "A row is too large to seal");
-			if (isOwn && last.p && checksum.fits(last.p, records)) return false;
-		}
+		if (full && plan.writes.size === 0)
+			throw new UploadError("row_too_large", "A row is too large to seal");
 		const writes = new Map(plan.writes);
 		if (!full) writes.set(head, planned(headPayload(plan.writes)));
 		const sealed = [...writes].map(([id, { payload }]) =>
-			sealWrite(p, keys(), id, records.get(id)?.s ?? 0, payload),
+			sealWrite(p, keys(), id, 0, payload),
 		);
-		await fromVault(() => host.vault.writes({ writes: sealed }));
-		for (const { id, baseVersion } of sealed) {
-			const version = baseVersion + 1;
-			const payload = writes.get(id)?.payload as Payload;
-			records.set(id, { v: version, s: version, p: payload });
+		await fromVault(() => host.vault.writes({ writes: sealed })).catch(
+			(error: VaultFailure) => {
+				throw error.conflict ? notAlone() : error;
+			},
+		);
+		for (const write of sealed) {
+			stored.set(write.id, { v: 1, s: 1, p: null });
+			if (write.id === head) seal = sealOf(write);
 		}
-		have = records;
-		return true;
+		return full;
 	});
 
 	// The feed holds a write back while an older transaction is open anywhere.
@@ -246,6 +244,8 @@ export async function uploadAll(
 		});
 		const { status, issues } = await store.sync();
 		const found = await confirmedIn(host, cache);
+		// Another phone's vault of the same rows reads just like this one.
+		if (found.head.version > 0 && found.head.seal !== seal) throw notAlone();
 		if (
 			status === "ok" &&
 			issues === 0 &&
@@ -262,22 +262,4 @@ export async function uploadAll(
 		}
 		await host.sleep(waitAfter(tries));
 	}
-}
-
-/** Everything the vault holds now, opened. */
-async function vaultNow(
-	host: Omit<Host, "actions" | "cache">,
-	keys: () => Keys,
-): Promise<Map<string, Held>> {
-	const held = await openHeld(onlyRead(memoryStore()));
-	const { wires, ids } = await pullPages(host, undefined);
-	const { changed } = held.merge(
-		wires,
-		(wire) => openWire(host.crypto, keys(), wire),
-		ids,
-		{ id: headId(host.crypto, keys()), mark: 0 },
-	);
-	const found = new Map<string, Held>();
-	for (const [id, record] of changed) if (record) found.set(id, record);
-	return found;
 }

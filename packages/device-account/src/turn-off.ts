@@ -129,8 +129,9 @@ export async function settleOff(parts: OffParts): Promise<"off" | "on" | null> {
 			await requireProof(parts);
 			return "off";
 		}
-		// The commit may still be at work. Over a raised head it is refused; if it
-		// was first, there is no vault of this period to raise it in.
+		// The commit may still be at work. Over a raised head it is refused, also when
+		// a restore made the number the same again: it names the nonce. If it was
+		// first, there is no vault of this period to raise it in.
 		await raiseHead(parts).catch(async (error) => {
 			if (!(await goOnInNewVault(newVaultOf(parts)))) throw error;
 		});
@@ -289,8 +290,7 @@ export async function handBack(
 				}
 			});
 			const made = await receiptFor(all);
-			const of = { flow: "off", head: head.version } as const;
-			const isDone = await commit(parts, of, (options) =>
+			const isDone = await commit(parts, "off", (options) =>
 				api.protection.turnOff(
 					{
 						authKey,

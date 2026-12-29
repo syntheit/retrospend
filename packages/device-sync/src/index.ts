@@ -1,7 +1,6 @@
 export { holdsRecords } from "./held";
 export { memoryStore } from "./memory";
 export { DiscardRefused } from "./mend";
-export { moveHead } from "./move-head";
 export { beginPeriod, newPeriod } from "./period";
 export { withoutUnshownPictures } from "./pictures";
 export { openProtectedStore } from "./store";
@@ -15,5 +14,6 @@ export {
 	remainingIn,
 	UploadError,
 	type Uploaded,
+	type UploadHost,
 	uploadAll,
 } from "./upload";

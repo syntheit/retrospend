@@ -258,6 +258,10 @@ async function newServer() {
 						return vault.changes({
 							cursor: url.searchParams.get("cursor") ?? undefined,
 						});
+					case "/vault":
+						if (self.protection === "ON")
+							throw { status: 409, code: "conflict", reason: "wrong_state" };
+						return vault.empty();
 					case "/vault/writes":
 						return vault.writes(JSON.parse(body) as VaultWritesDto);
 					case "/sync/shared-rows":
@@ -279,9 +283,13 @@ async function newServer() {
 					headers: { date: new Date().toUTCString() },
 				});
 			} catch (error) {
-				const { status, code } = error as { status: number; code: string };
+				const { status, code, reason } = error as {
+					status: number;
+					code: string;
+					reason?: string;
+				};
 				return Response.json(
-					{ type: "x", title: code, status, code },
+					{ type: "x", title: code, status, code, reason },
 					{ status },
 				);
 			}
@@ -438,7 +446,7 @@ export async function sealLunch(server: Server, more: WireRecord[] = []) {
 		wholeRow("User", { ...user, monthlyIncomeCurrency: "USD" }),
 		...more,
 	];
-	await uploadAll(host, plainRows);
+	await uploadAll({ ...host, vault: server.vault }, plainRows);
 }
 
 /** The receipt of a phone that turned protection off, and knew what this one knows or, `incomplete`, nothing of it. `purpose`: what that phone said of it. */

@@ -1,7 +1,8 @@
 /**
  * The vault routes in memory (src/server/services/vault), for the unit run:
  * versions compared and swapped, all or nothing, the same bytes again answered
- * as stored, a feed in write order, 410 after a restore. The pg run uses the
+ * as stored, a feed in write order that says nothing of an emptying, 410 after a
+ * restore. The pg run uses the
  * real ones.
  */
 import type { VaultChangesDto } from "@retrospend/api-contract/vault";
@@ -56,6 +57,12 @@ export async function memoryBackend(): Promise<Backend> {
 				}
 				stored = next;
 				return {};
+			},
+			async empty() {
+				await wait();
+				const removed = stored.size;
+				stored = new Map();
+				return { removed };
 			},
 		},
 		async restore(records) {

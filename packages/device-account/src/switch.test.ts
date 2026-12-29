@@ -763,8 +763,10 @@ describe("whether a commit may have left the phone", () => {
 
 	it("nor when the marker of an earlier run says one was, at every run until that is settled", async () => {
 		const w = world();
-		const sent = { flow: "off", sent: "key", head: HEAD } as const;
-		w.leave(sent);
+		const sent = { flow: "off", sent: "key" } as const;
+		// As an older app left it.
+		const older = { ...sent, head: HEAD };
+		w.leave(older);
 		// Without the lost records nothing settles it first (handBack).
 		const off = () => w.without();
 		w.phone.raise = async () => false;

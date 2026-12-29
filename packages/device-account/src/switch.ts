@@ -6,8 +6,9 @@
 // answers it, seal every row, upload them, read them back into a fresh store,
 // and hold the server's own code over that copy against the server's answers.
 // Only then the commit, which checks that nothing moved. Everything before it
-// can stop at any point and leaves the account as it was; the sealed copy it
-// leaves in the vault is what the next try goes on from.
+// can stop at any point and leaves the account as it was. The vault is emptied
+// before the first upload of each try, so nothing an earlier one left is in the
+// way, and none of its commits can land any more (`emptyVault`).
 import { callOn, type RetrospendClient } from "@retrospend/api-client";
 import {
 	isRecordModel,
@@ -18,7 +19,6 @@ import { canonicalJson } from "@retrospend/crypto";
 import {
 	beginPeriod,
 	type DurableStore,
-	moveHead,
 	newPeriod,
 	type ProtectedStore,
 	uploadAll,
@@ -175,21 +175,26 @@ const RUNNING = "idempotency_in_progress";
 /** Longer than any commit runs on the server. */
 const RUNNING_TRIES = 200;
 
+/** Refused because protection is where the call leads, or, of an emptying, because it is on. */
+const isThereAlready = (error: unknown): boolean => {
+	const { code, data } = (error ?? {}) as { code?: string; data?: unknown };
+	return reasonOf(code ?? "", data) === "wrong_state";
+};
+
 /** Sends a commit until it is answered, always under one key. False: it may or may not have happened. */
 export async function commit(
 	parts: SwitchParts,
-	of: Pick<Marker, "flow" | "salt"> & { head: number },
+	flow: Marker["flow"],
 	send: (options: {
 		signal?: AbortSignal;
 		context: { idempotencyKey: string };
 	}) => Promise<unknown>,
 	/** A try got no answer: it may land later, whatever the next one is told. */
-	onLost: (left: Marker) => void = () => undefined,
+	onLost: () => void = () => undefined,
 ): Promise<boolean> {
 	report(parts, "finishing", 0, 1);
 	const idempotencyKey = parts.newKey();
-	const left: Marker = { ...of, sent: idempotencyKey };
-	await parts.marker.set(left);
+	await parts.marker.set({ flow, sent: idempotencyKey });
 	let running = 0;
 	for (let tries = 1; ; tries++) {
 		try {
@@ -198,10 +203,9 @@ export async function commit(
 			);
 			return true;
 		} catch (error) {
-			const { status, code, data } = (error ?? {}) as {
+			const { status, code } = (error ?? {}) as {
 				status?: number;
 				code?: string;
-				data?: unknown;
 			};
 			if (code === RUNNING) {
 				if (++running === RUNNING_TRIES) return false;
@@ -209,9 +213,9 @@ export async function commit(
 				await parts.host.sleep(WAIT_MS);
 				continue;
 			}
-			if (reasonOf(code ?? "", data) === "wrong_state") throw new Conflict();
+			if (isThereAlready(error)) throw new Conflict();
 			if (status !== undefined && status < 500) throw error;
-			onLost(left);
+			onLost();
 			if (tries >= TRIES) return false;
 			await parts.host.sleep(WAIT_MS * tries);
 		}
@@ -237,74 +241,70 @@ export async function stateOnServer({
 	}
 }
 
-/** What a marker says of the commit that was sent. */
-const commitIn = ({ sent, head, salt }: Marker) =>
-	sent !== undefined && { sent, head, ...(salt !== undefined && { salt }) };
+/** What asking the server to empty the vault came to. Whatever is none of these is thrown. */
+type Emptied =
+	/** This call emptied it: no turn-on sent before it can land any more. */
+	| "empty"
+	/** Protection is on, so nothing was emptied. */
+	| "is_on"
+	/** Nobody can say, now: it may have been emptied, and a turn-on may still land. */
+	| "no_answer";
 
-/** The salt of the account's key set now; null when it has none, undefined when the server names none. Throws without an answer. */
-async function saltNow({
+/**
+ * Empties the vault while protection is off. A turn-on names the head it was
+ * made over by its nonce, and the server takes it for no other (`lockVault`). That
+ * head goes with this, and nobody seals with its nonce again, so a turn-on that
+ * was sent before and got no answer has landed by then (`is_on`) or never will.
+ *
+ * Only the server's word that this very call emptied it says so. Hence a key of
+ * its own each time, also when it is asked again: for a key it knows the server
+ * repeats the old answer and empties nothing.
+ */
+async function emptyVault({
 	api,
 	timed,
-}: Pick<SwitchParts, "api" | "timed">): Promise<string | null | undefined> {
+	newKey,
+}: Pick<SwitchParts, "api" | "timed" | "newKey">): Promise<Emptied> {
 	try {
-		const set = await timed.short((o) => api.protection.keys(undefined, o));
-		return (set as Partial<typeof set>).kdf?.salt;
+		// It waits for a commit at work, which `long` is for.
+		await timed.long((o) =>
+			api.vault.empty(undefined, {
+				...o,
+				context: { idempotencyKey: newKey() },
+			}),
+		);
+		return "empty";
 	} catch (error) {
-		const { status, code } = (error ?? {}) as {
+		if (isThereAlready(error)) return "is_on";
+		const { status = 0, code } = (error ?? {}) as {
 			status?: number;
 			code?: string;
 		};
-		if (status === 404 && code === "not_found") return null;
+		const isPassing = status === 429 || status >= 500 || code === RUNNING;
+		if (isPassing || gotNoAnswer(error)) return "no_answer";
 		throw error;
 	}
 }
 
 /**
- * Whether the key set a turn-on proved itself to is gone or was replaced. Then
- * it can never land: the server compares its sign-in secret under the lock of
- * the credential (`requireSameSecret`), and whoever removes or replaces a set
- * takes that lock first, writes another hash and is refused while protection is
- * on. A password changed elsewhere does the same.
- */
-async function isSetGone(
-	parts: Pick<SwitchParts, "api" | "timed">,
-	{ salt }: Marker,
-): Promise<boolean> {
-	const now = await saltNow(parts);
-	return now === null || (!!now && salt !== undefined && now !== salt);
-}
-
-/**
- * Settles a turn-on that was left without an answer, and turns nothing on: once
- * nothing of it can land any more, and the server says OFF after that, the marker
- * goes. Also `settled` when the server says it happened: the marker stays then,
- * for the phone to follow. No run may be under way.
+ * Settles a turn-on that was left without an answer, and turns nothing on: the
+ * vault is emptied, and when the server says OFF after that, the marker goes. It
+ * needs no keys and no password. Also `settled` when the server says that it is
+ * on: the marker stays then, for the phone to follow. Anything else is `retry`,
+ * and nothing changed here. No run may be under way.
  */
 export async function settleOn(
-	parts: Pick<SwitchParts, "api" | "timed" | "marker"> & {
-		host: Pick<AccountHost, "crypto" | "keys" | "sleep" | "vault">;
-	},
-): Promise<Settled> {
-	const { host, marker } = parts;
-	try {
-		const left = await marker.get();
-		if (left?.flow !== "on" || left.sent === undefined) return "settled";
-		const before = await stateOnServer(parts);
-		if (before === "ON") return "settled";
-		if (before !== "OFF") return "retry";
-		if (!(await isSetGone(parts, left))) {
-			if (!host.keys()) return "password";
-			await moveHead(host, left.head);
-		}
-		const after = await stateOnServer(parts);
-		if (after !== "OFF" && after !== "ON") return "retry";
-		if (after === "OFF") await marker.set(null);
-		return "settled";
-	} catch (error) {
-		const { status = 0 } = (error ?? {}) as { status?: number };
-		const isPassing = gotNoAnswer(error) || status === 429 || status >= 500;
-		return isPassing ? "retry" : "password";
-	}
+	parts: Pick<SwitchParts, "api" | "timed" | "marker" | "newKey">,
+): Promise<Exclude<Settled, "password">> {
+	const { marker } = parts;
+	const left = await marker.get();
+	if (left?.flow !== "on" || left.sent === undefined) return "settled";
+	const end = await emptyVault(parts).catch((): Emptied => "no_answer");
+	if (end === "is_on") return "settled";
+	if (end !== "empty") return "retry";
+	const now = await stateOnServer(parts);
+	if (now === "OFF") await marker.set(null);
+	return now === "OFF" || now === "ON" ? "settled" : "retry";
 }
 
 /** A commit refused because the account is where it leads already, or was when it came. */
@@ -319,10 +319,11 @@ class Conflict extends Error {}
  * A commit an earlier run left without an answer stays in the marker too. That
  * the account is not there yet proves nothing: the commit may still be on its
  * way or at work. The proof that it never lands is the vault's head: the server
- * takes a commit only for the very version it names (`lockVault`), so once the
- * head is another and the server says after that where the account is, it is
- * settled. Turning on gets there with its upload, turning off with `raiseHead`,
- * and `settleOn` without either. The other proof is `isSetGone`.
+ * takes a commit only for the very one it names, by version and nonce
+ * (`lockVault`), so once that is gone or another, and the server says after that
+ * where the account is, it is settled. Turning on gets there by emptying the vault
+ * (`emptyVault`), before it uploads anything, and `settleOn` by that alone;
+ * turning off with `raiseHead`.
  *
  * A failure says `nothingSent` only when no commit was
  * sent, by this run or by one that left its marker, and the server never said
@@ -332,14 +333,12 @@ export async function run(
 	parts: SwitchParts,
 	flow: Marker["flow"],
 	{
-		started = async () => ({ flow }),
 		work,
 		already = async () => undefined,
 		undone,
 	}: {
-		/** The marker of this run, kept before anything leaves the phone. */
-		started?: () => Promise<Marker>;
-		work: () => Promise<boolean>;
+		/** `isLeft`: an earlier run left a commit in this direction without an answer. */
+		work: (isLeft: boolean) => Promise<boolean>;
 		/** What still has to hold when this run did not see it happen. */
 		already?: () => Promise<void>;
 		/**
@@ -363,16 +362,16 @@ export async function run(
 		}
 		return now === goal;
 	};
-	/** The marker an earlier run left, and its commit in this direction. */
-	let found: Marker | null = null;
-	const earlierOf = (m: Marker | null) => m?.flow === flow && commitIn(m);
 	try {
-		found = await marker.get();
+		const found = await marker.get();
 		mayBeThere = found?.sent !== undefined;
 		if (await isThere()) return { ok: true };
-		await marker.set({ ...(await started()), ...earlierOf(found) });
+		/** The commit an earlier run left in this direction. */
+		const sent = found?.flow === flow ? found.sent : undefined;
+		const isLeft = sent !== undefined;
+		await marker.set({ flow, ...(isLeft && { sent }) });
 		try {
-			if (await work()) return { ok: true };
+			if (await work(isLeft)) return { ok: true };
 			// Sent and never answered.
 			return (await isThere()) ? { ok: true } : new Stop("offline").result;
 		} catch (error) {
@@ -384,7 +383,6 @@ export async function run(
 		// With no answer nobody can say whether a commit that was sent happened.
 		const result = resultOf(error);
 		const sent = (await marker.get())?.sent;
-		const isEarlier = sent !== undefined && sent === found?.sent;
 		const settled =
 			!sent ||
 			(result.reason !== "offline" &&
@@ -393,9 +391,6 @@ export async function run(
 					() => false,
 				)));
 		if (settled) await marker.set(null);
-		// The run is over, and its period with it.
-		else if (found && isEarlier)
-			await marker.set({ flow: found.flow, ...commitIn(found) });
 		// A TypeError may also be a mistake of ours: the log tells which step it was.
 		if (!(error instanceof Stop))
 			parts.host.warn(
@@ -560,30 +555,19 @@ export interface OnParts extends SwitchParts {
 export function turnOn(given: OnParts): Promise<TurnResult> {
 	const parts = patient(given);
 	const { api, host } = parts;
-	let period = "";
-	/** The commit that was left without an answer, by an earlier run or a try of this one, until it is settled. */
-	let earlier: Marker | null = null;
+	/**
+	 * A turn-on was sent, by an earlier run or a try of this one, and nobody knows
+	 * the end of it. Until the marker was read nobody knows whether one was.
+	 */
+	let mayLand = true;
 
-	/** One period for the whole run, and for the one that goes on with it after the app stopped. */
-	async function started(): Promise<Marker> {
-		const found = await parts.marker.get();
-		if (found?.flow === "on" && found.sent) earlier = found;
-		period = found?.period ?? newPeriod(host.crypto);
-		return { flow: "on", period };
-	}
-
-	/** After an upload that ends at `head`: an earlier commit has landed by now, or never will (`run`). */
-	async function settleEarlier(head: number): Promise<void> {
-		if (!earlier) return;
-		// A lower one is of a vault made since: that took a switch, which ends every
-		// other session, the one that commit was sent with too.
-		if (head === earlier.head && !(await isSetGone(parts, earlier)))
-			throw new Stop("changed");
-		const now = await stateOnServer(parts);
-		// `run` asks once more, and says so when there is no answer.
-		if (now !== "OFF") throw new Conflict();
-		await parts.marker.set({ flow: "on", period });
-		earlier = null;
+	/** Before anything is uploaded: nothing goes over a turn-on that may still land. */
+	async function empty(): Promise<void> {
+		const end = await emptyVault(parts);
+		if (end === "is_on") throw new Conflict();
+		if (end !== "empty") throw new Stop("offline");
+		await parts.marker.set({ flow: "on" });
+		mayLand = false;
 	}
 
 	function requireOwnKeys() {
@@ -596,9 +580,6 @@ export function turnOn(given: OnParts): Promise<TurnResult> {
 		requireOwnKeys();
 		if ((await parts.unsent()) > 0) throw new Stop("unsent_changes");
 		if (!host.keys()) throw new Stop("failed", "locked");
-		// After the password was proved: a set that replaced that one since only
-		// leaves more in doubt.
-		const salt = (await saltNow(parts)) ?? undefined;
 		await haveZone(parts);
 
 		// Reading writes on the server: months close and values freeze. It
@@ -614,11 +595,13 @@ export function turnOn(given: OnParts): Promise<TurnResult> {
 		requireOwnKeys();
 		let sealed = 0;
 		report(parts, "sealing", 0, rows.length);
+		const period = newPeriod(host.crypto);
 		const copy = await uploadAll(
 			{
 				...host,
 				vault: {
 					...host.vault,
+					empty,
 					async writes(batch) {
 						const answer = await host.vault.writes(batch);
 						sealed = Math.min(sealed + batch.writes.length, rows.length);
@@ -631,21 +614,18 @@ export function turnOn(given: OnParts): Promise<TurnResult> {
 			{ period },
 		);
 
-		await settleEarlier(copy.head.version);
-
 		const reads = personalReads(rows, host.now(), host.timeZone());
 		const wrong = await differing(parts, copy.store, reads);
 		if (wrong.length > 0)
 			throw new Stop("figures_differ", { said: wrong.join(" ") });
 
 		const { head, digest } = copy;
-		const of = { flow: "on", head: head.version, salt } as const;
 		const isDone = await commit(
 			parts,
-			of,
+			"on",
 			(options) => api.protection.turnOn({ authKey, head, digest }, options),
-			(left) => {
-				earlier = left;
+			() => {
+				mayLand = true;
 			},
 		);
 		// It is on either way: a phone that could not write this down is in the
@@ -658,22 +638,23 @@ export function turnOn(given: OnParts): Promise<TurnResult> {
 		return isDone;
 	}
 
-	async function work(): Promise<boolean> {
+	async function work(isLeft: boolean): Promise<boolean> {
+		mayLand = isLeft;
 		for (let tries = 1; ; tries++)
 			try {
 				return await attempt();
 			} catch (error) {
-				// The first look at a month wrote, or another client did.
+				// The first look at a month wrote, or another client did; or another
+				// phone turns protection on too, and emptied the vault under this one.
 				if (resultOf(error).reason !== "changed" || tries === TRIES)
 					throw error;
 			}
 	}
 	return run(parts, "on", {
-		started,
 		work,
 		// A refusal settles the try it answers, not one that got no answer.
 		async undone() {
-			if (earlier) throw new Error("not_settled");
+			if (mayLand) throw new Error("not_settled");
 		},
 	});
 }
