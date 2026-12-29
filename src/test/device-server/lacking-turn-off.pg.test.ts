@@ -290,6 +290,7 @@ it("every kind of record comes back from the server as this phone holds it, so n
 	/** What is listed when A holds its rows changed like that. Each column says that somebody typed it, so one that comes back in another form is listed. Not a picture's bytes: the server encodes them anew, and no phone can change one. */
 	const listedAfter = async (
 		change: (table: RecordModel, row: WireRow) => WireRow,
+		given = rows,
 	) => {
 		const at = new Date().toISOString();
 		await a.cache.commit(
@@ -316,7 +317,7 @@ it("every kind of record comes back from the server as this phone holds it, so n
 			Number.MAX_SAFE_INTEGER,
 		);
 		const store = await openProtectedStore(a.host);
-		await store.period.keepBeside(rows, receipts);
+		await store.period.keepBeside(given, receipts);
 		return (await store.issues()).flatMap((issue) =>
 			issue.kind === "set_aside" ? issue.rows : [],
 		);
@@ -324,20 +325,30 @@ it("every kind of record comes back from the server as this phone holds it, so n
 	const same = await listedAfter((_, row) => row);
 	expect(same.map(({ table, columns }) => [table, columns])).toEqual([]);
 
-	const listed = await listedAfter((table, row) => {
+	const typedIn = (table: RecordModel) => {
 		const { key, refs, columns } = recordSpec(table);
-		const isTyped = (name: string) =>
-			!key.includes(name) && !refs[name] && !follows(table, name);
-		return Object.fromEntries(
-			Object.entries(row).map(([name, value]) => [
-				name,
-				// An account shows its picture as before.
-				isTyped(name) && name !== "iconKind"
-					? otherOf(String(columns[name]), value)
-					: value,
-			]),
-		) as WireRow;
-	});
+		// An account shows its picture as before.
+		return Object.keys(columns).filter(
+			(name) =>
+				!key.includes(name) &&
+				!refs[name] &&
+				!follows(table, name) &&
+				!["iconKind", "image"].includes(name),
+		);
+	};
+	const listed = await listedAfter(
+		(table, row) =>
+			Object.fromEntries(
+				Object.entries(row).map(([name, value]) => [
+					name,
+					typedIn(table).includes(name)
+						? otherOf(String(recordSpec(table).columns[name]), value)
+						: value,
+				]),
+			) as WireRow,
+		// One that only names other rows, or is a picture, is there or not.
+		rows.filter(({ table }) => typedIn(table).length > 0),
+	);
 	const kinds = new Set<string>(listed.map(({ table }) => table));
 	expect(
 		RECORD_MODELS.filter(
