@@ -44,13 +44,20 @@ afterAll(cleanUpVaultTests);
 /** Shortest record the table takes. */
 const SMALL = 58 + 64;
 
-/** Records `<name>1` to `<name>n` of `bytes` each at version 1; the server never opens them. */
-const fill = (userId: string, name: string, n: number, bytes: number) =>
-	adminDb.$executeRaw`
-		INSERT INTO "vault_record" ("userId", "id", "collectionId", "entity", "version", "ciphertext")
-		SELECT ${userId}, ${name} || g, 'col1', 40, 1,
-		       '\\x0101'::bytea || convert_to(repeat('x', ${bytes - 2}::int), 'UTF8')
-		FROM generate_series(1, ${n}::int) g`;
+/**
+ * Records `<name>1` to `<name>n` of `bytes` each at version 1; the server never
+ * opens them. In many short transactions: an open one holds back every feed of
+ * the server, and in one piece this took over 20 seconds on GitHub.
+ */
+async function fill(userId: string, name: string, n: number, bytes: number) {
+	const atOnce = Math.max(1, Math.min(2_000, Math.floor(8_000_000 / bytes)));
+	for (let from = 1; from <= n; from += atOnce)
+		await adminDb.$executeRaw`
+			INSERT INTO "vault_record" ("userId", "id", "collectionId", "entity", "version", "ciphertext")
+			SELECT ${userId}, ${name} || g, 'col1', 40, 1,
+			       '\\x0101'::bytea || convert_to(repeat('x', ${bytes - 2}::int), 'UTF8')
+			FROM generate_series(${from}::int, ${Math.min(n, from + atOnce - 1)}::int) g`;
+}
 
 async function account(ip: number) {
 	const id = await accountWithKeys();
