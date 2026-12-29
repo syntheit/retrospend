@@ -65,7 +65,11 @@ async function withoutLunch(phone: Phone) {
 			const held = key.startsWith("record:") ? JSON.parse(value) : null;
 			if (held?.p?.row?.title !== "Lunch") return [[key, value]];
 			const id = key.slice("record:".length);
-			const bad = { v: 0, s: held.s, p: null, bad: "altered" };
+			const seal = { name: held.seal.name, seen: [] };
+			const bad = {
+				...{ v: 0, s: held.s, seal, own: null, p: null },
+				bad: "altered",
+			};
 			return [
 				[key, JSON.stringify(bad)],
 				[`problem:${id}`, JSON.stringify({ id, kind: "altered" })],

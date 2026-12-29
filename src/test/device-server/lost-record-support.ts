@@ -38,8 +38,13 @@ export async function without(
 			const held = JSON.parse(value);
 			if (!held.p?.row || !lost.has(nameOf(held.p))) return [[key, value]];
 			const id = key.slice("record:".length);
-			const bad = { v: 0, s: held.s, p: null, bad: "altered" };
-			if (isGivenUp) return [[key, JSON.stringify({ ...bad, fix: "give_up" })]];
+			const seal = { name: held.seal.name, seen: [] };
+			const bad = {
+				...{ v: 0, s: held.s, seal, own: null, p: null },
+				bad: "altered",
+			};
+			const word = { fix: "give_up", asked: true };
+			if (isGivenUp) return [[key, JSON.stringify({ ...bad, ...word })]];
 			return [
 				[key, JSON.stringify(bad)],
 				[`problem:${id}`, JSON.stringify({ id, kind: "altered" })],
