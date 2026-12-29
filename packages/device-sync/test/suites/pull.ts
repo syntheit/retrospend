@@ -204,6 +204,7 @@ export function pullSuite(newWorld: NewWorld) {
 			rent,
 			1,
 			{},
+			await w.words(),
 		);
 		await w.put({
 			// A row this app's database cannot hold.
@@ -231,10 +232,8 @@ export function pullSuite(newWorld: NewWorld) {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		const { lunch } = places(w);
-		const sealed = sealWrite(p, w.keys, lunch, 1, {
-			table: "Tomorrow",
-			row: {},
-		});
+		const strange = { table: "Tomorrow", row: {} };
+		const sealed = sealWrite(p, w.keys, lunch, 1, strange, await w.words());
 		await w.put({ [lunch]: sealed });
 		ok(await a.do("expenses.update", rename(w.id.lunch, "Cake")));
 		await a.sync();
@@ -277,7 +276,7 @@ export function pullSuite(newWorld: NewWorld) {
 			version: 2,
 			...VAULT_ENTITIES.row,
 		};
-		const sealed = sealRecord(p, w.keys.sealWith, place, 2, {
+		const sealed = sealRecord(p, w.keys.sealWith, place, 3, {
 			table: "Expense",
 			row,
 		});
@@ -300,10 +299,8 @@ export function pullSuite(newWorld: NewWorld) {
 		const { lunch } = places(w);
 		const now = await all(w);
 		const row = w.rows.find((r) => r.table === "Expense")?.row;
-		const forged = sealWrite(p, w.keys, lunch, 0, {
-			table: "Expense",
-			row: { ...row, title: "Fork" },
-		});
+		const fork = { table: "Expense", row: { ...row, title: "Fork" } };
+		const forged = sealWrite(p, w.keys, lunch, 0, fork, await w.words());
 		a.faults.changes = pages(w, (page) => ({
 			...page,
 			records: now.map((r) =>

@@ -11,6 +11,7 @@ import {
 	openKnownUploads,
 	PERIOD_BYTES,
 	type Primitives,
+	periodLabel,
 	type ReceiptPurpose,
 	receiptTag,
 	sealKnownUploads,
@@ -33,6 +34,13 @@ import type { Confirmed } from "./upload";
 
 export const newPeriod = (p: Pick<Primitives, "randomBytes">): string =>
 	toBase64Url(p.randomBytes(PERIOD_BYTES));
+
+/** What every record of this period but the head is labeled with. */
+export function labelOf(p: Primitives, period: string): string {
+	const secret = fromBase64Url(period);
+	if (!secret) throw new Error("No secret of a period");
+	return periodLabel(p, secret);
+}
 
 export const periodIn = (head: Payload | null | undefined) =>
 	typeof head?.period === "string" ? head.period : undefined;

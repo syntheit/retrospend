@@ -13,8 +13,8 @@ import {
 	headId,
 	openWire,
 	recordId,
+	sealHead,
 	sealOf,
-	sealWrite,
 } from "../../src/records";
 import { type NewWorld, ok, type Phone, p, type World } from "../world";
 
@@ -120,8 +120,9 @@ export function sealSuite(newWorld: NewWorld) {
 						deletedAt: null,
 					});
 					if (!("payload" in opened)) throw new Error("Not opened");
+					w.strange.add("more");
 					const other = { ...opened.payload, more: "words" };
-					return sealWrite(p, w.keys, head, write.baseVersion, other);
+					return sealHead(p, w.keys, write.baseVersion, other);
 				}),
 			});
 		};
@@ -199,7 +200,10 @@ export function sealSuite(newWorld: NewWorld) {
 			expect(records.get(id)).toMatchObject({
 				...{ v: 2, s: isLater ? 3 : 2, p: { row: { name: "one" } } },
 				seal: { name: wire && sealOf(wire) },
-				own: { name: sent, seen: [expect.stringMatching(/^2:/)] },
+				own: {
+					name: sent,
+					seen: [expect.stringMatching(/^2:/), expect.stringMatching(/^1:/)],
+				},
 			});
 		}
 	});

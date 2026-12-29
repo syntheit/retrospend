@@ -23,7 +23,14 @@ import { sealedSize } from "@retrospend/crypto";
 import type { Times } from "./edits";
 import { type Held, sameContent } from "./held";
 import { isKeep, isUndoKeep } from "./keep";
-import { isGivenUp, type Payload, rowIdOf } from "./records";
+import {
+	aboutIn,
+	isGivenUp,
+	type Payload,
+	rowIdOf,
+	WIDEST,
+	withWords,
+} from "./records";
 import type { FullRow, Refusal, RowChange } from "./types";
 
 /** Where undo-stash.ts keeps the rows a delete took. They stay on this phone. */
@@ -35,9 +42,10 @@ export interface Plan {
 }
 export const EMPTY_PLAN: Plan = { writes: new Map(), undo: new Map() };
 
+/** A record with the bytes it takes up at most, whatever it will say of itself (records.ts, `Words`). */
 export const planned = (payload: Payload) => ({
 	payload,
-	bytes: sealedSize(payload),
+	bytes: sealedSize(withWords(payload, WIDEST)),
 });
 
 /** Whether the plan and the head record fit in one upload. */
@@ -194,7 +202,10 @@ export function withChanges(
 			...(table === "AssetAccount" && questionAfter(state, rowId, said, asks)),
 		};
 		const mended = now?.p?.mended;
-		const mark: Payload = mended === undefined ? {} : { mended };
+		const mark: Payload = {
+			...(mended === undefined ? {} : { mended }),
+			...aboutIn(state),
+		};
 		// The person's own columns of a shared row: a record only while they say something.
 		const kept =
 			after &&

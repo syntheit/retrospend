@@ -2,7 +2,7 @@
 // A read or a write needs no lease: it runs on the view, and a write only adds
 // to the list of actions. Syncing is in sync.ts.
 
-import { toBase64Url } from "@retrospend/crypto";
+import { sealedSize, toBase64Url } from "@retrospend/crypto";
 import { type Entry, keepKeyOf } from "./action-log";
 import type { Aside } from "./aside";
 import { balancesToCheck } from "./check";
@@ -12,7 +12,7 @@ import { type Held, isApart } from "./held";
 import { isKeep, isUndoKeep, KEEP_ROUTE, type KeepInput } from "./keep";
 import { DiscardRefused } from "./mend";
 import { listedAgain } from "./other-keeps";
-import { EMPTY_PLAN, fits, planned } from "./plan";
+import { EMPTY_PLAN, fits } from "./plan";
 import { TOO_LARGE } from "./prepare";
 import { BrokenRun, type Ran, refuse } from "./runner";
 import { createSync } from "./sync";
@@ -30,7 +30,7 @@ const NOT_READY = refuse("not_ready", 503);
 const DONE: Outcome = { ok: true, value: null };
 const NOT_LISTED = refuse("not_listed", 409);
 /** Room for the head record of an account with many phones, when a write is measured. */
-const HEAD_ROOM = planned({ phones: { x: "x".repeat(6144) } }).bytes;
+const HEAD_ROOM = sealedSize({ phones: { x: "x".repeat(6144) } });
 
 export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	const core = await openCore(host);

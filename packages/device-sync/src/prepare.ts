@@ -13,10 +13,11 @@ import { type Held, isApart, writable } from "./held";
 import { isKeep } from "./keep";
 import { markOf, mendedPayload } from "./mend";
 import { createNaming } from "./naming";
-import { newPeriod, periodIn } from "./period";
+import { labelOf, periodIn } from "./period";
 import { EMPTY_PLAN, fits, type Plan, planned } from "./plan";
-import { type Payload, sealOf, sealWrite } from "./records";
+import { type Payload, sealHead, sealOf, sealWrite } from "./records";
 import { newPass, type Pass, type Ran } from "./runner";
+import { seenAfter } from "./sealing";
 import type { Refusal } from "./types";
 
 /** For the size of a head. */
@@ -51,6 +52,12 @@ export function createPrepare(core: Core) {
 			[...held.records.values()].some(isApart);
 		return isOpen ? {} : (held.feed().knows ?? {});
 	}
+	/** The period this phone writes in. One without it writes nothing: a made-up one would call every record of the vault another one's. */
+	function periodNow(): string {
+		const period = periodIn(core.head()?.p) ?? log.vault()?.period;
+		if (period === undefined) throw new Error("No period to write in");
+		return period;
+	}
 	/** The head of an upload, on the head the server has now. */
 	function headPayload(
 		batch: string,
@@ -69,7 +76,7 @@ export function createPrepare(core: Core) {
 		return {
 			...head?.p,
 			...mark,
-			period: periodIn(head?.p) ?? log.vault()?.period ?? newPeriod(p),
+			period: periodNow(),
 			phones: { ...phones, [log.phone()]: batch },
 			// A copy of a damaged one may be from before a restore: what it counts is
 			// this phone's own knowledge, and passed on like that.
@@ -217,24 +224,31 @@ export function createPrepare(core: Core) {
 		const at = idOfHead();
 		const baseOf = (record: string) => held.records.get(record)?.s ?? 0;
 		const as = await nextCount();
+		const era = labelOf(p, periodNow());
 		const wrote: Batch["wrote"] = {};
 		const sealed: Upload["writes"] = [];
-		const seal = (record: string, payload: Payload): Sealed => {
-			const from = baseOf(record);
-			const write = sealWrite(p, keys(), record, from, payload);
+		const add = (
+			write: Upload["writes"][number],
+			payload: Payload,
+			seen: readonly string[],
+		): Sealed => {
+			const { id: record, baseVersion } = write;
 			const name = sealOf(write);
+			const version = baseVersion + 1;
 			sealed.push(write);
-			wrote[record] = {
-				...{ version: from + 1, payload },
-				seal: { name, seen: [] },
-			};
+			wrote[record] = { version, payload, seal: { name, seen } };
 			return { id: record, seal: name };
 		};
+		const names = [...plan.writes].map(([record, { payload }]) => {
+			const seen = seenAfter(p, held.records.get(record));
+			const words = { era, seen };
+			const base = baseOf(record);
+			const write = sealWrite(p, keys(), record, base, payload, words);
+			return add(write, payload, seen);
+		});
 		// The head last: it counts what the others are sealed under.
-		const names = [...plan.writes].map(([record, { payload }]) =>
-			seal(record, payload),
-		);
-		seal(at, headPayload(id, names, as));
+		const head = headPayload(id, names, as);
+		add(sealHead(p, keys(), baseOf(at), head), head, []);
 		await log.sending({ id, base: baseOf(at), as, wrote, settles, undo });
 		return { id, writes: sealed };
 	}

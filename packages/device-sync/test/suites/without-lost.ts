@@ -154,7 +154,7 @@ export function withoutLostSuite(newWorld: NewWorld) {
 				collectionId: record.collectionId,
 				entity: record.entity,
 				baseVersion: 1,
-				ciphertext: encodeSealed(sealRecord(p, w.keys.sealWith, record, 2, {})),
+				ciphertext: encodeSealed(sealRecord(p, w.keys.sealWith, record, 3, {})),
 			},
 		});
 		for (let n = 0; n < 2; n++) await a.sync();

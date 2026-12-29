@@ -8,7 +8,7 @@
 // record's own version is worked out only when somebody asks: when the copy a
 // phone holds stops being the version the server has. A pull, a look at the
 // whole vault and a start print nothing.
-import { type Primitives, recordPrint } from "@retrospend/crypto";
+import { MOST_SEEN, type Primitives, recordPrint } from "@retrospend/crypto";
 import type { Held } from "./held";
 import type { Payload } from "./records";
 
@@ -56,3 +56,41 @@ export const nameOfCopy = ({ own, seal }: Pick<Held, "own" | "seal">): string =>
 /** Whether this phone's copy says exactly what the server has, also when nobody can open that any more: it is of the same sealing. */
 export const isOfServers = ({ own, seal }: Pick<Held, "own" | "seal">) =>
 	own === null || (own.name !== "" && own.name === seal.name);
+
+const versionIn = (pair: string) => Number(pair.slice(0, pair.indexOf(":")));
+
+/**
+ * Lists of versions as one, for the version `at` that is about to be written: the
+ * one place that merges and cuts them. By version, the newest first: put one behind
+ * the other, a list of what the person decided on would push out the vault's own.
+ * No pair twice. Two of one version stay both, as that is what two histories look
+ * like.
+ *
+ * A number at or above `at` is of another line, one that a restore took or that a
+ * period ended with. Its numbers are the higher ones until the row has passed them,
+ * so those get half of the places, or what the line of this vault leaves free.
+ * A reader never relies on what was cut.
+ */
+export function mergedSeen(
+	pairs: Iterable<string>,
+	at: number,
+): readonly string[] {
+	const all = [...new Set(pairs)].sort((a, b) => versionIn(b) - versionIn(a));
+	const other = all.filter((pair) => versionIn(pair) >= at);
+	const line = all.filter((pair) => versionIn(pair) < at);
+	const free = Math.max(MOST_SEEN / 2, MOST_SEEN - line.length);
+	const kept = other.slice(0, free);
+	return [...kept, ...line.slice(0, MOST_SEEN - kept.length)];
+}
+
+/**
+ * What the next version of a record says that its writer had seen: the version its
+ * content is made from, with that one's list. That is the server's for an ordinary
+ * change, and this phone's own copy when a copy goes back. Nothing of a version it
+ * only goes over: nobody took anything of that along.
+ */
+export const seenAfter = (
+	p: Primitives,
+	now: Held | undefined,
+): readonly string[] =>
+	mergedSeen(copyOf(p, now)?.seen ?? [], (now?.s ?? 0) + 1);

@@ -46,8 +46,9 @@ type JsonObject = Record<string, unknown>;
  * 1.28.0: GET /server-info features.sendsEmail says whether the server can send email.
  * 1.29.0: a closed budget month keeps where each project counted in it, so POST /budget/project-routing, an archive and a combine move open months only. They and their previews answer `closedMonths`: "kept", or "changed" when a project taken out of the budget or back in has something in one. A close carries `projects` in its summary.
  * 1.30.0: the `head` of POST /me/protection/on and /me/protection/off takes `seal`, the nonce the vault's head record is sealed with, and is refused without it (400): after a vault was emptied or restored its version alone does not say which vault it is. DELETE /vault deletes every sealed record while protection is off; once it answered, no turn-on sent before it can take effect.
+ * 1.31.0: POST /me/protection/on takes `format`, the form the records are sealed in, and is refused without it (400): an app that seals an older form filled the vault with records that no other app reads.
  */
-export const CONTRACT_VERSION = "1.30.0";
+export const CONTRACT_VERSION = "1.31.0";
 
 const PROTECTION_OVERVIEW = [
 	"Accounts with Advanced protection.",

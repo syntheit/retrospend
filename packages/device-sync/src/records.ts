@@ -5,8 +5,16 @@
 //   deletion  {table, id, deleted: true, times}, of a leg with its accountId
 //   given up  {deleted: true, givenUp: true, mended}: a record nobody could read
 //             and no phone here had, so it cannot say which row it was
-//   head      {phones: {<phone id>: <id of the last batch it stored>},
-//              sum: <checksum of every other record and its version>}
+//   head      {period, phones: {<phone id>: <id of the last batch it stored>},
+//              counts (counts.ts), seals, sum (checksum.ts),
+//              mended? (mended.ts), unproven? (mend.ts)}
+//
+// Each but the head is sealed with three words more (crypto vault-record.ts):
+// `era`, the label of its protection period, `seen`, the versions its writer had
+// seen (sealing.ts), and a later app's `about`. The first two are no part of what
+// is held as a payload, so no comparison of contents ever meets them. `about`
+// stays in it: nobody here reads it, and whoever writes the record next carries
+// it on (`aboutIn`).
 //
 // A record id is derived from the table and the row id under a key only the
 // account's devices hold, so the server learns neither and two rows never share
@@ -32,17 +40,20 @@ import {
 	derivedId,
 	encodeSealed,
 	FORMAT_VERSION,
+	isAbout,
+	isEra,
+	isSeen,
 	type Json,
+	MOST_SEEN,
 	openRecord,
 	type Primitives,
+	RECORD_SCHEMA_VERSION,
 	readHeader,
 	sealName,
 	sealRecord,
 	VAULT_ENTITIES,
 } from "@retrospend/crypto";
 import type { Keys, UnreadableWhy } from "./types";
-
-const SCHEMA_VERSION = 1;
 
 export type Payload = { [key: string]: Json };
 export type WireRecordDto = VaultChangesDto["records"][number];
@@ -97,6 +108,30 @@ const placeInVault = (
 	...(head ? VAULT_ENTITIES.head : VAULT_ENTITIES.row),
 });
 
+/** What is sealed beside the payload of a record that is not the head. */
+export interface Words {
+	/** The label of the protection period (period.ts, `labelOf`). */
+	era: string;
+	/** The versions its writer had seen; none for a new record. */
+	seen: readonly string[];
+}
+/** As long as they ever get. A record is planned with these: what it says in the end is known only when it is sealed. */
+export const WIDEST: Words = {
+	era: "A".repeat(11),
+	seen: Array.from({ length: MOST_SEEN }, () => `${2 ** 31 - 1}:AAAAAAAA`),
+};
+
+/** The whole of what is sealed for a record. */
+export const withWords = (payload: Payload, { era, seen }: Words): Payload => ({
+	...payload,
+	era,
+	...(seen.length > 0 && { seen: [...seen] }),
+});
+
+/** A later app's notes on a record, for whoever writes it next. */
+export const aboutIn = (payload: Payload | null | undefined): Payload =>
+	payload?.about === undefined ? {} : { about: payload.about };
+
 /** Opens the records of one pull. It never throws: one that is not ours says why instead. */
 export function opener(
 	p: Primitives,
@@ -134,13 +169,23 @@ function opened(
 			placeInVault(keys, wire.id, wire.version, head),
 			sealed,
 		);
-		if (schemaVersion > SCHEMA_VERSION) return NEWER;
-		if (head || isGivenUp(record)) return { payload: record, seen: [] };
+		if (schemaVersion > RECORD_SCHEMA_VERSION) return NEWER;
+		// No account ever had one of before.
+		if (schemaVersion !== RECORD_SCHEMA_VERSION) return { bad: "altered" };
+		if (head) return { payload: record, seen: [] };
+		const { era, seen, ...payload } = record;
 		// It is a phone's own work, in a form this one does not know.
-		const place = placeOf(record);
+		const isKnown =
+			isEra(era) &&
+			(seen === undefined || isSeen(seen)) &&
+			(payload.about === undefined || isAbout(payload.about));
+		if (!isKnown) return NEWER;
+		const opened = { payload, seen: isSeen(seen) ? seen : [] };
+		if (isGivenUp(payload)) return opened;
+		const place = placeOf(payload);
 		if (!place) return NEWER;
 		return recordId(p, keys, place.table, place.rowId) === wire.id
-			? { payload: record, seen: [] }
+			? opened
 			: { bad: "altered" };
 	} catch {
 		return { bad: "altered" };
@@ -158,22 +203,52 @@ export function sealOf({
 	}
 }
 
-/** The write that makes `payload` version `base + 1` of the record. */
-export function sealWrite(
+function sealed(
 	p: Primitives,
 	keys: Keys,
 	id: string,
 	base: number,
-	payload: Payload,
+	record: Payload,
+	head: boolean,
 ): VaultWriteDto {
-	const place = placeInVault(keys, id, base + 1, id === headId(p, keys));
+	const place = placeInVault(keys, id, base + 1, head);
 	return {
 		id,
 		collectionId: place.collectionId,
 		entity: place.entity,
 		baseVersion: base,
 		ciphertext: encodeSealed(
-			sealRecord(p, keys.sealWith, place, SCHEMA_VERSION, payload),
+			sealRecord(p, keys.sealWith, place, RECORD_SCHEMA_VERSION, record),
 		),
 	};
 }
+
+/**
+ * The write that makes `payload` version `base + 1` of the record. It throws on
+ * anything a reader would refuse: words of another form, or an app would write
+ * what no phone can read again.
+ */
+export function sealWrite(
+	p: Primitives,
+	keys: Keys,
+	id: string,
+	base: number,
+	payload: Payload,
+	words: Words,
+): VaultWriteDto {
+	const isSound =
+		isEra(words.era) &&
+		(words.seen.length === 0 || isSeen([...words.seen])) &&
+		(payload.about === undefined || isAbout(payload.about)) &&
+		!("era" in payload || "seen" in payload);
+	if (!isSound) throw new Error("A record can't say that of itself");
+	return sealed(p, keys, id, base, withWords(payload, words), false);
+}
+
+/** The same for the head, which goes last and says none of that. */
+export const sealHead = (
+	p: Primitives,
+	keys: Keys,
+	base: number,
+	payload: Payload,
+): VaultWriteDto => sealed(p, keys, headId(p, keys), base, payload, true);

@@ -176,7 +176,7 @@ export const SERVER_FIELDS: Readonly<Record<string, string>> = {
 	"protection.state": "",
 	"protection.turnOff":
 		"authKey digest head.id head.seal head.version nothingToRestore receipt.head receipt.knows receipt.tag",
-	"protection.turnOn": "authKey digest head.id head.seal head.version",
+	"protection.turnOn": "authKey digest format head.id head.seal head.version",
 	"push.list": PAGE,
 	"push.register":
 		"apnsSandbox appVersion deviceName endpoint keys.auth keys.p256dh platform token transport",

@@ -58,18 +58,40 @@ const recordIds = [
 	{ table: "BudgetRowValue", rowId: '["clbook0000000000000000001","a|USD|1"]' },
 ].map((at) => ({ ...at, id: idOf([at.table, at.rowId]) }));
 
-// The records themselves, under one record key.
+// The label of a period: the first 8 bytes of the hash of the word "records"
+// under the 32 bytes of the period.
+const period = Buffer.from(Array.from({ length: 32 }, (_, i) => i));
+const era = unhex(hashOf(hex(period), ["records"]))
+	.subarray(0, 8)
+	.toString("base64url");
+
+// The print of a content: 8 characters of the hash of [["record"], payload],
+// without these six names and no others.
+const notContent = ["mended", "check", "checked", "era", "seen", "about"];
+const printOf = (payload) => {
+	const content = Object.fromEntries(
+		Object.entries(payload).filter(([name]) => !notContent.includes(name)),
+	);
+	const text = canon([["record"], content]);
+	return unhex(blake2b(ascii(text), 32))
+		.toString("base64url")
+		.slice(0, 8);
+};
+
+// The records themselves, in schema 2, under one record key. Each but the head is
+// sealed with `era`, and with `seen` when its writer had seen earlier versions.
 const keyId = "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf";
 const key = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
 const userId = "0b1f2e3d-4c5b-4a69-8877-665544332211";
 const [expense, category] = recordIds;
-const sealed = (kind, recordId, version, nonce, record) => {
+const sealed = (kind, recordId, version, nonce, payload, words = {}) => {
+	const record = { ...payload, ...words };
 	const context = { userId, recordId, version, ...entities[kind] };
 	const { base64url } = seal({
 		key,
 		keyId,
 		nonce: nonce.repeat(24),
-		schemaVersion: 1,
+		schemaVersion: 2,
 		context,
 		record,
 	});
@@ -77,21 +99,45 @@ const sealed = (kind, recordId, version, nonce, record) => {
 		id: recordId,
 		version,
 		...entities[kind],
-		payload: record,
+		payload,
+		...words,
 		ciphertext: base64url,
 	};
 };
-const row = sealed("row", expense.id, 3, "41", {
+const lunch = (title, hour) => ({
 	table: expense.table,
-	row: { id: expense.rowId, title: "Café", amount: "12.5" },
-	times: { row: "2026-12-24T10:00:00.000Z" },
+	row: { id: expense.rowId, title, amount: "12.5" },
+	times: { row: `2026-12-24T${hour}:00:00.000Z` },
 });
-const deletion = sealed("row", category.id, 2, "42", {
-	table: category.table,
-	id: category.rowId,
-	deleted: true,
-	times: { row: "2026-12-24T11:00:00.000Z" },
-});
+// The third version of a row. Its writer had seen the two before it, the newest
+// first, and a later app had left a note.
+const row = sealed(
+	"row",
+	expense.id,
+	3,
+	"41",
+	{ ...lunch("Café", "10"), about: { later: "app" } },
+	{
+		era,
+		seen: [
+			`2:${printOf(lunch("Cafe", "09"))}`,
+			`1:${printOf(lunch("Lunch", "08"))}`,
+		],
+	},
+);
+const deletion = sealed(
+	"row",
+	category.id,
+	2,
+	"42",
+	{
+		table: category.table,
+		id: category.rowId,
+		deleted: true,
+		times: { row: "2026-12-24T11:00:00.000Z" },
+	},
+	{ era },
+);
 
 // The two sums: little endian, modulo 2^256, over every record but the head.
 const LIMIT = 1n << 256n;
@@ -118,7 +164,7 @@ const sum = added(
 	records.map((r) => hashOf(sumKey, [r.id, String(r.version)])),
 );
 const head = sealed("head", headId, 5, "43", {
-	period: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+	period: period.toString("base64url"),
 	phones: { "phone-a": "batch-1" },
 	seals,
 	sum,
@@ -138,25 +184,6 @@ const sealTerms = [
 	{ id: expense.id, seal: "" },
 ].map((of) => ({ ...of, term: hashOf(sumKey, [of.id, "seal", of.seal]) }));
 
-// The label of a period: the first 8 bytes of the hash of the word "records"
-// under the 32 bytes of the period.
-const periodBytes = Buffer.from(head.payload.period, "base64url");
-const era = unhex(hashOf(hex(periodBytes), ["records"]))
-	.subarray(0, 8)
-	.toString("base64url");
-
-// The print of a content: 8 characters of the hash of [["record"], payload],
-// without these six names and no others.
-const notContent = ["mended", "check", "checked", "era", "seen", "about"];
-const printOf = (payload) => {
-	const content = Object.fromEntries(
-		Object.entries(payload).filter(([name]) => !notContent.includes(name)),
-	);
-	const text = canon([["record"], content]);
-	return unhex(blake2b(ascii(text), 32))
-		.toString("base64url")
-		.slice(0, 8);
-};
 const beside = {
 	mended: { from: 1, at: 2 },
 	check: true,
@@ -165,14 +192,12 @@ const beside = {
 	seen: ["1:AAAAAAAA"],
 	about: { later: "app" },
 };
+const plain = lunch("Café", "10");
 const prints = [
-	["a row", row.payload],
-	["the same row with all six names", { ...row.payload, ...beside }],
-	[
-		"another time",
-		{ ...row.payload, times: { row: "2026-12-24T10:00:00.001Z" } },
-	],
-	["a name nobody knows yet", { ...row.payload, later: true }],
+	["a row", plain],
+	["the same row with all six names", { ...plain, ...beside }],
+	["another time", { ...plain, times: { row: "2026-12-24T10:00:00.001Z" } }],
+	["a name nobody knows yet", { ...plain, later: true }],
 	["a deletion", deletion.payload],
 	["a record that was given up", { deleted: true, givenUp: true }],
 ].map(([what, payload]) => ({ what, payload, print: printOf(payload) }));

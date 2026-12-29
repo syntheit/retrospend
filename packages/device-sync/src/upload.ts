@@ -9,7 +9,7 @@ import {
 	type WireRecord,
 } from "@retrospend/api-contract/protection-rows";
 import type { VaultWriteDto } from "@retrospend/api-contract/vault";
-import { rowPrint, rowsDigest } from "@retrospend/crypto";
+import { rowPrint, rowsDigest, sealedSize } from "@retrospend/crypto";
 import { createChecksum, type Sealed } from "./checksum";
 import { type Held, isUnread, openHeld } from "./held";
 import { onlyRead } from "./lease";
@@ -23,7 +23,7 @@ import {
 	VaultFailure,
 	waitAfter,
 } from "./network";
-import { newPeriod } from "./period";
+import { labelOf, newPeriod } from "./period";
 import { EMPTY_PLAN, fits, type Plan, planned } from "./plan";
 import {
 	headId,
@@ -31,6 +31,7 @@ import {
 	type Payload,
 	recordId,
 	rowIdOf,
+	sealHead,
 	sealOf,
 	sealWrite,
 } from "./records";
@@ -96,6 +97,10 @@ const headOf = (
 	seal: held?.seal.name ?? "",
 });
 
+/** The row of a record as it leaves the vault: nothing of what the record says of itself goes with it. */
+const plainRow = ({ table, row }: Payload): WireRecord[] =>
+	row ? [completeRecord({ table, row } as unknown as WireRecord)] : [];
+
 /** Everything confirmed in a store's cache; pending actions are not in it. */
 export async function confirmedIn(
 	host: Pick<Host, "crypto" | "keys">,
@@ -105,9 +110,7 @@ export async function confirmedIn(
 	const payloads = [...held.records.values()].flatMap((h) =>
 		h.p ? [h.p] : [],
 	);
-	const rows = (payloads.filter((x) => x.row) as unknown as WireRecord[]).map(
-		completeRecord,
-	);
+	const rows = payloads.flatMap(plainRow);
 	return {
 		rows,
 		digest: digestOf(p, rows),
@@ -138,7 +141,7 @@ export async function remainingIn(
 	for (const [record, one] of held.records) {
 		if (record === id) continue;
 		if (one.p?.row) {
-			rows.push(completeRecord(one.p as unknown as WireRecord));
+			rows.push(...plainRow(one.p));
 			if (gapIn(one.p) || isUnread(one)) older++;
 		} else if (!one.p || isGivenUp(one.p)) lost++;
 	}
@@ -208,7 +211,9 @@ export async function uploadAll(
 		// The head goes last, over every record of this vault.
 		...checksum.anew(stored, writes),
 	});
-	const room = planned(headPayload([])).bytes;
+	const room = sealedSize(headPayload([]));
+	// Nobody saw anything of these before.
+	const words = { era: labelOf(p, period), seen: [] };
 	await host.vault.empty();
 	await persist(host, async () => {
 		let plan: Plan = EMPTY_PLAN;
@@ -223,11 +228,11 @@ export async function uploadAll(
 		if (full && plan.writes.size === 0)
 			throw new UploadError("row_too_large", "A row is too large to seal");
 		const sealed = [...plan.writes].map(([id, { payload }]) =>
-			sealWrite(p, keys(), id, 0, payload),
+			sealWrite(p, keys(), id, 0, payload, words),
 		);
 		if (!full) {
 			const names = sealed.map((w) => ({ id: w.id, seal: sealOf(w) }));
-			sealed.push(sealWrite(p, keys(), head, 0, headPayload(names)));
+			sealed.push(sealHead(p, keys(), 0, headPayload(names)));
 		}
 		await fromVault(() => host.vault.writes({ writes: sealed })).catch(
 			(error: VaultFailure) => {

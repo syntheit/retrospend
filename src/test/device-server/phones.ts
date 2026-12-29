@@ -12,6 +12,7 @@ import {
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import {
 	fromBase64Url,
+	RECORD_SCHEMA_VERSION,
 	rowIdKey,
 	setSumKey,
 	toBase64Url,
@@ -33,6 +34,7 @@ import {
 	type UploadHost,
 	uploadAll,
 } from "../../../packages/device-sync/src";
+import { labelOf, periodIn } from "../../../packages/device-sync/src/period";
 import { openWire, sealWrite } from "../../../packages/device-sync/src/records";
 import { adminDb } from "../pg-harness";
 import { answerTo } from "./phone-kit";
@@ -197,6 +199,7 @@ export function phonesOf({
 		const { digest, head } = await uploadAll(hostOn(newDisk(), []), rows);
 		await server.protection.turnOn({
 			authKey: secretOf(userId),
+			format: RECORD_SCHEMA_VERSION,
 			head,
 			digest,
 		});
@@ -236,11 +239,19 @@ export function phonesOf({
 
 	/** The budget as an app from before `column` sealed it, in the same place of the vault. */
 	async function sealedBefore(column: string): Promise<void> {
-		for (const r of await adminDb.vaultRecord.findMany({ where: { userId } })) {
-			const opened = openWire(p, keys, {
+		const all = await adminDb.vaultRecord.findMany({ where: { userId } });
+		const open = (r: (typeof all)[number]) =>
+			openWire(p, keys, {
 				...r,
 				ciphertext: toBase64Url(new Uint8Array(r.ciphertext ?? [])),
 			} as never);
+		const era = all.flatMap((r) => {
+			const opened = open(r);
+			const period = "payload" in opened && periodIn(opened.payload);
+			return period ? [labelOf(p, period)] : [];
+		})[0] as string;
+		for (const r of all) {
+			const opened = open(r);
 			if (!("payload" in opened) || opened.payload.table !== "BudgetBook")
 				continue;
 			const { [column]: gone, ...row } = opened.payload.row as Record<
@@ -249,7 +260,16 @@ export function phonesOf({
 			>;
 			expect(gone).toBeDefined();
 			const older = { ...opened.payload, row };
-			const { ciphertext } = sealWrite(p, keys, r.id, r.version - 1, older);
+			// Under the nonce it has: the head counts that one.
+			const nonce = new Uint8Array(r.ciphertext ?? []).slice(18, 42);
+			const { ciphertext } = sealWrite(
+				{ ...p, randomBytes: () => nonce },
+				keys,
+				r.id,
+				r.version - 1,
+				older,
+				{ era, seen: opened.seen },
+			);
 			await adminDb.vaultRecord.update({
 				where: { userId_id: { userId, id: r.id } },
 				data: {

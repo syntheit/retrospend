@@ -15,7 +15,7 @@ import {
 	recordSpec,
 } from "@retrospend/api-contract/protection-inventory";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
-import { canonicalJson } from "@retrospend/crypto";
+import { canonicalJson, RECORD_SCHEMA_VERSION } from "@retrospend/crypto";
 import {
 	beginPeriod,
 	type DurableStore,
@@ -624,10 +624,12 @@ export function turnOn(given: OnParts): Promise<TurnResult> {
 			throw new Stop("figures_differ", { said: wrong.join(" ") });
 
 		const { head, digest } = copy;
+		const format = RECORD_SCHEMA_VERSION;
 		const isDone = await commit(
 			parts,
 			"on",
-			(options) => api.protection.turnOn({ authKey, head, digest }, options),
+			(options) =>
+				api.protection.turnOn({ authKey, format, head, digest }, options),
 			() => {
 				mayLand = true;
 			},

@@ -130,6 +130,10 @@ export {
 } from "./sign-in-secret";
 export { VAULT_ENTITIES, type VaultEntityName } from "./vault-entities";
 export {
+	isAbout,
+	isEra,
+	isSeen,
+	MOST_SEEN,
 	NOT_CONTENT,
 	periodLabel,
 	RECORD_SCHEMA_VERSION,

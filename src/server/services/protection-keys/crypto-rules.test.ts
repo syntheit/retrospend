@@ -9,6 +9,7 @@ import {
 	CREDENTIAL_TEXT,
 	ENABLE_WRAP_ROLES,
 	enableWrapSchema,
+	RECORD_FORMAT,
 	vaultHeadSchema,
 } from "@retrospend/api-contract";
 import {
@@ -18,6 +19,7 @@ import {
 	KEY_ID_HEX_PATTERN,
 	NONCE_BYTES,
 	PUBLIC_WRAP_BYTES,
+	RECORD_SCHEMA_VERSION,
 	SYMMETRIC_ROLES,
 	SYMMETRIC_WRAP_BYTES,
 	signInSecret,
@@ -71,6 +73,12 @@ describe("the name of a sealing in the API contract", () => {
 		expect(vaultHeadSchema.shape.seal.safeParse(seal).success).toBe(true);
 		const longer = toBase64Url(new Uint8Array(NONCE_BYTES + 1));
 		expect(vaultHeadSchema.shape.seal.safeParse(longer).success).toBe(false);
+	});
+});
+
+describe("the form of the records in the API contract", () => {
+	it("is the schema the crypto package has names and prints for", () => {
+		expect(RECORD_FORMAT).toBe(RECORD_SCHEMA_VERSION);
 	});
 });
 

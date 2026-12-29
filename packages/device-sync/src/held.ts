@@ -9,6 +9,7 @@ import {
 import type { LeasedCache } from "./lease";
 import { gapIn, overIn, standing, withGap } from "./mended";
 import {
+	aboutIn,
 	isGivenUp,
 	type Opened,
 	type Payload,
@@ -56,8 +57,20 @@ export interface Held {
 	had?: { v: number; p: Payload; own: Sealing };
 }
 
+/** Whether two versions say the same of the row. A later app's notes (`about`) are no change that anybody is asked about: another sealing is noticed by the checksum. */
 export const sameContent = (a: Payload | null, b: Payload | null) =>
-	canonicalJson(a) === canonicalJson(b);
+	canonicalJson(plain(a)) === canonicalJson(plain(b));
+function plain(payload: Payload | null): Payload | null {
+	if (payload?.about === undefined) return payload;
+	const { about: _about, ...rest } = payload;
+	return rest;
+}
+/** This phone's own words for a row, with the notes the server's version has. The very object unless those differ. */
+function withNotesOf(mine: Payload | null, theirs: Payload): Payload | null {
+	const [had, now] = [mine?.about, theirs.about];
+	if (canonicalJson(had ?? null) === canonicalJson(now ?? null)) return mine;
+	return mine && { ...plain(mine), ...aboutIn(theirs) };
+}
 
 /** Whether a write may replace what the server has. */
 export const writable = (held: Held | undefined) => !held?.bad || !!held.fix;
@@ -158,7 +171,7 @@ export function take(
 		held.theirs &&
 		sameContent(held.theirs, payload)
 	)
-		return { ...held, seal };
+		return { ...held, seal, theirs: payload, p: withNotesOf(held.p, payload) };
 	if (held?.fix === "rewrite" && held.theirs && version >= held.v) {
 		const closed = closedAgain(held, version, payload);
 		if (closed) return { ...closed, seal };
@@ -186,7 +199,7 @@ export function take(
 			: { ...given, p: payload };
 	}
 	return sameContent(kept.p, payload)
-		? { ...given, p: kept.p }
+		? { ...given, p: withNotesOf(kept.p, payload) }
 		: { ...mine(), bad: "forked", theirs: payload };
 }
 

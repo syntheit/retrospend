@@ -41,7 +41,7 @@ const versionOf = async (w: World, id: string) =>
 const later = (w: World, version: number) => {
 	const place = { userId: w.userId, recordId: headId(p, w.keys), version };
 	return encodeSealed(
-		sealRecord(p, w.keys.sealWith, { ...place, ...VAULT_ENTITIES.head }, 2, {}),
+		sealRecord(p, w.keys.sealWith, { ...place, ...VAULT_ENTITIES.head }, 3, {}),
 	);
 };
 /** The issue of a record. */
@@ -217,13 +217,14 @@ export function givenUpSuite(newWorld: NewWorld) {
 		const place = { userId: w.userId, recordId: lunch, ...VAULT_ENTITIES.row };
 		const later = (version: number) =>
 			encodeSealed(
-				sealRecord(p, w.keys.sealWith, { ...place, version }, 2, {
+				sealRecord(p, w.keys.sealWith, { ...place, version }, 3, {
 					table: "Expense",
 					row,
 				}),
 			);
+		const words = await w.words();
 		const sealed = (payload: object) => (version: number) =>
-			sealWrite(p, w.keys, lunch, version - 1, payload as never)
+			sealWrite(p, w.keys, lunch, version - 1, payload as never, words)
 				.ciphertext as string;
 		const newer = {
 			"a later schema": later,

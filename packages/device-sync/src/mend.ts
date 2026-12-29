@@ -22,7 +22,7 @@ import {
 } from "./held";
 import { gapAfter, gapIn, originOf, overIn, standing, withGap } from "./mended";
 import { placeIn } from "./namers";
-import { isGivenUp, type Payload, sealWrite } from "./records";
+import { aboutIn, isGivenUp, type Payload, sealHead } from "./records";
 import { copyOf, NO_SEALING, nameOfCopy } from "./sealing";
 import type { Discarding, FullRow, Issue } from "./types";
 
@@ -258,7 +258,11 @@ export function createMend(core: Core) {
 		if (!isGone) return p;
 		const { id, accountId = null } = mine;
 		const check = table === "AccountLeg" && { check: true };
-		return { table, id, deleted: true, times, accountId, ...check } as Payload;
+		return {
+			...{ table, id, deleted: true, times, accountId },
+			...check,
+			...aboutIn(p),
+		} as Payload;
 	}
 
 	/** Marks a damaged record at the person's word: the next upload writes over it. */
@@ -410,7 +414,7 @@ export function createMend(core: Core) {
 	 */
 	function headAgain(
 		after: ReadonlyMap<string, Held>,
-	): ReturnType<typeof sealWrite> | null {
+	): ReturnType<typeof sealHead> | null {
 		const id = idOfHead();
 		const { period, highest = 0 } = log.vault() ?? {};
 		const isEmpty = ![...after].some(([other, { s }]) => other !== id && s > 0);
@@ -430,7 +434,7 @@ export function createMend(core: Core) {
 		const { sums, isAnew } = checksum.after(last, after, []);
 		const mark = markOf(copy, isAnew ? "" : undefined);
 		const head = { ...made, ...sums, ...mark };
-		return sealWrite(core.p, core.keys(), id, 0, head);
+		return sealHead(core.p, core.keys(), 0, head);
 	}
 
 	return {

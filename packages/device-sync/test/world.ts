@@ -8,7 +8,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import type { VaultWriteDto } from "@retrospend/api-contract/vault";
-import { recordPrint, rowIdKey, setSumKey } from "@retrospend/crypto";
+import {
+	NOT_CONTENT,
+	recordPrint,
+	rowIdKey,
+	setSumKey,
+} from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
 import type { PrismaClient } from "~prisma";
 import {
@@ -27,16 +32,19 @@ import {
 import { createChecksum } from "../src/checksum";
 import { type Held, openHeld } from "../src/held";
 import { LEASE_MS, onlyRead } from "../src/lease";
+import { labelOf, newPeriod, periodIn } from "../src/period";
 import { pullPages } from "../src/pull";
 import {
 	headId,
 	openWire,
 	type Payload,
+	sealHead,
 	sealOf,
 	sealWrite,
 	type WireRecordDto,
+	type Words,
 } from "../src/records";
-import { NO_SEALING } from "../src/sealing";
+import { seenAfter } from "../src/sealing";
 import type { Backend, Vault } from "./backend";
 import { newDeviceDb, wholeRow } from "./fake-db";
 import { fakeHandlers } from "./fake-handlers";
@@ -50,6 +58,22 @@ const SEAL = {
 };
 
 export type { Backend, Vault };
+
+/**
+ * Every name a record or a head has at its top. Two apps print a content alike
+ * only when both know which names are none of it (crypto vault-record.ts), so a
+ * new one is either a part of the content for good, or needs a new schema. One
+ * that is not here fails the suite that sealed it (`learn`).
+ */
+const CONTENT = [
+	...["table", "row", "times", "id", "deleted", "accountId", "givenUp"],
+];
+const NAMES: Record<"row" | "head", ReadonlySet<string>> = {
+	row: new Set([...CONTENT, ...NOT_CONTENT]),
+	head: new Set([
+		...["period", "phones", "counts", "seals", "sum", "mended", "unproven"],
+	]),
+};
 
 /** The app stopped: everything after it fails too. */
 export class Crash extends Error {}
@@ -156,13 +180,19 @@ export async function newWorld(
 	const everyPhone: { unlock(): void }[] = [];
 	/** What each sealing that anybody could open says, as its version and print, by its name. */
 	const said = new Map<string, string>();
-	const learn = (wire: WireRecordDto) => {
+	/** Names a test puts in as a later app would. */
+	const strange = new Set<string>();
+	/** Notes what a record says. Answers what is wrong with it. */
+	const learn = (wire: WireRecordDto): Error | undefined => {
 		const opened = openWire(p, keys, wire);
-		if ("payload" in opened)
-			said.set(
-				sealOf(wire),
-				`${wire.version}:${recordPrint(p, opened.payload)}`,
-			);
+		if (!("payload" in opened)) return;
+		said.set(sealOf(wire), `${wire.version}:${recordPrint(p, opened.payload)}`);
+		const known = NAMES[wire.id === headId(p, keys) ? "head" : "row"];
+		const other = Object.keys(opened.payload).filter(
+			(name) => !known.has(name) && !strange.has(name),
+		);
+		if (other.length > 0)
+			return new Error(`A name nobody decided on: ${other.join()}`);
 	};
 	/** The movements the host was asked about, as they were given. */
 	const movesAsked: FullRow["row"][] = [];
@@ -309,7 +339,7 @@ export async function newWorld(
 						const page = await noting((faults.changes ?? vault.changes)(q));
 						for (const wire of page.records) {
 							given.add(`${wire.id} ${wire.version} ${sealOf(wire)}`);
-							learn(wire);
+							failed ??= learn(wire);
 						}
 						return page;
 					},
@@ -317,7 +347,11 @@ export async function newWorld(
 						if (!extra) await faults.nap?.();
 						step();
 						for (const { baseVersion, ...write } of w.writes)
-							learn({ ...write, version: baseVersion + 1, deletedAt: null });
+							failed ??= learn({
+								...write,
+								version: baseVersion + 1,
+								deletedAt: null,
+							});
 						return noting((faults.writes ?? vault.writes)(w));
 					},
 				},
@@ -492,19 +526,29 @@ export async function newWorld(
 		more: Payload = {},
 	) {
 		const now = new Map<string, Held>();
+		for (const record of [...Object.values(records), more])
+			if (!("ciphertext" in record))
+				for (const name of Object.keys(record)) strange.add(name);
 		const head = headId(p, keys);
 		let last: Payload = {};
 		for (const wire of (await pullPages({ vault }, undefined)).wires) {
-			const seal = { ...NO_SEALING, name: sealOf(wire) };
+			const opened = openWire(p, keys, wire);
+			const { payload = null, seen = [] } =
+				"payload" in opened ? opened : { payload: null };
+			const seal = { name: sealOf(wire), seen };
 			const { version } = wire;
-			now.set(wire.id, { v: version, s: version, seal, own: null, p: null });
-			const opened = wire.id === head ? openWire(p, keys, wire) : null;
-			if (opened && "payload" in opened) last = opened.payload;
+			const held = { v: version, s: version, seal, own: null, p: payload };
+			now.set(wire.id, held);
+			if (wire.id === head && payload) last = payload;
 		}
+		const era = labelOf(p, periodIn(last) ?? newPeriod(own));
 		const writes = Object.entries(records).map(([id, record]) =>
 			"ciphertext" in record
 				? (record as VaultWriteDto)
-				: sealWrite(own, keys, id, now.get(id)?.s ?? 0, record as Payload),
+				: sealWrite(own, keys, id, now.get(id)?.s ?? 0, record as Payload, {
+						era,
+						seen: seenAfter(p, now.get(id)),
+					}),
 		);
 		const base = now.get(head)?.s ?? 0;
 		const { sums } = createChecksum(p, () => keys).after(
@@ -512,16 +556,26 @@ export async function newWorld(
 			now,
 			writes.map((write) => ({ id: write.id, seal: sealOf(write) })),
 		);
-		writes.push(
-			sealWrite(own, keys, head, base, { ...last, ...sums, ...more }),
-		);
+		writes.push(sealHead(own, keys, base, { ...last, ...sums, ...more }));
 		await vault.writes({ writes });
+	}
+
+	/** What a new record of this vault says beside its payload. */
+	async function words(): Promise<Words> {
+		const id = headId(p, keys);
+		const { wires } = await pullPages({ vault }, undefined);
+		const head = wires.find((wire) => wire.id === id);
+		const opened = head && openWire(p, keys, head);
+		const now = opened && "payload" in opened ? periodIn(opened.payload) : "";
+		return { era: labelOf(p, now ?? ""), seen: [] };
 	}
 
 	return {
 		backend,
 		protection,
 		put,
+		words,
+		strange,
 		rate,
 		rates,
 		/** Every record of the vault as the feed gives it. */

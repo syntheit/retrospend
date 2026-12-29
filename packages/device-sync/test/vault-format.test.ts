@@ -19,6 +19,7 @@ import {
 	type Payload,
 	recordId,
 	rowIdOf,
+	sealHead,
 	sealOf,
 	sealWrite,
 	type WireRecordDto,
@@ -70,18 +71,18 @@ it.each([
 ])(
 	"reads %s that was sealed before, and seals the same bytes",
 	(_, { payload, ...wire }) => {
+		const { era = "", seen = [] } = wire as { era?: string; seen?: string[] };
 		expect(openWire(p, keys, wire as WireRecordDto)).toEqual({
 			payload,
-			seen: [],
+			seen,
 		});
 		const nonce = Buffer.from(wire.ciphertext, "base64url").subarray(18, 42);
-		const written = sealWrite(
-			{ ...p, randomBytes: () => Uint8Array.from(nonce) },
-			keys,
-			wire.id,
-			wire.version - 1,
-			payload as Payload,
-		);
+		const same = { ...p, randomBytes: () => Uint8Array.from(nonce) };
+		const base = wire.version - 1;
+		const told = payload as Payload;
+		const written = era
+			? sealWrite(same, keys, wire.id, base, told, { era, seen })
+			: sealHead(same, keys, base, told);
 		expect(written).toEqual({
 			id: wire.id,
 			collectionId: wire.collectionId,
