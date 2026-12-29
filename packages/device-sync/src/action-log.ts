@@ -87,6 +87,8 @@ export interface Batch {
 	base: number;
 	/** It had nothing for the server, so it is settled as it is. */
 	local?: true;
+	/** What the head counts it as (counts.ts). No other upload has this number, stored or not. None in one of an older app. */
+	as?: { writer: string; count: number };
 	/** The version and content it gives each record, the head among them. */
 	wrote: Record<string, { version: number; payload: Payload }>;
 	settles: Settled[];
@@ -109,6 +111,8 @@ export interface Vault {
 	userId?: string;
 	/** The name this phone counts its uploads under (counts.ts). */
 	writer?: string;
+	/** The last number it gave an upload under that name, whatever became of it. */
+	tried?: number;
 	/** Every upload this phone ever knew of in the period, also when its rows are gone from the cache. */
 	knows?: KnownUploads;
 	/** The server has the vault of another period: nothing is dropped, and nothing sent. */

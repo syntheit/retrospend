@@ -458,7 +458,7 @@ export function periodSuite(newWorld: NewWorld) {
 		expect(await waiting()).toBe(1);
 	});
 
-	it("of two uploads tried under one number only what both held counts as sent, whichever is looked at first", async () => {
+	it("of two uploads tried on one head the receipt names the one that was stored, whichever is looked at first", async () => {
 		const seen = new Set<number>();
 		while (seen.size < 2) {
 			const w = await newWorld();
@@ -481,13 +481,114 @@ export function periodSuite(newWorld: NewWorld) {
 			expect(await titles(a)).toEqual(["Lunch", "Taxi", "Tea"]);
 			// Their names are random, and a phone that starts reads them in that order.
 			await b.restart();
-			const [first] = await b.actions.entries("batch:");
-			seen.add((JSON.parse(first?.[1] ?? "{}") as Batch).settles.length);
+			const batches = (await b.actions.entries("batch:")).map(
+				([, text]) => JSON.parse(text) as Batch,
+			);
+			expect(batches.map(({ as }) => as?.count).sort()).toEqual([1, 2]);
+			seen.add(batches[0]?.settles.length ?? 0);
 			const receipt = (await a.store.period.receiptFor()) as Receipt;
 			await b.store.period.settleKnown([receipt]);
-			// Nobody can tell which of the two it was: the tea is asked about again.
-			expect(await countUnsent(b.actions)).toBe(1);
+			expect(await countUnsent(b.actions)).toBe(0);
 		}
+	});
+
+	it("a lower number than the receipt counts settles nothing: what became of that try nobody said", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		await buy(w, b, "Taxi", "100");
+		b.faults.writes = async () => {
+			throw new Error("offline");
+		};
+		await b.sync();
+		const [never] = await b.actions.entries("batch:");
+		await buy(w, b, "Tea", "1");
+		b.faults.writes = async (batch) => {
+			await w.vault.writes(batch);
+			throw new Error("the connection dropped");
+		};
+		await b.sync();
+		await a.sync();
+		const receipt = (await a.store.period.receiptFor()) as Receipt;
+		// Say the first try had something the second one has not.
+		const { key } = await b.store
+			.write(w.action("expenses.create", spend(w, "Juice", "3")))
+			.then(async () => {
+				const last = (await b.actions.entries("action:")).at(-1)?.[1];
+				return (JSON.parse(last ?? "{}") as { action: { key: string } }).action;
+			});
+		const first = JSON.parse(never?.[1] ?? "{}") as Batch;
+		const outcome = { ok: true, value: null } as const;
+		first.settles.push({ key, outcome });
+		await b.actions.set(never?.[0] ?? "", JSON.stringify(first));
+		await b.restart();
+		await b.store.period.settleKnown([receipt]);
+		expect(await countUnsent(b.actions)).toBe(1);
+	});
+
+	it("an upload from before the phone took another name is known by the name it went under", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		await buy(w, b, "Taxi", "100");
+		b.faults.writes = async (batch) => {
+			await w.vault.writes(batch);
+			throw new Error("the connection dropped");
+		};
+		await b.sync();
+		await a.sync();
+		const receipt = (await a.store.period.receiptFor()) as Receipt;
+		const [entry] = await b.actions.entries("vault");
+		const vault = JSON.parse(entry?.[1] ?? "{}");
+		const renamed = { ...vault, writer: "another", tried: 0 };
+		await b.actions.set("vault", JSON.stringify(renamed));
+		await b.restart();
+		expect(await countUnsent(b.actions)).toBe(1);
+		await b.store.period.settleKnown([receipt]);
+		expect(await countUnsent(b.actions)).toBe(0);
+	});
+
+	it("no upload gets the number of another one: not after a refusal, a lost answer or a kill, nor from another opener", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const counted: number[] = [];
+		const note = async () => {
+			for (const [, text] of await a.actions.entries("batch:"))
+				counted.push((JSON.parse(text) as Batch).as?.count ?? 0);
+		};
+		await buy(w, a, "One", "1");
+		a.faults.writes = async () => {
+			await note();
+			throw Object.assign(new Error("down"), { status: 503 });
+		};
+		await a.sync();
+		a.faults.writes = async () => {
+			await note();
+			throw new Error("the connection dropped");
+		};
+		await a.sync();
+		// Killed once the upload is in the journal, before it leaves.
+		const before = (await a.actions.entries("batch:")).length;
+		a.faults.nap = async () => {
+			if ((await a.actions.entries("batch:")).length === before) return;
+			a.faults.nap = undefined;
+			await note();
+			a.faults.crashIn = 0;
+		};
+		await expect(a.sync()).rejects.toThrow("stopped");
+		await a.restart();
+		const task = await a.second();
+		a.faults.writes = undefined;
+		await task.sync();
+		await buy(w, a, "Two", "1");
+		a.faults.writes = async (batch) => {
+			await note();
+			return w.vault.writes(batch);
+		};
+		await a.sync();
+		const last = Math.max(...counted);
+		expect(new Set(counted)).toEqual(new Set([1, 2, 3, 5]));
+		const receipt = (await a.store.period.receiptFor()) as Receipt;
+		expect(last).toBe(5);
+		expect(await a.store.period.read([receipt])).toBe("whole");
 	});
 
 	it("a phone without any account key reads whole and incomplete", async () => {

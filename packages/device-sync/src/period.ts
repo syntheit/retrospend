@@ -18,7 +18,7 @@ import {
 } from "@retrospend/crypto";
 import type { Vault } from "./action-log";
 import type { Core } from "./core";
-import { isKnownTo, together, uploadsIn } from "./counts";
+import { isKnownTo, together } from "./counts";
 import { toCheck } from "./mend";
 import { gapIn } from "./mended";
 import type { Payload } from "./records";
@@ -129,22 +129,15 @@ export function createPeriod(core: Core) {
 	/**
 	 * Settles what an upload without an answer sent, when the phone that ended the
 	 * period knew of it: its rows were in the vault, and what became of them since
-	 * is what that phone gave back. Of several uploads tried under one number one
-	 * was stored, so only what they all sent counts.
+	 * is what that phone gave back. A number is given out once, so the receipt says
+	 * which upload it is, also from before this phone took another name.
 	 */
 	async function settleKnown(receipts: readonly Receipt[]): Promise<void> {
-		const { writer = "", head = "" } = log.vault() ?? {};
 		const theirs = together(...receipts.map((r) => open(r)?.theirs));
-		const stored = [...log.batches.values()].filter(({ wrote }) => {
-			const count = uploadsIn(wrote[head]?.payload)[writer];
-			return count !== undefined && count <= (theirs[writer] ?? 0);
-		});
-		const [first, ...rest] = stored.map(({ settles }) =>
-			settles.filter(({ outcome }) => outcome),
-		);
-		const settles = (first ?? []).filter(({ key }) =>
-			rest.every((other) => other.some((s) => s.key === key)),
-		);
+		const settles = [...log.batches.values()]
+			.filter(({ as }) => as && theirs[as.writer] === as.count)
+			.sort((a, b) => a.base - b.base)
+			.flatMap((batch) => batch.settles.filter(({ outcome }) => outcome));
 		if (settles.length === 0) return;
 		const id = core.newName();
 		await core.settle({

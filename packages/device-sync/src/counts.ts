@@ -7,6 +7,10 @@
 //
 //   head     counts: {<writer>: [<its uploads>, <the head's version at its last>]}
 //
+// A number is given out once, stored or not (prepare.ts, `nextCount`): after a
+// try that failed the next one is higher, so a receipt that counts the first
+// says nothing of the second.
+//
 // A phone writes under one name until it learns of a restore. Its count under
 // the old name speaks of rows the server lost, so it is only passed on once
 // nothing of them is left to decide (prepare.ts), and the phone goes on under a

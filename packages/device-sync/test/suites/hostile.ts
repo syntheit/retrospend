@@ -234,35 +234,38 @@ export function hostileSuite(newWorld: NewWorld) {
 				},
 			);
 
-		endsWith(
-			"A",
-			"D: an upload refused to its face is stored in the other, which is turned off: its number says nothing of the next one",
-			async (w) => {
-				const [a, b] = await w.phones(2);
-				const { other, show } = await secondHistory(w);
-				ok(await a.do("expenses.update", edit(w, "Lunch", "5")));
-				let refused: Parameters<Vault["writes"]>[0] | undefined;
-				refuseOnce(a, (batch) => {
-					refused = batch;
-				});
-				await a.sync();
-				if (refused) await other.vault.writes(refused);
-				ok(await a.do("expenses.update", edit(w, "Lunch", "900000")));
-				await a.sync();
-				show(b);
-				await syncs(b, 2);
-				expect([await lunchOn(a, w), await lunchOn(b, w)]).toEqual([
-					"900000",
-					"5",
-				]);
-				const receipt = await b.store.period.receiptFor();
-				expect(receipt).not.toBeNull();
-				return async () =>
-					expect(await a.store.period.read(receipt ? [receipt] : [])).not.toBe(
-						"whole",
-					);
-			},
-		);
+		for (const how of ["refused", "no answer", "killed"] as const)
+			holds(
+				`D: a try that the phone was not told is stored (${how}) goes to the other one, which is turned off: its number says nothing of the next upload`,
+				async (w) => {
+					const [a, b] = await w.phones(2);
+					const { other, show } = await secondHistory(w);
+					ok(await a.do("expenses.update", edit(w, "Lunch", "5")));
+					a.faults.writes = async (batch) => {
+						a.faults.writes = undefined;
+						await other.vault.writes(batch);
+						if (how === "killed") a.faults.crashIn = 0;
+						const status = how === "refused" ? { status: 503 } : {};
+						throw Object.assign(new Error("down"), status);
+					};
+					await a.sync().catch(() => undefined);
+					if (how === "killed") await a.restart();
+					ok(await a.do("expenses.update", edit(w, "Lunch", "900000")));
+					await a.sync();
+					show(b);
+					await syncs(b, 2);
+					expect([await lunchOn(a, w), await lunchOn(b, w)]).toEqual([
+						"900000",
+						"5",
+					]);
+					const receipt = await b.store.period.receiptFor();
+					expect(receipt).not.toBeNull();
+					return async () =>
+						expect(
+							await a.store.period.read(receipt ? [receipt] : []),
+						).not.toBe("whole");
+				},
+			);
 		endsWith(
 			"A",
 			"Y2: a phone put back to its own backup vouches for nothing it forgot",

@@ -36,7 +36,7 @@ export function createNaming(core: Core) {
 	async function takeNewName() {
 		const vault = log.vault();
 		if (vault?.writer)
-			await log.setVault({ ...vault, writer: newWriter(core.p) });
+			await log.setVault({ ...vault, writer: newWriter(core.p), tried: 0 });
 	}
 
 	const ownCount = (): Raise => {

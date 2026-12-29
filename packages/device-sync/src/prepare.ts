@@ -48,16 +48,19 @@ export function createPrepare(core: Core) {
 		return isOpen ? {} : (held.feed().knows ?? {});
 	}
 	/**
-	 * The number of this phone's next upload. One that was tried and not
-	 * confirmed is used again: had it been stored, this one would be refused, and
-	 * after a restore this phone has another name.
+	 * The number of this phone's next upload, stored before anything can leave
+	 * with it. Each is given out once: one that was tried may be stored although
+	 * the phone was told that it is not, in a vault it is never shown, and a
+	 * receipt that counts it would speak for the next one too.
 	 */
 	async function nextCount(): Promise<{ writer: string; count: number }> {
 		const vault = log.vault();
-		const writer = vault?.writer ?? newWriter(p);
-		if (vault && !vault.writer) await log.setVault({ ...vault, writer });
-		const known = together(vault?.knows, held.feed().knows);
-		return { writer, count: (known[writer] ?? 0) + 1 };
+		if (!vault) throw new Error("No vault to count an upload in");
+		const { writer = newWriter(p), tried = 0 } = vault;
+		const known = together(vault.knows, held.feed().knows);
+		const count = Math.max(known[writer] ?? 0, tried) + 1;
+		await log.setVault({ ...vault, writer, tried: count });
+		return { writer, count };
 	}
 
 	/** The head of an upload, on the head the server has now. */
@@ -220,9 +223,10 @@ export function createPrepare(core: Core) {
 			id: record,
 			baseVersion: baseOf(record),
 		}));
+		const as = await nextCount();
 		const writes = new Map(plan.writes).set(
 			at,
-			planned(headPayload(id, versions, await nextCount())),
+			planned(headPayload(id, versions, as)),
 		);
 		const wrote: Batch["wrote"] = {};
 		const sealed = [...writes].map(([record, { payload }]) => {
@@ -230,7 +234,7 @@ export function createPrepare(core: Core) {
 			wrote[record] = { version: from + 1, payload };
 			return sealWrite(p, keys(), record, from, payload);
 		});
-		await log.sending({ id, base: baseOf(at), wrote, settles, undo });
+		await log.sending({ id, base: baseOf(at), as, wrote, settles, undo });
 		return { id, writes: sealed };
 	}
 
