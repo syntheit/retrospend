@@ -5,12 +5,15 @@ import {
 	type WireRecord,
 	type WireRow,
 } from "@retrospend/api-contract/protection-rows";
-import { VAULT_MAX_BATCH_BYTES } from "@retrospend/api-contract/vault";
+import {
+	VAULT_MAX_BATCH_BYTES,
+	type VaultWriteDto,
+} from "@retrospend/api-contract/vault";
 import { rowPrint, rowsDigest } from "@retrospend/crypto";
 import { describe, expect, it } from "vitest";
 import { newPeriod, UploadError, uploadAll } from "../../src";
 import { VaultFailure } from "../../src/network";
-import { recordId } from "../../src/records";
+import { headId, openWire, recordId } from "../../src/records";
 import { type NewWorld, ok, p, type World } from "../world";
 
 const digest = (rows: readonly WireRecord[]) =>
@@ -150,6 +153,156 @@ export function uploadSuite(newWorld: NewWorld) {
 		};
 		expect(await failure(w)).toBe(why);
 		expect(await w.pulled()).toEqual(before);
+	});
+
+	describe("a vault that does not give back what was uploaded", () => {
+		/** Counts the emptyings, the waits, and the times the server was asked whether the uploads are there. */
+		const watched = (w: World) => {
+			const seen = { empties: 0, waits: 0, asks: 0 };
+			const { vault, sleep } = w.baseHost;
+			w.baseHost.sleep = async () => {
+				seen.waits++;
+				await sleep();
+			};
+			w.baseHost.vault = {
+				...vault,
+				empty: async () => {
+					seen.empties++;
+					return vault.empty();
+				},
+				writes: async (batch) => {
+					if (batch.writes.some(({ baseVersion }) => baseVersion > 0))
+						seen.asks++;
+					return vault.writes(batch);
+				},
+			};
+			return seen;
+		};
+
+		it.each([
+			["the first of two uploads", 1],
+			["the last of two", 2],
+		] as const)(
+			"because somebody emptied it after %s, and uploaded nothing: that is found out after the first look",
+			async (_, at) => {
+				const w = await newWorld();
+				w.backend.pageSize = 500;
+				const rows = many(w, 28);
+				const { vault } = w;
+				let batches = 0;
+				w.baseHost.vault = {
+					...vault,
+					writes: async (batch) => {
+						await vault.writes(batch);
+						if (++batches === at) await vault.empty();
+						return {};
+					},
+				};
+				const seen = watched(w);
+				const error = await failure(w, rows);
+				expect(error).toBeInstanceOf(UploadError);
+				expect(error).toMatchObject({ code: "conflict" });
+				// The sync waits a few times by itself, and it is over with that.
+				expect(seen.waits).toBeLessThanOrEqual(4);
+				expect(seen.asks).toBe(1);
+				// And the next try has it to itself. The question left nothing behind.
+				w.baseHost.vault = vault;
+				expect((await w.upload(rows)).digest).toBe(digest(rows));
+				expect(await w.pulled()).toHaveLength(rows.length + 1);
+			},
+			60_000,
+		);
+
+		it("because an open transaction holds the feed back: it waits, accuses nobody and starts nothing over", async () => {
+			const w = await newWorld();
+			const release = await w.backend.hold();
+			const seen = watched(w);
+			const { sleep } = w.baseHost;
+			w.baseHost.sleep = async () => {
+				await sleep();
+				if (seen.waits === 7) await release();
+			};
+			expect((await w.upload()).digest).toBe(digest(w.rows));
+			expect(seen.asks).toBeGreaterThan(0);
+			expect(seen.empties).toBe(1);
+		});
+
+		it.each(["a row", "the head"])(
+			"because %s was damaged: it is there, so nobody emptied it",
+			async (what) => {
+				const w = await newWorld();
+				const { vault } = w;
+				const id =
+					what === "a row"
+						? recordId(p, w.keys, "Expense", w.id.lunch)
+						: headId(p, w.keys);
+				w.baseHost.vault = {
+					...vault,
+					writes: async (batch) => {
+						await vault.writes(batch);
+						await w.backend.damage(id);
+						return {};
+					},
+				};
+				const seen = watched(w);
+				expect(await failure(w)).toMatchObject({ code: "not_read_back" });
+				expect(seen.asks).toBeGreaterThan(0);
+				expect(seen.empties).toBe(1);
+			},
+		);
+
+		it.each([
+			["no answer", new TypeError("offline")],
+			["too much asked at once", { status: 429, code: "rate_limited" }],
+			["a conflict that names nothing", { status: 409, code: "conflict" }],
+			[
+				"a conflict without the write no server takes",
+				{ status: 409, code: "conflict", data: { conflictIds: [] } },
+			],
+		])("and nobody can tell why (%s): that proves nothing", async (_, why) => {
+			const w = await newWorld();
+			const { vault } = w;
+			const hidden = recordId(p, w.keys, "Expense", w.id.lunch);
+			w.baseHost.vault = {
+				...vault,
+				changes: async (q) => {
+					const page = await vault.changes(q);
+					const records = page.records.filter((r) => r.id !== hidden);
+					return { ...page, records };
+				},
+				writes: async (batch) => {
+					if (batch.writes.some(({ baseVersion }) => baseVersion > 0))
+						throw Object.assign(new Error("x"), why);
+					return vault.writes(batch);
+				},
+			};
+			expect(await failure(w)).toMatchObject({ code: "not_read_back" });
+		});
+
+		it("asks with nothing that opens, and with a write that no server can take", async () => {
+			const w = await newWorld();
+			const { vault } = w;
+			const asked: VaultWriteDto[][] = [];
+			const release = await w.backend.hold();
+			w.baseHost.vault = {
+				...vault,
+				writes: async (batch) => {
+					if (batch.writes.some(({ baseVersion }) => baseVersion > 0)) {
+						asked.push(batch.writes);
+						await release();
+					}
+					return vault.writes(batch);
+				},
+			};
+			await w.upload();
+			expect(asked).toHaveLength(1);
+			for (const write of asked[0] ?? []) {
+				const version = write.baseVersion + 1;
+				const wire = { ...write, version, deletedAt: null };
+				expect(openWire(p, w.keys, wire)).toEqual({ bad: "altered" });
+			}
+			expect(asked[0]?.at(-1)?.baseVersion).toBe(2 ** 31 - 2);
+		});
 	});
 
 	describe("two phones that turn protection on at once", () => {

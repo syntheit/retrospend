@@ -161,6 +161,32 @@ it("each try has a period of its own, and one the app stopped in leaves none to 
 	expect(began).toMatchObject([{ period: periods[3] }]);
 });
 
+it("a vault that somebody empties under each try ends as changed after three, with nothing in doubt", async () => {
+	onUpload = async () => {
+		throw Object.assign(new Error("x"), { code: "conflict" });
+	};
+	expect(await run()).toEqual({
+		...{ ok: false, reason: "changed", detail: "conflict" },
+		nothingSent: true,
+	});
+	expect(empties).toHaveLength(3);
+	expect(commits).toEqual([]);
+	expect(marker).toBeNull();
+});
+
+it("a session that ended may have been by another phone's switch, so nobody says that protection is as it was", async () => {
+	onUpload = async () => {
+		throw refusal(401, "unauthenticated");
+	};
+	const result = { ok: false, reason: "failed", detail: "unauthenticated" };
+	expect(await run()).toEqual(result);
+	// A refusal that ends no session leaves it certain.
+	onUpload = async () => {
+		throw refusal(400, "bad_request");
+	};
+	expect(await run()).toMatchObject({ nothingSent: true });
+});
+
 it("nothing is uploaded with keys this phone did not make, also when they came in after the start", async () => {
 	isForeign = () => true;
 	const stopped = { ok: false, nothingSent: true, reason: "foreign_keys" };

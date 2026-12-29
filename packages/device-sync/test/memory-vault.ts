@@ -46,15 +46,19 @@ export async function memoryBackend(): Promise<Backend> {
 			async writes({ writes }) {
 				await wait();
 				const next = new Map(stored);
+				const conflictIds: string[] = [];
 				for (const { baseVersion, ...w } of writes) {
 					const old = stored.get(w.id);
 					const version = baseVersion + 1;
 					if (old?.version === version && old.ciphertext === w.ciphertext)
 						continue;
-					if ((old?.version ?? 0) !== baseVersion)
-						throw problem(409, "conflict");
+					if ((old?.version ?? 0) !== baseVersion) conflictIds.push(w.id);
 					next.set(w.id, { ...w, version, deletedAt: null, seq: ++seq });
 				}
+				if (conflictIds.length > 0)
+					throw Object.assign(problem(409, "conflict"), {
+						data: { conflictIds },
+					});
 				stored = next;
 				return {};
 			},

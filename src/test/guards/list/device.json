@@ -349,8 +349,8 @@
 		"id": "sw.nothing-sent-own",
 		"what": "A run that sent its commit never says that nothing was sent",
 		"file": "packages/device-account/src/switch.ts",
-		"find": "return sent || mayBeThere ?",
-		"replace": "return mayBeThere ?",
+		"find": "return sent || mayBeThere || isSignedOut",
+		"replace": "return mayBeThere || isSignedOut",
 		"tests": [
 			"packages/device-account/src/switch.test.ts :: says nothing of it once one was sent, answered or not"
 		]
@@ -498,6 +498,48 @@
 		"replace": "throw error;",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: the one that was overtaken after it emptied finds out, also when both have the same rows, and takes nobody's vault for its own"
+		]
+	},
+	{
+		"id": "up.gone",
+		"what": "A vault that was emptied under an upload is told from a feed that lags",
+		"file": "packages/device-sync/src/upload.ts",
+		"find": "if (await isGone(host, uploads)) throw notAlone();",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: because somebody emptied it after the first of two uploads, and uploaded nothing: that is found out after the first look",
+			"packages/device-sync/test/sync.test.ts :: because somebody emptied it after the last of two, and uploaded nothing: that is found out after the first look"
+		]
+	},
+	{
+		"id": "up.gone-never",
+		"what": "The question whether a record is there can store nothing",
+		"file": "packages/device-sync/src/still-there.ts",
+		"find": "writes: [...asked, { ...some, id: never, baseVersion: NEVER }],",
+		"replace": "writes: asked,",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: asks with nothing that opens, and with a write that no server can take"
+		]
+	},
+	{
+		"id": "up.gone-named",
+		"what": "A record the server names is there, however it reads",
+		"file": "packages/device-sync/src/still-there.ts",
+		"find": "return asked.some(({ id }) => !named.includes(id));",
+		"replace": "return true;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: because a row was damaged: it is there, so nobody emptied it",
+			"packages/device-sync/test/sync.test.ts :: because an open transaction holds the feed back: it waits, accuses nobody and starts nothing over"
+		]
+	},
+	{
+		"id": "sw.signed-out",
+		"what": "Nobody says that protection is as it was once the session was ended",
+		"file": "packages/device-account/src/switch.ts",
+		"find": " || isSignedOut",
+		"replace": "",
+		"tests": [
+			"packages/device-account/src/switch-period.test.ts :: a session that ended may have been by another phone's switch, so nobody says that protection is as it was"
 		]
 	},
 	{
