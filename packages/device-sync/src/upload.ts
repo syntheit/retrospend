@@ -8,6 +8,7 @@ import {
 	toWireRow,
 	type WireRecord,
 } from "@retrospend/api-contract/protection-rows";
+import type { VaultWriteDto } from "@retrospend/api-contract/vault";
 import { rowPrint, rowsDigest } from "@retrospend/crypto";
 import { createChecksum } from "./checksum";
 import { type Held, isUnread, openHeld } from "./held";
@@ -32,6 +33,7 @@ import {
 	sealOf,
 	sealWrite,
 } from "./records";
+import { isGone } from "./still-there";
 import { openProtectedStore } from "./store";
 import type { CacheStore, Host, Keys, ProtectedStore } from "./types";
 
@@ -46,6 +48,7 @@ export class UploadError extends Error {
 	}
 }
 const locked = () => new UploadError("locked", "The keys are locked");
+const sizeOf = ({ ciphertext }: VaultWriteDto) => ciphertext?.length ?? 0;
 const notAlone = () =>
 	new UploadError("conflict", "Somebody else wrote to the vault");
 
@@ -161,7 +164,8 @@ export type UploadHost = Omit<Host, "actions" | "cache"> & {
  * `newPeriod`; each vault has its own. Nothing of an earlier try is gone on from:
  * what one left may be damaged, or of a row that is gone. So every record is at
  * version 1, and what else is there is not this vault's: somebody turns protection
- * on at the same time, or an upload of an earlier try came late. Then this ends
+ * on at the same time, or an upload of an earlier try came late. Or the vault was
+ * emptied under this one (still-there.ts). Then this ends
  * (`conflict`), for the caller to begin again.
  */
 export async function uploadAll(
@@ -193,6 +197,8 @@ export async function uploadAll(
 	const stored = new Map<string, Held>();
 	/** The name this phone sealed the head under. */
 	let seal = "";
+	/** The shortest write of each upload that was answered. */
+	const uploads: VaultWriteDto[] = [];
 	const headPayload = (writes: Plan["writes"]): Payload => ({
 		period,
 		phones: {},
@@ -231,6 +237,7 @@ export async function uploadAll(
 			stored.set(write.id, { v: 1, s: 1, p: null });
 			if (write.id === head) seal = sealOf(write);
 		}
+		uploads.push(sealed.reduce((a, b) => (sizeOf(b) < sizeOf(a) ? b : a)));
 		return full;
 	});
 
@@ -253,6 +260,9 @@ export async function uploadAll(
 			found.head.version > 0
 		)
 			return { store, ...found };
+		// The feed may only lag, or give something back damaged; or somebody emptied
+		// the vault since, and then no look will show it.
+		if (await isGone(host, uploads)) throw notAlone();
 		if (tries === MAX_TRIES) {
 			if (status === "offline") throw new VaultFailure(undefined);
 			throw new UploadError(

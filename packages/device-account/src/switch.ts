@@ -397,7 +397,11 @@ export async function run(
 				`Turning protection ${flow} stopped: ${result.reason}`,
 				(error as Error | null)?.name,
 			);
-		return sent || mayBeThere ? result : { ...result, nothingSent: true };
+		// Another phone's switch ends this one's session, so that may be why.
+		const isSignedOut = (error as { status?: number } | null)?.status === 401;
+		return sent || mayBeThere || isSignedOut
+			? result
+			: { ...result, nothingSent: true };
 	}
 }
 
