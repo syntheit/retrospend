@@ -157,8 +157,9 @@ export function doubtSuite(newWorld: NewWorld) {
 			);
 			return { ...page, records };
 		};
-		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 1 });
-		expect(await kinds(a)).toEqual(["altered"]);
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 2 });
+		// Nothing is left of its sealing, so it may as well be held back.
+		expect(await kinds(a)).toEqual(["altered", "withheld"]);
 		const fresh = await w.fresh();
 		expect(await titles(fresh)).toEqual(["Lunch", "Taxi"]);
 		expect(await cash(w, fresh)).toBe("900");

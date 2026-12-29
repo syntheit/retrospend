@@ -10,10 +10,11 @@ import {
 } from "@retrospend/api-contract/protection-rows";
 import type { VaultWriteDto } from "@retrospend/api-contract/vault";
 import { rowPrint, rowsDigest } from "@retrospend/crypto";
-import { createChecksum } from "./checksum";
+import { createChecksum, type Sealed } from "./checksum";
 import { type Held, isUnread, openHeld } from "./held";
 import { onlyRead } from "./lease";
 import { memoryStore } from "./memory";
+import { unprovenIn } from "./mend";
 import { gapIn } from "./mended";
 import {
 	fromVault,
@@ -123,6 +124,8 @@ export interface Remaining {
 	lost: number;
 	/** Rows among `rows` from an older copy, which lack what was changed since. */
 	older: number;
+	/** Nobody vouches for the contents (mend.ts, the mark of a head): records may be lost that nobody can count. */
+	isUnproven: boolean;
 }
 export async function remainingIn(
 	host: Pick<Host, "crypto" | "keys">,
@@ -144,6 +147,7 @@ export async function remainingIn(
 		head: headOf(id, held.records.get(id), "s"),
 		lost,
 		older,
+		isUnproven: unprovenIn(held.records.get(id)?.p) !== undefined,
 	};
 }
 
@@ -198,17 +202,13 @@ export async function uploadAll(
 	const stored = new Map<string, Held>();
 	/** The shortest write of each upload that was answered. */
 	const uploads: VaultWriteDto[] = [];
-	const headPayload = (writes: Plan["writes"]): Payload => ({
+	const headPayload = (writes: readonly Sealed[]): Payload => ({
 		period,
 		phones: {},
 		// The head goes last, over every record of this vault.
-		sum: checksum.after(
-			null,
-			stored,
-			[...writes.keys()].map((id) => ({ id, baseVersion: 0 })),
-		),
+		...checksum.anew(stored, writes),
 	});
-	const room = planned(headPayload(new Map())).bytes;
+	const room = planned(headPayload([])).bytes;
 	await host.vault.empty();
 	await persist(host, async () => {
 		let plan: Plan = EMPTY_PLAN;
@@ -222,11 +222,13 @@ export async function uploadAll(
 		}
 		if (full && plan.writes.size === 0)
 			throw new UploadError("row_too_large", "A row is too large to seal");
-		const writes = new Map(plan.writes);
-		if (!full) writes.set(head, planned(headPayload(plan.writes)));
-		const sealed = [...writes].map(([id, { payload }]) =>
+		const sealed = [...plan.writes].map(([id, { payload }]) =>
 			sealWrite(p, keys(), id, 0, payload),
 		);
+		if (!full) {
+			const names = sealed.map((w) => ({ id: w.id, seal: sealOf(w) }));
+			sealed.push(sealWrite(p, keys(), head, 0, headPayload(names)));
+		}
 		await fromVault(() => host.vault.writes({ writes: sealed })).catch(
 			(error: VaultFailure) => {
 				throw error.conflict ? notAlone() : error;

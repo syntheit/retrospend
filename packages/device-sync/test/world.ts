@@ -507,12 +507,14 @@ export async function newWorld(
 				: sealWrite(own, keys, id, now.get(id)?.s ?? 0, record as Payload),
 		);
 		const base = now.get(head)?.s ?? 0;
-		const sum = createChecksum(p, () => keys).after(
-			last.sum ? last : null,
+		const { sums } = createChecksum(p, () => keys).after(
+			last.seals ? { payload: last, isServers: true } : null,
 			now,
-			writes,
+			writes.map((write) => ({ id: write.id, seal: sealOf(write) })),
 		);
-		writes.push(sealWrite(own, keys, head, base, { ...last, sum, ...more }));
+		writes.push(
+			sealWrite(own, keys, head, base, { ...last, ...sums, ...more }),
+		);
 		await vault.writes({ writes });
 	}
 

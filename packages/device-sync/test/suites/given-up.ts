@@ -58,14 +58,22 @@ async function agree(w: World, ...phones: Phone[]) {
 }
 /** The same, of a balance the person typed over legs that do not explain it. */
 async function settled(w: World, ...phones: Phone[]) {
+	return sameOn(w, phones, []);
+}
+/** Under a head that was mended from an older copy: the rows are the same, and nobody ever vouches for them again. */
+async function agreeUnproven(w: World, ...phones: Phone[]) {
+	return sameOn(w, phones, [headId(p, w.keys)]);
+}
+async function sameOn(w: World, phones: Phone[], owed: string[]) {
 	for (const phone of [...phones, ...phones])
 		expect(await phone.sync()).toMatchObject({ status: "ok", issues: 0 });
 	const fresh = await w.fresh();
 	expect(await fresh.issues()).toEqual([]);
 	for (const phone of [fresh, ...phones]) {
 		expect(await phone.rows()).toEqual(await fresh.rows());
-		expect(await phone.store.period.owed()).toEqual([]);
-		expect(await receipt(phone)).not.toBeNull();
+		expect(await phone.store.period.owed()).toEqual(owed);
+		expect((await receipt(phone)) !== null).toBe(owed.length === 0);
+		expect(await phone.store.isPartial()).toBe(owed.length > 0);
 	}
 	return fresh;
 }
@@ -1161,10 +1169,10 @@ export function givenUpSuite(newWorld: NewWorld) {
 		// Its copy was of the head before, so it cannot say what the lost one did.
 		expect(await receipt(a)).toBeNull();
 		expect(await a.store.period.owed()).toEqual([head]);
-		// The phone that was in step with the lost one can.
+		// The phone that was in step with the lost one closes the gap, and the mark
+		// that the contents were taken as they were stays all the same.
 		await b.sync();
-		expect(await b.store.period.owed()).toEqual([]);
-		await agree(w, b, a);
+		await agreeUnproven(w, b, a);
 		expect(await titles(a)).toEqual(["Lunch", "Taxi", "Tea"]);
 	});
 
@@ -1180,7 +1188,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await a.sync();
 		expect(await a.store.period.owed()).toEqual([head]);
 		await b.sync();
-		await agree(w, b, a);
+		await agreeUnproven(w, b, a);
 	});
 
 	it("a phone that was not in step with a lost head does not say what it counted", async () => {
@@ -1229,13 +1237,11 @@ export function givenUpSuite(newWorld: NewWorld) {
 			expect(await phone.sync()).toMatchObject({ status: "ok" });
 		for (const phone of [a, b, await w.fresh()])
 			expect(await kinds(phone)).not.toContain("withheld");
-		// What A had alone is listed. B was in step with the lost head, so it can
-		// vouch for its rows, but not to A, which knows of one more upload.
+		// What A had alone is listed. B was in step with the lost head, but the one
+		// there is now was made anew over what A held: nobody vouches for that.
 		expect(await kinds(a)).toEqual(["set_aside"]);
 		expect(await titles(b)).toEqual(["Lunch", "Tea"]);
-		const said = await receipt(b);
-		expect(said).not.toBeNull();
-		expect(await a.store.period.read(said ? [said] : [])).toBe("lacking");
+		expect(await receipt(b)).toBeNull();
 	});
 
 	it("an old try whose writes got there by a later upload says nothing of a damaged record: what this phone did since stays (seed 12801601)", async () => {

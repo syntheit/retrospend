@@ -93,21 +93,34 @@ const deletion = sealed("row", category.id, 2, "42", {
 	times: { row: "2026-12-24T11:00:00.000Z" },
 });
 
-// The sum: little endian, modulo 2^256, over every record but the head.
+// The two sums: little endian, modulo 2^256, over every record but the head.
 const LIMIT = 1n << 256n;
 const numberOf = (hexText) =>
 	BigInt(`0x${hex(Buffer.from(unhex(hexText)).reverse())}`);
-const total = [row, deletion].reduce(
-	(sum, { id, version }) =>
-		(sum + numberOf(hashOf(sumKey, [id, String(version)]))) % LIMIT,
-	0n,
+const added = (terms) =>
+	Buffer.from(
+		terms
+			.reduce((sum, term) => (sum + numberOf(term)) % LIMIT, 0n)
+			.toString(16)
+			.padStart(64, "0"),
+		"hex",
+	)
+		.reverse()
+		.toString("base64url");
+const nameOf = ({ ciphertext }) =>
+	Buffer.from(ciphertext, "base64url").subarray(18, 42).toString("base64url");
+const records = [row, deletion];
+// Over the names of the sealings, and over the versions.
+const seals = added(
+	records.map((r) => hashOf(sumKey, [r.id, "seal", nameOf(r)])),
 );
-const sum = Buffer.from(total.toString(16).padStart(64, "0"), "hex")
-	.reverse()
-	.toString("base64url");
+const sum = added(
+	records.map((r) => hashOf(sumKey, [r.id, String(r.version)])),
+);
 const head = sealed("head", headId, 5, "43", {
 	period: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
 	phones: { "phone-a": "batch-1" },
+	seals,
 	sum,
 });
 

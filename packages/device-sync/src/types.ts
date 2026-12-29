@@ -447,6 +447,12 @@ export type Issue =
 			why?: UnreadableWhy;
 			/** Of every kind but `dropped`. */
 			discarding?: Discarding;
+			/**
+			 * Of the head: nothing proves the records of this vault, so the person may
+			 * also leave it, with an export or by turning protection off without the
+			 * lost records, whatever else can be settled.
+			 */
+			mayLeave?: true;
 	  };
 
 /** One row the server lost, or lost a change of. */

@@ -7,7 +7,7 @@ import {
 	type Primitives,
 } from "@retrospend/crypto";
 import type { LeasedCache } from "./lease";
-import { gapIn, standing, withGap } from "./mended";
+import { gapIn, overIn, standing, withGap } from "./mended";
 import {
 	isGivenUp,
 	type Opened,
@@ -16,7 +16,7 @@ import {
 	sealOf,
 	type WireRecordDto,
 } from "./records";
-import { copyOf, NO_SEALING, type Sealing } from "./sealing";
+import { copyOf, NO_SEALING, nameOfCopy, type Sealing } from "./sealing";
 import type { CacheStore, Issue, RecordProblem, UnreadableWhy } from "./types";
 
 export interface Held {
@@ -48,6 +48,8 @@ export interface Held {
 	 * what the server has.
 	 */
 	fix?: "put_back" | "give_up" | "rewrite";
+	/** The person said so, where this phone thinks of the other ones by itself: it needs no proven vault (due.ts). Gone once it is written. */
+	asked?: true;
 	/** A leg that somebody deleted, held until its entry is asked about (restore.ts). Its account went on without it. */
 	part?: true;
 	/** Of a deleted leg, while nobody here can read what became of its entry: the leg as this phone had it, to go back with the entry (mend.ts). */
@@ -138,15 +140,25 @@ export function take(
 	const mine = () => ({ ...kept, own: copyOf(p, held, { isHead }) });
 	if ("bad" in opened) {
 		const isSame = held?.s === version && held.bad === opened.bad;
-		const { fix, counted } = isSame ? held : {};
+		const { fix, counted, asked } = isSame ? held : {};
 		return {
 			...mine(),
 			...opened,
 			...(fix && { fix }),
+			...(asked && { asked }),
 			...(counted !== undefined && { counted }),
 		};
 	}
 	const { payload } = opened;
+	// The same version once more, in a look at the whole vault: what is to be
+	// written over it still is, the person's word on it among that.
+	if (
+		held?.fix === "rewrite" &&
+		held.s === version &&
+		held.theirs &&
+		sameContent(held.theirs, payload)
+	)
+		return { ...held, seal };
 	if (held?.fix === "rewrite" && held.theirs && version >= held.v) {
 		const closed = closedAgain(held, version, payload);
 		if (closed) return { ...closed, seal };
@@ -164,7 +176,11 @@ export function take(
 			? {
 					...mine(),
 					theirs: payload,
-					counted: gapIn(payload)?.[1],
+					// Its copy is the very sealing nobody could read: nothing is missing.
+					counted:
+						held && overIn(payload) === nameOfCopy(held)
+							? kept.v
+							: gapIn(payload)?.[1],
 					fix: "put_back",
 				}
 			: { ...given, p: payload };
@@ -229,7 +245,7 @@ export interface Feed {
 	 * The newest head the server gave that this phone opened, also one older than
 	 * its mark: the only word on what the server has stored.
 	 */
-	head?: { version: number; payload: Payload };
+	head?: { version: number; payload: Payload; seal: string };
 }
 
 /** Pulled pages over the held records, before anything is stored. */
@@ -376,9 +392,12 @@ export async function openHeld(cache: LeasedCache) {
 			open(wire),
 		]);
 		let given = feed.head;
-		for (const [{ id, version }, content] of opened)
-			if (id === head.id && "payload" in content)
-				given = { version, payload: content.payload };
+		for (const [wire, content] of opened)
+			if (wire.id === head.id && "payload" in content) {
+				const { version } = wire;
+				const { payload } = content;
+				given = { version, payload, seal: sealOf(wire) };
+			}
 		for (const [wire, content] of opened) {
 			const { id, version } = wire;
 			const isHead = id === head.id;

@@ -108,6 +108,7 @@ export function withoutLostSuite(newWorld: NewWorld) {
 			head: confirmed.head,
 			lost: 0,
 			older: 0,
+			isUnproven: false,
 		});
 		expect(digestOf(p, whole.rows)).toBe(confirmed.digest);
 

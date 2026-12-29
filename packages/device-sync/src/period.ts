@@ -21,7 +21,7 @@ import type { Core } from "./core";
 import { inReceipt, isKnownTo, together } from "./counts";
 import { isInDoubt } from "./held";
 import { holdingOf, holdsUnread, rowsOwn } from "./holding";
-import { toCheck } from "./mend";
+import { toCheck, unprovenIn } from "./mend";
 import { gapIn } from "./mended";
 import { placeIn } from "./namers";
 import type { Payload } from "./records";
@@ -217,7 +217,9 @@ export function createPeriod(core: Core) {
 	}
 
 	const owed = () =>
-		[...held.records].flatMap(([id, { p }]) => (gapIn(p) ? [id] : []));
+		[...held.records].flatMap(([id, { p }]) =>
+			gapIn(p) || unprovenIn(p) !== undefined ? [id] : [],
+		);
 
 	/** Whether the held rows are all there is to this head, and nothing is left to send or decide. */
 	function isInStep(version: number): boolean {

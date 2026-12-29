@@ -216,9 +216,10 @@ export function createRestore(core: Core) {
 
 	/** Changes that a newer version does not know of: written since the restore, by a phone that had the older copy, or by this one over a copy from before it. */
 	function lostUnder({ changed, replaced }: Merged): SetAsideRow[] {
+		const head = idOfHead();
 		return [...replaced].flatMap(([id, mine]) => {
 			const now = changed.get(id);
-			if (id === idOfHead() || !now || now.bad) return [];
+			if (id === head || !now || now.bad) return [];
 			const sure = isOfBefore(held.records.get(id));
 			return lostOf(id, mine, now.p, sure, now.v) ?? [];
 		});

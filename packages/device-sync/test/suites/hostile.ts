@@ -156,7 +156,7 @@ export function hostileSuite(newWorld: NewWorld) {
 		});
 
 	describe("another content of a record", () => {
-		endsWith("C", "A: a refused upload under the honest head", async (w) => {
+		holds("A: a refused upload under the honest head", async (w) => {
 			const [a] = await w.phones(1);
 			const refused = await refusedRent(w, a);
 			const phone = await givenInstead(w, refused);

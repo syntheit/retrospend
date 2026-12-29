@@ -19,7 +19,8 @@ const LINK = {
 	table: "SharedTransaction",
 	row: { id: "e", categoryId: "food" },
 };
-const held = (p: Held["p"]) => new Map([["e", { v: 1, s: 1, seal: NO_SEALING, own: null, p }]]);
+const held = (p: Held["p"]) =>
+	new Map([["e", { v: 1, s: 1, seal: NO_SEALING, own: null, p }]]);
 const plan = (change: Partial<RowChange>, of = new Map<string, Held>()) =>
 	withChanges(
 		EMPTY_PLAN,
@@ -34,6 +35,7 @@ const plan = (change: Partial<RowChange>, of = new Map<string, Held>()) =>
 		],
 		(_table, id) => id,
 		of,
+		() => true,
 		() => ({}),
 	);
 const writes = (planned: ReturnType<typeof plan>) =>

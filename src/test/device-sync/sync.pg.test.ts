@@ -9,6 +9,7 @@ import { endPeriodSuite } from "../../../packages/device-sync/test/suites/end-pe
 import { givenUpSuite } from "../../../packages/device-sync/test/suites/given-up";
 import { hostileSuite } from "../../../packages/device-sync/test/suites/hostile";
 import { periodSuite } from "../../../packages/device-sync/test/suites/period";
+import { proofSuite } from "../../../packages/device-sync/test/suites/proof";
 import { pullSuite } from "../../../packages/device-sync/test/suites/pull";
 import { pushSuite } from "../../../packages/device-sync/test/suites/push";
 import { replaySuite } from "../../../packages/device-sync/test/suites/replay";
@@ -35,5 +36,6 @@ endPeriodSuite(world);
 givenUpSuite(world);
 doubtSuite(world);
 sealSuite(world);
+proofSuite(world);
 undoKeepSuite(world);
 hostileSuite(world);

@@ -101,7 +101,8 @@ export function sealSuite(newWorld: NewWorld) {
 		b.faults.writes = undefined;
 		await b.sync();
 		expect(await held(w, b)).toEqual(await headOn(w));
-		expect(await b.store.period.owed()).toEqual([]);
+		// It closed the gap, and the mark that nobody vouched for the contents stays.
+		expect(await b.store.period.owed()).toEqual([head]);
 	});
 
 	it("is the server's also when that has another head under the version and the name of this phone's own upload", async () => {

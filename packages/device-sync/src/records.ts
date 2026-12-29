@@ -97,15 +97,25 @@ const placeInVault = (
 	...(head ? VAULT_ENTITIES.head : VAULT_ENTITIES.row),
 });
 
-/** Never throws: a record that is not one of ours says why instead. */
-export function openWire(
+/** Opens the records of one pull. It never throws: one that is not ours says why instead. */
+export function opener(
+	p: Primitives,
+	keys: Keys,
+): (wire: WireRecordDto) => Opened {
+	const idOfHead = headId(p, keys);
+	return (wire) => opened(p, keys, wire, wire.id === idOfHead);
+}
+export const openWire = (p: Primitives, keys: Keys, wire: WireRecordDto) =>
+	opener(p, keys)(wire);
+
+function opened(
 	p: Primitives,
 	keys: Keys,
 	wire: WireRecordDto,
+	head: boolean,
 ): Opened {
 	// A deletion is a sealed record too: nobody but a device can delete.
 	if (wire.ciphertext === null) return { bad: "altered" };
-	const head = wire.id === headId(p, keys);
 	try {
 		const sealed = decodeSealed(wire.ciphertext);
 		const header = readHeader(sealed);

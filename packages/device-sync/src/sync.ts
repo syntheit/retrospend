@@ -246,10 +246,10 @@ export function createSync(core: Core) {
 			await keepLostUnder({ ...merged, replaced });
 		}
 		if (verdict !== "whole") holdParts(merged);
-		if (verdict === "whole" && merged.given) {
-			const after = new Map(judging.after(merged));
-			mend.putBack(merged, after, merged.given.payload);
-		}
+		const after = new Map(judging.after(merged));
+		if (verdict === "wrong") mend.waitForWord(merged, after);
+		if (verdict === "whole" && merged.given)
+			mend.putBack(merged, after, merged.given);
 		mend.settleMoney(merged);
 	}
 
@@ -428,7 +428,13 @@ export function createSync(core: Core) {
 		...core.issues((issue) => {
 			const { why } = held.records.get(issue.id) ?? {};
 			const discarding = mend.discardingOf(issue.id, issue.kind);
-			return { ...issue, ...(why && { why }), discarding } as Issue;
+			const mayLeave = mend.mayLeave(issue.id, issue.kind);
+			return {
+				...issue,
+				...(why && { why }),
+				...(mayLeave && { mayLeave }),
+				discarding,
+			} as Issue;
 		}),
 		...balancesToCheck(core),
 	];

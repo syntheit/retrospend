@@ -21,7 +21,7 @@ import {
 } from "@retrospend/api-contract/vault";
 import { sealedSize } from "@retrospend/crypto";
 import type { Times } from "./edits";
-import { type Held, sameContent, writable } from "./held";
+import { type Held, sameContent } from "./held";
 import { isKeep, isUndoKeep } from "./keep";
 import { isGivenUp, type Payload, rowIdOf } from "./records";
 import type { FullRow, Refusal, RowChange } from "./types";
@@ -149,7 +149,8 @@ const movedBy = ({ table, before, after }: RowChange): unknown[] =>
 /**
  * The plan with an action's changes added, or why they cannot be sent: a row
  * that is not the vault's to hold, a record whose newest version this phone
- * could not read, which a write would destroy, or a leg of an account this
+ * could not read, which a write would destroy, one whose copy still waits to go
+ * back, or a leg of an account this
  * phone has no copy of, whose balance would not move with it.
  */
 export function withChanges(
@@ -157,6 +158,8 @@ export function withChanges(
 	changes: readonly RowChange[],
 	idOf: (table: string, rowId: string) => string,
 	held: ReadonlyMap<string, Held>,
+	/** Whether a change may go on top of this record now (held.ts, due.ts). */
+	isWritable: (record: Held | undefined) => boolean,
 	timesOf: (recordId: string) => Times,
 	word?: Word,
 	/** The accounts whose balance was in question when a choice was made of them. */
@@ -182,7 +185,7 @@ export function withChanges(
 		const isLost = movedBy(change).some(
 			(account) => held.get(idOf("AssetAccount", String(account)))?.p === null,
 		);
-		if (isLost || !writable(now))
+		if (isLost || !isWritable(now))
 			return { code: "record_unreadable", status: 409 };
 		// An earlier action of the same upload may have said something already.
 		const state = writes.get(id)?.payload ?? now?.p;

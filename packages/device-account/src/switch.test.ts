@@ -59,7 +59,7 @@ function world(refuse: (call: number) => number = () => 0) {
 		isAppCurrent: true,
 		/** How a sync ends, and what the store lists after it. */
 		sync: "ok" as string,
-		issues: [] as { id: string; kind: string }[],
+		issues: [] as { id: string; kind: string; mayLeave?: true }[],
 		rows: ROWS as number | "settings",
 		/** What every row but the first has in it. */
 		filling: undefined as undefined | string,
@@ -441,6 +441,30 @@ describe("the tag says that this phone gave back every row of that head", () => 
 		await refused(w, { reason: "sync_issues", detail: "altered" });
 		w.phone.issues.pop();
 		await refused(w, { reason: "app_update", detail: "unreadable" });
+	});
+
+	it("a head of a vault that nothing proves leaves the way without the lost records open, whatever else there is to settle", async () => {
+		const settles = { discarding: "takes_servers" };
+		const row = { id: "r", kind: "missing", ...settles };
+		const head = { id: "h", kind: "older", ...settles };
+		const w = world();
+		w.phone.issues = [row, { ...head, mayLeave: true }];
+		await refused(w, {
+			reason: "sync_issues",
+			detail: "missing",
+			without: true,
+		});
+		// Not where the records are proven, as in an older vault that is whole.
+		w.phone.issues = [row, head];
+		const { without } = (await w.off()) as { without?: true };
+		expect(without).toBeUndefined();
+		// Nor where an update of the app may still read something.
+		w.phone.isAppCurrent = false;
+		w.phone.issues = [
+			{ ...head, mayLeave: true },
+			{ id: "n", kind: "unreadable", why: "newer_app" } as never,
+		];
+		expect(await w.off()).not.toHaveProperty("without");
 	});
 
 	it("no row leaves the phone after a record was given up that nobody put back", async () => {

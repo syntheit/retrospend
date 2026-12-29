@@ -14,14 +14,14 @@ import {
 } from "./held";
 import { fromVault, VaultFailure } from "./network";
 import type { Pulled } from "./pull";
-import { openWire } from "./records";
+import { opener } from "./records";
 import { copyOf } from "./sealing";
 import type { RecordProblem } from "./types";
 
 /**
- * `whole`: the records add up to the server's head; `wrong`: they do not.
- * `unknown`: its head could not be opened. Records nobody could open do not make
- * it wrong when they alone explain the difference (checksum.ts).
+ * `whole`: the records are the ones the server's head speaks of (checksum.ts,
+ * `proves`); `wrong`: they are not. `unknown`: its head could not be opened, and
+ * the one this phone opened last proves nothing of them.
  */
 export type Verdict = "whole" | "wrong" | "unknown";
 
@@ -40,13 +40,10 @@ export function createJudge(core: Core) {
 	}
 
 	const merge = ({ wires, ids, whole }: Pulled, isLast: boolean): Merged =>
-		held.merge(
-			p,
-			wires,
-			(wire) => openWire(p, keys(), wire),
-			isLast && whole ? ids : null,
-			{ id: idOfHead(), mark: log.vault()?.mark ?? 0 },
-		);
+		held.merge(p, wires, opener(p, keys()), isLast && whole ? ids : null, {
+			id: idOfHead(),
+			mark: log.vault()?.mark ?? 0,
+		});
 
 	/**
 	 * This upload of this phone is stored and not settled yet (settle.ts): a record
@@ -61,8 +58,9 @@ export function createJudge(core: Core) {
 		{ changed, replaced, own }: Merged,
 		{ wrote }: Batch,
 	): void {
+		const head = idOfHead();
 		for (const [id, { version, payload, seal }] of Object.entries(wrote)) {
-			const isHead = id === idOfHead();
+			const isHead = id === head;
 			/** What this phone wrote, as if the feed had given it. */
 			const mine: Held = {
 				...{ v: version, s: version, p: payload },
@@ -116,13 +114,14 @@ export function createJudge(core: Core) {
 		const head = merged.changed.get(id) ?? held.records.get(id);
 		const { given } = merged;
 		if (!head || given?.version !== head.s) return "unknown";
-		// After a restore the numbers are used again: the head this phone remembers
-		// is another one than the damaged one the server has under its number.
-		if (head.bad && head.v === 0) return "unknown";
-		const { payload } = given;
-		return checksum.counted(payload, new Map(after(merged)))
-			? "whole"
-			: "wrong";
+		// After a restore the numbers are used again: the head this phone opened may
+		// be another one than the damaged one the server has under its number. By
+		// that one nobody is accused.
+		const { payload, seal } = given;
+		const isServers = seal === head.seal.name;
+		if (checksum.proves({ payload, isServers }, new Map(after(merged))))
+			return "whole";
+		return isServers ? "wrong" : "unknown";
 	}
 
 	/**

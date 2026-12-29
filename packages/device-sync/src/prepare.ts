@@ -5,11 +5,13 @@
 // checksum of every record.
 import { type KnownUploads, sealedSize } from "@retrospend/crypto";
 import type { Batch, Entry, Settled } from "./action-log";
+import type { Sealed } from "./checksum";
 import type { Core } from "./core";
 import { countsAfter, isNews } from "./counts";
-import { isApart, writable } from "./held";
+import { isDue } from "./due";
+import { type Held, isApart, writable } from "./held";
 import { isKeep } from "./keep";
-import { mendedPayload } from "./mend";
+import { markOf, mendedPayload } from "./mend";
 import { createNaming } from "./naming";
 import { newPeriod, periodIn } from "./period";
 import { EMPTY_PLAN, fits, type Plan, planned } from "./plan";
@@ -52,13 +54,15 @@ export function createPrepare(core: Core) {
 	/** The head of an upload, on the head the server has now. */
 	function headPayload(
 		batch: string,
-		writes: Iterable<{ id: string; baseVersion: number }>,
+		writes: readonly Sealed[],
 		own: { writer: string; count: number },
 	): Payload {
 		const head = core.head();
-		// A damaged head is written over from this phone's copy. When that is not of
-		// the same version, nobody can say what it counted: what is held does then.
-		const last = head && (!head.bad || head.v === head.s) ? head.p : null;
+		const { sums, isAnew } = checksum.after(
+			core.headAsCounted(),
+			held.records,
+			writes,
+		);
 		const mended = head?.fix && mendedPayload(head).mended;
 		const mark: Payload = mended ? { mended } : {};
 		const phones = head?.p?.phones as Payload | undefined;
@@ -73,7 +77,8 @@ export function createPrepare(core: Core) {
 				...own,
 				at: (head?.s ?? 0) + 1,
 			}),
-			sum: checksum.after(last, held.records, writes),
+			...sums,
+			...markOf(head?.p, isAnew ? (head?.seal.name ?? "") : undefined),
 		};
 	}
 
@@ -108,10 +113,17 @@ export function createPrepare(core: Core) {
 		isUndone(action.key) ||
 		(undoes !== undefined && runner.targetOf(undoes, pass)?.ok === false);
 
+	/** What a head takes up at most: it may get a mark it does not have yet. */
+	const roomForHead = () =>
+		sealedSize({
+			...headPayload(core.newName(), [], SOME),
+			unproven: "x".repeat(32),
+		});
+
 	/** Runs the pending actions until an upload is full. */
 	async function gather(): Promise<Gathered> {
 		rows.confirmed();
-		const room = sealedSize(headPayload(core.newName(), [], SOME));
+		const room = roomForHead();
 		const pass = newPass();
 		const settles: Settled[] = [];
 		let plan = EMPTY_PLAN;
@@ -152,13 +164,13 @@ export function createPrepare(core: Core) {
 		await core.settle(batch);
 	}
 
-	/** The records to be written again, as many as fit; the head goes with every upload. */
-	function mends(): Plan["writes"] {
+	/** The records to be written again now, as many as fit; the head goes with every upload. */
+	function mends(isDueNow: (record: Held) => boolean): Plan["writes"] {
 		const at = idOfHead();
 		let writes: Plan["writes"] = new Map();
-		const room = sealedSize(headPayload(core.newName(), [], SOME));
+		const room = roomForHead();
 		for (const [id, record] of held.records) {
-			if (!record.fix || id === at) continue;
+			if (id === at || !isDueNow(record)) continue;
 			const next = new Map(writes).set(id, planned(mendedPayload(record)));
 			if (writes.size > 0 && !fits({ ...EMPTY_PLAN, writes: next }, room))
 				break;
@@ -173,7 +185,10 @@ export function createPrepare(core: Core) {
 	 */
 	async function prepare(isWanted: boolean): Promise<Upload | null> {
 		await core.catchUp();
-		const isMending = [...held.records.values()].some((r) => r.fix);
+		const state = core.vaultState();
+		const isDueNow = (record: Held) => isDue(record, state);
+		// Only what may go now: the rest waits, and holds up nothing (due.ts).
+		const isMending = [...held.records.values()].some(isDueNow);
 		// All a restore lost is decided by now, and only this phone knows: one head
 		// tells the others.
 		const now = core.head()?.p;
@@ -181,13 +196,9 @@ export function createPrepare(core: Core) {
 		const raise = isWanted || isTelling;
 		if (log.pending().length === 0 && !raise && !isMending) return null;
 		if (!writable(core.head())) return null;
-		// A record is written again only in a vault that adds up without it, or
-		// under a head that is made anew: its sum could not say which version went.
-		const isNewHead = !!core.head()?.bad;
-		if (isMending && !isNewHead && !core.isSound()) return null;
 		// Alone, so what the actions do then goes on top of what every phone has.
 		const { plan, settles } = isMending
-			? { plan: { ...EMPTY_PLAN, writes: mends() }, settles: [] }
+			? { plan: { ...EMPTY_PLAN, writes: mends(isDueNow) }, settles: [] }
 			: await gather();
 		const undo = [...plan.undo];
 		// While an earlier upload may be stored, "nothing to send" and "refused"
@@ -205,23 +216,25 @@ export function createPrepare(core: Core) {
 		const id = core.newName();
 		const at = idOfHead();
 		const baseOf = (record: string) => held.records.get(record)?.s ?? 0;
-		const versions = [...plan.writes.keys()].map((record) => ({
-			id: record,
-			baseVersion: baseOf(record),
-		}));
 		const as = await nextCount();
-		const writes = new Map(plan.writes).set(
-			at,
-			planned(headPayload(id, versions, as)),
-		);
 		const wrote: Batch["wrote"] = {};
-		const sealed = [...writes].map(([record, { payload }]) => {
+		const sealed: Upload["writes"] = [];
+		const seal = (record: string, payload: Payload): Sealed => {
 			const from = baseOf(record);
 			const write = sealWrite(p, keys(), record, from, payload);
-			const seal = { name: sealOf(write), seen: [] };
-			wrote[record] = { version: from + 1, payload, seal };
-			return write;
-		});
+			const name = sealOf(write);
+			sealed.push(write);
+			wrote[record] = {
+				...{ version: from + 1, payload },
+				seal: { name, seen: [] },
+			};
+			return { id: record, seal: name };
+		};
+		// The head last: it counts what the others are sealed under.
+		const names = [...plan.writes].map(([record, { payload }]) =>
+			seal(record, payload),
+		);
+		seal(at, headPayload(id, names, as));
 		await log.sending({ id, base: baseOf(at), as, wrote, settles, undo });
 		return { id, writes: sealed };
 	}

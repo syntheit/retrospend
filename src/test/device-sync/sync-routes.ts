@@ -8,7 +8,10 @@ import {
 	call,
 	mobileHeaders,
 } from "~/server/api/v1/vault/__tests__/vault-route-support";
-import { KEY_AT } from "../../../packages/device-sync/test/memory-vault";
+import {
+	KEY_AT,
+	NONCE_AT,
+} from "../../../packages/device-sync/test/memory-vault";
 import type { Backend } from "../../../packages/device-sync/test/world";
 import { adminDb, openTransactionsEnded, waitForOthers } from "../pg-harness";
 
@@ -79,11 +82,12 @@ export async function routes(): Promise<Backend> {
 				UPDATE "protection_key_set" SET "createdAt" = "createdAt" + interval '1 second'
 				WHERE "userId" = ${userId}`;
 		},
-		async damage(id, { key, raised } = {}) {
+		async damage(id, { key, nonce, raised } = {}) {
 			await adminDb.$executeRaw`
 				UPDATE "vault_record" SET "version" = "version" + ${raised ? 1 : 0},
 					"ciphertext" = set_byte("ciphertext", n, 255 - get_byte("ciphertext", n))
 				FROM (SELECT CASE WHEN ${key ?? false} THEN ${KEY_AT}::int
+					WHEN ${nonce ?? false} THEN ${NONCE_AT}::int
 					ELSE length("ciphertext") - 1 END AS n FROM "vault_record"
 					WHERE "userId" = ${userId} AND "id" = ${id}) AS place
 				WHERE "userId" = ${userId} AND "id" = ${id}`;

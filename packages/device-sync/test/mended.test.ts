@@ -1,6 +1,13 @@
 /** What a phone's copy is to a version that was written without knowing it. */
 import { expect, it } from "vitest";
-import { gapAfter, mendedIn, originOf, standing } from "../src/mended";
+import {
+	gapAfter,
+	mendedIn,
+	originOf,
+	overIn,
+	standing,
+	withGap,
+} from "../src/mended";
 import type { Payload } from "../src/records";
 
 const row: Payload = { table: "Expense", row: { id: "x" } };
@@ -40,4 +47,17 @@ it("reads nothing from a mark that is none", () => {
 		expect(
 			mendedIn({ ...row, mended: { from: 1, at: 2, gap } } as Payload),
 		).toEqual({ from: 1, at: 2 });
+});
+
+it("the sealing it went over stays as long as the gap does, and is one or is not there", () => {
+	const over = "-_".repeat(16);
+	const open = withGap(from(1, 4), [1, 3], over);
+	expect(open.mended).toEqual({ from: 1, at: 4, gap: [1, 3], over });
+	expect(overIn(open)).toBe(over);
+	// A later copy with the same gap still names it; another damage names its own.
+	expect(withGap(open, [1, 3]).mended).toEqual(open.mended);
+	expect(overIn(withGap(open, [1, 9], "A".repeat(32)))).toBe("A".repeat(32));
+	expect(withGap(open, undefined).mended).toEqual({ from: 1, at: 4 });
+	for (const none of ["", "short", 7 as never])
+		expect(overIn(withGap(from(1, 4), [1, 3], none))).toBeUndefined();
 });

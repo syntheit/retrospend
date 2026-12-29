@@ -48,3 +48,11 @@ export function copyOf(
 		seen: isHead ? [] : [pairOf(p, s, theirs ?? held.p), ...seen],
 	};
 }
+
+/** The name of the sealing this phone's copy is from. */
+export const nameOfCopy = ({ own, seal }: Pick<Held, "own" | "seal">): string =>
+	(own ?? seal).name;
+
+/** Whether this phone's copy says exactly what the server has, also when nobody can open that any more: it is of the same sealing. */
+export const isOfServers = ({ own, seal }: Pick<Held, "own" | "seal">) =>
+	own === null || (own.name !== "" && own.name === seal.name);

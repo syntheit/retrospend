@@ -192,7 +192,7 @@ export interface Round {
 	never: Set<string>;
 	/** The disk of the server is failing. */
 	rots: boolean;
-	/** The damage raised a version too, which looks like meddling when there are several. */
+	/** The damage took a nonce, or a version as well: that can't be told from a record that is held back. */
 	raised: boolean;
 	past: Past;
 	lineage: Lineage;
@@ -1810,7 +1810,9 @@ async function vouch(r: Round, phone: Phone) {
 	if (!isGuest && (r.since.get(phone) ?? 0) !== r.restores) return;
 	const { seal } = (await confirmedIn(w.baseHost, phone.cache())).head;
 	if (seal !== sealOf(theirs)) {
-		if (isGuest) return;
+		// The disk took the nonce since: a commit that names the one before is refused.
+		const isHurt = !("payload" in openWire(p, w.keys, theirs));
+		if (isGuest || isHurt) return;
 		throw new Error(`Names another head of version ${receipt.head}`);
 	}
 	r.tally.vouched++;
@@ -2138,7 +2140,18 @@ export async function openRound(seed: number) {
 	backend.pageSize = d.pick([2, 4, 9, 50]);
 	let keys: World["keys"];
 	const seen = createSeen(() => keys);
-	const { restore: putBack } = backend;
+	const { restore: putBack, damage: hurt } = backend;
+	// Every way a record is damaged in a round may hit its nonce instead, which
+	// names the sealing the head counts. Drawn apart: the rest of a round stays
+	// what its number says.
+	const nonces = dice(seed + 0x6e6f6e63);
+	const share = Number(process.env.STORM_NONCE ?? 0.3);
+	let took: () => void = () => {};
+	backend.damage = async (id, how = {}) => {
+		const isHit = nonces.chance(share) && !how.key;
+		if (isHit) took();
+		await hurt(id, { ...how, ...(isHit && { nonce: true as const }) });
+	};
 	backend.restore = async (wires) => {
 		await putBack(wires);
 		seen.restored(wires);
@@ -2226,6 +2239,10 @@ export async function openRound(seed: number) {
 		cleared: new Set(),
 		tasks: [],
 		log,
+	};
+	took = () => {
+		r.raised = true;
+		note(r, null, "  its nonce");
 	};
 	return { r, uploads, book };
 }

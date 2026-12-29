@@ -20,10 +20,10 @@ import {
 	type Merged,
 	sameContent,
 } from "./held";
-import { gapAfter, gapIn, originOf, standing, withGap } from "./mended";
+import { gapAfter, gapIn, originOf, overIn, standing, withGap } from "./mended";
 import { placeIn } from "./namers";
 import { isGivenUp, type Payload, sealWrite } from "./records";
-import { copyOf } from "./sealing";
+import { copyOf, NO_SEALING, nameOfCopy } from "./sealing";
 import type { Discarding, FullRow, Issue } from "./types";
 
 type Row = FullRow["row"];
@@ -41,9 +41,10 @@ const BALANCED: readonly unknown[] = ["AccountLeg", "AssetSnapshot"];
 
 /** What an upload writes over the version the server has. */
 export function mendedPayload(
-	held: Pick<Held, "v" | "s" | "p" | "counted" | "fix">,
+	held: Pick<Held, "v" | "s" | "p" | "seal" | "counted" | "fix">,
 ): Payload {
 	const { v, s, p, counted, fix } = held;
+	const { name: over } = held.seal;
 	const newest = counted ?? s;
 	const at = s + 1;
 	if (fix === "rewrite" && p) return p;
@@ -51,12 +52,14 @@ export function mendedPayload(
 		return withGap(
 			{ ...p, mended: { from: originOf({ v, p }), at } },
 			gapAfter(held, newest),
+			over,
 		);
 	const gap: [number, number] | undefined =
 		newest > 0 ? [0, newest] : undefined;
 	return withGap(
 		{ deleted: true, givenUp: true, mended: { from: 0, at } },
 		gap,
+		over,
 	);
 }
 
@@ -64,6 +67,23 @@ const NOTHING_REPLACED: Pick<Merged, "replaced" | "own"> = {
 	replaced: new Map(),
 	own: new Map(),
 };
+
+/**
+ * The mark of a head whose sums were made anew from what one phone held: nobody
+ * vouches for the contents under it, so no receipt says that nothing was lost.
+ * `over`: the sealing of the head it goes over, "" when that is gone or has no
+ * name; undefined where the sums go on from the last head's. Every later head
+ * keeps the first one, and nobody can take it off.
+ */
+export function markOf(
+	last: Payload | null | undefined,
+	over: string | undefined,
+): { unproven?: string } {
+	const mark = unprovenIn(last) ?? over;
+	return mark === undefined ? {} : { unproven: mark };
+}
+export const unprovenIn = (head: Payload | null | undefined) =>
+	typeof head?.unproven === "string" ? head.unproven : undefined;
 
 /** The row of an account whose balance nobody can vouch for, or null. */
 export function toCheck(held: Held | undefined): Row | null {
@@ -96,12 +116,21 @@ export function createMend(core: Core) {
 		if (record.theirs) return "takes_servers";
 		const isHead = id === idOfHead();
 		// A phone that does not have all rows yet sends nothing.
-		const isOpen = isHead ? held.feed().complete : core.isSound();
+		const state = core.vaultState();
+		const isAllThere = state === "proven" || state === "all_there";
+		const isOpen = isHead ? held.feed().complete : isAllThere;
 		if (!isAhead(record) || !isOpen) return "refused";
 		if (record.p) return "puts_back";
 		// The head has the period and the checksum: nobody can make up another.
 		return isHead ? "refused" : "gives_up";
 	}
+
+	/** Whether the way out of the vault stands beside this issue: its head is another one than this phone's, and nothing proves the records under it. */
+	const mayLeave = (id: string, kind: Issue["kind"]): boolean =>
+		(kind === "older" || kind === "forked") &&
+		core.host.keys() !== null &&
+		id === idOfHead() &&
+		!core.isGivenWhole();
 
 	/**
 	 * Of each copy that goes back, what it does to a balance: an account from an
@@ -235,13 +264,14 @@ export function createMend(core: Core) {
 	/** Marks a damaged record at the person's word: the next upload writes over it. */
 	async function letGo(id: string, record: Held): Promise<void> {
 		const fix = record.p ? "put_back" : "give_up";
-		// A head of the same number may be one from before a restore. What it counts
-		// tells: when that is not what is held, its version says nothing.
-		const isOther =
-			id === idOfHead() &&
-			!!record.p &&
-			!checksum.counted(record.p, held.records);
-		const now: Held = { ...record, fix, ...(isOther && { v: 0 }) };
+		// A head of the same number may be one from before a restore: then its version
+		// says nothing.
+		const isOther = id === idOfHead() && !!record.p && !core.headAsCounted();
+		const now: Held = {
+			...record,
+			...{ fix, asked: true },
+			...(isOther && { v: 0 }),
+		};
 		const changed: Merged["changed"] = new Map([[id, now]]);
 		bringLegs(changed);
 		askBalances(changed);
@@ -252,14 +282,19 @@ export function createMend(core: Core) {
 	function putBack(
 		{ changed }: Merged,
 		after: ReadonlyMap<string, Held>,
-		head: Payload,
+		{ payload, seal }: NonNullable<Merged["given"]>,
 	): void {
-		const counted = checksum.counted(head, after);
+		const head = idOfHead();
+		const isServers = after.get(head)?.seal.name === seal;
+		const counted = checksum.proves({ payload, isServers }, after);
 		for (const [id, record] of after) {
-			if (id === idOfHead() || !isUnread(record)) continue;
+			if (id === head || !isUnread(record)) continue;
 			const { counted: _was, ...rest } = record;
 			const now: Held = { ...rest };
-			const version = counted?.get(id) ?? record.counted;
+			// The very sealing nobody can read: its number is the true one, whatever
+			// the damage made of the one the server gives.
+			const isIt = !!record.p && counted?.get(id) === nameOfCopy(record);
+			const version = isIt ? record.v : record.counted;
 			if (version !== undefined) now.counted = version;
 			// Under a key this phone lacks another phone may read what is there, so
 			// that waits for the person.
@@ -267,6 +302,19 @@ export function createMend(core: Core) {
 				now.fix = "put_back";
 			if (now.fix !== record.fix || now.counted !== record.counted)
 				changed.set(id, now);
+		}
+	}
+
+	/** Nothing goes back by itself in a vault that is not proven: it is listed, and waits for the person's word. */
+	function waitForWord(
+		{ changed }: Merged,
+		after: ReadonlyMap<string, Held>,
+	): void {
+		const head = idOfHead();
+		for (const [id, record] of after) {
+			if (id === head || !isUnread(record)) continue;
+			const { fix, ...rest } = record;
+			if (fix && !record.asked) changed.set(id, rest);
 		}
 	}
 
@@ -281,9 +329,10 @@ export function createMend(core: Core) {
 		after: ReadonlyMap<string, Held>,
 	): Map<string, Payload> {
 		const taken = new Map<string, Payload>();
+		const head = idOfHead();
 		for (const [id, record] of after) {
 			const { s, p, bad, theirs, fix, seal } = record;
-			if (id === idOfHead() || !p) continue;
+			if (id === head || !p) continue;
 			const isNewer = !bad && fix === "put_back" && !!theirs;
 			if (isNewer && !isForgottenBy(theirs, p)) {
 				changed.set(id, { v: s, s, seal, own: null, p: theirs });
@@ -303,6 +352,7 @@ export function createMend(core: Core) {
 	 */
 	function closeGaps({ changed, replaced, own }: Merged): Map<string, Payload> {
 		const covered = new Map<string, Payload>();
+		const head = idOfHead();
 		for (const [id, mine] of replaced) {
 			const before = own.get(id) ?? held.records.get(id);
 			const now = changed.get(id);
@@ -310,7 +360,7 @@ export function createMend(core: Core) {
 			// A copy of no known age gives way, and what it had more is not lost.
 			const isAged = originOf(before) > 0 || isGivenUp(mine);
 			if (!isAged) covered.set(id, mine);
-			const isHead = id === idOfHead();
+			const isHead = id === head;
 			const how = standing(before, now.v, now.p);
 			if (how !== "covered" && !(isHead && how)) continue;
 			// A lost head is only known to have said nothing more to a phone that
@@ -318,7 +368,10 @@ export function createMend(core: Core) {
 			if (isHead && !checksum.fits(mine, held.records)) continue;
 			if (!isHead) covered.set(id, mine);
 			const upTo = gapIn(now.p)?.[1] ?? 0;
-			const closed = withGap(now.p, gapAfter(before, upTo));
+			// It has the very sealing nobody could read, so nothing is missing.
+			const isIt = overIn(now.p) === nameOfCopy(before);
+			const newest = isIt ? before.v : upTo;
+			const closed = withGap(now.p, gapAfter(before, newest));
 			// The balance this phone had is lost under one made without it.
 			const isAccount = now.p.table === "AssetAccount" && !!now.p.row;
 			const p = isAccount ? { ...closed, check: true } : closed;
@@ -365,22 +418,28 @@ export function createMend(core: Core) {
 		if (!period || isEmpty) return null;
 		const copy = after.get(id)?.p;
 		const isExact = !!copy && checksum.fits(copy, after);
+		const last = isExact ? { payload: copy, isServers: false } : null;
 		const counted = isExact ? undefined : Math.max(1, highest);
 		const made = mendedPayload({
 			v: 0,
 			s: 0,
+			seal: NO_SEALING,
 			p: { phones: {}, ...copy, period },
 			counted,
 		});
-		const sum = checksum.after(null, after, []);
-		return sealWrite(core.p, core.keys(), id, 0, { ...made, sum });
+		const { sums, isAnew } = checksum.after(last, after, []);
+		const mark = markOf(copy, isAnew ? "" : undefined);
+		const head = { ...made, ...sums, ...mark };
+		return sealWrite(core.p, core.keys(), id, 0, head);
 	}
 
 	return {
 		discardingOf,
+		mayLeave,
 		headAgain,
 		letGo,
 		putBack,
+		waitForWord,
 		forgetAges,
 		closeGaps,
 		/** What else goes back with the rows that do, and what all of it does to the balances. */
@@ -394,7 +453,7 @@ export function createMend(core: Core) {
 			const { check: _check, ...p } = record.p as Payload;
 			const theirs = record.theirs ?? (record.p as Payload);
 			await held.commit(
-				new Map([[id, { ...record, p, theirs, fix: "rewrite" }]]),
+				new Map([[id, { ...record, p, theirs, fix: "rewrite", asked: true }]]),
 			);
 		},
 	};
