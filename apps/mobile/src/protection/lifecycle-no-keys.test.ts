@@ -89,7 +89,9 @@ describe("a server that ended the session and has no keys for the account any mo
 			const settled = <T>(ask: Promise<T>) => ask.catch(() => "threw");
 			return {
 				offered: await settled(offerToEnd(app.account)),
-				ended: await settled(endProtectionHere(app.account, null)),
+				ended: await settled(
+					endProtectionHere(app.account, null).then((ended) => ended !== null),
+				),
 			};
 		} finally {
 			global.fetch = real;

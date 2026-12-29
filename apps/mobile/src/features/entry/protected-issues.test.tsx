@@ -8,6 +8,7 @@ import {
 	type ProtectionLifecycle,
 	ProtectionLifecycleContext,
 } from "@/protection/lifecycle-context";
+import { disk } from "../../../test/fileSystem";
 import { act, flush, mount, world } from "../../../test/harness";
 import {
 	actionsOf,
@@ -48,6 +49,17 @@ const mockAlert = jest.fn(
 );
 jest.mock("@/ui/alert", () => ({
 	showAlert: (...given: Parameters<typeof mockAlert>) => mockAlert(...given),
+}));
+
+jest.mock("expo-file-system", () => require("../../../test/fileSystem"));
+/** What was handed to the system, as it was then. */
+const mockSaved: { name: string; text: string }[] = [];
+let mockSave = async (): Promise<boolean | null> => true;
+jest.mock("@/lib/share", () => ({
+	saveFile: async (file: { name: string; textSync(): string }) => {
+		mockSaved.push({ name: file.name, text: file.textSync() });
+		return mockSave();
+	},
 }));
 
 jest.mock("expo-router", () => ({
@@ -307,6 +319,127 @@ it("says of a held change that it waits for an earlier one", async () => {
 	);
 	expect(json).toContain("This change waits for an earlier one.");
 	expect(json).not.toContain("This change can't be saved as it is.");
+});
+
+describe("a choice while protection is off", () => {
+	const choice = issues.find((i) => i.kind === "set_aside") as Extract<
+		Issue,
+		{ kind: "set_aside" }
+	>;
+	const LUNCH = {
+		...{ table: "Expense", change: "edited", columns: ["title"] },
+		mine: { title: "Supper" },
+		was: { title: "Lunch" },
+	} as unknown as (typeof choice.rows)[number];
+	const whole = {
+		...choice,
+		rows: [...choice.rows, LUNCH],
+		keeps: "export",
+	} as Issue;
+	const opened = async (issue: Issue) => {
+		const only = { ...lifecycle, issues: async () => [issue] } as never;
+		const tree = await mount(
+			<ProtectionLifecycleContext.Provider value={only}>
+				<SyncIssues />
+			</ProtectionLifecycleContext.Provider>,
+		);
+		await flush();
+		return tree;
+	};
+	type Tree = Awaited<ReturnType<typeof opened>>;
+	const named = (tree: Tree, label: string) =>
+		tree.root.findAll(
+			(n) => n.props.accessibilityLabel === label && "onPress" in n.props,
+		)[0]?.props as { onPress: () => void; disabled?: boolean } | undefined;
+	const EXPORT = "Export your data, Taxi";
+	/** Taps it, and answers the question before a readable copy. */
+	async function exported(tree: Tree, isYes = true) {
+		await act(async () => named(tree, EXPORT)?.onPress());
+		const [title, , buttons] = mockAlert.mock.calls.at(-1) ?? [];
+		expect(title).toBe("Export a readable copy?");
+		await act(async () => buttons?.at(isYes ? -1 : 0)?.onPress?.());
+		await flush();
+	}
+	beforeEach(() => {
+		mockProtected = false;
+		mockAlert.mockClear();
+		mockSaved.length = 0;
+		discard.mockClear();
+		world.toast.show.mockClear();
+	});
+	afterEach(() => {
+		mockProtected = true;
+		mockSave = async () => true;
+	});
+
+	it("offers the file and no Keep, and lets go only once the file was tapped", async () => {
+		const tree = await opened(whole);
+		expect(named(tree, "Keep, Taxi")).toBeUndefined();
+		expect(named(tree, "Discard, Taxi")?.disabled).toBe(true);
+		await exported(tree, false);
+		expect(mockSaved).toEqual([]);
+		expect(named(tree, "Discard, Taxi")?.disabled).toBe(true);
+		await exported(tree);
+		expect(world.toast.show).toHaveBeenCalledWith({ message: "Data exported" });
+		// It still asks, and only then lets go.
+		await act(async () => named(tree, "Discard, Taxi")?.onPress());
+		const [title, , buttons] = mockAlert.mock.calls.at(-1) ?? [];
+		expect(title).toBe("Discard it for good?");
+		expect(discard).not.toHaveBeenCalled();
+		await act(async () => buttons?.at(-1)?.onPress?.());
+		await flush();
+		expect(discard).toHaveBeenCalledWith("k", "set_aside");
+	});
+
+	it("the file has every row of the choice, and does not stay on the phone", async () => {
+		await exported(await opened(whole));
+		expect(mockSaved).toHaveLength(1);
+		const [{ name, text }] = mockSaved as [{ name: string; text: string }];
+		expect(name).toBe("records.json");
+		expect(JSON.parse(text)).toEqual([
+			...choice.rows.map(({ table, change, mine }) => ({
+				table,
+				change,
+				row: mine,
+			})),
+			{
+				...{ table: "Expense", change: "edited", columns: ["title"] },
+				row: { title: "Supper" },
+			},
+		]);
+		expect([...disk.keys()].join()).not.toContain("records.json");
+	});
+
+	it("a file that can't be made says so, and is no reason to be stuck with the choice", async () => {
+		mockSave = async () => {
+			throw new Error("no share sheet");
+		};
+		const tree = await opened(whole);
+		await exported(tree);
+		expect(world.toast.show).toHaveBeenCalledWith({
+			message: "Couldn't export.",
+		});
+		expect(named(tree, "Discard, Taxi")?.disabled).toBe(false);
+	});
+
+	it("a deletion that was lost needs no file: its row is on the server", async () => {
+		const gone = {
+			...choice,
+			keeps: "export",
+			rows: [{ ...LUNCH, change: "removed", mine: null, columns: undefined }],
+		} as Issue;
+		const tree = await opened(gone);
+		expect(named(tree, "Export your data, Lunch")).toBeUndefined();
+		expect(named(tree, "Keep, Lunch")?.disabled).toBe(false);
+	});
+
+	it("one that can be kept here is as before", async () => {
+		mockProtected = true;
+		const tree = await opened(choice);
+		expect(named(tree, EXPORT)).toBeUndefined();
+		expect(named(tree, "Keep, Taxi")).toBeDefined();
+		expect(named(tree, "Discard, Taxi")?.disabled).toBe(false);
+	});
 });
 
 it.each([

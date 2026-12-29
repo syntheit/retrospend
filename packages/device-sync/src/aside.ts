@@ -36,6 +36,8 @@ export interface Aside {
 	id: string;
 	/** When the loss was found. */
 	at: string;
+	/** The end of a period it was found at (period.ts): what a run that stopped halfway listed is found by it. */
+	end?: string;
 	/** Kept once, and listed again by the undo of that, whose key is its id. */
 	undone?: true;
 	rows: SetAsideRow[];

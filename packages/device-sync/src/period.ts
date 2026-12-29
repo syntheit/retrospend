@@ -21,7 +21,7 @@ import type { Core } from "./core";
 import { inReceipt, isKnownTo, together } from "./counts";
 import { toCheck } from "./mend";
 import { gapIn } from "./mended";
-import type { Payload } from "./records";
+import { type Payload, placeOf } from "./records";
 import { openStored } from "./stored-keys";
 import type { Accepted, DurableStore, Host, PeriodEnd, Receipt } from "./types";
 import type { Confirmed } from "./upload";
@@ -111,10 +111,33 @@ export function createPeriod(core: Core) {
 		if (said.includes("incomplete")) return "incomplete";
 		return said.includes("lacking") ? "lacking" : null;
 	}
+	/** Names the end these receipts speak of; null when none of them is of this period. */
+	const endOf = (receipts: readonly Receipt[]): string | null =>
+		receipts
+			.flatMap((receipt) => (open(receipt) ? [receipt.tag] : []))
+			.sort()
+			.join() || null;
+
 	/** Whether they are proof enough that the period ended: the one place that says which are. */
 	function isEnded(receipts: readonly Receipt[], how?: Accepted): boolean {
 		const said = read(receipts);
 		return said === "whole" || (said !== null && !!how?.without);
+	}
+	/** Whether all that the server may lack is set aside, or nothing is: the one place that says when this phone's copy may go. */
+	function mayGo(receipts: readonly Receipt[], how?: Accepted): boolean {
+		if (!isEnded(receipts, how)) return false;
+		if (read(receipts) === "whole") return true;
+		return log.vault()?.beside === endOf(receipts);
+	}
+	/** This phone's rows by the ids they have under the account key of now, which another key set changed. A leg that waits for its entry goes as it was. */
+	function rowsNow(): Map<string, Payload> {
+		const rows = new Map<string, Payload>();
+		for (const { p, had } of held.records.values()) {
+			const payload = had?.p ?? p;
+			const place = payload && placeOf(payload);
+			if (place) rows.set(core.idOf(place.table, place.rowId), payload);
+		}
+		return rows;
 	}
 	/** Made under the period's secret, over the uploads this phone knows. */
 	function receiptOf(
@@ -174,6 +197,14 @@ export function createPeriod(core: Core) {
 		known,
 		read,
 		isEnded,
+		mayGo,
+		endOf,
+		rowsNow,
+		/** All of it is stored. */
+		async setBeside(end: string): Promise<void> {
+			const vault = log.vault();
+			if (vault) await log.setVault({ ...vault, beside: end });
+		},
 		settleKnown,
 		owed,
 		receiptFor(given?: number): Receipt | null {
@@ -194,11 +225,16 @@ export function createPeriod(core: Core) {
 			if (!head || !secret || isOther) return null;
 			return receiptOf(secret, userId, head, "turned-off-incomplete");
 		},
-		/** Leaves the period for whatever vault the server has. The actions stay pending. */
-		async leave(): Promise<void> {
+		/**
+		 * Leaves the period for whatever vault the server has. The actions stay
+		 * pending. `said`: what the receipts came to. After anything but `whole` this
+		 * phone may have rows that nobody handed back: they wait for the first pull
+		 * of the new vault (held.ts, `bind`).
+		 */
+		async leave(said: PeriodEnd): Promise<void> {
 			const { period, left = [] } = log.vault() ?? {};
 			const id = idOfHead();
-			await held.bind(id);
+			await held.bind(id, said === "whole" ? undefined : rowsNow());
 			rows.forget();
 			for (const batch of [...log.batches.values()]) await log.forget(batch.id);
 			await log.setVault({

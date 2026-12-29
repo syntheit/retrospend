@@ -3,12 +3,14 @@
 // does once one is known to have happened.
 
 import { callOn, clientOver } from "@retrospend/api-client";
+import type { EndResult } from "@retrospend/device-account/end-period";
 import type { StopWord } from "@retrospend/device-account/turn";
 import {
 	type Account,
 	type AccountSession,
 	drain,
-	followSwitch,
+	followOff,
+	followOn,
 	heavy,
 	markerFor,
 	scopeOf,
@@ -82,10 +84,10 @@ export function createSwitching(
 	 * Runs `work` over a store of its own. Closed for the app: a write made now
 	 * waits in the outbox, and goes to the server once it has the rows again.
 	 */
-	async function overStore(
+	async function overStore<T>(
 		account: Account,
-		work: (open: OpenStore) => Promise<TurnResult>,
-	): Promise<TurnResult> {
+		work: (open: OpenStore) => Promise<T>,
+	): Promise<T> {
 		await session.closeNow();
 		const open = await heavy().openAccount(account, session.tell);
 		try {
@@ -94,11 +96,16 @@ export function createSwitching(
 			await open.close();
 		}
 	}
-	/** The account is an ordinary one from here on. */
-	async function becomeOrdinary(account: Account): Promise<void> {
+	/** The account is an ordinary one from here on, once its period ended. */
+	async function becomeOrdinary(
+		account: Account,
+		end: EndResult,
+	): Promise<TurnResult> {
+		if (!end.ok) return end;
 		await protectionState.turnedOff(scopeOf(account));
-		await followSwitch(account);
+		await followOff(account, end.ended);
 		void drain(account);
+		return { ok: true };
 	}
 	const waitingIn =
 		({ outbox }: Account) =>
@@ -126,7 +133,7 @@ export function createSwitching(
 				const result = await heavy().switchOn(account, asked);
 				if (result.ok) {
 					await protectionState.learn(scopeOf(account), { protection: "ON" });
-					await followSwitch(account);
+					await followOn(account);
 				}
 				return result;
 			}),
@@ -134,11 +141,10 @@ export function createSwitching(
 		turnOff: (onProgress, signal) =>
 			alone(signal, async (account, run) => {
 				const unsent = waitingIn(account);
-				const result = await overStore(account, (open) =>
+				const end = await overStore(account, (open) =>
 					heavy().switchOff(account, open, { ...run, unsent, onProgress }),
 				);
-				if (result.ok) await becomeOrdinary(account);
-				return result;
+				return becomeOrdinary(account, end);
 			}),
 
 		async previewWithout() {
@@ -154,11 +160,10 @@ export function createSwitching(
 			alone(signal, async (account, run) => {
 				const unsent = waitingIn(account);
 				const asked = { ...run, unsent, onProgress };
-				const result = await overStore(account, (open) =>
+				const end = await overStore(account, (open) =>
 					heavy().switchOffWithout(account, open, asked, seen),
 				);
-				if (result.ok) await becomeOrdinary(account);
-				return result;
+				return becomeOrdinary(account, end);
 			}),
 
 		sendOn: (onProgress, signal, how) =>
@@ -176,11 +181,9 @@ export function createSwitching(
 				// Nothing may come in while it is looked at.
 				await session.closeNow();
 				// A phone that signed in anew holds nothing a receipt could be read with.
-				const result: TurnResult = (await endProtectionHere(
-					account,
-					run.authKey,
-				))
-					? { ok: true }
+				const ended = await endProtectionHere(account, run.authKey);
+				const end: EndResult = ended
+					? { ok: true, ended }
 					: await overStore(account, (open) =>
 							heavy().sendList(
 								account,
@@ -189,11 +192,9 @@ export function createSwitching(
 								how,
 							),
 						);
-				if (result.ok) {
-					// A run that stops from here on is finished at the next start.
-					await markerFor(account).set({ flow: "off" });
-					await becomeOrdinary(account);
-				}
+				// A run that stops from here on is finished at the next start.
+				if (end.ok) await markerFor(account).set({ flow: "off" });
+				const result = await becomeOrdinary(account, end);
 				await elsewhere.count();
 				return result;
 			}),
@@ -211,7 +212,8 @@ export function createSwitching(
 			const flow = marker?.flow ?? null;
 			const isOn = protectionState.peek(scope) === "protected";
 			if (flow === null || flow !== (isOn ? "on" : "off")) return flow;
-			await followSwitch(account);
+			const ended = heavy().endedBefore(marker);
+			await (ended ? followOff(account, ended) : followOn(account));
 			return null;
 		},
 

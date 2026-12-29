@@ -30,6 +30,12 @@ export function createNaming(core: Core) {
 		});
 	}
 
+	/** Before a row of the vault is taken in: what was set aside for the end of the period says nothing of it. */
+	async function forgetBeside(): Promise<void> {
+		const { beside, ...vault } = log.vault() ?? {};
+		if (beside !== undefined) await log.setVault(vault as Vault);
+	}
+
 	/** Outside of the backups first: a crash between the two costs one more name, and no number is ever used under the one before. */
 	async function giveName(vault: Vault): Promise<Vault & { writer: string }> {
 		const writer = newWriter(p);
@@ -91,6 +97,7 @@ export function createNaming(core: Core) {
 			const count = head ? (uploadsIn(head)[writer] ?? 0) : Infinity;
 			return count < (knows?.[writer] ?? 0);
 		},
+		forgetBeside,
 		takeNewName,
 		nextCount,
 		ownCount,

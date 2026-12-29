@@ -9,6 +9,7 @@ import {
 	detachAll,
 	everyTestOnASealedPhone,
 	isOpen,
+	plainRows,
 	receiptOf,
 	SCOPE,
 	sealLunch,
@@ -258,16 +259,118 @@ describe("protection turned off on another phone", () => {
 	}
 	const unsentOf = (app: App) => heavy().waitingOf(app.account);
 
-	it("a turn-off by a phone that did not know of an upload of this one is told as that", async () => {
+	/** What the list says, and whether a choice can only be taken along as a file. */
+	const setAside = async (app: App) =>
+		(await app.protectedAccount.lifecycle.issues()).flatMap((issue) =>
+			issue.kind === "set_aside"
+				? [[issue.rows.map(({ mine }) => mine?.title), issue.keeps]]
+				: [],
+		);
+
+	it("without an upload of this phone: that is told, set aside before anything is sent, and listed when its rows are gone", async () => {
 		const app = await endedLacking();
 		server.protection = "OFF";
+		server.rows = plainRows;
 		await saysOff(app);
 		await until(() => waiting(app)?.way === "lacking");
 		expect(await confirm(app)).toEqual({
 			ok: false,
 			reason: "server_incomplete",
 		});
-		expect(await rowsOf(app)).toBeGreaterThan(0);
+		await until(() => isOpen(app));
+		expect(await setAside(app)).toEqual([]);
+		await book(app);
+		let atThePost = 0;
+		const earlier = server.before;
+		server.before = async (path) => {
+			await earlier(path);
+			if (path === "/expenses")
+				atThePost = (
+					await app.account.store.durable.keys(`protected:${SCOPE}:aside:`)
+				).length;
+		};
+		expect(await confirm(app, true, WITHOUT)).toEqual({ ok: true });
+		expect(atThePost).toBe(1);
+		expect(posts()).toHaveLength(1);
+		expect(await rowsOf(app)).toBe(0);
+		expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
+		detachAll();
+		const again = await startApp(server);
+		await attached(again);
+		await until(() => again.protectedAccount.lifecycle.status().issues === 1);
+		expect(await setAside(again)).toEqual([[["Secret tea"], "export"]]);
+	});
+
+	it("the same, and the server has no answer when its rows are asked for: everything stays", async () => {
+		const app = await endedLacking();
+		server.protection = "OFF";
+		await saysOff(app);
+		await until(() => waiting(app)?.way === "lacking");
+		const rows = await rowsOf(app);
+		server.before = async (path) => {
+			if (path === "/me/protection/rows") throw new TypeError("no answer");
+		};
+		expect(await confirm(app, true, WITHOUT)).toMatchObject({
+			ok: false,
+			reason: "offline",
+		});
+		expect(await rowsOf(app)).toBe(rows);
+		expect(app.protectionState.peek(SCOPE)).toBe("protected");
+	});
+
+	it("and turned on again since: this phone goes on in the new vault, and what that lacks is set aside", async () => {
+		await endedLacking();
+		const lacking = server.receipts;
+		detachAll();
+		await server.dropVault();
+		server.before = async () => {};
+		await sealLunch(server);
+		server.receipts = lacking;
+		server.protection = "ON";
+		const again = await startApp(server);
+		await again.protectionState.learn(SCOPE, { protection: "ON" });
+		await attached(again);
+		await again.keySlot.adopt(again.account, accountKeys());
+		await until(() => waiting(again)?.way === "lackingAgain");
+		expect(await confirm(again)).toEqual({ ok: false, reason: "changed" });
+		expect(await confirm(again, true, WITHOUT)).toEqual({ ok: true });
+		await until(() => again.protectedAccount.lifecycle.status().sync === "ok");
+		expect(await titles(again)).toEqual(["Secret lunch"]);
+		expect(await setAside(again)).toEqual([[["Secret tea"], undefined]]);
+		expect(posts()).toEqual([]);
+	});
+
+	it("stopped while its copy goes, the next start finishes that", async () => {
+		const app = await endedLacking();
+		server.protection = "OFF";
+		server.rows = plainRows;
+		await saysOff(app);
+		await until(() => waiting(app)?.way === "lacking");
+		const { cache } = app.account.store;
+		const real = cache.commit.bind(cache);
+		// The store that is told to drop them, whichever part of it goes first.
+		jest.spyOn(cache, "commit").mockImplementation(async (entries) => {
+			const all = [...entries];
+			if (all.some(([key, value]) => key.startsWith(ROWS) && value === null))
+				throw new Error("killed");
+			return real(all);
+		});
+		await expect(confirm(app, true, WITHOUT)).rejects.toThrow("killed");
+		expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
+		detachAll();
+		const next = await startApp(server);
+		await attached(next);
+		expect(await rowsOf(next)).toBeGreaterThan(0);
+		expect(await next.protectedAccount.lifecycle.resumable()).toBeNull();
+		expect(await rowsOf(next)).toBe(0);
+		expect(await setAside(next)).toEqual([[["Secret tea"], "export"]]);
+		const part = `protected:${SCOPE}:`;
+		const left = await next.account.store.durable.keys(part);
+		// The list gives the phone a name when it is read.
+		expect(left.map((key) => key.slice(part.length).split(":")[0])).toEqual([
+			"aside",
+			"phone",
+		]);
 	});
 
 	it("asks for that proof again before this phone's copy goes, and the word alone is none", async () => {
@@ -334,71 +437,91 @@ describe("protection turned off on another phone", () => {
 		expect(posts()).toEqual([]);
 	});
 
-	it("this phone turns it off itself: a change it could not upload any more goes to the server before its copy goes", async () => {
-		const first = await startApp(server);
-		await first.protectionState.learn(SCOPE, { protection: "ON" });
-		await attached(first);
-		await first.keySlot.adopt(first.account, accountKeys());
-		await until(() => first.protectedAccount.lifecycle.status().sync === "ok");
-		server.before = async (path) => {
-			if (path === "/vault/writes") throw new TypeError("no vault");
-			// The commit.
-			if (path === "/me/protection/off") {
-				server.protection = "OFF";
-				server.receipts = [
-					await receiptOf(first, false, "turned-off-incomplete"),
-				];
-			}
-		};
-		await book(first);
-		const { head } = JSON.parse(
-			(await first.account.store.durable.get(VAULT)) as string,
-		);
-		detachAll();
-		await new Promise((r) => setTimeout(r, 200));
-		// The head is damaged, and the phone's cache was cleared.
-		await server.damage(head);
-		const { cache } = first.account.store;
-		await cache.commit(
-			(await cache.keys("protectedRows:")).map((k): [string, null] => [
-				k,
-				null,
-			]),
-		);
+	it.each([
+		["answered", "nothing is held against the server's rows", true],
+		["never answered", "what the server lacks is set aside first", false],
+	])(
+		"this phone turns it off itself, %s: %s, and a change it could not upload any more goes to the server before its copy goes",
+		async (_, _what, isAnswered) => {
+			const first = await startApp(server);
+			await first.protectionState.learn(SCOPE, { protection: "ON" });
+			await attached(first);
+			await first.keySlot.adopt(first.account, accountKeys());
+			await until(
+				() => first.protectedAccount.lifecycle.status().sync === "ok",
+			);
+			server.before = async (path) => {
+				if (path === "/vault/writes") throw new TypeError("no vault");
+				// The commit.
+				if (path === "/me/protection/off") {
+					server.protection = "OFF";
+					server.receipts = [
+						await receiptOf(first, false, "turned-off-incomplete"),
+					];
+				}
+			};
+			await book(first);
+			const { head } = JSON.parse(
+				(await first.account.store.durable.get(VAULT)) as string,
+			);
+			detachAll();
+			await new Promise((r) => setTimeout(r, 200));
+			// The head is damaged, and the phone's cache was cleared.
+			await server.damage(head);
+			const { cache } = first.account.store;
+			await cache.commit(
+				(await cache.keys("protectedRows:")).map((k): [string, null] => [
+					k,
+					null,
+				]),
+			);
 
-		const app = await startApp(server);
-		await attached(app);
-		const { lifecycle } = app.protectedAccount;
-		await until(
-			() => app.protectedAccount.lifecycle.status().sync !== "locked",
-		);
-		const seen = await lifecycle.previewWithout();
-		if (!seen.ok) throw new Error(seen.reason);
-		expect(seen.preview).toMatchObject({ isUnsure: true, knowsPeriod: true });
-		// What the screens and the export say of the rows.
-		expect(await lifecycle.isPartial()).toBe(true);
-		const keptNow = () => app.account.store.cache.keys(`cache:${SCOPE}:kept.`);
-		const kept = await keptNow();
-		jest.spyOn(app.keySlot, "takeProof").mockReturnValueOnce("typed");
-		const real = global.fetch;
-		global.fetch = server.fetch as typeof fetch;
-		try {
-			expect(
-				await lifecycle.turnOffWithout(
-					seen.preview.digest,
-					() => undefined,
-					new AbortController().signal,
-				),
-			).toEqual({ ok: true });
-		} finally {
-			global.fetch = real;
-		}
-		expect(posts()).toHaveLength(1);
-		expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
-		expect(await rowsOf(app)).toBe(0);
-		expect(kept).not.toEqual([]);
-		expect(await keptNow()).toEqual([]);
-	});
+			const app = await startApp(server);
+			await attached(app);
+			const { lifecycle } = app.protectedAccount;
+			await until(
+				() => app.protectedAccount.lifecycle.status().sync !== "locked",
+			);
+			const seen = await lifecycle.previewWithout();
+			if (!seen.ok) throw new Error(seen.reason);
+			expect(seen.preview).toMatchObject({ isUnsure: true, knowsPeriod: true });
+			if (!isAnswered)
+				server.after = async (path) => {
+					if (path === "/me/protection/off")
+						throw { status: 502, code: "bad_gateway" };
+				};
+			// What the screens and the export say of the rows.
+			expect(await lifecycle.isPartial()).toBe(true);
+			const keptNow = () =>
+				app.account.store.cache.keys(`cache:${SCOPE}:kept.`);
+			const kept = await keptNow();
+			jest.spyOn(app.keySlot, "takeProof").mockReturnValueOnce("typed");
+			const real = global.fetch;
+			global.fetch = server.fetch as typeof fetch;
+			try {
+				expect(
+					await lifecycle.turnOffWithout(
+						seen.preview.digest,
+						() => undefined,
+						new AbortController().signal,
+					),
+				).toEqual({ ok: true });
+			} finally {
+				global.fetch = real;
+			}
+			expect(posts()).toHaveLength(1);
+			expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
+			expect(await rowsOf(app)).toBe(0);
+			expect(kept).not.toEqual([]);
+			expect(await keptNow()).toEqual([]);
+			// The fake server shows no rows at all.
+			const lost = isAnswered ? 0 : 1;
+			await until(() => lifecycle.status().issues === lost);
+			expect((await setAside(app)).map(([titles]) => titles)).toEqual(
+				isAnswered ? [] : [["Secret lunch"]],
+			);
+		},
+	);
 
 	// ── Signed out and in again since ─────────────────────────────────────────
 
@@ -478,7 +601,7 @@ describe("protection turned off on another phone", () => {
 		server.receipts = server.receipts.map((r) => ({ ...r, tag: UNREADABLE }));
 		const rows = await rowsOf(app);
 		expect(await offer(app)).toBeNull();
-		expect(await ending().endProtectionHere(app.account, "typed")).toBe(false);
+		expect(await ending().endProtectionHere(app.account, "typed")).toBeNull();
 		expect(await confirm(app)).toEqual({
 			ok: false,
 			reason: "server_incomplete",
@@ -556,9 +679,7 @@ describe("protection turned off on another phone", () => {
 			await change(app);
 			await app.api.platform.me();
 			expect(await offer(app)).toBeNull();
-			expect(await ending().endProtectionHere(app.account, "typed")).toBe(
-				false,
-			);
+			expect(await ending().endProtectionHere(app.account, "typed")).toBeNull();
 			expect(app.protectionState.peek(SCOPE)).toBe("protected");
 		},
 	);
@@ -570,14 +691,14 @@ describe("protection turned off on another phone", () => {
 		server.before = async (path) => {
 			if (path === "/me") await change(app);
 		};
-		expect(await ending().endProtectionHere(app.account, "typed")).toBe(false);
+		expect(await ending().endProtectionHere(app.account, "typed")).toBeNull();
 		expect(app.protectionState.peek(SCOPE)).toBe("protected");
 	});
 
 	it("nor without the password, or when its store cannot be read", async () => {
 		const app = await signedInAnew(await ended());
 		await app.protectedAccount.letGo();
-		expect(await ending().endProtectionHere(app.account, null)).toBe(false);
+		expect(await ending().endProtectionHere(app.account, null)).toBeNull();
 		const { durable } = app.account.store;
 		const { get } = durable;
 		jest.spyOn(durable, "get").mockImplementation(async (key) => {

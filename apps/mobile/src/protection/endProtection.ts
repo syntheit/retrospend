@@ -3,6 +3,7 @@
 // the app, no sync and no run that goes on calls it.
 import type { RetrospendClient } from "@retrospend/api-client";
 import { durablePart, markerOf } from "@retrospend/device-account/durable-part";
+import type { Ended } from "@retrospend/device-account/end-period";
 import { holdsPeriod } from "@retrospend/device-sync/action-log";
 import { createOutbox } from "@/data/outbox";
 import { accountScope } from "@/data/scope";
@@ -45,12 +46,13 @@ async function endable(account: Account) {
 	const part = durablePart(store.durable, scope);
 	const opened = { ...account, store };
 	const isInPeriod = await holdsPeriod(part);
-	const mine = { scope, part, opened, isInPeriod, hasKeys };
+	const holdsRows = await heavy().holdsRows(opened);
+	const mine = { scope, part, opened, isInPeriod, hasKeys, holdsRows };
 	if (!isInPeriod && (await heavy().waitingOf(opened)) > 0) return null;
-	if (hasKeys) {
-		const isEmpty = !isInPeriod && !(await heavy().holdsRows(opened));
-		return isEmpty && protectionState.saidOff(scope) ? mine : null;
-	}
+	if (hasKeys)
+		return heavy().endedByWord(mine) && protectionState.saidOff(scope)
+			? mine
+			: null;
 	return !isInPeriod || (await heavy().isProvenOff(opened)) ? mine : null;
 }
 
@@ -73,27 +75,31 @@ export async function offerToEnd(
 /**
  * Ends protection on this phone, under the rule of `endable`, which it checks
  * itself. `proof`: what `keySlot.takeProof` gave for the password typed for this
- * very tap, which a phone with keys needs. False, or a rejection: nothing
+ * very tap, which a phone with keys needs. Null, or a rejection: nothing
  * changed. With the receipt, what only this phone has goes to the server first,
  * and its rows go when the app opens (switching.ts, `resumable`).
  */
 export async function endProtectionHere(
 	account: Account,
 	proof: string | null,
-): Promise<boolean> {
+): Promise<Ended | null> {
 	let mine = await endable(account);
-	if (!mine) return false;
+	if (!mine) return null;
+	let ended: Ended | null = null;
 	if (mine.hasKeys) {
-		if (proof === null) return false;
+		if (proof === null) return null;
 		// Asked now, and what the phone holds looked at once more after it: a
 		// period or a record may have come in meanwhile.
 		await account.api.platform.me();
 		mine = await endable(account);
-		if (!mine) return false;
+		if (!mine) return null;
 	} else if (mine.isInPeriod) {
-		if (!(await heavy().sendWithoutKeys(mine.opened)).ok) return false;
+		const end = await heavy().sendWithoutKeys(mine.opened);
+		if (!end.ok) return null;
+		ended = end.ended;
 		await markerOf(mine.part).set({ flow: "off" });
 	}
-	await protectionState.turnedOff(mine.scope);
-	return true;
+	ended ??= heavy().endedByWord(mine);
+	if (ended) await protectionState.turnedOff(mine.scope);
+	return ended;
 }

@@ -11,6 +11,7 @@ import {
 	type Receipt,
 } from "@retrospend/device-sync";
 import type { Marker, StagedMark } from "./durable-part";
+import { goOnInNewVault } from "./end-period";
 import {
 	commit,
 	patient,
@@ -88,6 +89,8 @@ export interface OffParts extends SwitchParts {
 	/** The account the person started this for (accountScope); its rows leave for no other. */
 	scope: string;
 	staged: StagedMark;
+	/** The server answered the commit of this run: it has the rows that were sent, and nobody else ended the period. */
+	onHandedBack?(): void;
 	/** Whether this app is not older than the server: then a form it does not know is no newer app's work that an update could read. */
 	isAppCurrent(): Promise<boolean>;
 }
@@ -129,7 +132,7 @@ export async function settleOff(parts: OffParts): Promise<"off" | "on" | null> {
 		// The commit may still be at work. Over a raised head it is refused; if it
 		// was first, there is no vault of this period to raise it in.
 		await raiseHead(parts).catch(async (error) => {
-			if (!(await startOver(parts))) throw error;
+			if (!(await goOnInNewVault(newVaultOf(parts)))) throw error;
 		});
 		await dropStaged(parts);
 		return "on";
@@ -142,13 +145,11 @@ export async function settleOff(parts: OffParts): Promise<"off" | "on" | null> {
 const isInDoubt = (marker: Marker | null): boolean =>
 	marker?.flow === "off" && marker.sent !== undefined;
 
-/** Goes on in the vault of a later period; false without the proof that this one ended. */
-async function startOver({ api, timed, store }: OffParts): Promise<boolean> {
-	const { receipts } = await timed.short((o) =>
-		api.protection.state(undefined, o),
-	);
-	return store.period.startOver(receipts);
-}
+const newVaultOf = ({ api, timed, store }: OffParts) => ({
+	api,
+	timed: timed.short,
+	store,
+});
 
 /**
  * A commit of an earlier run that nobody can say the end of comes first: it may
@@ -286,7 +287,7 @@ export async function handBack(
 			});
 			const made = await receiptFor(all);
 			const of = { flow: "off", head: head.version } as const;
-			return await commit(parts, of, (options) =>
+			const isDone = await commit(parts, of, (options) =>
 				api.protection.turnOff(
 					{
 						authKey,
@@ -298,6 +299,8 @@ export async function handBack(
 					options,
 				),
 			);
+			if (isDone) parts.onHandedBack?.();
+			return isDone;
 		} catch (error) {
 			await dropStaged(parts);
 			throw error;

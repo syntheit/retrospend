@@ -191,6 +191,8 @@ async function newServer() {
 		/** Another one is another key set, or another password. */
 		salt: KDF.salt,
 		receipts: [] as Receipt[],
+		/** The account's rows in the clear, as the server has them while protection is off. */
+		rows: [] as WireRecord[],
 		events: [] as object[],
 		requests: [] as string[],
 		/** Answers of routes that need no more than one. */
@@ -249,7 +251,7 @@ async function newServer() {
 						if (!self.hasKeys) throw { status: 404, code: "not_found" };
 						return { kdf: { ...KDF, salt: self.salt } };
 					case "/me/protection/rows":
-						return { rows: [], nextCursor: null };
+						return { rows: self.rows, nextCursor: null };
 					case "/auth/prelogin":
 						return { signIn: "argon2id", kdf: KDF };
 					case "/vault/changes":
@@ -385,6 +387,8 @@ export function wholeRow(table: RecordModel, given: object): WireRecord {
 	};
 }
 
+/** What the vault was filled with last. */
+export let plainRows: WireRecord[] = [];
 /** Fills the vault the way turning protection on does. */
 export async function sealLunch(server: Server, more: WireRecord[] = []) {
 	const { getPrimitives } = require("@/crypto/native") as typeof Native;
@@ -429,11 +433,12 @@ export async function sealLunch(server: Server, more: WireRecord[] = []) {
 		null,
 	);
 	await app.protectionState.learn(SCOPE, { protection: "OFF" });
-	await uploadAll(host, [
+	plainRows = [
 		row,
 		wholeRow("User", { ...user, monthlyIncomeCurrency: "USD" }),
 		...more,
-	]);
+	];
+	await uploadAll(host, plainRows);
 }
 
 /** The receipt of a phone that turned protection off, and knew what this one knows or, `incomplete`, nothing of it. `purpose`: what that phone said of it. */

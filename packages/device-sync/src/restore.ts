@@ -2,6 +2,10 @@
 // where a restored server left it. Its rows are the confirmed ones from then
 // on. What this phone has and they lack is put aside first (aside.ts), in the
 // durable store, so a crash in between finds the same again.
+import {
+	toWireRow,
+	type WireRecord,
+} from "@retrospend/api-contract/protection-rows";
 import { keepKeyOf } from "./action-log";
 import {
 	type Aside,
@@ -18,12 +22,14 @@ import {
 	type Held,
 	isApart,
 	isForgottenBy,
+	isOfBefore,
 	isUnread,
 	type Merged,
 	onServer,
+	sameContent,
 } from "./held";
 import { placeIn } from "./namers";
-import { type Payload, placeOf } from "./records";
+import { type Payload, placeOf, rowIdOf } from "./records";
 import type { FullRow, SetAsideRow } from "./types";
 
 type Row = FullRow["row"];
@@ -99,14 +105,17 @@ export function createRestore(core: Core) {
 		return id;
 	}
 
-	/** `others`: the records the pull gave, this phone's own ones or not. */
+	/** `others`: the records the pull gave, this phone's own ones or not. `end`: the period is over (keepBeside). */
 	async function putAside(
 		found: readonly SetAsideRow[],
 		now: (record: string) => Held | null | undefined,
 		others: Iterable<string>,
-	): Promise<void> {
-		// Of a first pull that was cut off nothing was ever shown.
-		if (found.length === 0 || !held.feed().complete) return;
+		end?: string,
+	): Promise<Aside[]> {
+		const { complete, partial } = held.feed();
+		// Of a first pull that was cut off nothing was ever shown. Under a head
+		// nobody can read the rows are, and nothing comes after the end.
+		if (found.length === 0 || !(complete || (end && partial))) return [];
 		const lost = withParts(found, now);
 		const mine = {
 			account: (id: string) => mineOf("AssetAccount", id),
@@ -126,7 +135,7 @@ export function createRestore(core: Core) {
 				[...new Set([...held.records.keys(), ...others])].map(theirsOf),
 			),
 		};
-		const before = held.records.get(idOfHead())?.p ?? {};
+		const before = end ? { end } : (held.records.get(idOfHead())?.p ?? {});
 		// Not before what the server has of these rows by now, whatever this phone's
 		// clock says: only what is written after that was done by somebody who saw it.
 		let at = new Date(host.now()).toISOString();
@@ -135,6 +144,7 @@ export function createRestore(core: Core) {
 			const then = timesOf(has?.theirs ?? has?.p ?? null)?.[ROW] ?? "";
 			if (then > at) at = then;
 		}
+		const stored: Aside[] = [];
 		for (const rows of choicesOf(lost)) {
 			const parents = parentsOf(rows, mineOf, mine.entries);
 			const asks = parents.flatMap(({ table, id }) => {
@@ -151,10 +161,13 @@ export function createRestore(core: Core) {
 				rows,
 				parents,
 				counts: copiesOf(rows, parents, lost, mine, theirs),
+				...(end && { end }),
 				...(asks.length > 0 && { asks }),
 			};
 			await log.setAside(aside);
+			stored.push(aside);
 		}
+		return stored;
 	}
 
 	/** Changes that a newer version does not know of: written since the restore, by a phone that had the older copy, or by this one over a copy from before it. */
@@ -162,7 +175,8 @@ export function createRestore(core: Core) {
 		return [...replaced].flatMap(([id, mine]) => {
 			const now = changed.get(id);
 			if (id === idOfHead() || !now || now.bad) return [];
-			return lostOf(id, mine, now.p, false, now.v) ?? [];
+			const sure = isOfBefore(held.records.get(id));
+			return lostOf(id, mine, now.p, sure, now.v) ?? [];
 		});
 	}
 
@@ -257,12 +271,51 @@ export function createRestore(core: Core) {
 		}
 	}
 
+	/**
+	 * The period ended without all this phone has: what the server's rows, in the
+	 * clear by now, lack of it is set aside. `end` names the end. An earlier run,
+	 * stopped halfway or for another end, may have found other rows there: what it
+	 * listed goes once it is all listed anew, and not when this phone holds
+	 * something else since.
+	 */
+	async function keepBeside(
+		rows: readonly WireRecord[],
+		end: string,
+	): Promise<void> {
+		const theirs = new Map(
+			rows.map(({ table, row }): [string, Held] => {
+				const wire = toWireRow(table, row);
+				const p = { table, row: wire } as Payload;
+				return [idOf(table, rowIdOf(table, wire)), { v: 0, s: 1, p }];
+			}),
+		);
+		const now = (id: string) => theirs.get(id) ?? null;
+		const lost = [...held.records].flatMap(([id, { p }]) => {
+			if (!p || id === idOfHead()) return [];
+			return lostOf(id, p, now(id)?.p ?? null, true) ?? [];
+		});
+		const before = log.asides().filter((aside) => aside.end !== undefined);
+		const stored = await putAside(lost, now, theirs.keys(), end);
+		const said = stored.flatMap((aside) => aside.rows);
+		const isSaid = ({ record, mine }: SetAsideRow) =>
+			said.some(
+				(r) =>
+					r.record === record &&
+					sameContent(r.mine as Payload | null, mine as Payload | null),
+			);
+		for (const { id, rows: old } of before)
+			if (!stored.some((aside) => aside.id === id) && old.every(isSaid))
+				await log.dropAside(id);
+	}
+
 	return {
 		adopt,
+		keepBeside,
 		holdParts,
 		waitedUnder,
 		/** For a restored vault that does not add up, so nothing else of it is settled. */
-		keepLostUnder: (merged: Merged) =>
-			putAside(lostUnder(merged), nowIn(merged), merged.changed.keys()),
+		async keepLostUnder(merged: Merged): Promise<void> {
+			await putAside(lostUnder(merged), nowIn(merged), merged.changed.keys());
+		},
 	};
 }

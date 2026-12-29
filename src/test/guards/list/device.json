@@ -171,8 +171,8 @@
 		"id": "pd.known",
 		"what": "A receipt has to know this phone's uploads",
 		"file": "packages/device-sync/src/period.ts",
-		"find": "return isWhole && isKnownTo(mine, theirs) ? \"whole\" : \"incomplete\";",
-		"replace": "return isWhole ? \"whole\" : \"incomplete\";",
+		"find": "return isKnownTo(mine, theirs) ? \"whole\" : \"lacking\";",
+		"replace": "return \"whole\";",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: without a receipt that fits nothing is dropped or sent, and the unsent writes are held and listed"
 		]
@@ -263,8 +263,8 @@
 		"id": "so.aside-kept",
 		"what": "What was set aside outlives the protected account",
 		"file": "packages/device-account/src/send-on.ts",
-		"find": "\t\tif (key.startsWith(ASIDE)) continue;\n",
-		"replace": "",
+		"find": "if (key.startsWith(ASIDE) || key === MARKER) continue;",
+		"replace": "if (key === MARKER) continue;",
 		"tests": ["packages/device-account/src/send-on.test.ts"]
 	},
 	{
@@ -786,5 +786,81 @@
 		"tests": [
 			"packages/crypto/test/client-enable-flow.test.ts :: still records that the account is keyed"
 		]
+	},
+	{
+		"id": "nm.number-once",
+		"what": "An upload number is given out once, stored or not",
+		"file": "packages/device-sync/src/naming.ts",
+		"find": "Math.max(known[writer] ?? 0, tried) + 1",
+		"replace": "Math.max(known[writer] ?? 0, tried * 0) + 1",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: no upload gets the number of another one: not after a refusal, a lost answer or a kill, nor from another opener"
+		]
+	},
+	{
+		"id": "nm.outside",
+		"what": "The name is looked at outside of the backups before each upload",
+		"file": "packages/device-sync/src/naming.ts",
+		"find": "const isSure = !host.name || (await host.name.get()) === writer;",
+		"replace": "const isSure = true;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: Y2: a phone put back to its own backup vouches for nothing it forgot"
+		]
+	},
+	{
+		"id": "nm.never-forgets",
+		"what": "A phone never forgets an upload it knew",
+		"file": "packages/device-sync/src/naming.ts",
+		"find": "knows: together(vault.knows, uploadsIn(head)),",
+		"replace": "knows: uploadsIn(head),",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: with 34 names in a period, whoever knows one that a receipt has no room for is asked: awake or asleep, its own receipt too"
+		]
+	},
+	{
+		"id": "pd.may-go",
+		"what": "No rows go before what the other side lacks is set aside",
+		"file": "packages/device-sync/src/period.ts",
+		"find": "return log.vault()?.beside === endOf(receipts);",
+		"replace": "return true;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: X6: the copy may go once all that the server's rows lack is set aside, and only where the person said yes"
+		]
+	},
+	{
+		"id": "pd.beside-since",
+		"what": "What was set aside says nothing of a row that is taken in later",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "if (isNews) await naming.forgetBeside();",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a row that was taken in since makes it count for nothing"
+		]
+	},
+	{
+		"id": "pd.leave-keeps",
+		"what": "On again, the rows of before wait for the new vault",
+		"file": "packages/device-sync/src/period.ts",
+		"find": "await held.bind(id, said === \"whole\" ? undefined : rowsNow());",
+		"replace": "await held.bind(id);",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: stopped before any write of the way over, nothing is lost and each loss is listed once"
+		]
+	},
+	{
+		"id": "en.not-own",
+		"what": "A period somebody else ended is held against the server's rows",
+		"file": "packages/device-account/src/end-period.ts",
+		"find": "endPeriod({ ...parts, isOwn: handedBack })",
+		"replace": "endPeriod({ ...parts, isOwn: true })",
+		"tests": ["packages/device-account/src/end-period.test.ts"]
+	},
+	{
+		"id": "so.held-with-choice",
+		"what": "A change of a set-aside row waits for the choice",
+		"file": "packages/device-account/src/send-on.ts",
+		"find": "rowsOf(entry).some((id) => asides.rows.has(id))",
+		"replace": "false",
+		"tests": ["packages/device-account/src/end-period.test.ts"]
 	}
 ]

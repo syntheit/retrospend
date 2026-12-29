@@ -78,7 +78,13 @@ it("a Keep is never sent: the choice is the person's again, and outlives the pro
 	await list.sendAll();
 	expect(w.sent).toEqual(["expenses.create"]);
 	const listed = [
-		{ id: "a1", kind: "set_aside", at: ASIDE.at, rows: ASIDE.rows },
+		{
+			id: "a1",
+			kind: "set_aside",
+			at: ASIDE.at,
+			rows: ASIDE.rows,
+			keeps: "export",
+		},
 	];
 	expect(list.issues()).toEqual(listed);
 	expect(await list.retry("a1", "set_aside")).toMatchObject({

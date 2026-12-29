@@ -115,6 +115,8 @@ export interface Vault {
 	tried?: number;
 	/** Every upload this phone ever knew of in the period, also when its rows are gone from the cache. */
 	knows?: KnownUploads;
+	/** The end of the period (period.ts) for which all that the server lacks of this phone's rows is set aside. Gone with the next row that is taken in. */
+	beside?: string;
 	/** The server has the vault of another period: nothing is dropped, and nothing sent. */
 	isOther?: true;
 }

@@ -4,6 +4,7 @@
 // gain a field and never lose or change one.
 
 import type { RecordModel } from "@retrospend/api-contract/protection-inventory";
+import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import type {
 	VaultChangesDto,
 	VaultWritesDto,
@@ -308,15 +309,35 @@ export interface ProtectedStore {
 		/** Whether one of them reads as `whole`, or as anything else where the person accepted that. */
 		fits(receipts: readonly Receipt[], how?: Accepted): Promise<boolean>;
 		/**
+		 * Sets aside what this phone has confirmed and `rows`, all the server has now
+		 * in the clear, do not: before its copy goes although the phone that ended
+		 * the period lacked some of it. Remembered for these very receipts; stopped
+		 * halfway it is done again and lists the same. Rows in the clear say nothing
+		 * of when they were changed, so what was changed there since is listed too.
+		 * It needs the account key: a record can only be found by its name.
+		 */
+		keepBeside(
+			rows: readonly WireRecord[],
+			receipts: readonly Receipt[],
+		): Promise<void>;
+		/**
+		 * Whether this phone's copy may go: they read as `whole`; or the person
+		 * accepted less, and `keepBeside` was done for these very receipts, with
+		 * nothing taken in since.
+		 */
+		mayGo(receipts: readonly Receipt[], how?: Accepted): Promise<boolean>;
+		/**
 		 * Before the actions go to the server as ordinary calls: the ones in an upload
 		 * that got no answer, and that the phone which ended the period knew of, are
 		 * sent already. It needs no account key.
 		 */
 		settleKnown(receipts: readonly Receipt[]): Promise<void>;
 		/**
-		 * Goes on with the vault the server has now: drops the confirmed rows, and
-		 * the next sync pulls the new ones and runs the pending actions on them.
-		 * Only with a receipt that fits; answers whether it did.
+		 * Goes on with the vault the server has now: the next sync pulls its rows and
+		 * runs the pending actions on them. Only with a receipt that fits; answers
+		 * whether it did. The confirmed rows are dropped when it reads as `whole`.
+		 * Otherwise they stay until that sync, which sets aside what the new vault
+		 * lacks of them.
 		 */
 		startOver(receipts: readonly Receipt[], how?: Accepted): Promise<boolean>;
 		/** Uploads a new head, with nothing else when nothing is pending, so a receipt already shown is out of date. False: not confirmed. */
@@ -391,7 +412,14 @@ export type Issue =
 	| { id: string; kind: "refused"; action: Action; error: Refusal }
 	| { id: string; kind: "overwritten"; action: Action; clashes: Clash[] }
 	| { id: string; kind: "held"; action: Action }
-	| { id: string; kind: "set_aside"; at: string; rows: SetAsideRow[] }
+	| {
+			id: string;
+			kind: "set_aside";
+			at: string;
+			rows: SetAsideRow[];
+			/** It can't be kept while the account is not protected: a file is all there is until then. */
+			keeps?: "export";
+	  }
 	| {
 			/** The account's record. */
 			id: string;

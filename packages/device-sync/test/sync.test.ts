@@ -1,6 +1,7 @@
 /** The suites over the vault in memory; src/test/device-sync runs them on the real routes. */
 import { memoryBackend } from "./memory-vault";
 import { doubtSuite } from "./suites/doubt";
+import { endPeriodSuite } from "./suites/end-period";
 import { faultsSuite } from "./suites/faults";
 import { givenUpSuite } from "./suites/given-up";
 import { hostileSuite } from "./suites/hostile";
@@ -23,6 +24,7 @@ pullSuite(world);
 pushSuite(world);
 replaySuite(world);
 periodSuite(world);
+endPeriodSuite(world);
 givenUpSuite(world);
 doubtSuite(world);
 faultsSuite(world);

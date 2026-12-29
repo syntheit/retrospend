@@ -210,8 +210,8 @@
 	{
 		"id": "oa.sendlist-proof",
 		"what": "Nothing is sent on without the server's receipt",
-		"file": "apps/mobile/src/protection/open-account.ts",
-		"find": "if (!receipts) return lost;",
+		"file": "packages/device-account/src/end-period.ts",
+		"find": "\t\t\tif (!(await period.fits(receipts, how))) return lost;\n",
 		"replace": "",
 		"tests": [
 			"apps/mobile/src/protection/lifecycle-elsewhere.test.ts :: a turn-off that left records out sends and drops nothing here until the person said yes to that, also after a restart"
@@ -388,9 +388,9 @@
 	{
 		"id": "oa.sendlist-end",
 		"what": "Protection that came back while changes go out ends the run",
-		"file": "apps/mobile/src/protection/open-account.ts",
-		"find": "\treturn protectionState.saidOff(scope)\n\t\t? { ok: true }\n\t\t: { ok: false, reason: \"changed\" };",
-		"replace": "\treturn { ok: true };",
+		"file": "packages/device-account/src/end-period.ts",
+		"find": "\treturn parts.isOff() ? ended : changed;",
+		"replace": "\treturn ended;",
 		"tests": [
 			"apps/mobile/src/protection/lifecycle-elsewhere.test.ts :: turned on again by another phone while the changes go out"
 		]
@@ -697,8 +697,8 @@
 		"id": "mk.setup-off",
 		"what": "A turn-off ends Not finished too",
 		"file": "apps/mobile/src/protection/account-session.ts",
-		"find": "\tawait noteSetup(account, null, account.store);\n\tif (protectionState.peek(scope) === \"protected\") {\n",
-		"replace": "\tif (protectionState.peek(scope) === \"protected\") {\n\t\tawait noteSetup(account, null, account.store);\n",
+		"find": "\tawait noteSetup(account, null, account.store);\n\tawait heavy().forgetAccount(account, ended);\n",
+		"replace": "\tawait heavy().forgetAccount(account, ended);\n",
 		"tests": [
 			"apps/mobile/src/protection/lifecycle-switch.test.ts :: keys that protection was on with are not unfinished"
 		]
@@ -782,5 +782,41 @@
 		"tests": [
 			"apps/mobile/src/ui/List.test.tsx :: draws the same views with a control in it and without"
 		]
+	},
+	{
+		"id": "un.asked",
+		"what": "An iPhone put back to its own backup takes a new name for its uploads",
+		"file": "apps/mobile/src/protection/open-account.ts",
+		"find": "openProtectedStore({ ...host, cache, actions, name })",
+		"replace": "openProtectedStore({ ...host, cache, actions, ...(name && {}) })",
+		"tests": [
+			"apps/mobile/src/protection/lifecycle.test.ts :: the name a phone counts its uploads under is kept out of its backups too, and a phone that lost it there takes another"
+		]
+	},
+	{
+		"id": "un.module",
+		"what": "An iPhone app without the module sends nothing",
+		"file": "apps/mobile/src/protection/upload-name.ts",
+		"find": "if (Platform.OS !== \"ios\") return undefined;",
+		"replace": "if (Platform.OS !== \"ios\" || !ThisPhone) return undefined;",
+		"tests": ["apps/mobile/src/protection/upload-name.test.ts"]
+	},
+	{
+		"id": "oa.marker-last",
+		"what": "A start that finds a half dropped account finishes that",
+		"file": "packages/device-account/src/send-on.ts",
+		"find": "if (key.startsWith(ASIDE) || key === MARKER) continue;",
+		"replace": "if (key.startsWith(ASIDE)) continue;",
+		"tests": [
+			"apps/mobile/src/protection/lifecycle-elsewhere.test.ts :: stopped while its copy goes, the next start finishes that"
+		]
+	},
+	{
+		"id": "ec.export-first",
+		"what": "A choice that can't be kept is let go of only after its file",
+		"file": "apps/mobile/src/features/entry/ProtectedIssues.tsx",
+		"find": "disabled={busy || (lastCopy !== null && !isExported)}",
+		"replace": "disabled={busy}",
+		"tests": ["apps/mobile/src/features/entry/protected-issues.test.tsx"]
 	}
 ]

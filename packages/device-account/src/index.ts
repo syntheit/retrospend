@@ -10,6 +10,17 @@ export {
 	stagedMarkOf,
 } from "./durable-part";
 export {
+	type Ended,
+	type EndParts,
+	type EndResult,
+	endedBefore,
+	endedByTurnOff,
+	endedByWord,
+	endedWithout,
+	endPeriod,
+	goOnInNewVault,
+} from "./end-period";
+export {
 	type AccountHost,
 	accountHost,
 	type HostParts,

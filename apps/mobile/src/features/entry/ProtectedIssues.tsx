@@ -12,6 +12,7 @@ import { showAlert } from "@/ui/alert";
 import { Text } from "@/ui/Text";
 import { TextAction } from "@/ui/TextAction";
 import { useToast } from "@/ui/Toast";
+import { ExportChoiceAction } from "./ExportChoiceAction";
 import { announceEntryChange } from "./events";
 import { actionsOf, refusalOf, UNREADABLE } from "./issueKinds";
 import { KeepAction } from "./KeepAction";
@@ -131,6 +132,14 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 			: actions.away === "confirm"
 				? t("balanceRight")
 				: ts("sync.discard");
+	/** Rows only this phone has and nothing here can keep: a file goes before letting go of them. A deletion is no such row. */
+	const lastCopy =
+		issue.kind === "set_aside" &&
+		issue.keeps === "export" &&
+		issue.rows.some(({ change }) => change !== "removed")
+			? issue
+			: null;
+	const [isExported, setExported] = useState(false);
 	const reason = reasonOf(issue);
 	const lines = [
 		setAsideLine(issue),
@@ -236,6 +245,14 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 						removal={removal}
 					/>
 				) : null}
+				{lastCopy ? (
+					<ExportChoiceAction
+						disabled={busy}
+						issue={lastCopy}
+						name={name}
+						onTried={() => setExported(true)}
+					/>
+				) : null}
 				{actions.retry && !isSetAside ? (
 					<TextAction
 						accessibilityLabel={`${tc("retry")}, ${name}`}
@@ -255,7 +272,7 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 				{actions.away ? (
 					<TextAction
 						accessibilityLabel={`${put}, ${name}`}
-						disabled={busy}
+						disabled={busy || (lastCopy !== null && !isExported)}
 						label={put}
 						onPress={actions.away === "giveUp" ? askToGiveUp : discard}
 						tone={

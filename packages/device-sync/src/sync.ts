@@ -11,6 +11,7 @@
 // second look at the whole vault, the server is holding something back, and the
 // person is told.
 
+import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { type Aside, isBack } from "./aside";
 import { balancesToCheck } from "./check";
 import type { Core } from "./core";
@@ -71,7 +72,8 @@ export function createSync(core: Core) {
 		});
 
 	const { prepare } = createPrepare(core);
-	const { adopt, holdParts, keepLostUnder, waitedUnder } = createRestore(core);
+	const { adopt, holdParts, keepBeside, keepLostUnder, waitedUnder } =
+		createRestore(core);
 	const { settleKnown, storedIn } = createSettling(core);
 	const naming = createNaming(core);
 	const pullPlain = createPlain(core, hold);
@@ -124,6 +126,8 @@ export function createSync(core: Core) {
 					);
 		const isNews = changed.size + said.length > 0 || feed.cursor !== cursor;
 		const isOther = feed.complete !== complete || !!feed.partial !== partial;
+		// What was set aside at the end of the period was of the rows of before.
+		if (isNews) await naming.forgetBeside();
 		if (isNews || isOther)
 			await held.commit(changed, new Map(said), {
 				vault: id,
@@ -194,8 +198,10 @@ export function createSync(core: Core) {
 			await markOther(true);
 			return false;
 		}
-		if ((held.feed().vault ?? id) !== id) {
-			await held.bind(id);
+		const { vault: from = id, partial } = held.feed();
+		if (from !== id) {
+			// Shown under a head nobody could read, so no period says whose they are.
+			await held.bind(id, partial ? period.rowsNow() : undefined);
 			rows.forget();
 		}
 		if (vault?.head === id) return true;
@@ -551,6 +557,18 @@ export function createSync(core: Core) {
 				upToDate(() => period.read(receipts)),
 			fits: (receipts: readonly Receipt[], how?: Accepted) =>
 				upToDate(() => period.isEnded(receipts, how)),
+			mayGo: (receipts: readonly Receipt[], how?: Accepted) =>
+				upToDate(() => period.mayGo(receipts, how)),
+			keepBeside: (
+				given: readonly WireRecord[],
+				receipts: readonly Receipt[],
+			): Promise<void> =>
+				between(async () => {
+					const end = period.endOf(receipts);
+					if (!end) throw new Error("No receipt of this period");
+					await keepBeside(given, end);
+					await period.setBeside(end);
+				}),
 			settleKnown: (receipts: readonly Receipt[]) =>
 				between(() => period.settleKnown(receipts)),
 			async startOver(
@@ -560,8 +578,9 @@ export function createSync(core: Core) {
 				let isDone = false;
 				await between(async () => {
 					// Checked where the rows are dropped, whatever the host asked before.
-					isDone = period.isEnded(receipts, how);
-					if (isDone) await period.leave();
+					const said = period.read(receipts);
+					isDone = said !== null && period.isEnded(receipts, how);
+					if (said && isDone) await period.leave(said);
 				});
 				return isDone;
 			},

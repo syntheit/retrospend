@@ -92,6 +92,7 @@
 	"src/test/device-server/equal-rows.pg.test.ts": 55,
 	"src/test/device-server/every-record.pg.test.ts": 105,
 	"src/test/device-server/full-vault.pg.test.ts": 39,
+	"src/test/device-server/lacking-turn-off.pg.test.ts": 42,
 	"src/test/device-server/lost-record-previews.pg.test.ts": 191,
 	"src/test/device-server/lost-record-writes.pg.test.ts": 172,
 	"src/test/device-server/lost-record.pg.test.ts": 144,

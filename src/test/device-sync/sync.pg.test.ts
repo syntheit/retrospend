@@ -5,6 +5,7 @@
 import { afterAll, vi } from "vitest";
 import { cleanUpVaultTests } from "~/server/api/v1/vault/__tests__/vault-route-support";
 import { doubtSuite } from "../../../packages/device-sync/test/suites/doubt";
+import { endPeriodSuite } from "../../../packages/device-sync/test/suites/end-period";
 import { givenUpSuite } from "../../../packages/device-sync/test/suites/given-up";
 import { hostileSuite } from "../../../packages/device-sync/test/suites/hostile";
 import { periodSuite } from "../../../packages/device-sync/test/suites/period";
@@ -29,6 +30,7 @@ pullSuite(world);
 pushSuite(world);
 replaySuite(world);
 periodSuite(world);
+endPeriodSuite(world);
 givenUpSuite(world);
 doubtSuite(world);
 undoKeepSuite(world);
