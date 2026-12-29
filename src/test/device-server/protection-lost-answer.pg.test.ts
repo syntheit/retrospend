@@ -24,6 +24,7 @@ import type { Marker } from "../../../packages/device-account/src/durable-part";
 import { turnOn } from "../../../packages/device-account/src/switch";
 import type { TurnResult } from "../../../packages/device-account/src/turn";
 import { confirmedIn } from "../../../packages/device-sync/src";
+import { headId } from "../../../packages/device-sync/src/records";
 import { call } from "../../server/api/v1/core/__tests__/harness";
 import {
 	newKnows,
@@ -38,6 +39,7 @@ import {
 	hostFor,
 	type Net,
 	openPhone,
+	primitives,
 	remote,
 } from "./phone-kit";
 import {
@@ -68,15 +70,15 @@ vi.mock("~/env", async (importOriginal) => {
 });
 
 const EMPTIED = "DELETE /api/v1/vault";
-/** The one record every upload moves: of a turn-on, the last one written. */
-async function headOf(userId: string) {
-	const [head] = await adminDb.vaultRecord.findMany({
-		where: { userId },
-		orderBy: { seq: "desc" },
-		take: 1,
+/** The vault's head as the server has it. */
+async function headOf({
+	input,
+}: Pick<Awaited<ReturnType<typeof world>>, "input">) {
+	const keys = (await hostFor(input)).keys();
+	if (!keys) throw new Error("The keys are locked");
+	return adminDb.vaultRecord.findFirstOrThrow({
+		where: { userId: input.userId, id: headId(primitives, keys) },
 	});
-	if (!head) throw new Error("The vault is empty");
-	return head;
 }
 
 describe("turning on", () => {
@@ -119,7 +121,7 @@ describe("turning on", () => {
 		expect(lost).toEqual({ flow: "on", sent: expect.any(String) });
 
 		// The server says OFF, and it proves nothing: the head is still the one it named.
-		const head = await headOf(w.userId);
+		const head = await headOf(w);
 		w.net.sent.length = 0;
 		w.net.before = (request) => {
 			if (request.method === "DELETE")
@@ -140,7 +142,7 @@ describe("turning on", () => {
 			}),
 		).toEqual({ ok: false, reason: "failed", detail: "stopped" });
 		expect(w.marker()).toBeNull();
-		const now = await headOf(w.userId);
+		const now = await headOf(w);
 		expect(now).toMatchObject({ id: head.id, version: head.version });
 		expect(now.ciphertext).not.toEqual(head.ciphertext);
 		const answer = await handleV1Request((late as unknown as Request).clone());
@@ -449,6 +451,37 @@ describe("turning off, and the export", () => {
 		expect(await late.json()).toMatchObject({
 			code: "protection_rows_changed",
 		});
+		expect(await stateOf(w.userId)).toBe("ON");
+	}, 300_000);
+
+	it("a commit that never arrived, and a server restored since: the head is raised to the very version it named, and it is refused all the same", async () => {
+		const w = await on();
+		const backup = await adminDb.vaultRecord.findMany({
+			where: { userId: w.userId },
+		});
+		expect((await write(w.phone, "Lost in the restore")).ok).toBe(true);
+		expect((await w.phone.store.sync()).status).toBe("ok");
+		const connection = cut(w.net, "request");
+		expect(await w.off()).toEqual({ ok: false, reason: "offline" });
+		const named = await headOf(w);
+		connection.online();
+
+		await adminDb.vaultRecord.deleteMany({ where: { userId: w.userId } });
+		for (const data of backup) await adminDb.vaultRecord.create({ data });
+		// The feed answers 410 to a cursor cut under another key set.
+		await adminDb.$executeRaw`
+			UPDATE "protection_key_set" SET "createdAt" = "createdAt" + interval '1 second'
+			WHERE "userId" = ${w.userId}`;
+		await openTransactionsEnded();
+		// What the restore took is the person's to decide on; the doubt is over.
+		expect(await w.settle()).toBe("on");
+		const raised = await headOf(w);
+		expect(raised).toMatchObject({ id: named.id, version: named.version });
+		expect(raised.ciphertext).not.toEqual(named.ciphertext);
+		expect(await w.phone.store.issues()).toMatchObject([{ kind: "set_aside" }]);
+
+		const late = await connection.arrives();
+		expect(late.status).toBe(409);
 		expect(await stateOf(w.userId)).toBe("ON");
 	}, 300_000);
 
