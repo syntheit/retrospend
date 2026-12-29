@@ -14,6 +14,9 @@
 //      OFF, and 3 is noted for them
 //   6  the rows go (`Ended`)                          the next start does it
 //
+// A phone in no period can read none, so there it is the person's password that
+// says so (`endedByWord`), and the steps are the same.
+//
 // ON again (`goOnInNewVault`): nobody can read the rows there, so this phone's
 // wait for the first pull of the new vault, which sets aside what that lacks
 // (device-sync, period.ts `leave`).
@@ -82,7 +85,7 @@ export async function endPeriod(parts: EndParts): Promise<EndResult> {
 		if (!(await isSafe(receipts))) {
 			// The word alone is no proof that anything ended.
 			if (!(await period.fits(receipts, how))) return lost;
-			await period.keepBeside(await exported(parts), receipts);
+			await period.keepBeside(await exported(parts), receipts, how);
 		}
 		await period.settleKnown(receipts);
 		await (await parts.list()).sendAll();
@@ -124,16 +127,22 @@ export async function endedWithout(
 	return endPeriod({ ...parts, isOwn: handedBack });
 }
 
-/** The person ends protection on a phone that is in no period, so that no receipt can be read. `hasKeys`: then it has to hold no record either. */
-export const endedByWord = ({
-	isInPeriod,
-	hasKeys,
-	holdsRows,
-}: {
-	isInPeriod: boolean;
-	hasKeys: boolean;
-	holdsRows: boolean;
-}): Ended | null => (isInPeriod || (hasKeys && holdsRows) ? null : ENDED);
+/**
+ * The person ends protection with their password on a phone that is in no period:
+ * it signed in anew, or went on in a new vault that was turned off before its
+ * first pull. No receipt can be read there. What it holds all the same is set
+ * aside first, as at any other end. `holdsRows`: whether it has anything of a
+ * vault; when not, there is nothing to ask the server for.
+ */
+export async function endedByWord(
+	parts: Omit<EndParts, "how" | "isOwn">,
+	{ holdsRows }: { holdsRows: boolean },
+): Promise<EndResult> {
+	const how: Accepted = { word: true };
+	if (!(await parts.store.period.fits([], how)))
+		return { ok: false, reason: "server_incomplete" };
+	return holdsRows ? endPeriod({ ...parts, how }) : ended;
+}
 
 /** An earlier start of the app came this far, and stopped before all of it was dropped. */
 export const endedBefore = (marker: Marker | null): Ended | null =>

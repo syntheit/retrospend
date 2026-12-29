@@ -119,9 +119,9 @@ describe("protection turned off on another phone", () => {
 		await book(app);
 		const rows = await rowsOf(app);
 		let atThePost = 0;
-		const { before } = server;
+		const { before: earlier } = server;
 		server.before = async (path) => {
-			await before(path);
+			await earlier(path);
 			if (path === "/expenses") atThePost = await rowsOf(app);
 		};
 		expect(await confirm(app)).toEqual({ ok: true });
@@ -338,6 +338,54 @@ describe("protection turned off on another phone", () => {
 		expect(await titles(again)).toEqual(["Secret lunch"]);
 		expect(await setAside(again)).toEqual([[["Secret tea"], undefined]]);
 		expect(posts()).toEqual([]);
+	});
+
+	it("turned off once more before it pulled anything of the new vault: the password ends it here, and what it still held is set aside", async () => {
+		await endedLacking();
+		const lacking = server.receipts;
+		detachAll();
+		await server.dropVault();
+		server.before = async () => {};
+		await sealLunch(server);
+		server.receipts = lacking;
+		server.protection = "ON";
+		const app = await startApp(server);
+		await app.protectionState.learn(SCOPE, { protection: "ON" });
+		await attached(app);
+		await app.keySlot.adopt(app.account, accountKeys());
+		await until(() => waiting(app)?.way === "lackingAgain");
+		server.before = async (path) => {
+			if (path.startsWith("/vault")) throw new TypeError("offline");
+		};
+		expect(await confirm(app, true, WITHOUT)).toEqual({ ok: true });
+		expect(await rowsOf(app)).toBeGreaterThan(0);
+
+		server.protection = "OFF";
+		server.rows = plainRows;
+		await saysOff(app);
+		await until(() => waiting(app)?.way === "confirm");
+		expect(waiting(app)).toEqual({ unsent: 0, way: "confirm" });
+		// Not without the password, and not when the server's rows can't be read.
+		expect(await confirm(app, false)).toEqual({
+			ok: false,
+			reason: "password",
+		});
+		const { before: earlier } = server;
+		server.before = async (path) => {
+			await earlier(path);
+			if (path === "/me/protection/rows") throw new TypeError("no answer");
+		};
+		expect(await confirm(app)).toMatchObject({ ok: false });
+		expect(app.protectionState.peek(SCOPE)).toBe("protected");
+		expect(await rowsOf(app)).toBeGreaterThan(0);
+		server.before = earlier;
+
+		expect(await confirm(app)).toEqual({ ok: true });
+		expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
+		expect(await rowsOf(app)).toBe(0);
+		expect(posts()).toEqual([]);
+		await until(() => app.protectedAccount.lifecycle.status().issues === 1);
+		expect(await setAside(app)).toEqual([[["Secret tea"], "export"]]);
 	});
 
 	it("stopped while its copy goes, the next start finishes that", async () => {

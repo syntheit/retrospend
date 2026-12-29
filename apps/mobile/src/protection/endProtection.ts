@@ -26,9 +26,11 @@ type Account = KeyAccount & { api: RetrospendClient };
  * - without keys here, a phone that is in a period needs that period's own
  *   receipt (device-sync, period.ts), as for a turn-off made elsewhere. One
  *   that holds no period has nothing but the person's word.
- * - with keys, only a phone that signed in anew: it holds no period and no
- *   record, and it has heard OFF in this run. In a period its way is `sendOn`
- *   (switching.ts), which asks for the receipt.
+ * - with keys, only a phone in no period, that has heard OFF in this run: it
+ *   signed in anew, or it left its period for a vault that was turned off before
+ *   its first pull. Rows it holds all the same are set aside first, and a record
+ *   it could not read is a no. In a period its way is `sendOn` (switching.ts),
+ *   which asks for the receipt.
  * - without a period, none with a change that waits in its own store: it is
  *   sent on only with a receipt, and would be gone. A refused or set-aside one
  *   stays on the phone, so it is no reason to refuse. What is written on a phone
@@ -46,11 +48,10 @@ async function endable(account: Account) {
 	const part = durablePart(store.durable, scope);
 	const opened = { ...account, store };
 	const isInPeriod = await holdsPeriod(part);
-	const holdsRows = await heavy().holdsRows(opened);
-	const mine = { scope, part, opened, isInPeriod, hasKeys, holdsRows };
+	const mine = { scope, part, opened, isInPeriod, hasKeys };
 	if (!isInPeriod && (await heavy().waitingOf(opened)) > 0) return null;
 	if (hasKeys)
-		return heavy().endedByWord(mine) && protectionState.saidOff(scope)
+		return protectionState.saidOff(scope) && (await heavy().endsByWord(opened))
 			? mine
 			: null;
 	return !isInPeriod || (await heavy().isProvenOff(opened)) ? mine : null;
@@ -85,7 +86,6 @@ export async function endProtectionHere(
 ): Promise<Ended | null> {
 	let mine = await endable(account);
 	if (!mine) return null;
-	let ended: Ended | null = null;
 	if (mine.hasKeys) {
 		if (proof === null) return null;
 		// Asked now, and what the phone holds looked at once more after it: a
@@ -93,13 +93,14 @@ export async function endProtectionHere(
 		await account.api.platform.me();
 		mine = await endable(account);
 		if (!mine) return null;
-	} else if (mine.isInPeriod) {
-		const end = await heavy().sendWithoutKeys(mine.opened);
-		if (!end.ok) return null;
-		ended = end.ended;
-		await markerOf(mine.part).set({ flow: "off" });
 	}
-	ended ??= heavy().endedByWord(mine);
-	if (ended) await protectionState.turnedOff(mine.scope);
-	return ended;
+	const { opened, isInPeriod } = mine;
+	const end = isInPeriod
+		? await heavy().sendWithoutKeys(opened)
+		: await heavy().endByWord(opened);
+	if (!end.ok) return null;
+	// From here on the next start finishes it.
+	await markerOf(mine.part).set({ flow: "off" });
+	await protectionState.turnedOff(mine.scope);
+	return end.ended;
 }

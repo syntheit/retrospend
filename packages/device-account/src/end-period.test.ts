@@ -1,6 +1,7 @@
 import type { RetrospendClient } from "@retrospend/api-client";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { describe, expect, it } from "vitest";
+import { newPeriod } from "../../device-sync/src/period";
 import { spend } from "../../device-sync/test/ledger";
 import { memoryBackend } from "../../device-sync/test/memory-vault";
 import {
@@ -9,7 +10,7 @@ import {
 	LACKED,
 	YES,
 } from "../../device-sync/test/suites/end-period";
-import { newWorld, ok, type Phone } from "../../device-sync/test/world";
+import { newWorld, ok, type Phone, p } from "../../device-sync/test/world";
 import {
 	type EndResult,
 	endedBefore,
@@ -401,12 +402,83 @@ it("no other way makes the result that lets the rows go", () => {
 	expect(endedBefore({ flow: "off" })).not.toBeNull();
 	expect(endedBefore({ flow: "on" })).toBeNull();
 	expect(endedBefore(null)).toBeNull();
-	const held = { isInPeriod: false, hasKeys: true, holdsRows: false };
-	expect(endedByWord(held)).not.toBeNull();
-	expect(endedByWord({ ...held, holdsRows: true })).toBeNull();
-	expect(endedByWord({ ...held, isInPeriod: true })).toBeNull();
-	// A phone without keys has nothing that could be read: only its word.
-	expect(
-		endedByWord({ ...held, hasKeys: false, holdsRows: true }),
-	).not.toBeNull();
+});
+
+describe("ended by the person's word, on a phone in no period", () => {
+	/** Turned on again and off once more, before this phone pulled anything of it. */
+	async function between() {
+		const given = await lacking();
+		const { w, a, server, receipt } = given;
+		await w.restore([]);
+		await w.upload(server.rows, newPeriod(p));
+		await a.sync();
+		expect(await a.store.period.startOver([receipt], YES)).toBe(true);
+		const c = await w.fresh();
+		server.receipts.push(await c.store.period.receiptFor());
+		return given;
+	}
+	const byWord = (phone: Phone, server: Server, holdsRows = true) =>
+		endedByWord(
+			{
+				api: server.api,
+				timed: (run) => run({}),
+				store: phone.store,
+				isOff: () => server.state === "OFF",
+				list: () => listOf(phone, server),
+			},
+			{ holdsRows },
+		);
+
+	it("sets aside what it still held for the next vault, and sends what waits", async () => {
+		const { a, server } = await between();
+		// No receipt of the server's is of a period it is in.
+		expect(await end(a, server, YES)).toMatchObject({
+			reason: "server_incomplete",
+		});
+		expect(await byWord(a, server)).toMatchObject({ ok: true });
+		expect(await choicesOn(a)).toEqual(LACKED);
+		expect(titlesOf(server.sent())).toEqual(["Coffee"]);
+	});
+
+	it("nothing goes when the server's rows could not be read, or it says ON again", async () => {
+		const { a, server } = await between();
+		server.before = async (name) => {
+			if (name === "protection.exportRows") throw LOST();
+		};
+		expect(await byWord(a, server)).toMatchObject({ reason: "offline" });
+		server.before = async () => {};
+		server.state = "ON";
+		expect(await byWord(a, server)).toMatchObject({ reason: "changed" });
+		expect(server.sent()).toEqual([]);
+	});
+
+	it("one that holds nothing asks the server nothing, and one in a period can't", async () => {
+		const w = await newWorld(await memoryBackend());
+		const { a, rows } = await endedByB(w);
+		const server = plainServer(rows);
+		const fresh = w.phone();
+		await fresh.restart();
+		expect(await byWord(fresh, server, false)).toMatchObject({ ok: true });
+		for (const holdsRows of [true, false])
+			expect(await byWord(a, server, holdsRows)).toMatchObject({
+				reason: "server_incomplete",
+			});
+		expect(server.calls).toEqual([]);
+	});
+});
+
+it("no change that waits is held for a row that only goes by another name under the new keys", async () => {
+	const w = await newWorld(await memoryBackend());
+	const { a, receipt, rows } = await endedByB(w);
+	// It names an account that both have, and was made before the keys changed.
+	ok(await a.do("expenses.create", spend(w, "Coffee", "3")));
+	await w.newKeySet();
+	await w.restore([]);
+	await w.upload(rows, newPeriod(p));
+	expect(await a.sync()).toMatchObject({ otherPeriod: true });
+	const server = plainServer(rows);
+	server.receipts = [receipt];
+	expect(await end(a, server, YES)).toMatchObject({ ok: true });
+	expect(await choicesOn(a)).toEqual(LACKED);
+	expect(titlesOf(server.sent())).toEqual(["Coffee"]);
 });

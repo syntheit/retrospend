@@ -415,7 +415,7 @@ export function dropLeftStaged(account: OpenedAccount): Promise<void> {
 	});
 }
 
-export { endedBefore, endedByWord, resultOf };
+export { endedBefore, resultOf };
 
 // ── Protection ended while this phone holds no keys ─────────────────────────
 
@@ -448,6 +448,18 @@ export const isProvenOff = async (account: OpenedAccount): Promise<boolean> =>
 /** What only this phone has goes out, as in `sendList`, which asks for the proof itself. */
 export const sendWithoutKeys = (account: OpenedAccount): Promise<EndResult> =>
 	withPeriod(account, (open) => sendList(account, open, quietly()));
+
+/** Whether the person's password is enough to end it here (device-sync, period.ts). */
+export const endsByWord = (account: OpenedAccount): Promise<boolean> =>
+	withPeriod(account, ({ store }) => store.period.fits([], { word: true }));
+
+/** Ends it by that password: what this phone holds all the same, and the server lacks, is set aside first. */
+export const endByWord = (account: OpenedAccount): Promise<EndResult> =>
+	withPeriod(account, async (open) =>
+		endedByWord(endPartsOf(account, open, quietly()), {
+			holdsRows: await holdsRows(account),
+		}),
+	);
 
 /** What the server's receipts say of this phone's period (device-sync, period.ts). Rejects without an answer. */
 export async function readEnd(
