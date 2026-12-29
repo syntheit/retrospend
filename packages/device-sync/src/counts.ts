@@ -7,7 +7,7 @@
 //
 //   head     counts: {<writer>: [<its uploads>, <the head's version at its last>]}
 //
-// A number is given out once, stored or not (prepare.ts, `nextCount`): after a
+// A number is given out once, stored or not (naming.ts, `nextCount`): after a
 // try that failed the next one is higher, so a receipt that counts the first
 // says nothing of the second.
 //

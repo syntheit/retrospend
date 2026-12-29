@@ -2142,6 +2142,11 @@ export async function stormRound(
 	};
 	const types = d.chance(0.5);
 	const phones = await w.phones(2);
+	// An iPhone keeps the name of its uploads outside of its backups.
+	for (const phone of phones) {
+		phone.outside.isKept = d.chance(0.5);
+		await phone.restart();
+	}
 	if (!types) await countsIncome(w);
 	const r: Round = {
 		w,

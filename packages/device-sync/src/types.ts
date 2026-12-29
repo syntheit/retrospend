@@ -505,6 +505,14 @@ export interface Host {
 	crypto: Primitives;
 	actions: DurableStore;
 	cache: CacheStore;
+	/**
+	 * The name this phone counts its uploads under, once more, where no backup of
+	 * the phone looks. A phone that was put back to its own backup has none there,
+	 * or another one, and does not know what it sent since: it goes on under a new
+	 * name then (naming.ts). For a phone whose stores are in its backups; without
+	 * it the stores are taken at their word.
+	 */
+	name?: { get(): Promise<string | null>; set(name: string): Promise<void> };
 	/** Plain data the server still owns: the person's own User row and shared rows, and every rate it prices with. */
 	rows: {
 		shared(): Promise<FullRow[]>;

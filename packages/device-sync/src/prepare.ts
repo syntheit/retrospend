@@ -6,10 +6,11 @@
 import { type KnownUploads, sealedSize } from "@retrospend/crypto";
 import type { Batch, Entry, Settled } from "./action-log";
 import type { Core } from "./core";
-import { countsAfter, isNews, newWriter, together } from "./counts";
+import { countsAfter, isNews } from "./counts";
 import { isApart, writable } from "./held";
 import { isKeep } from "./keep";
 import { mendedPayload } from "./mend";
+import { createNaming } from "./naming";
 import { newPeriod, periodIn } from "./period";
 import { EMPTY_PLAN, fits, type Plan, planned } from "./plan";
 import { type Payload, sealWrite } from "./records";
@@ -34,6 +35,7 @@ interface Gathered {
 
 export function createPrepare(core: Core) {
 	const { host, p, log, held, rows, runner, checksum, keys, idOfHead } = core;
+	const { nextCount } = createNaming(core);
 
 	/**
 	 * What this phone may say it knew. After a restore that includes uploads the
@@ -47,22 +49,6 @@ export function createPrepare(core: Core) {
 			[...held.records.values()].some(isApart);
 		return isOpen ? {} : (held.feed().knows ?? {});
 	}
-	/**
-	 * The number of this phone's next upload, stored before anything can leave
-	 * with it. Each is given out once: one that was tried may be stored although
-	 * the phone was told that it is not, in a vault it is never shown, and a
-	 * receipt that counts it would speak for the next one too.
-	 */
-	async function nextCount(): Promise<{ writer: string; count: number }> {
-		const vault = log.vault();
-		if (!vault) throw new Error("No vault to count an upload in");
-		const { writer = newWriter(p), tried = 0 } = vault;
-		const known = together(vault.knows, held.feed().knows);
-		const count = Math.max(known[writer] ?? 0, tried) + 1;
-		await log.setVault({ ...vault, writer, tried: count });
-		return { writer, count };
-	}
-
 	/** The head of an upload, on the head the server has now. */
 	function headPayload(
 		batch: string,

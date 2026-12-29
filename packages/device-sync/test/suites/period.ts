@@ -591,6 +591,87 @@ export function periodSuite(newWorld: NewWorld) {
 		expect(await a.store.period.read([receipt])).toBe("whole");
 	});
 
+	it("a phone takes a new name when what is outside of its backups does not say the one it has, before the upload, and none while both agree", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const names = async () => {
+			const { writer, tried } = JSON.parse(
+				(await a.actions.get("vault")) ?? "{}",
+			);
+			return { writer, tried, outside: a.outside.name };
+		};
+		const upload = async () => {
+			await buy(w, a, "Tea", "1");
+			expect(await a.sync()).toMatchObject({ status: "ok", sent: 1 });
+			return names();
+		};
+		// A phone of an app that kept no name there yet.
+		const before = await upload();
+		expect(before).toMatchObject({ tried: 1, outside: null });
+		a.outside.isKept = true;
+		await a.restart();
+		const first = await upload();
+		expect(first.writer).not.toBe(before.writer);
+		expect(first).toMatchObject({ tried: 1, outside: first.writer });
+		await a.restart();
+		await a.wipeCache();
+		await a.sync();
+		expect(await upload()).toEqual({ ...first, tried: 2 });
+		// Another opener of the same stores goes by the same.
+		const task = await a.second();
+		await buy(w, a, "Tea", "1");
+		await task.sync();
+		expect(await names()).toEqual({ ...first, tried: 3 });
+		await a.sync();
+		for (const other of [null, "of another time"]) {
+			const { writer } = await names();
+			a.outside.name = other;
+			const next = await upload();
+			expect(next.writer).not.toBe(writer);
+			expect(next).toMatchObject({ tried: 1, outside: next.writer });
+		}
+		// Killed between the two: the store still has the name of before.
+		const { writer } = await names();
+		a.outside.name = null;
+		await buy(w, a, "Tea", "1");
+		a.faults.nap = async () => {
+			if (a.outside.name === null) return;
+			a.faults.nap = undefined;
+			a.faults.crashIn = 0;
+		};
+		await expect(a.sync()).rejects.toThrow("stopped");
+		expect((await names()).writer).toBe(writer);
+		expect(a.outside.name).not.toBe(writer);
+		await a.restart();
+		await a.sync();
+		const last = await names();
+		expect([writer, a.outside.name]).not.toContain(undefined);
+		expect(last.writer).not.toBe(writer);
+		expect(last).toMatchObject({ tried: 1, outside: last.writer });
+	});
+
+	it("a name nobody can read or write outside of the backups stops the upload, and loses nothing", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const uploads: unknown[] = [];
+		a.faults.writes = async (batch) => {
+			uploads.push(batch);
+			return w.vault.writes(batch);
+		};
+		a.outside.isKept = true;
+		await a.restart();
+		// The first name, which is written there, and then one that is looked at.
+		for (const title of ["Taxi", "Tea"]) {
+			await buy(w, a, title, "100");
+			a.outside.isBroken = true;
+			await expect(a.sync()).rejects.toThrow("outside");
+			expect(uploads).toEqual([]);
+			a.outside.isBroken = false;
+			expect(await a.sync()).toMatchObject({ status: "ok", sent: 1 });
+			uploads.length = 0;
+		}
+	});
+
 	it("a phone without any account key reads whole and incomplete", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);

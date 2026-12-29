@@ -40,6 +40,8 @@ export const ACTIONS = `protected:${SCOPE}:action:`;
 
 export let mockPhone: ReturnType<typeof cipherFake>;
 export const mockKeystore = new Map<string, string>();
+/** What the phone keeps out of its own backups (modules/this-phone). */
+export const mockOutside = new Map<string, string>();
 /** What the tests see and change of the part that opens stores. */
 export const mockApp = {
 	/** How often the module behind protection was loaded. */
@@ -75,6 +77,13 @@ jest.mock("@/protection/open-account", () => {
 			(mockApp.switchOn ?? actual.switchOn)(...given),
 	};
 });
+jest.mock("../modules/this-phone", () => ({
+	ThisPhone: {
+		get: async (name: string) => mockOutside.get(name) ?? null,
+		set: async (name: string, text: string) => void mockOutside.set(name, text),
+		clear: async () => mockOutside.clear(),
+	},
+}));
 jest.mock("react-native-libsodium", () => {
 	const box: Record<string, unknown> = { __esModule: true };
 	box.ready = require("@retrospend/crypto/web")
@@ -508,6 +517,7 @@ export function everyTestOnASealedPhone() {
 		dir = tempDir();
 		mockPhone = cipherFake(dir);
 		mockKeystore.clear();
+		mockOutside.clear();
 		Object.assign(mockSession, { token: "token", meId: ME });
 		await otherServer();
 		await sealedLunch(server);

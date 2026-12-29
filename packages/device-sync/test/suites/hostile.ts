@@ -146,7 +146,7 @@ export function hostileSuite(newWorld: NewWorld) {
 	const holds = (name: string, day: Day) =>
 		it(name, async () => (await day(await newWorld()))());
 	/** One that does not even get to its question is no proof of the fault, so it is red too. */
-	const endsWith = (branch: "A" | "B" | "C", name: string, day: Day) =>
+	const endsWith = (branch: "B" | "C", name: string, day: Day) =>
 		it.fails(`${name} (ends with branch ${branch})`, async () => {
 			const ask = await day(await newWorld()).catch((error: Error) => {
 				console.error(name, error);
@@ -266,11 +266,12 @@ export function hostileSuite(newWorld: NewWorld) {
 						).not.toBe("whole");
 				},
 			);
-		endsWith(
-			"A",
+		holds(
 			"Y2: a phone put back to its own backup vouches for nothing it forgot",
 			async (w) => {
 				const [a, c] = await w.phones(2);
+				a.outside.isKept = true;
+				await a.restart();
 				ok(await a.do("expenses.update", edit(w, "Lunch", "4")));
 				await a.sync();
 				await c.sync();
@@ -279,11 +280,8 @@ export function hostileSuite(newWorld: NewWorld) {
 				ok(await a.do("expenses.update", edit(w, "Lunch", "900000")));
 				await a.sync();
 				await c.sync();
-				for (const [key] of await a.actions.entries(""))
-					await a.actions.delete(key);
-				for (const [key, value] of backup) await a.actions.set(key, value);
+				await a.putBack(backup);
 				show(a);
-				await a.wipeCache();
 				await a.sync();
 				ok(await a.do("categories.update", { id: w.id.red, name: "Rojo" }));
 				await a.sync();

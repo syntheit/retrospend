@@ -68,6 +68,7 @@ import { madeSetOf } from "./made-keys";
 import { clearPlainCopies } from "./plain-copies";
 import { raiseReminders } from "./reminders";
 import { protectionState } from "./state";
+import { uploadNameOf } from "./upload-name";
 
 export interface OpenedAccount {
 	baseUrl: string;
@@ -163,7 +164,8 @@ export async function openAccount(
 	const cache = rowsOf(account);
 	const notes = notesPart(account.store.cache, scope);
 	const host = await hostOf(account, notes, Date.now);
-	const store = await openProtectedStore({ ...host, cache, actions });
+	const name = uploadNameOf(scope);
+	const store = await openProtectedStore({ ...host, cache, actions, name });
 	const drive = await startDrive({
 		store,
 		host,
