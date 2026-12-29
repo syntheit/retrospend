@@ -19,6 +19,7 @@ export {
 	KEY_ID_BYTES,
 	KEY_ID_HEX_PATTERN,
 	MAX_PLAINTEXT_BYTES,
+	NONCE_AT,
 	type OpenedRecord,
 	openRecord,
 	PAD_BUCKET_BYTES,
@@ -28,6 +29,7 @@ export {
 	recordAad,
 	type SealedHeader,
 	sealedSize,
+	sealName,
 	sealRecord,
 } from "./format";
 export {

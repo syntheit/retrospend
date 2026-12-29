@@ -256,8 +256,11 @@ export async function handBack(
 	/** The receipt for the rows that were staged. There is none for a head whose rows were not. */
 	async function receiptFor({ digest, head }: Confirmed) {
 		const now = await take();
-		if (now.digest !== digest || now.head.version !== head.version)
-			throw new Stop("changed");
+		const isSame =
+			now.digest === digest &&
+			now.head.version === head.version &&
+			now.head.seal === head.seal;
+		if (!isSame) throw new Stop("changed");
 		const made = await receipt(head.version);
 		if (!made) throw new Stop("changed");
 		return made;

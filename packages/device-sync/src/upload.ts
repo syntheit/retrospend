@@ -54,8 +54,8 @@ export interface Confirmed {
 	rows: WireRecord[];
 	/** `rowsDigest` of the rows. */
 	digest: string;
-	/** The head record; version 0 when there is none. */
-	head: { id: string; version: number };
+	/** The head record as the server gave it, by its version and the name of its sealing; version 0 and no name when there is none. */
+	head: { id: string; version: number; seal: string };
 }
 export interface Uploaded extends Confirmed {
 	/** Reads only what the vault gave back. */
@@ -81,6 +81,16 @@ async function heldIn(
 	return { p, id: headId(p, now), held: await openHeld(onlyRead(cache)) };
 }
 
+const headOf = (
+	id: string,
+	held: Held | undefined,
+	at: "v" | "s",
+): Confirmed["head"] => ({
+	id,
+	version: held?.[at] ?? 0,
+	seal: held?.seal ?? "",
+});
+
 /** Everything confirmed in a store's cache; pending actions are not in it. */
 export async function confirmedIn(
 	host: Pick<Host, "crypto" | "keys">,
@@ -96,7 +106,7 @@ export async function confirmedIn(
 	return {
 		rows,
 		digest: digestOf(p, rows),
-		head: { id, version: held.records.get(id)?.v ?? 0 },
+		head: headOf(id, held.records.get(id), "v"),
 	};
 }
 
@@ -127,7 +137,7 @@ export async function remainingIn(
 	}
 	return {
 		rows,
-		head: { id, version: held.records.get(id)?.s ?? 0 },
+		head: headOf(id, held.records.get(id), "s"),
 		lost,
 		older,
 	};

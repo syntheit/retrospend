@@ -18,6 +18,7 @@ import {
 	type RecordContext,
 	type RecordKey,
 	readHeader,
+	sealName,
 	recordAad,
 	sealRecord,
 	toBase64Url,
@@ -89,6 +90,20 @@ describe("golden vectors", () => {
 		expect(toHex(bytes.subarray(2, 18))).toBe(v.keyId);
 		expect(toHex(bytes.subarray(18, 42))).toBe(v.nonce);
 		expect(bytes.length - HEADER_BYTES).toBe(v.paddedPlaintext.length / 2 + 16);
+	});
+
+	it("a sealing is named by its nonce, whatever else of the record is damaged", () => {
+		for (const v of vectors.records) {
+			const bytes = fromHex(v.sealed);
+			const name = Buffer.from(v.nonce, "hex").toString("base64url");
+			expect(sealName(bytes)).toBe(name);
+			expect(name).toHaveLength(32);
+			for (const at of [0, 1, 2, 17, 42, bytes.length - 1])
+				expect(sealName(flip(bytes, at))).toBe(name);
+			for (const at of [18, 41])
+				expect(sealName(flip(bytes, at))).not.toBe(name);
+		}
+		expect(code(() => sealName(new Uint8Array(57)))).toBe("decrypt_failed");
 	});
 });
 

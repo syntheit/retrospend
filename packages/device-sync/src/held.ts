@@ -9,6 +9,7 @@ import {
 	type Opened,
 	type Payload,
 	placeOf,
+	sealOf,
 	type WireRecordDto,
 } from "./records";
 import type { CacheStore, Issue, RecordProblem, UnreadableWhy } from "./types";
@@ -20,6 +21,12 @@ export interface Held {
 	s: number;
 	/** The newest content this phone accepted. */
 	p: Payload | null;
+	/**
+	 * Of the head only: the name of the sealing the server gave as version `s`
+	 * (records.ts, `sealOf`), also when nobody can open it. Never from anything
+	 * this phone made: a commit names it, and has to mean the vault the server has.
+	 */
+	seal?: string;
 	/** Version `s` is not one this phone took in, so nothing is written over it or built on `p`. */
 	bad?: RecordProblem;
 	/** Of an unreadable one. */
@@ -80,7 +87,7 @@ export const isForgottenBy = (
 	mine: Payload | null,
 ): boolean => isGivenUp(theirs) && mine?.deleted === true && !isGivenUp(mine);
 
-/** `held` without what was said of the version the server had. */
+/** `held` without what was said of the version the server had, its seal included. */
 function bare(held: Held): Held {
 	const { v, s, p, theirs, fix, part, had } = held;
 	const own = fix === "rewrite" ? (theirs ?? p) : p;
@@ -91,14 +98,20 @@ function bare(held: Held): Held {
 export const isOfBefore = (held: Held | undefined) =>
 	held?.v === 0 && held.s === 0 && !held.bad;
 
-/** What a record from the feed does to what is held. A refused one never touches the content that is held. */
+/** What a record from the feed does to what is held. A refused one never touches the content that is held. `head`: of the head record, with the seal the server gave. */
 export function take(
 	held: Held | undefined,
 	version: number,
 	opened: Opened,
-	isHead: boolean,
+	head?: { seal: string },
 ): Held {
-	const kept: Held = { v: 0, p: null, ...(held && bare(held)), s: version };
+	const kept: Held = {
+		v: 0,
+		p: null,
+		...(held && bare(held)),
+		s: version,
+		...head,
+	};
 	if ("bad" in opened) {
 		const isSame = held?.s === version && held.bad === opened.bad;
 		const { fix, counted } = isSame ? held : {};
@@ -112,14 +125,14 @@ export function take(
 	const { payload } = opened;
 	if (held?.fix === "rewrite" && held.theirs && version >= held.v) {
 		const closed = closedAgain(held, version, payload);
-		if (closed) return closed;
+		if (closed) return { ...closed, ...head };
 	}
 	// Also of a deletion that was written again.
 	const stillHad = kept.had && payload.deleted && { had: kept.had };
 	if (version < kept.v) return { ...kept, bad: "older", theirs: payload };
 	if (version > kept.v || !kept.p) {
 		const isNewer =
-			!isHead &&
+			!head &&
 			(standing(kept, version, payload) === "newer" ||
 				isForgottenBy(payload, kept.p));
 		return isNewer
@@ -129,10 +142,10 @@ export function take(
 					counted: gapIn(payload)?.[1],
 					fix: "put_back",
 				}
-			: { v: version, s: version, p: payload, ...stillHad };
+			: { v: version, s: version, p: payload, ...head, ...stillHad };
 	}
 	return sameContent(kept.p, payload)
-		? { v: version, s: version, p: kept.p, ...stillHad }
+		? { v: version, s: version, p: kept.p, ...head, ...stillHad }
 		: { ...kept, bad: "forked", theirs: payload };
 }
 
@@ -302,11 +315,18 @@ export async function openHeld(cache: LeasedCache) {
 		for (const [{ id, version }, content] of opened)
 			if (id === head.id && "payload" in content)
 				given = { version, payload: content.payload };
-		for (const [{ id, version }, content] of opened) {
+		for (const [wire, content] of opened) {
+			const { id, version } = wire;
+			const isHead = id === head.id;
 			let before = changed.get(id) ?? records.get(id);
-			if (!before && id === head.id && head.mark > 0)
+			if (!before && isHead && head.mark > 0)
 				before = { v: head.mark, s: 0, p: null };
-			const after = take(before, version, content, id === head.id);
+			const after = take(
+				before,
+				version,
+				content,
+				isHead ? { seal: sealOf(wire) } : undefined,
+			);
 			if (before?.p && after.p !== before.p) replaced.set(id, before.p);
 			changed.set(id, after);
 		}

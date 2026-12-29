@@ -15,6 +15,7 @@ import { createHash } from "node:crypto";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { canonicalJson } from "@retrospend/crypto";
 import { keepKeyOf } from "../../src/action-log";
+import { confirmedIn } from "../../src";
 import type { Aside } from "../../src/aside";
 import { LEASE_MS } from "../../src/lease";
 import { DiscardRefused } from "../../src/mend";
@@ -22,6 +23,7 @@ import {
 	headId,
 	openWire,
 	recordId,
+	sealOf,
 	type WireRecordDto,
 } from "../../src/records";
 import type {
@@ -1798,6 +1800,11 @@ async function vouch(r: Round, phone: Phone) {
 	// A host syncs first, so it knows of a restore.
 	const isGuest = !r.phones.includes(phone);
 	if (!isGuest && (r.since.get(phone) ?? 0) !== r.restores) return;
+	const { seal } = (await confirmedIn(w.baseHost, phone.cache())).head;
+	if (seal !== sealOf(theirs)) {
+		if (isGuest) return;
+		throw new Error(`Names another head of version ${receipt.head}`);
+	}
 	r.tally.vouched++;
 	await look(r, phone);
 	for (const other of r.phones) {

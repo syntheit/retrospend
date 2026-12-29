@@ -68,7 +68,7 @@ export function createJudge(core: Core) {
 				const mine: Held = { v: version, s: version, p: payload };
 				const later = onServer(now);
 				if (!later) changed.set(id, { ...now, v: version, p: payload });
-				else changed.set(id, take(mine, now.s, { payload: later }, false));
+				else changed.set(id, take(mine, now.s, { payload: later }));
 				own.set(id, mine);
 				replaced.set(id, payload);
 			}
@@ -80,7 +80,11 @@ export function createJudge(core: Core) {
 			if (!given || now.bad || sameContent(given, payload)) continue;
 			const before = held.feed().complete ? held.records.get(id) : undefined;
 			const { v, p: had } = before ?? { v: 0, p: null };
-			changed.set(id, { v, p: had, s: now.s, bad: "altered", theirs: given });
+			const { s, seal } = now;
+			changed.set(id, {
+				...{ v, p: had, s, bad: "altered", theirs: given },
+				...(seal !== undefined && { seal }),
+			});
 			replaced.delete(id);
 		}
 	}

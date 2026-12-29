@@ -69,7 +69,11 @@ function world(refuse: (call: number) => number = () => 0) {
 		/** What `confirmed` answers at the nth look, when not the same as before. */
 		moved: undefined as
 			| undefined
-			| ((look: number) => { version?: number; digest?: string }),
+			| ((look: number) => {
+					version?: number;
+					digest?: string;
+					seal?: string;
+			  }),
 	};
 	let marker: Marker | null = null;
 	let mayBeStaged: string | null = null;
@@ -195,7 +199,7 @@ function world(refuse: (call: number) => number = () => 0) {
 				take: async () => ({
 					rows,
 					digest: "d",
-					head: { id: "h", version: HEAD },
+					head: { id: "h", version: HEAD, seal: "n" },
 				}),
 				receipt: async (head) =>
 					phone.noReceipt ? null : ({ head, tag: "t" } as never),
@@ -206,7 +210,11 @@ function world(refuse: (call: number) => number = () => 0) {
 				...parts(),
 				...over,
 				confirmed: async () => {
-					const { version = HEAD, digest = "d" } = phone.moved?.(++looks) ?? {};
+					const {
+						version = HEAD,
+						digest = "d",
+						seal = "n",
+					} = phone.moved?.(++looks) ?? {};
 					const { filling } = phone;
 					const all = filling
 						? rows.map((r) => ({ ...r, row: { ...r.row, filling } }))
@@ -214,7 +222,7 @@ function world(refuse: (call: number) => number = () => 0) {
 					return {
 						rows: phone.rows === "settings" ? all.slice(0, 1) : all,
 						digest,
-						head: { id: "h", version },
+						head: { id: "h", version, seal },
 					};
 				},
 			}),
@@ -465,6 +473,7 @@ describe("the tag says that this phone gave back every row of that head", () => 
 
 	it.each([
 		["another head", { version: HEAD + 1 }],
+		["another head of the same version", { seal: "m" }],
 		["other rows", { digest: "e" }],
 	])(
 		"none when the phone holds %s by the time the rows are staged",

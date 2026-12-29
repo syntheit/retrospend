@@ -252,7 +252,7 @@ export function createRestore(core: Core) {
 			// A cleared phone has only the mark of its head: the person decides.
 			const isMark = anyway && id === head && record?.theirs;
 			if (!record || !(isApart(record) || isMark)) continue;
-			const { s, p, theirs } = record;
+			const { s, p, theirs, seal } = record;
 			if (theirs && isForgottenBy(theirs, p)) {
 				taken.set(id, { v: 0, s, p, theirs, fix: "put_back" });
 				continue;
@@ -267,7 +267,11 @@ export function createRestore(core: Core) {
 			const row =
 				id !== head && p && !isOver && lostOf(id, p, theirs ?? null, true, s);
 			if (row) lost.push(row);
-			taken.set(id, theirs ? { v: anyway ? 0 : s, s, p: theirs } : null);
+			const given: Held | null = theirs
+				? { v: anyway ? 0 : s, s, p: theirs }
+				: null;
+			if (given && seal !== undefined) given.seal = seal;
+			taken.set(id, given);
 		}
 		await putAside(
 			lost,

@@ -28,7 +28,13 @@ import { createChecksum } from "../src/checksum";
 import { type Held, openHeld } from "../src/held";
 import { LEASE_MS, onlyRead } from "../src/lease";
 import { pullPages } from "../src/pull";
-import { headId, openWire, type Payload, sealWrite } from "../src/records";
+import {
+	headId,
+	openWire,
+	type Payload,
+	sealOf,
+	sealWrite,
+} from "../src/records";
 import type { Backend, Vault } from "./backend";
 import { newDeviceDb, wholeRow } from "./fake-db";
 import { fakeHandlers } from "./fake-handlers";
@@ -193,6 +199,15 @@ export async function newWorld(
 			});
 		let store: ProtectedStore | undefined;
 		let life = 0;
+		/** The heads the server gave this phone, each as its version and its seal. */
+		const heads = new Set<string>();
+		/** The head it holds is one of them: a commit names it. */
+		async function requireGivenHead(): Promise<void> {
+			const { records } = await openHeld(onlyRead(cache));
+			const now = records.get(headId(p, keys));
+			if (now?.s && !heads.has(`${now.s} ${now.seal}`))
+				throw new Error(`Holds no seal the server gave for head ${now.s}`);
+		}
 		const warned: string[] = [];
 
 		const copy = (): Keys => {
@@ -255,7 +270,11 @@ export async function newWorld(
 					changes: async (q) => {
 						if (!extra) await faults.nap?.();
 						step();
-						return noting((faults.changes ?? vault.changes)(q));
+						const page = await noting((faults.changes ?? vault.changes)(q));
+						for (const wire of page.records)
+							if (wire.id === headId(p, keys))
+								heads.add(`${wire.version} ${sealOf(wire)}`);
+						return page;
 					},
 					writes: async (w) => {
 						if (!extra) await faults.nap?.();
@@ -359,6 +378,7 @@ export async function newWorld(
 			async sync() {
 				const result = await self.store.sync();
 				if (failed) throw failed;
+				await requireGivenHead();
 				return result;
 			},
 			issues: (): Promise<Issue[]> => self.store.issues(),

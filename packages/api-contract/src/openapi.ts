@@ -45,8 +45,9 @@ type JsonObject = Record<string, unknown>;
  * 1.27.0: an envelope of GET /budget/months/{month} carries `hasLimit`: in a Limits book, whether it has a limit that month, standing or for that month only (the limit is `assigned`). POST /budget/limits sets the month to the limit typed whatever was moved in or out, `previous` is what the envelope was assigned before, and the undo token of either scope answers `limit.revert`.
  * 1.28.0: GET /server-info features.sendsEmail says whether the server can send email.
  * 1.29.0: a closed budget month keeps where each project counted in it, so POST /budget/project-routing, an archive and a combine move open months only. They and their previews answer `closedMonths`: "kept", or "changed" when a project taken out of the budget or back in has something in one. A close carries `projects` in its summary.
+ * 1.30.0: the `head` of POST /me/protection/on and /me/protection/off takes `seal`, the nonce the vault's head record is sealed with, and is refused without it (400): after a vault was emptied or restored its version alone does not say which vault it is.
  */
-export const CONTRACT_VERSION = "1.29.0";
+export const CONTRACT_VERSION = "1.30.0";
 
 const PROTECTION_OVERVIEW = [
 	"Accounts with Advanced protection.",

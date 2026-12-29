@@ -231,8 +231,8 @@ async function prepare(
  * The commit's own work, under its locks.
  *
  * What it compares, since the server cannot open the vault: the vault's head
- * stands at the version the phone names (`lockVault`), so nothing was uploaded
- * since the phone pulled; the rows staged are the ones the phone digested; and
+ * is the very record the phone names, by version and nonce (`lockVault`), so
+ * nothing was uploaded, emptied or restored since the phone pulled; the rows staged are the ones the phone digested; and
  * the rows stored are the rows staged. That the staged rows are the vault's
  * is the phone's word alone, given with the sign-in secret. The one thing the server
  * notices is a vault with records and no row back at all (`requireEmptyVault`).

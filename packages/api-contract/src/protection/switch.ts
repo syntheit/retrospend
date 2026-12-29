@@ -47,14 +47,23 @@ export const protectionRowsSchema = z
 	})
 	.meta({ id: "ProtectionRows" });
 
+/** 24 bytes as base64url: every text of this length is one. */
+const SEAL_TEXT = /^[A-Za-z0-9_-]{32}$/;
+
 /**
  * The vault's head: the one record every upload moves, so its version says
- * whether another device wrote since this one looked.
+ * whether another device wrote since this one looked. A vault that was emptied,
+ * or restored from a backup, counts from an old number again; the nonce its head
+ * was sealed with never comes again, so `seal` says which vault it is.
  */
 export const vaultHeadSchema = z
 	.object({
 		id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
 		version: z.int().min(1),
+		seal: z.string().regex(SEAL_TEXT).meta({
+			description:
+				"The nonce the record is sealed with, as the server gave it: bytes 18 to 41 of its ciphertext, base64url, 32 characters.",
+		}),
 	})
 	.meta({ id: "VaultHead" });
 
@@ -69,7 +78,8 @@ export const turnProtectionOnSchema = z
 	.object({
 		authKey: authKeySchema,
 		head: vaultHeadSchema.meta({
-			description: "The vault's head record and the version you last wrote.",
+			description:
+				"The vault's head record: the version you last wrote, and its nonce as you read it back.",
 		}),
 		digest: digestSchema.meta({
 			description:
@@ -174,7 +184,8 @@ export const turnProtectionOffSchema = z
 	.object({
 		authKey: authKeySchema,
 		head: vaultHeadSchema.meta({
-			description: "The vault's head record and the version you last pulled.",
+			description:
+				"The vault's head record: the version you last pulled, and its nonce.",
 		}),
 		digest: digestSchema.meta({
 			description:

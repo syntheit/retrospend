@@ -536,7 +536,7 @@ describe("turning off", () => {
 				idempotent: true,
 				body: {
 					authKey: secretOf(p.userId),
-					head: { id: randomUUID(), version: 1 },
+					head: { id: randomUUID(), version: 1, seal: "A".repeat(32) },
 					digest: "A".repeat(43),
 					receipt: { head: 1, tag: newTag(), knows: newKnows() },
 				},
