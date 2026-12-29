@@ -172,9 +172,7 @@ describe("a protected person's category names", () => {
 					contextOf(headers, user),
 				).projectActivityFeed({ projectId: id }),
 			);
-		const files = createCallerFactory(exportRouter)(
-			contextOf({}, ben.user),
-		);
+		const files = createCallerFactory(exportRouter)(contextOf({}, ben.user));
 		readers = {
 			"project page": v1(`/projects/${id}`),
 			"project expenses": v1(`/projects/${id}/expenses`),

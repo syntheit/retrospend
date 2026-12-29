@@ -4,6 +4,9 @@
  * never sampled; the ids, dates and currencies are sampled again from the rows
  * that are left, right after the commit or, when that fails, by the sweep.
  */
+import { execFileSync } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sweepSupportData } from "~/server/services/api-v1/retention-sweep";
 import {
@@ -108,6 +111,32 @@ const sampledIn = (value: string) =>
 		).rows.map((r) => r.name),
 	);
 const pending = () => adminDb.pendingStatistics.count();
+
+/**
+ * How many transactions of this database wait for this process after an
+ * ANALYZE, asked by another process while this one stands still.
+ */
+const leftOpen = (superuser: Client) => {
+	const { host, port, user, password, database } = superuser;
+	return Number(
+		execFileSync(
+			process.execPath,
+			[
+				"-e",
+				`const c = new (require("pg").Client)(JSON.parse(process.env.PG_AS));
+				c.connect()
+					.then(() => c.query("SELECT count(*) AS n FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle in transaction' AND query LIKE '%ANALYZE%'"))
+					.then(({ rows }) => { console.log(rows[0].n); return c.end(); });`,
+			],
+			{
+				env: {
+					...process.env,
+					PG_AS: JSON.stringify({ host, port, user, password, database }),
+				},
+			},
+		),
+	);
+};
 const analyzeAll = () => adminDb.$executeRaw`ANALYZE`;
 
 describe("the statistics after turning on", () => {
@@ -142,6 +171,23 @@ describe("the statistics after turning on", () => {
 		expect((await sweepSupportData()).statistics).toBe(1);
 		expect(await pending()).toBe(0);
 		expect(await sampledIn(category)).toEqual([]);
+	});
+
+	it("are made without a transaction that stays open while the server is busy", async () => {
+		await adminDb.pendingStatistics.create({ data: {} });
+		let isDone = false;
+		const run = refreshStatistics().finally(() => {
+			isDone = true;
+		});
+		let looks = 0;
+		await withSuperuser(async (client) => {
+			for (; !isDone; looks++) {
+				await sleep(2);
+				expect(leftOpen(client), `look ${looks}`).toBe(0);
+			}
+		});
+		expect(await run).toBeGreaterThan(0);
+		expect(looks).toBeGreaterThan(5);
 	});
 
 	it("hold nothing of the only person on the server, whatever column it was in", async () => {

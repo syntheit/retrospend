@@ -1,5 +1,5 @@
-import { db } from "~/server/db";
 import { isProtected } from "@retrospend/api-contract/protection-state";
+import { db } from "~/server/db";
 
 /**
  * Whether the account is protected right now, for work that runs outside a

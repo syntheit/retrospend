@@ -41,7 +41,6 @@ export const REFRESHED_TABLES: readonly string[] = [
 
 /** How long one table waits for a VACUUM or another ANALYZE of it before the sweep has to try again. */
 const LOCK_TIMEOUT_MS = 5_000;
-export const TABLE_TIMEOUT_MS = 60_000;
 
 /** Notes that the statistics are to be made again, in the commit that deletes the rows. */
 export async function askForStatistics(
@@ -50,13 +49,18 @@ export async function askForStatistics(
 	await tx.pendingStatistics.create({ data: {}, select: { id: true } });
 }
 
+/**
+ * One statement, so Postgres ends it without this process. In a transaction of
+ * several it stayed open for as long as the process was busy (108 s in a test
+ * run), and an open one holds back the vault feed and the events of everybody.
+ * A DO block takes no parameters; both parts come from this file.
+ */
 async function analyze(table: string, lockTimeoutMs: number): Promise<void> {
-	await db.$transaction(
-		async (tx) => {
-			await tx.$executeRaw`SELECT set_config('lock_timeout', ${String(lockTimeoutMs)}, true)`;
-			await tx.$executeRaw`ANALYZE ${Prisma.raw(`"${table}"`)}`;
-		},
-		{ timeout: TABLE_TIMEOUT_MS },
+	await db.$executeRaw(
+		Prisma.raw(`DO $$ BEGIN
+			PERFORM set_config('lock_timeout', '${Math.trunc(lockTimeoutMs)}', true);
+			ANALYZE "${table}";
+		END $$`),
 	);
 }
 

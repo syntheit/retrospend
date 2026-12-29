@@ -19,7 +19,6 @@ import { IMPORT_TIMEOUT_MS } from "~/server/services/import/runner";
 import { PREVIEW_TIMEOUT_MS } from "~/server/services/preview";
 import { COMMIT_TIMEOUT_MS } from "~/server/services/protection/commit";
 import { ROW_WAIT_TIMEOUT_MS } from "~/server/services/protection/held-rows";
-import { TABLE_TIMEOUT_MS } from "~/server/services/protection/statistics";
 import { PUSH_FAN_OUT_TIMEOUT_MS } from "~/server/services/push/fanout";
 import { VAULT_WRITE_TIMEOUT_MS } from "~/server/services/vault/vault-api.service";
 import { FAN_OUT_TIMEOUT_MS } from "~/server/services/webhooks/fanout";
@@ -34,7 +33,6 @@ const TRANSACTION_TIMEOUTS: Record<string, number> = {
 	PUSH_FAN_OUT_TIMEOUT_MS,
 	PREVIEW_TIMEOUT_MS,
 	ROW_WAIT_TIMEOUT_MS,
-	TABLE_TIMEOUT_MS,
 	VAULT_WRITE_TIMEOUT_MS,
 	WRITE_TIMEOUT_MS,
 };
