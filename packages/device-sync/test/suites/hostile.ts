@@ -163,26 +163,22 @@ export function hostileSuite(newWorld: NewWorld) {
 			expect(refused).toBeTruthy();
 			return async () => expect(await kinds(phone)).toContain("withheld");
 		});
-		endsWith(
-			"C",
-			"B: one of an earlier period, same id and version",
-			async (w) => {
-				await w.upload();
-				const old = (await w.pulled()).find((r) => r.id === lunchOf(w));
-				await w.restore([]);
-				await w.upload(
-					w.rows.map((r) =>
-						r.row.id === w.id.lunch
-							? { ...r, row: { ...r.row, amount: "900000" } }
-							: r,
-					) as typeof w.rows,
-					newPeriod(p),
-				);
-				const phone = await givenInstead(w, old?.ciphertext as string);
-				expect(await lunchOn(await w.fresh(), w)).toBe("900000");
-				return async () => expect(await kinds(phone)).toContain("altered");
-			},
-		);
+		holds("B: one of an earlier period, same id and version", async (w) => {
+			await w.upload();
+			const old = (await w.pulled()).find((r) => r.id === lunchOf(w));
+			await w.restore([]);
+			await w.upload(
+				w.rows.map((r) =>
+					r.row.id === w.id.lunch
+						? { ...r, row: { ...r.row, amount: "900000" } }
+						: r,
+				) as typeof w.rows,
+				newPeriod(p),
+			);
+			const phone = await givenInstead(w, old?.ciphertext as string);
+			expect(await lunchOn(await w.fresh(), w)).toBe("900000");
+			return async () => expect(await kinds(phone)).toContain("altered");
+		});
 		endsWith(
 			"C",
 			"Y3: the head is hidden and a row swapped: nothing is made again before the person says so",

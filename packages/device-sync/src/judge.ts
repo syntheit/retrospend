@@ -13,6 +13,7 @@ import {
 	take,
 } from "./held";
 import { fromVault, VaultFailure } from "./network";
+import { labelOf } from "./period";
 import type { Pulled } from "./pull";
 import { opener } from "./records";
 import { copyOf } from "./sealing";
@@ -39,11 +40,22 @@ export function createJudge(core: Core) {
 		return (whole || ids.size > 0) && !ids.has(idOfHead()) && !isStored;
 	}
 
+	/** Of the period this phone is in; none before it knows one. */
+	const labelNow = (): string | undefined => {
+		const { period } = log.vault() ?? {};
+		return period === undefined ? undefined : labelOf(p, period);
+	};
 	const merge = ({ wires, ids, whole }: Pulled, isLast: boolean): Merged =>
-		held.merge(p, wires, opener(p, keys()), isLast && whole ? ids : null, {
-			id: idOfHead(),
-			mark: log.vault()?.mark ?? 0,
-		});
+		held.merge(
+			p,
+			wires,
+			opener(p, keys(), labelNow()),
+			isLast && whole ? ids : null,
+			{
+				id: idOfHead(),
+				mark: log.vault()?.mark ?? 0,
+			},
+		);
 
 	/**
 	 * This upload of this phone is stored and not settled yet (settle.ts): a record

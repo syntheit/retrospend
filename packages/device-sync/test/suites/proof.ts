@@ -528,6 +528,106 @@ export function proofSuite(newWorld: NewWorld) {
 		});
 	});
 
+	describe("the label of the period", () => {
+		/** The vault, and the record of Lunch that an earlier period had in the same place and version. */
+		async function withOld(w: World) {
+			await w.upload();
+			const old = (await w.pulled()).find(({ id }) => id === lunchIn(w));
+			const vault = await w.pulled();
+			await w.restore([]);
+			await w.upload();
+			return { old: old?.ciphertext as string, earlier: vault };
+		}
+		const gives = (w: World, phone: Phone, ciphertext: string) => {
+			phone.faults.changes = async (q) => {
+				const page = await w.vault.changes(q);
+				const records = page.records.map((r) =>
+					r.id === lunchIn(w) ? { ...r, ciphertext } : r,
+				);
+				return { ...page, records };
+			};
+		};
+		const lunchOn = (w: World, phone: Phone) =>
+			phone
+				.read<{ title: string }>("expenses.get", { id: w.id.lunch })
+				.then(({ title }) => title)
+				.catch((error: Error) => error.message);
+
+		it("a new phone names the record of an earlier period, and shows nothing of it", async () => {
+			const w = await newWorld();
+			const { old } = await withOld(w);
+			const phone = w.phone();
+			gives(w, phone, old);
+			await phone.restart();
+			await syncs(phone, 2);
+			expect(await kinds(phone)).toEqual(["altered", "withheld"]);
+			expect(await about(phone, lunchIn(w))).toMatchObject({
+				kind: "altered",
+			});
+			expect(await lunchOn(w, phone)).toBe("not_found");
+			expect(await phone.store.period.receiptFor()).toBeNull();
+			// Given the true one, it is over.
+			phone.faults.changes = undefined;
+			await phone.retry(headIn(w));
+			await syncs(phone);
+			expect(await phone.issues()).toEqual([]);
+			expect(await lunchOn(w, phone)).toBe("Lunch");
+		});
+
+		it("a phone that was in the period names it at its first look, and goes on with its own copy", async () => {
+			const w = await newWorld();
+			const { old } = await withOld(w);
+			for (const isCleared of [false, true]) {
+				const phone = await w.fresh();
+				gives(w, phone, old);
+				phone.faults.writes = async () => {
+					throw new Error("offline");
+				};
+				if (isCleared) await phone.wipeCache();
+				// The cursor is not known any more, so it looks at all of it.
+				await w.restore(await w.pulled());
+				await phone.sync();
+				const name = String(isCleared);
+				expect(await kinds(phone), name).toEqual(
+					isCleared ? ["altered", "withheld"] : [],
+				);
+				expect(await lunchOn(w, phone), name).toBe(
+					isCleared ? "not_found" : "Lunch",
+				);
+			}
+		});
+
+		it("a server restored to an earlier period calls no row altered, not on the way to the head either", async () => {
+			const w = await newWorld();
+			const { earlier } = await withOld(w);
+			for (const isCleared of [false, true]) {
+				const phone = await w.fresh();
+				const now = await w.pulled();
+				const head = earlier.filter(({ id }) => id === headIn(w));
+				const rows = earlier.filter(({ id }) => id !== headIn(w));
+				w.backend.pageSize = 2;
+				if (isCleared) await phone.wipeCache();
+				await w.restore([...rows, ...head]);
+				const said: unknown[] = [];
+				const { changes } = w.vault;
+				phone.faults.changes = async (q) => {
+					said.push(...(await phone.issues()));
+					return changes(q);
+				};
+				for (let n = 0; n < 2; n++) {
+					expect(await phone.sync()).toMatchObject({ otherPeriod: true });
+					said.push(...(await phone.issues()));
+				}
+				expect(said, String(isCleared)).toEqual([]);
+				w.backend.pageSize = 50;
+				await w.restore(now);
+				await syncs(phone);
+				expect(await phone.issues(), String(isCleared)).toEqual([]);
+				expect(await lunchOn(w, phone)).toBe("Lunch");
+			}
+		});
+	});
+
 	describe("the server's copy taken in a vault that is not proven", () => {
 		/** A restore took an expense and an edit, and what is left of Lunch lost its nonce. */
 		async function halfRestored(w: World, a: Phone) {

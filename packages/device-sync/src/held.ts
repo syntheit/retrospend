@@ -154,9 +154,13 @@ export function take(
 	if ("bad" in opened) {
 		const isSame = held?.s === version && held.bad === opened.bad;
 		const { fix, counted, asked } = isSame ? held : {};
+		const { isForeign, ...said } = { isForeign: undefined, ...opened };
+		// Taken in before this phone knew the period: that is no copy of its own.
+		if (isForeign && held && nameOfCopy(held) === name)
+			return { ...kept, ...said, v: 0, p: null, own: null };
 		return {
 			...mine(),
-			...opened,
+			...said,
 			...(fix && { fix }),
 			...(asked && { asked }),
 			...(counted !== undefined && { counted }),
@@ -271,6 +275,8 @@ export interface Merged {
 	replaced: Map<string, Payload>;
 	/** Copies this phone has of its own upload and never pulled: a newer version was there by then. */
 	own: Map<string, Held>;
+	/** Records of this pull with the label of another period. */
+	foreign: Set<string>;
 }
 
 /** What taking in a page needs to know about the head record. */
@@ -400,6 +406,7 @@ export async function openHeld(cache: LeasedCache) {
 	): Merged {
 		const changed = new Map<string, Held | null>();
 		const replaced = new Map<string, Payload>();
+		const foreign = new Set<string>();
 		const opened = wires.map((wire): [WireRecordDto, Opened] => [
 			wire,
 			open(wire),
@@ -418,6 +425,7 @@ export async function openHeld(cache: LeasedCache) {
 			if (!before && isHead && head.mark > 0)
 				before = { v: head.mark, s: 0, seal: NO_SEALING, own: null, p: null };
 			const name = sealOf(wire);
+			if ("isForeign" in content) foreign.add(id);
 			const after = take(p, before, version, content, { name, isHead });
 			// The feed gives a record twice when it was written between two pages.
 			if (before?.p && after.p !== before.p && !replaced.has(id))
@@ -438,7 +446,7 @@ export async function openHeld(cache: LeasedCache) {
 			});
 			changed.set(id, hasCopy ? gone() : null);
 		}
-		return { changed, given, replaced, own: new Map() };
+		return { changed, given, replaced, own: new Map(), foreign };
 	}
 
 	await load();

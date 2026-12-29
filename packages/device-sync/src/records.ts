@@ -61,7 +61,8 @@ export type Opened =
 	/** `seen`: what its writer had seen of the record (sealing.ts); empty for a head. */
 	| { payload: Payload; seen: string[] }
 	| { bad: "unreadable"; why: UnreadableWhy }
-	| { bad: "altered" };
+	/** `isForeign`: a phone of this account sealed it for this very place, in another protection period. */
+	| { bad: "altered"; isForeign?: true };
 const NEWER: Opened = { bad: "unreadable", why: "newer_app" };
 
 export const isGivenUp = (payload: Payload | null | undefined) =>
@@ -132,22 +133,34 @@ export const withWords = (payload: Payload, { era, seen }: Words): Payload => ({
 export const aboutIn = (payload: Payload | null | undefined): Payload =>
 	payload?.about === undefined ? {} : { about: payload.about };
 
-/** Opens the records of one pull. It never throws: one that is not ours says why instead. */
+/**
+ * Opens the records of one pull. It never throws: one that is not ours says why
+ * instead. `era`: the label of the period this phone is in. A record with another
+ * one is an old copy put in the place of a newer one. A phone that knows no period
+ * yet compares nothing, and the checksum finds it (sync.ts, `takeIn`). The head
+ * has no label: whose it is, `isOtherPeriod` says, before anything is taken in.
+ */
 export function opener(
 	p: Primitives,
 	keys: Keys,
+	era?: string,
 ): (wire: WireRecordDto) => Opened {
 	const idOfHead = headId(p, keys);
-	return (wire) => opened(p, keys, wire, wire.id === idOfHead);
+	return (wire) => opened(p, keys, wire, wire.id === idOfHead, era);
 }
-export const openWire = (p: Primitives, keys: Keys, wire: WireRecordDto) =>
-	opener(p, keys)(wire);
+export const openWire = (
+	p: Primitives,
+	keys: Keys,
+	wire: WireRecordDto,
+	era?: string,
+) => opener(p, keys, era)(wire);
 
 function opened(
 	p: Primitives,
 	keys: Keys,
 	wire: WireRecordDto,
 	head: boolean,
+	wanted: string | undefined,
 ): Opened {
 	// A deletion is a sealed record too: nobody but a device can delete.
 	if (wire.ciphertext === null) return { bad: "altered" };
@@ -180,6 +193,8 @@ function opened(
 			(seen === undefined || isSeen(seen)) &&
 			(payload.about === undefined || isAbout(payload.about));
 		if (!isKnown) return NEWER;
+		if (wanted !== undefined && era !== wanted)
+			return { bad: "altered", isForeign: true };
 		const opened = { payload, seen: isSeen(seen) ? seen : [] };
 		if (isGivenUp(payload)) return opened;
 		const place = placeOf(payload);

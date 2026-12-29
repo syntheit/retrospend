@@ -100,9 +100,17 @@ export function createSync(core: Core) {
 			([record, now]) =>
 				record !== id && now?.p !== held.records.get(record)?.p,
 		);
+		// Before its head came, a record with the label of another period says nothing:
+		// the whole vault may be of that one. So each page tells of its own others.
+		const isTold = (record: string) =>
+			isEnd || (changed.has(record) && !merged.foreign.has(record));
 		const said = [...findings(merged, verdict)].filter(
-			([record, kind]) => (held.problems.get(record)?.kind ?? null) !== kind,
+			([record, kind]) =>
+				isTold(record) && (held.problems.get(record)?.kind ?? null) !== kind,
 		);
+		// A phone that knew no period compared no label. The next look at all of the
+		// vault names the record that does not belong there.
+		const isUnnamed = verdict === "wrong" && log.vault()?.period === undefined;
 		const feed = held.feed();
 		// Without its rows of before, or before they are all here, a phone cannot
 		// tell what is missing under a head it cannot read.
@@ -136,7 +144,9 @@ export function createSync(core: Core) {
 				...(given ? { head: given } : {}),
 				...(partial && { partial }),
 				// Whoever kept the head back may have moved the cursor past it.
-				...(partial && isHeadless && { fromStart: true as const }),
+				...(((partial && isHeadless) || isUnnamed) && {
+					fromStart: true as const,
+				}),
 				...(knows && { knows }),
 				...(verdict !== "whole" &&
 					(feed.unsure || fresh.length > 0) && { unsure: true as const }),
@@ -558,7 +568,8 @@ export function createSync(core: Core) {
 			const changed: Merged["changed"] = new Map();
 			const given = held.feed().head;
 			const [replaced, own] = [new Map(), new Map()];
-			const merged: Merged = { changed, given, replaced, own };
+			const foreign = new Set<string>();
+			const merged: Merged = { changed, given, replaced, own, foreign };
 			await adopt(merged, { anyway: true });
 			const found = [...changed.keys()].map((id): [string, null] => [id, null]);
 			await held.startOver(changed, new Map(found));
