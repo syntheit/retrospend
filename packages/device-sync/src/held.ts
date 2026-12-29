@@ -40,7 +40,7 @@ export interface Held {
 	had?: { v: number; p: Payload };
 }
 
-export const sameContent = (a: Payload, b: Payload) =>
+export const sameContent = (a: Payload | null, b: Payload | null) =>
 	canonicalJson(a) === canonicalJson(b);
 
 /** Whether a write may replace what the server has. */
@@ -86,6 +86,10 @@ function bare(held: Held): Held {
 	const own = fix === "rewrite" ? (theirs ?? p) : p;
 	return { v, s, p: own, ...(part && { part }), ...(had && { had }) };
 }
+
+/** Kept from a vault this phone has left (`bind`): this one was not made from it, whatever the times say. */
+export const isOfBefore = (held: Held | undefined) =>
+	held?.v === 0 && held.s === 0 && !held.bad;
 
 /** What a record from the feed does to what is held. A refused one never touches the content that is held. */
 export function take(
@@ -255,12 +259,28 @@ export async function openHeld(cache: LeasedCache) {
 		found?: ReadonlyMap<string, RecordProblem | null>,
 	) => commit(changed, found, { ...feed, fromStart: true });
 
-	/** The records are of another key set's vault: nothing of them, or of its marks, counts here. */
-	async function bind(vault: string): Promise<void> {
+	/**
+	 * The records are of another vault: nothing of them, or of its marks, counts
+	 * here. `kept`: rows that wait for the first pull of this one, by the ids they
+	 * have here, as copies of no known age (holding.ts says which). That pull sets
+	 * aside what the vault lacks of them. One step: a crash in between must not
+	 * lose them.
+	 */
+	async function bind(
+		vault: string,
+		kept: ReadonlyMap<string, Payload>,
+	): Promise<void> {
+		const next = new Map<string, Held | null>();
+		for (const id of records.keys()) next.set(id, null);
+		for (const [id, p] of kept) next.set(id, { v: 0, s: 0, p });
+		const feed: Feed =
+			kept.size > 0
+				? { vault, complete: true, fromStart: true }
+				: { vault, complete: false };
 		await cache.commit([
-			...[...records.keys()].map((id) => entry(RECORD + id, null)),
+			...[...next].map(([id, held]) => entry(RECORD + id, held)),
 			...[...problems.keys()].map((id) => entry(PROBLEM + id, null)),
-			entry(FEED, { vault, complete: false }),
+			entry(FEED, feed),
 		]);
 		await load();
 	}

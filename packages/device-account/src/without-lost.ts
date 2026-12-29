@@ -13,6 +13,7 @@ import type {
 	WireRow,
 } from "@retrospend/api-contract/protection-rows";
 import { onDeleteOf } from "@retrospend/device-db/on-delete";
+import { withoutUnshownPictures } from "@retrospend/device-sync";
 
 /**
  * What becomes of a row whose parent is lost: it goes along, it stays with the
@@ -166,25 +167,6 @@ const isEmptyMovement = ({ table, row }: WireRecord) =>
 	row.toEnvelopeId === null;
 
 const showsPicture = (account: WireRow) => account.iconKind === "IMAGE";
-
-/**
- * The rows without a picture that no account shows, which the server refuses.
- * The phone keeps the picture of an account that was deleted, for its undo, and
- * an older copy of an account may show none.
- */
-export function withoutUnshownPictures(
-	rows: readonly WireRecord[],
-): WireRecord[] {
-	const showing = new Set(
-		byTable(rows, "AssetAccount")
-			.filter(showsPicture)
-			.map((a) => a.id),
-	);
-	return rows.filter(
-		({ table, row }) =>
-			table !== "AccountPicture" || showing.has(row.accountId ?? null),
-	);
-}
 
 /** An account that shows a picture needs the picture's own record. */
 function withoutLostPictures(rows: readonly WireRecord[]): WireRecord[] {

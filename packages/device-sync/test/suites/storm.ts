@@ -49,10 +49,12 @@ import {
 	createWatch,
 	type Lineage,
 } from "./storm-model";
+import { createSeen } from "./storm-seen";
 import {
 	changedIn,
 	chosenIn,
 	type KeptChoice,
+	readBy,
 	reasonAgainst,
 	reasonAgainstKeep,
 	wrongUndo,
@@ -68,7 +70,7 @@ interface Edited {
 	gone?: true;
 }
 /** A write the person was told is saved. */
-interface Saved {
+export interface Saved {
 	key: string;
 	/** The row it made. */
 	id: string;
@@ -159,7 +161,7 @@ interface Filed {
 	/** Who deleted it last, with the undo of that. */
 	goneBy?: { by: Phone; undo: string };
 }
-interface Round {
+export interface Round {
 	/** Balances that were typed, with the undo of each. */
 	typings: { by: Phone; account: string; undo: string }[];
 	/** Choices that were kept, with the undo of each. */
@@ -194,6 +196,10 @@ interface Round {
 	lineage: Lineage;
 	/** What each phone held, and what is owed for it. */
 	watch: ReturnType<typeof createWatch>;
+	/** Records of which an edit gave way to a later one (LATER_EDIT): that it is gone is counted already. */
+	gaveWay: Set<string>;
+	/** Which content was made by somebody who saw which. */
+	seen: ReturnType<typeof createSeen>;
 	balances: ReturnType<typeof createBalances>;
 	units: ReturnType<typeof createUnits>;
 	/** Restores so far, and the one each phone has synced since. */
@@ -219,9 +225,9 @@ interface Round {
 	/** What happened, to read when a round went wrong. */
 	log: string[];
 }
-const short = (id: string | undefined) => id?.slice(0, 4);
+export const short = (id: string | undefined) => id?.slice(0, 4);
 /** Notes what a phone, or the server, did. */
-const note = (r: Round, phone: Phone | null, what: string) =>
+export const note = (r: Round, phone: Phone | null, what: string) =>
 	void r.log.push(`${phone ? r.phones.indexOf(phone) : "-"} ${what}`);
 
 const wrote = (rows: Record<string, SealedRow>, id: string) =>
@@ -230,7 +236,7 @@ const namesRow = (issue: Issue, id: string) =>
 	issue.kind === "set_aside" && issue.rows.some((r) => r.rowId === id);
 
 /** The app may die in it; it is started again then. False: it died. */
-async function survives(work: () => Promise<unknown>) {
+export async function survives(work: () => Promise<unknown>) {
 	try {
 		await work();
 	} catch (error) {
@@ -241,7 +247,7 @@ async function survives(work: () => Promise<unknown>) {
 }
 /** Once at a time: a task of the other phone that is still at it may start this one as well. */
 const starting = new WeakMap<Phone, Promise<void>>();
-const start = (phone: Phone): Promise<void> => {
+export const start = (phone: Phone): Promise<void> => {
 	phone.faults.crashIn = undefined;
 	const begun =
 		starting.get(phone) ??
@@ -664,7 +670,7 @@ function goneBy(action: Action, about: readonly (Saved | undefined)[]) {
 }
 
 /** One write, asked again with the same key until it is answered, as the outbox does. */
-async function act(
+export async function act(
 	r: Round,
 	phone: Phone,
 	through?: ProtectedStore,
@@ -792,6 +798,7 @@ async function takeBack(
 		if (said) throw new Error(`The undo of a keep ${said}`);
 		kept.isOver = true;
 		r.watch.owesAgain(phone, rows);
+		r.seen.undoes(rows);
 		for (const { table, rowId } of listed) {
 			const isIn = (all: readonly SealedRow[]) =>
 				all.some((x) => x.table === table && x.row.id === rowId);
@@ -807,6 +814,7 @@ async function takeBack(
 	await start(phone);
 	// Nobody was told whether it was.
 	kept.isOver = true;
+	r.seen.undoes(rows);
 	for (const { rowId } of rows) {
 		const one = r.saved.get(rowId);
 		if (one) one.unsure = true;
@@ -834,10 +842,19 @@ async function mayRefuse(
 	if (kept.isOver && code === "undo_not_valid") return;
 	// Its cache was cleared, and it is not all here yet.
 	if (code === "not_ready" && !(await isReady(kept.by))) return;
+	// Of an upload whose answer was lost the refusal is told when it is found to be
+	// stored: what nobody could read when it ran may be whole again by then.
+	const wasHurt = readBy(kept).some((name) => {
+		const [table = "", rowId = ""] = name.split(/:(.*)/);
+		return r.hurt.has(recordId(p, r.w.keys, table, rowId));
+	});
 	const how = {
 		code,
 		// Also while its own good copy is on its way back.
-		isPartial: (await kept.by.store.isPartial()) || (await isHurt(kept.by)),
+		isPartial:
+			(await kept.by.store.isPartial()) ||
+			(await isHurt(kept.by)) ||
+			(isLater && wasHurt),
 		isOthers: r.keeps.some(
 			(k) => k.by !== kept.by && kept.rows.some((x) => namesIn(k, x.rowId)),
 		),
@@ -1011,6 +1028,7 @@ async function decide(r: Round, phone: Phone, keeps: number) {
 		if (accept) accept();
 		if (issue.kind === "set_aside" && !isRefused) {
 			r.watch.decide(phone, issue.rows, isKept);
+			r.seen.decide(issue.rows, isKept);
 			// An expense that is deleted takes its leg along without naming it.
 			const isGoing = await isOnItsWay(r, issue.rows);
 			for (const { rowId, record, change } of issue.rows) {
@@ -1188,8 +1206,34 @@ function hurtLegs({ hurt, past }: Round): Map<string, number[]> {
 	return legs;
 }
 
+/**
+ * Two faults of an honest server that was restored, which only a word in the
+ * record can end (docs/roadmap/plan-content-binding.md, section 2, E and T2,
+ * branch C). Until then they are counted here, and nothing else is: without a
+ * restore, or with STORM_STRICT=1, either makes the round wrong.
+ */
+const LATER_EDIT = "E: an edit a restore took gave way to a later one";
+const DECIDED =
+	"T2: asked about rows that whoever wrote what is there had seen";
+
+async function lookAtSeen(r: Round, phone: Phone, isDeciding: boolean) {
+	const { lost, needless } = await r.seen.look(phone, isDeciding);
+	for (const [limit, what] of [
+		[LATER_EDIT, lost && `lost without a word ${lost.what}`],
+		[DECIDED, needless && `lists for nothing ${needless}`],
+	] as const) {
+		if (!what) continue;
+		note(r, phone, what);
+		if (r.restores === 0 || process.env.STORM_STRICT)
+			throw new Error(`Phone ${r.phones.indexOf(phone)}: ${what}`);
+		r.tally.limits.push(limit);
+	}
+	if (lost) r.gaveWay.add(lost.record);
+}
+
 /** Whatever a phone held is there, listed or decided on, and no balance is off without a word. */
 async function look(r: Round, phone: Phone, isDeciding = false) {
+	if (r.phones.includes(phone)) await lookAtSeen(r, phone, isDeciding);
 	const said =
 		(await r.watch.look(phone, isDeciding)) ??
 		(await r.balances.look(phone, r.restored ? hurtLegs(r) : new Map()));
@@ -1296,7 +1340,7 @@ async function sync(r: Round, phone: Phone) {
 	if (isWhole) r.watch.tookIn(phone);
 }
 
-interface Backup {
+export interface Backup {
 	wires: Awaited<ReturnType<World["pulled"]>>;
 	server: ReturnType<Lineage["backup"]>;
 }
@@ -1325,7 +1369,7 @@ async function restore(r: Round, { wires, server }: Backup) {
 }
 
 /** A dump is of one moment: nobody writes meanwhile, or holds the feed back. */
-async function backUp(r: Round): Promise<Backup> {
+export async function backUp(r: Round): Promise<Backup> {
 	// The task beside an app that slept may still be at it, and do both.
 	await Promise.all(r.tasks.splice(0));
 	await r.release?.();
@@ -1468,6 +1512,43 @@ async function loseEdit(r: Round, phone: Phone) {
 	await decide(r, phone, 0.9);
 }
 
+/**
+ * An edit is lost in a restore, and before its phone hears of that another one
+ * edits the same row later, or deletes it. Its record may be damaged since.
+ */
+async function loseToLater(r: Round, phone: Phone) {
+	const { dice: d } = r;
+	const other = otherThan(r, phone);
+	await act(r, other, undefined, "expense");
+	for (const one of [other, phone, other]) await sync(r, one);
+	if (r.release) return;
+	const one = [...r.saved.values()].filter(isLive).at(-1);
+	if (!one) return;
+	const backup = await backUp(r);
+	const about = async (by: Phone, what: string) => {
+		r.about = isLive(one) ? one : undefined;
+		await act(r, by, undefined, what);
+		r.about = undefined;
+		await sync(r, by);
+	};
+	await about(phone, "edit");
+	await restore(r, backup);
+	await sync(r, other);
+	for (let n = d.pick([1, 2, 3]); n > 0; n--) await about(other, "edit");
+	const record = recordId(p, r.w.keys, "Expense", one.id);
+	const isThere = (await r.w.pulled()).some(({ id }) => id === record);
+	if (r.rots && isThere && d.chance(0.4)) {
+		await r.w.backend.damage(record);
+		r.hurt.add(record);
+		note(r, null, `damaged ${short(record)} edited since`);
+		for (let n = 0; n < 2; n++) await sync(r, other);
+		await about(other, "edit");
+	} else if (d.chance(0.3)) await about(other, "delete");
+	for (let n = 0; n < 2; n++) await sync(r, phone);
+	await decide(r, phone, 0.7);
+	for (const x of [phone, other]) await sync(r, x);
+}
+
 /** A copy of no known age goes back over a damaged expense, which somebody deletes later. */
 async function healAndDelete(r: Round, phone: Phone) {
 	for (const one of [...r.phones, phone]) await sync(r, one);
@@ -1488,6 +1569,7 @@ async function healAndDelete(r: Round, phone: Phone) {
 async function clearCache(r: Round, phone: Phone) {
 	await phone.wipeCache();
 	r.watch.forget(phone);
+	r.seen.forget(phone);
 	note(r, phone, "cache cleared");
 	r.cleared.add(phone);
 	await mourn(r);
@@ -1548,7 +1630,7 @@ function brew(r: Round, phone: Phone) {
 	};
 }
 
-async function happen(r: Round, keepsUpTo: { backup: Backup }) {
+export async function happen(r: Round, keepsUpTo: { backup: Backup }) {
 	const { w, dice: d } = r;
 	const phone = d.pick(r.phones);
 	if (r.rots && d.chance(0.12)) return damage(r);
@@ -1557,6 +1639,7 @@ async function happen(r: Round, keepsUpTo: { backup: Backup }) {
 	if (r.rots && d.chance(0.03)) return healAndDelete(r, phone);
 	if (r.rots && d.chance(0.04)) return loseEdit(r, phone);
 	if (d.chance(0.04)) return loseWhatIsUsed(r, phone);
+	if (d.chance(0.03)) return loseToLater(r, phone);
 	const keeps = r.keeps.filter((k) => !k.isOver || d.chance(0.1));
 	if (keeps.length > 0 && d.chance(0.12))
 		return void (await takeBack(r, d.pick(keeps)));
@@ -1890,6 +1973,7 @@ function lostEdit(
 	if (!row || !newest || isFrom(row, all)) return null;
 	const isDecided = one.judged || one.letGo || one.unsure || one.loose;
 	if (isDecided || r.turnedBack || saysTitle(texts, newest.title)) return null;
+	if (r.gaveWay.has(recordId(p, r.w.keys, "Expense", one.id))) return null;
 	return `${row.title} ${row.amount}, and its edit to ${newest.title} ${newest.amount} is lost without a word`;
 }
 
@@ -2032,12 +2116,18 @@ async function countsIncome(w: World) {
 	});
 }
 
-export async function stormRound(
-	seed: number,
-): Promise<Tally & { wrong: string | null; log: string[] }> {
+/** An account with two phones, and the model of what each may lose, before anything happened. */
+export async function openRound(seed: number) {
 	const d = dice(seed);
 	const backend = await memoryBackend();
 	backend.pageSize = d.pick([2, 4, 9, 50]);
+	let keys: World["keys"];
+	const seen = createSeen(() => keys);
+	const { restore: putBack } = backend;
+	backend.restore = async (wires) => {
+		await putBack(wires);
+		seen.restored(wires);
+	};
 	const { writes } = backend.vault;
 	// The server stores a batch in the order of its ids, so the head comes anywhere.
 	backend.vault.writes = (batch) =>
@@ -2048,19 +2138,31 @@ export async function stormRound(
 	const w = await newWorld(backend, (n) =>
 		Uint8Array.from({ length: n }, () => d.below(256)),
 	);
+	keys = w.keys;
 	const log: string[] = [];
 	const lineage = createLineage();
+	const { covers } = lineage;
+	lineage.covers = (id, had, now) =>
+		covers(id, had, now) || seen.knew(id, had, now);
 	const past: Past = { from: new Map(), rows: new Map() };
+	/** What is written of every upload; the next period has another lineage. */
+	const book = { w, past, log, lineage };
 	const uploads = createHash("sha256");
 	const store = backend.vault.writes;
 	backend.vault.writes = async (batch) => {
 		const answer = await store(batch);
 		uploads.update(JSON.stringify(batch.writes));
-		remember({ w, past, log, lineage }, batch.writes);
+		remember(book, batch.writes);
+		seen.wrote(batch.writes);
 		return answer;
 	};
 	const types = d.chance(0.5);
 	const phones = await w.phones(2);
+	// An iPhone keeps the name of its uploads outside of its backups.
+	for (const phone of phones) {
+		phone.outside.isKept = d.chance(0.5);
+		await phone.restart();
+	}
 	if (!types) await countsIncome(w);
 	const r: Round = {
 		w,
@@ -2091,6 +2193,8 @@ export async function stormRound(
 		past,
 		lineage,
 		watch: createWatch(w, lineage),
+		seen,
+		gaveWay: new Set(),
 		balances: createBalances(w),
 		units: createUnits(),
 		opened: [],
@@ -2108,6 +2212,14 @@ export async function stormRound(
 		tasks: [],
 		log,
 	};
+	return { r, uploads, book };
+}
+
+export async function stormRound(
+	seed: number,
+): Promise<Tally & { wrong: string | null; log: string[] }> {
+	const { r, uploads } = await openRound(seed);
+	const { phones } = r;
 	for (const phone of phones) brew(r, phone);
 	try {
 		const kept = { backup: await backUp(r) };

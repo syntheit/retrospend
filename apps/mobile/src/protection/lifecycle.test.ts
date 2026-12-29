@@ -22,6 +22,7 @@ import {
 	ME,
 	mockApp,
 	mockKeystore,
+	mockOutside,
 	mockPhone,
 	SCOPE,
 	sealLunch,
@@ -91,6 +92,35 @@ it("P27: titles and amounts are on the phone in files with a cipher only", async
 		expect(JSON.stringify([...mockKeystore])).not.toContain(secret);
 		expect(JSON.stringify([...disk])).not.toContain(secret);
 	}
+});
+
+it("the name a phone counts its uploads under is kept out of its backups too, and a phone that lost it there takes another", async () => {
+	const app = await startApp(server);
+	await app.protectionState.learn(SCOPE, { protection: "ON" });
+	await attached(app);
+	await app.keySlot.adopt(app.account, accountKeys());
+	const isIn = () => app.protectedAccount.lifecycle.status().sync === "ok";
+	const buy = async (title: string) => {
+		await until(isIn);
+		const uploads = () =>
+			server.requests.filter((r) => r.startsWith("POST /vault/writes")).length;
+		const before = uploads();
+		await app.api.expenses.create({
+			title,
+			amount: "7",
+			currency: "ARS",
+			date: "2026-10-06",
+		});
+		await until(() => uploads() > before && isIn());
+		return [...mockOutside.values()];
+	};
+	const [first] = await buy("Tea");
+	expect(await buy("Coffee")).toEqual([first]);
+	// As after the phone was put back to its own backup.
+	mockOutside.clear();
+	const [next] = await buy("Mate");
+	expect(next).toBeTruthy();
+	expect(next).not.toBe(first);
 });
 
 describe("a protected phone with no connection", () => {

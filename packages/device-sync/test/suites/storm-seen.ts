@@ -1,0 +1,304 @@
+/**
+ * Who saw what: the truth the listing is held to (storm.ts). It is worked out
+ * from the uploads and the content of the records alone. Neither the names of
+ * sealings nor what a record says of itself is read here, so it runs on code
+ * that has no such thing.
+ *
+ * Every content a record ever had is a node. A write is made from what the vault
+ * had under it, also when the disk damaged that since: whoever wrote over damage
+ * it had not noticed had read what was there. A copy that goes back is the node
+ * it was; what a person kept or let go of is added when the row is written next.
+ * A phone that goes from one content to another which is not made from the first
+ * has lost something, and says so once; and it says so only then.
+ */
+import { canonicalJson } from "@retrospend/crypto";
+import { lostOf } from "../../src/aside";
+import { type Held, openHeld } from "../../src/held";
+import { onlyRead } from "../../src/lease";
+import { MADE_AGAIN } from "../../src/namers";
+import {
+	headId,
+	openWire,
+	type Payload,
+	type WireRecordDto,
+} from "../../src/records";
+import type { SetAsideRow } from "../../src/types";
+import { type Phone, p, type World } from "../world";
+
+const same = (a: unknown, b: unknown) =>
+	canonicalJson((a ?? null) as never) === canonicalJson((b ?? null) as never);
+const printOf = ({ row, deleted, givenUp, times }: Payload) =>
+	canonicalJson({
+		row: row ?? null,
+		gone: deleted ?? null,
+		up: givenUp ?? null,
+		times: times ?? null,
+	});
+type Write = { id: string; baseVersion: number; ciphertext: string | null };
+
+/** What a phone did that nobody could follow from what was written. */
+export interface Strange {
+	/** It went on to a content made by somebody who never saw what it had, and said nothing. */
+	lost?: { record: string; what: string };
+	/** It asks about rows that whoever wrote what is there now had seen, all of them. */
+	needless?: string;
+}
+
+export function createSeen(keys: () => World["keys"]) {
+	/** What the vault has of each record; null when nobody can read it. */
+	let vault = new Map<string, { print: string } | null>();
+	const written = new Set<string>();
+	/** What a content is made from by a Keep alone, and the records whose Keep was taken back. */
+	const byKeep = new Map<string, Set<string>>();
+	const takenBack = new Set<string>();
+	/** Records a restored vault did not have: the deletion of one is of nothing then, and whoever takes it back writes a new row. */
+	const absent = new Set<string>();
+	/** Known to whoever wrote a content, but not what it is made from. */
+	const overOf = new Map<string, Set<string>>();
+	const madeFrom = new Map<string, Set<string>>();
+	const contents = new Map<string, Map<string, Payload>>();
+	/** What the person decided on, by record. */
+	const decided = new Map<string, { row: SetAsideRow; isKept: boolean }[]>();
+	const phones = new Map<Phone, Map<string, Payload>>();
+	/** Every content a version ever had: after a restore a number is used again. */
+	const versions = new Map<string, Set<string>>();
+	const listed = new Map<Phone, Set<string>>();
+	const known = new Map<Phone, Set<string>>();
+
+	const learn = (id: string, payload: Payload): string => {
+		const print = printOf(payload);
+		const all = contents.get(id) ?? new Map();
+		contents.set(id, all.set(print, all.get(print) ?? payload));
+		return print;
+	};
+	const add = (id: string, to: string, from: string) => {
+		if (to === from) return;
+		const key = `${id} ${to}`;
+		madeFrom.set(key, (madeFrom.get(key) ?? new Set()).add(from));
+	};
+	/** The contents this phone's row was, by what a choice says of it. */
+	function nodesOf(lost: SetAsideRow): string[] {
+		const { record, mine, change, madeAt, table } = lost;
+		const all = [...(contents.get(record) ?? [])].filter(
+			([, { row, deleted }]) =>
+				change === "removed" ? deleted === true : row && same(row, mine),
+		);
+		// The same row may have been deleted and taken back since: by when it was made.
+		const exact = all.filter(([, { times }]) =>
+			madeAt.includes(String((times as Payload | undefined)?.row)),
+		);
+		// Of an account it says when that was opened.
+		const isExact = exact.length > 0 && table !== "AssetAccount";
+		return (isExact ? exact : all).map(([print]) => print);
+	}
+	function has(id: string, now: string, was: string): boolean {
+		const seen = new Set([now]);
+		for (const at of seen) {
+			if (at === was || overOf.get(`${id} ${at}`)?.has(was)) return true;
+			for (const x of madeFrom.get(`${id} ${at}`) ?? []) seen.add(x);
+		}
+		return false;
+	}
+	const open = (wire: WireRecordDto) => {
+		const opened = openWire(p, keys(), wire);
+		return "payload" in opened ? opened.payload : null;
+	};
+
+	return {
+		/** Whether `now` is made from `had`. */
+		knew(id: string, had: Payload, now: Payload | null | undefined): boolean {
+			return !!now && has(id, printOf(now), printOf(had));
+		},
+		wrote(writes: readonly Write[]) {
+			for (const { id, baseVersion, ciphertext } of writes) {
+				if (id === headId(p, keys())) continue;
+				const wire = { id, version: baseVersion + 1, ciphertext };
+				const payload = open(wire as WireRecordDto);
+				if (!payload) continue;
+				const name = `${id} ${printOf(payload)}`;
+				const isKnown = written.has(name);
+				written.add(name);
+				const now = learn(id, payload);
+				const below = vault.get(id);
+				// A copy that goes back, but not as it was: a leg goes with its entry.
+				const { from, at } = (payload.mended ?? {}) as Record<string, number>;
+				const isBack = at === wire.version;
+				if (below && !isKnown && !isBack) {
+					// The undo of a Keep goes on from what was there before it.
+					const by = byKeep.get(`${id} ${below.print}`);
+					const from = [...(madeFrom.get(`${id} ${below.print}`) ?? [])];
+					if (by && takenBack.has(id)) {
+						for (const was of from) if (!by.has(was)) add(id, now, was);
+						// It saw the kept row itself, and not what that had taken in.
+						const key = `${id} ${now}`;
+						overOf.set(key, (overOf.get(key) ?? new Set()).add(below.print));
+						takenBack.delete(id);
+					} else add(id, now, below.print);
+				}
+				if (isBack && !isKnown)
+					for (const was of versions.get(`${id} ${from}`) ?? [])
+						add(id, now, was);
+				// Of no known age: by the times it took along.
+				for (const [was, x] of isBack && !isKnown
+					? (contents.get(id) ?? [])
+					: [])
+					if (was !== now && x.times && same(x.times, payload.times))
+						add(id, now, was);
+				const key = `${id} ${wire.version}`;
+				versions.set(key, (versions.get(key) ?? new Set()).add(now));
+				// Whoever gives a record up says nothing of what it was.
+				if (payload.givenUp) {
+					vault.set(id, { print: now });
+					continue;
+				}
+				for (const { row, isKept } of decided.get(id) ?? []) {
+					const { columns, mine, change } = row;
+					const mineRow = payload.row as Payload | undefined;
+					const isIn =
+						change === "removed"
+							? !mineRow
+							: mineRow &&
+								(columns ?? Object.keys(mine ?? {})).every(
+									(c) => columns === undefined || same(mineRow[c], mine?.[c]),
+								);
+					if (!isKept || isIn)
+						for (const was of nodesOf(row)) {
+							add(id, now, was);
+							const by = `${id} ${now}`;
+							byKeep.set(by, (byKeep.get(by) ?? new Set()).add(was));
+						}
+				}
+				vault.set(id, { print: now });
+			}
+		},
+		restored(wires: readonly WireRecordDto[]) {
+			vault = new Map();
+			for (const id of contents.keys())
+				if (!wires.some((wire) => wire.id === id)) absent.add(id);
+			for (const wire of wires) {
+				if (wire.id === headId(p, keys())) continue;
+				const payload = open(wire);
+				vault.set(wire.id, payload && { print: learn(wire.id, payload) });
+			}
+		},
+		decide(rows: readonly SetAsideRow[], isKept: boolean) {
+			for (const row of rows)
+				decided.set(row.record, [
+					...(decided.get(row.record) ?? []),
+					{ row, isKept },
+				]);
+		},
+		undoes(rows: readonly SetAsideRow[]) {
+			for (const row of rows) {
+				const all = decided.get(row.record) ?? [];
+				decided.set(
+					row.record,
+					all.filter((x) => !same(x.row.mine, row.mine)),
+				);
+				takenBack.add(row.record);
+			}
+		},
+		forget(phone: Phone) {
+			phones.delete(phone);
+		},
+		/** After anything that may have moved what a phone holds: what it lost without a word, and what it lists for nothing. */
+		async look(phone: Phone, isDeciding = false): Promise<Strange> {
+			const strange: Strange = {};
+			const held = await openHeld(onlyRead(phone.cache()));
+			const mine = listed.get(phone) ?? new Set<string>();
+			listed.set(phone, mine);
+			const all = known.get(phone) ?? new Set<string>();
+			known.set(phone, all);
+			const before = phones.get(phone);
+			const nowOf = (record: string): Held | undefined =>
+				held.records.get(record);
+			for (const [key, text] of await phone.actions.entries("aside:")) {
+				const { rows, undone } = JSON.parse(text) as {
+					rows: SetAsideRow[];
+					undone?: true;
+				};
+				for (const { record } of rows) mine.add(record);
+				if (all.has(key)) continue;
+				// Set aside, and the app died before it took the server's rows in.
+				const isHalfway = rows.some((row) => {
+					const now = nowOf(row.record);
+					const held =
+						!!now?.p && nodesOf(row).includes(learn(row.record, now.p));
+					return held && !now?.bad;
+				});
+				if (isHalfway) continue;
+				all.add(key);
+				if (undone || !before) continue;
+				const isLost = rows.some((row) => {
+					const now = nowOf(row.record);
+					if (!now?.p || now.bad) return true;
+					const to = learn(row.record, now.p);
+					const from = nodesOf(row);
+					return (
+						from.length === 0 || from.some((was) => !has(row.record, to, was))
+					);
+				});
+				if (!isLost)
+					strange.needless ??= rows
+						.map((x) => `${x.change} ${x.table} ${x.record.slice(0, 4)}`)
+						.join(", ");
+			}
+			if (!held.feed().complete) return strange;
+			const next = new Map<string, Payload>();
+			const head = headId(p, keys());
+			for (const id of new Set([
+				...(before?.keys() ?? []),
+				...held.records.keys(),
+			])) {
+				if (id === head) continue;
+				const was = before?.get(id);
+				const now = nowOf(id);
+				// It still goes by its own copy.
+				if (was && now && (now.bad || now.fix === "put_back")) {
+					next.set(id, was);
+					continue;
+				}
+				if (now?.p) next.set(id, now.p);
+				if (!was || !before) continue;
+				const [from, to] = [learn(id, was), now?.p ? learn(id, now.p) : null];
+				if (from === to) continue;
+				// The person just chose the server's rows.
+				if (isDeciding || (to !== null && has(id, to, from))) continue;
+				const lost = lostOf(id, was, now?.p ?? null, true, now?.v);
+				if (lost?.change === "removed" && absent.has(id)) continue;
+				// A leg goes back with its entry, over its deletion too, and its account asks.
+				const { at } = (now?.p?.mended ?? {}) as { at?: number };
+				const isLeg = lost?.table === "AccountLeg" && lost.change === "removed";
+				if (isLeg && at === now?.v) continue;
+				// Whoever wrote it had one that lacks only what follows from other rows.
+				const isAsGood = [...(contents.get(id) ?? [])].some(
+					([node, x]) =>
+						to !== null &&
+						has(id, to, node) &&
+						node !== to &&
+						!lostOf(id, was, x, true),
+				);
+				if (isAsGood) continue;
+				if (!lost || MADE_AGAIN.includes(lost.table) || mine.has(id)) continue;
+				// Kept on another phone and taken back there: it is listed there.
+				let isElsewhere = false;
+				for (const other of listed.keys())
+					for (const [, text] of await other.actions.entries("aside:"))
+						for (const row of (JSON.parse(text) as { rows: SetAsideRow[] })
+							.rows)
+							isElsewhere ||=
+								row.record === id && nodesOf(row).some((n) => has(id, n, from));
+				// Or let go of there.
+				const isDropped = (decided.get(id) ?? []).some(
+					({ row, isKept }) =>
+						!isKept && nodesOf(row).some((n) => has(id, n, from)),
+				);
+				if (isElsewhere || isDropped) continue;
+				const what = `${lost.change} ${lost.table} ${id.slice(0, 4)} ${lost.columns ?? ""}`;
+				strange.lost ??= { record: id, what };
+			}
+			phones.set(phone, next);
+			return strange;
+		},
+	};
+}

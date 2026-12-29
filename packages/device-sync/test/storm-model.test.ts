@@ -1,5 +1,5 @@
 /** What the random rounds take for a loss, on days written out by hand. */
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { openWire, recordId, type WireRecordDto } from "../src/records";
 import type { SetAsideRow } from "../src/types";
 import { wholeRow } from "./fake-db";
@@ -10,7 +10,9 @@ import {
 	createWatch,
 	type Lineage,
 } from "./suites/storm-model";
+import { createSeen } from "./suites/storm-seen";
 import {
+	readBy,
 	reasonAgainst,
 	reasonAgainstKeep,
 	wrongUndo,
@@ -429,6 +431,23 @@ it("the undo of a Keep is wrong when it leaves what was chosen, changes another 
 	expect(wrongUndo(unseen, [], [taxi, leg], back)).toContain("puts");
 	const mayStay = () => true;
 	expect(alone([trips], { isAtOnce: true, mayStay })).toBeNull();
+	// A category that was deleted is back in an entry that was on no screen then
+	// (seed 18001898), and in no entry that was there without it, nor another one.
+	const gone = { ...own, table: "Category" as const, rowId: "trips" };
+	const out = { ...gone, change: "removed" as const, mine: null };
+	const at = (more: object) => ({
+		rows: [out],
+		before: [],
+		after: [],
+		...more,
+	});
+	const again = { ...how, listed: [out] };
+	const filed = [trips, hotel("trips")];
+	expect(wrongUndo(at({}), [hotel(null)], filed, again)).toBeNull();
+	const shown = at({ before: [trips, hotel(null)], after: [hotel(null)] });
+	expect(wrongUndo(shown, [hotel(null)], filed, again)).toContain("changes");
+	const other = [trips, hotel("food")];
+	expect(wrongUndo(at({}), [hotel(null)], other, again)).toContain("changes");
 });
 
 it("a Keep may only be refused for what can be seen in the rows, and the model finds it itself", () => {
@@ -619,4 +638,307 @@ it("the undo of a Keep may only be refused for what can be seen in the rows", ()
 	expect(reasonAgainst(kept, now, { ...unread, isPartial: true })).toBe(
 		"unreadable",
 	);
+});
+
+/** Who saw what, told of every upload and restore as a random round tells it. */
+function followSeen(w: World) {
+	const seen = createSeen(() => w.keys);
+	const { writes } = w.vault;
+	w.vault.writes = async (batch) => {
+		const answer = await writes(batch);
+		seen.wrote(batch.writes);
+		return answer;
+	};
+	return {
+		...seen,
+		async restore(wires: Awaited<ReturnType<World["pulled"]>>) {
+			await w.restore(wires);
+			seen.restored(wires);
+		},
+	};
+}
+const lunchIs = (w: World, amount: string, title = "Lunch") => ({
+	id: w.id.lunch,
+	title,
+	amount,
+	currency: "ARS",
+	date: "2026-12-23",
+});
+const lunchOf = (w: World) => recordId(p, w.keys, "Expense", w.id.lunch);
+/** The list loses what was set aside, as a fault of the phone would. */
+async function loseList(phone: Phone) {
+	for (const [key] of await phone.actions.entries("aside:"))
+		await phone.actions.delete(key);
+	await phone.restart();
+}
+
+describe("who saw what", () => {
+	/** A and C had 900,000, a restore took it, and B wrote 1 since. */
+	async function lostEdit() {
+		const w = await newWorld(await memoryBackend());
+		const seen = followSeen(w);
+		const [a, b] = await w.phones(2);
+		const c = await w.fresh();
+		const backup = await w.pulled();
+		ok(await a.do("expenses.update", lunchIs(w, "900000")));
+		for (const phone of [a, c]) await phone.sync();
+		for (const phone of [a, c]) expect(await seen.look(phone)).toEqual({});
+		return { w, a, b, c, seen, backup };
+	}
+
+	it("an edit that gave way to one made without it is a loss, and one made by somebody who had it is none (E)", async () => {
+		for (const isRestored of [true, false]) {
+			const { w, a, b, seen, backup } = await lostEdit();
+			if (isRestored) await seen.restore(backup);
+			await b.sync();
+			for (const amount of ["1", "2"]) {
+				ok(await b.do("expenses.update", lunchIs(w, amount)));
+				await b.sync();
+			}
+			await a.sync();
+			expect(await a.issues()).toEqual([]);
+			expect(await seen.look(a)).toEqual(
+				isRestored
+					? {
+							lost: {
+								record: lunchOf(w),
+								what: expect.stringContaining("edited Expense"),
+							},
+						}
+					: {},
+			);
+		}
+	});
+
+	it("a choice about rows that whoever wrote what is there had seen is one too many (T2)", async () => {
+		const { w, a, c, seen, backup } = await lostEdit();
+		ok(await a.do("expenses.update", lunchIs(w, "950000")));
+		await a.sync();
+		await seen.restore(backup);
+		await a.sync();
+		const choice = await choiceOn(a);
+		expect(await seen.look(a)).toEqual({});
+		ok(await a.retry(choice.id));
+		seen.decide(choice.rows, true);
+		// Under the number the 900,000 had, which it was made from.
+		await a.sync();
+		await c.sync();
+		expect((await choiceOn(c)).rows).toMatchObject([{ change: "edited" }]);
+		expect(await seen.look(c)).toEqual({
+			needless: expect.stringContaining("edited Expense"),
+		});
+	});
+
+	it("what was let go of, or is listed, on another phone is no loss here", async () => {
+		for (const how of ["let go of", "listed there", "nobody asked"]) {
+			const { w, a, b, c, seen, backup } = await lostEdit();
+			await seen.restore(backup);
+			await b.sync();
+			ok(await b.do("expenses.update", lunchIs(w, "12.5", "Lunch 2")));
+			await b.sync();
+			await a.sync();
+			const choice = await choiceOn(a);
+			await seen.look(a);
+			if (how === "let go of") seen.decide(choice.rows, false);
+			if (how !== "listed there") await loseList(a);
+			// What C lists itself is gone too: only the word on the other phone counts.
+			await c.sync();
+			await loseList(c);
+			expect(await seen.look(c), how).toEqual(
+				how === "nobody asked"
+					? {
+							lost: {
+								record: lunchOf(w),
+								what: expect.stringContaining("edited Expense"),
+							},
+						}
+					: {},
+			);
+		}
+	});
+
+	it("what was set aside by a sync that died is judged once the server's rows are in", async () => {
+		const { w, a, b, seen, backup } = await lostEdit();
+		await seen.restore(backup);
+		await b.sync();
+		ok(await b.do("expenses.update", lunchIs(w, "12.5", "Lunch 2")));
+		await b.sync();
+		await diesOnceAsideIsSet(a);
+		expect((await a.issues()).map(({ kind }) => kind)).toEqual(["set_aside"]);
+		expect(await seen.look(a)).toEqual({});
+		await a.sync();
+		expect(await seen.look(a)).toEqual({});
+	});
+
+	it("a name that whoever wrote the next one had seen is no loss, though the copy with a later balance was not", async () => {
+		const w = await newWorld(await memoryBackend());
+		const seen = followSeen(w);
+		const [a, b] = await w.phones(2);
+		ok(await a.do("accounts.update", { id: w.id.cash, name: "Wallet" }));
+		await a.sync();
+		const wires = await w.pulled();
+		await b.sync();
+		ok(
+			await a.do("expenses.create", {
+				title: "Taxi",
+				amount: "5",
+				currency: "ARS",
+				date: "2026-12-24",
+				accountId: w.id.cash,
+			}),
+		);
+		await a.sync();
+		expect(await seen.look(a)).toEqual({});
+		await seen.restore(wires);
+		await b.sync();
+		for (const name of ["Purse", "Pouch"]) {
+			ok(await b.do("accounts.update", { id: w.id.cash, name }));
+			await b.sync();
+		}
+		await a.sync();
+		expect(await seen.look(a)).toEqual({});
+		expect(
+			(await a.issues()).flatMap((i) =>
+				i.kind === "set_aside" ? i.rows.map(({ table }) => table) : [],
+			),
+		).not.toContain("AssetAccount");
+	});
+
+	it("a deletion that is taken back in a vault that never had the row is no loss (seed 16100151)", async () => {
+		const w = await newWorld(await memoryBackend());
+		const seen = followSeen(w);
+		const [a] = await w.phones(1);
+		const before = await w.pulled();
+		const taxi = { currency: "ARS", date: "2026-12-24", amount: "5" };
+		const made = await a.do("expenses.create", { ...taxi, title: "Taxi" });
+		const { id } = ok<{ expense: { id: string } }>(made).expense;
+		await a.sync();
+		const { undo } = ok<{ undo: string }>(
+			await a.do("expenses.delete", { params: { id } }),
+		);
+		await a.sync();
+		expect(await seen.look(a)).toEqual({});
+		ok(await a.do("expenses.undo", { token: undo }));
+		await seen.restore(before);
+		await a.sync();
+		expect(await a.issues()).toEqual([]);
+		expect(await seen.look(a)).toEqual({});
+	});
+
+	it("a leg that goes back with its entry is no loss of its deletion: its account asks (seed 18010033)", async () => {
+		const w = await newWorld(await memoryBackend());
+		const seen = followSeen(w);
+		const [a, b] = await w.phones(2);
+		const taxi = { currency: "ARS", date: "2026-12-24", amount: "5" };
+		const made = await a.do("expenses.create", {
+			...{ ...taxi, title: "Taxi", accountId: w.id.cash },
+		});
+		const { id } = ok<{ expense: { id: string } }>(made).expense;
+		await a.sync();
+		await b.sync();
+		ok(await a.do("expenses.delete", { params: { id } }));
+		await a.sync();
+		// Under another key id, so it waits for the person's word.
+		const record = recordId(p, w.keys, "Expense", id);
+		await w.backend.damage(record, { key: true });
+		for (let n = 0; n < 2; n++) await b.sync();
+		expect(await seen.look(b)).toEqual({});
+		await b.discard(record);
+		await b.sync();
+		const legs = Object.values(await b.rows()).filter(
+			({ table }) => table === "AccountLeg",
+		);
+		expect(legs).toHaveLength(1);
+		expect((await b.issues()).map(({ kind }) => kind)).toEqual([
+			"check_balance",
+		]);
+		expect(await seen.look(b)).toEqual({});
+	});
+});
+
+it("a loss somebody let go of on one phone is owed on no other, nor is what it was made from", async () => {
+	for (const word of ["let go of", "kept"] as const)
+		for (const isNewer of [false, true]) {
+			const w = await newWorld(await memoryBackend());
+			const [a, c] = await w.phones(2);
+			const lineage = createLineage();
+			follow(w, lineage);
+			const backup = { wires: await w.pulled(), server: lineage.backup() };
+			const taxi = { amount: "27", currency: "ARS", date: "2026-12-24" };
+			const made = await a.do("expenses.create", { ...taxi, title: "Taxi" });
+			const { id } = ok<{ expense: { id: string } }>(made).expense;
+			await a.sync();
+			await c.sync();
+			if (isNewer) {
+				ok(await a.do("expenses.update", { ...taxi, id, title: "Cab" }));
+				await a.sync();
+			}
+			const watch = createWatch(w, lineage);
+			for (const phone of [a, c]) expect(await watch.look(phone)).toBeNull();
+			await w.restore(backup.wires);
+			lineage.restored(backup.server);
+			await a.sync();
+			expect(await watch.look(a)).toBeNull();
+			watch.decide(a, (await choiceOn(a)).rows, word === "kept");
+			await c.sync();
+			await loseList(c);
+			const said = await watch.look(c);
+			if (word === "let go of") expect(said).toBeNull();
+			else expect(said).toContain("lost without a word");
+		}
+});
+
+it("a deletion by somebody who never saw an edit is no reason not to list it, whatever its time says", async () => {
+	for (const isSeen of [true, false]) {
+		const w = await newWorld(await memoryBackend());
+		const [a, b] = await w.phones(2);
+		const lineage = createLineage();
+		follow(w, lineage);
+		const backup = { wires: await w.pulled(), server: lineage.backup() };
+		ok(await a.do("expenses.update", lunchIs(w, "900000")));
+		await a.sync();
+		const lunch = recordId(p, w.keys, "Expense", w.id.lunch);
+		const { row } = (await a.rows())[lunch] as SealedRow;
+		if (!isSeen) {
+			await w.restore(backup.wires);
+			lineage.restored(backup.server);
+		}
+		await b.sync();
+		ok(await b.do("expenses.delete", { params: { id: w.id.lunch } }));
+		await b.sync();
+		await a.sync();
+		const listed = {
+			record: lunch,
+			table: "Expense",
+			rowId: w.id.lunch,
+			change: "added",
+			mine: row,
+			was: null,
+			madeAt: [],
+		} as SetAsideRow;
+		const watch = createWatch(w, lineage);
+		expect(await watch.isNeedless(a, listed)).toBe(isSeen);
+	}
+});
+
+it("the undo of a kept transfer reads its own rows and the accounts it moves, so a record of any of them explains a refusal, and no other (seed 54)", () => {
+	const at = { was: null, madeAt: [] };
+	const move = { id: "move", fromAccountId: "bank", toAccountId: "cash" };
+	const leg = { id: "leg", transferId: "move", accountId: "bank" };
+	const rows = [
+		{
+			...{ ...at, record: "r1", table: "Transfer", rowId: "move" },
+			...{ change: "added", mine: move },
+		},
+		{
+			...{ ...at, record: "r2", table: "AccountLeg", rowId: "leg" },
+			...{ change: "added", mine: leg },
+		},
+	] as SetAsideRow[];
+	expect([...new Set(readBy({ rows }))].sort()).toEqual([
+		"AccountLeg:leg",
+		"AssetAccount:bank",
+		"AssetAccount:cash",
+		"Transfer:move",
+	]);
 });

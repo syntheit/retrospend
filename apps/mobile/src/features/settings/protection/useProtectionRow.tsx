@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
 import { useOpenSettingsRoute } from "@/layout/settingsPath";
-import { useLifecycle } from "@/protection/lifecycle-context";
+import { goesOnProtected, useLifecycle } from "@/protection/lifecycle-context";
 import { useProtected } from "@/protection/useProtected";
 import { ListRow, NavEnd } from "@/ui/List";
 import { Skeleton } from "@/ui/Skeleton";
@@ -39,7 +39,7 @@ export function useProtectionRow(): { row: ReactNode; sheet: ReactNode } {
 	const { scope } = useProtectionRun();
 	const { doubt, isUnread } = useDoubt();
 	const elsewhere = useTurnedOffElsewhere() !== null;
-	const isAgain = useWayOut() === "again";
+	const isAgain = goesOnProtected(useWayOut());
 	const title = t("row.title");
 	// Without the wiring nothing can be turned on here: no row offers it.
 	if (!me || !lifecycle) return { row: null, sheet: null };

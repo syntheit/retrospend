@@ -2,6 +2,10 @@
 // where a restored server left it. Its rows are the confirmed ones from then
 // on. What this phone has and they lack is put aside first (aside.ts), in the
 // durable store, so a crash in between finds the same again.
+import {
+	toWireRow,
+	type WireRecord,
+} from "@retrospend/api-contract/protection-rows";
 import { keepKeyOf } from "./action-log";
 import {
 	type Aside,
@@ -18,15 +22,30 @@ import {
 	type Held,
 	isApart,
 	isForgottenBy,
+	isOfBefore,
 	isUnread,
 	type Merged,
 	onServer,
+	sameContent,
 } from "./held";
-import { placeIn } from "./namers";
-import { type Payload, placeOf } from "./records";
+import { rowsOwn } from "./holding";
+import { nameOf, placeIn } from "./namers";
+import { type Payload, placeOf, rowIdOf } from "./records";
 import type { FullRow, SetAsideRow } from "./types";
 
 type Row = FullRow["row"];
+/** This phone's rows, and how each is named in them. */
+interface Side {
+	held: ReadonlyMap<string, Held>;
+	nameOf(table: string, rowId: string): string;
+}
+declare const looked: unique symbol;
+/** All that this phone holds was held against the server's rows, and what they lack of it is set aside. Only `keepBeside` makes one. */
+export interface LookedAt {
+	readonly [looked]: true;
+	/** Which end that was for. */
+	end: string;
+}
 
 /** Whether the server has no such row any more; of one it has in a version nobody could read, nobody knows. */
 const isGone = (now: Held | null | undefined): boolean =>
@@ -38,8 +57,7 @@ export function createRestore(core: Core) {
 	const { host, log, held, idOf, idOfHead } = core;
 
 	/** What this phone has: the content it accepted, whatever the server says now. */
-	const mineOf = (table: string, id: string) =>
-		held.records.get(idOf(table, id))?.p?.row as Row | undefined;
+	const vaultOfNow: Side = { held: held.records, nameOf: idOf };
 	/** The entries in these payloads, by account. */
 	const entriesIn = (payloads: Iterable<Payload | null | undefined>) =>
 		entriesOf(
@@ -56,6 +74,7 @@ export function createRestore(core: Core) {
 	function withParts(
 		lost: readonly SetAsideRow[],
 		now: (record: string) => Held | null | undefined,
+		mine: Side["held"],
 	): SetAsideRow[] {
 		const all = [...lost];
 		const listed = new Set(lost.map((r) => r.record));
@@ -64,7 +83,7 @@ export function createRestore(core: Core) {
 			if (row.change !== "added") continue;
 			const name = `${row.table}:${row.rowId}`;
 			const wholes = wholesOf(row);
-			for (const [id, { p: own, had }] of held.records) {
+			for (const [id, { p: own, had }] of mine) {
 				// A deleted leg as well, while nobody can read what became of its entry.
 				const p = own?.row ? own : had?.p;
 				if (!p?.row || listed.has(id) || !isGone(now(id))) continue;
@@ -92,27 +111,57 @@ export function createRestore(core: Core) {
 	 * same head again, and the journal takes a name it knows for one that is on
 	 * its way back (action-log.ts), so nobody would be told.
 	 */
-	function nameOf(before: Payload, rows: readonly SetAsideRow[]): string {
+	function choiceName(before: Payload, rows: readonly SetAsideRow[]): string {
 		const sorted = [...rows].sort((a, b) => (a.record < b.record ? -1 : 1));
 		let id = core.print({ before, rows: sorted as unknown as Payload[] });
 		while (log.entries.get(keepKeyOf(id))?.sentAt) id = core.print({ id });
 		return id;
 	}
 
-	/** `others`: the records the pull gave, this phone's own ones or not. */
+	/** Whether a choice lists the loss of this row already: by the row and its content, whichever end it was found at. */
+	const isListedIn = ({ rows }: Aside, lost: SetAsideRow): boolean =>
+		rows.some(
+			(r) =>
+				r.table === lost.table &&
+				r.rowId === lost.rowId &&
+				r.change === lost.change &&
+				sameContent(r.mine as Payload | null, lost.mine as Payload | null) &&
+				(lost.columns ?? []).every((c) => r.columns?.includes(c)),
+		);
+	/** A choice of the end of a period that another one lists whole goes, so each loss is asked about once: it may have been listed while protection was off, and the rows did not go before it was on again. */
+	async function dropListedTwice(): Promise<void> {
+		for (const one of log.asides())
+			if (
+				one.ended &&
+				!one.undone &&
+				log
+					.asides()
+					.some(
+						(other) =>
+							other.id !== one.id &&
+							one.rows.every((lost) => isListedIn(other, lost)),
+					)
+			)
+				await log.dropAside(one.id);
+	}
+
+	/** `others`: the records the pull gave, this phone's own ones or not. `ended`: the period is over (keepBeside). */
 	async function putAside(
 		found: readonly SetAsideRow[],
 		now: (record: string) => Held | null | undefined,
 		others: Iterable<string>,
+		ended?: { end: string; side: Side },
 	): Promise<void> {
-		// Of a first pull that was cut off nothing was ever shown.
-		if (found.length === 0 || !held.feed().complete) return;
-		const lost = withParts(found, now);
+		if (found.length === 0) return;
+		const { held: own, nameOf: named } = ended?.side ?? vaultOfNow;
+		const lost = withParts(found, now, own);
+		const mineOf = (table: string, id: string) =>
+			own.get(named(table, id))?.p?.row as Row | undefined;
 		const mine = {
 			account: (id: string) => mineOf("AssetAccount", id),
 			// What its accounts hold is without the ones that wait.
 			entries: entriesIn(
-				[...held.records.values()].flatMap(({ p, part }) => (part ? [] : [p])),
+				[...own.values()].flatMap(({ p, part }) => (part ? [] : [p])),
 			),
 		};
 		const theirsOf = (record: string) => {
@@ -121,12 +170,13 @@ export function createRestore(core: Core) {
 		};
 		const theirs = {
 			account: (id: string) =>
-				theirsOf(idOf("AssetAccount", id))?.row as Row | undefined,
+				theirsOf(named("AssetAccount", id))?.row as Row | undefined,
 			entries: entriesIn(
-				[...new Set([...held.records.keys(), ...others])].map(theirsOf),
+				[...new Set([...own.keys(), ...others])].map(theirsOf),
 			),
 		};
-		const before = held.records.get(idOfHead())?.p ?? {};
+		const end = ended?.end;
+		const before = end ? { end } : (held.records.get(idOfHead())?.p ?? {});
 		// Not before what the server has of these rows by now, whatever this phone's
 		// clock says: only what is written after that was done by somebody who saw it.
 		let at = new Date(host.now()).toISOString();
@@ -138,23 +188,32 @@ export function createRestore(core: Core) {
 		for (const rows of choicesOf(lost)) {
 			const parents = parentsOf(rows, mineOf, mine.entries);
 			const asks = parents.flatMap(({ table, id }) => {
-				const has = held.records.get(idOf(table, id));
+				const has = own.get(named(table, id));
 				// One that already waited apart from the server's: its entries may have
 				// gone on without it, so nobody can say what it held before them.
 				const isBehind = !!has && isApart(has);
 				const isAsked = has?.p?.check === true || isBehind;
 				return table === "AssetAccount" && isAsked ? [id] : [];
 			});
+			// What waited for this vault is of a period that ended (holding.ts).
+			const isEnded =
+				!!end ||
+				rows.some(({ record }) => {
+					const one = held.records.get(record);
+					return one?.v === 0 && one.s === 0;
+				});
 			const aside: Aside = {
-				id: nameOf(before, rows),
+				id: choiceName(before, rows),
 				at,
 				rows,
 				parents,
 				counts: copiesOf(rows, parents, lost, mine, theirs),
+				...(isEnded && { ended: true }),
 				...(asks.length > 0 && { asks }),
 			};
 			await log.setAside(aside);
 		}
+		await dropListedTwice();
 	}
 
 	/** Changes that a newer version does not know of: written since the restore, by a phone that had the older copy, or by this one over a copy from before it. */
@@ -162,7 +221,8 @@ export function createRestore(core: Core) {
 		return [...replaced].flatMap(([id, mine]) => {
 			const now = changed.get(id);
 			if (id === idOfHead() || !now || now.bad) return [];
-			return lostOf(id, mine, now.p, false, now.v) ?? [];
+			const sure = isOfBefore(held.records.get(id));
+			return lostOf(id, mine, now.p, sure, now.v) ?? [];
 		});
 	}
 
@@ -257,12 +317,44 @@ export function createRestore(core: Core) {
 		}
 	}
 
+	/**
+	 * The period ended without all this phone has: what the server's rows, in the
+	 * clear by now, lack of it is set aside. `end` names the end, and `lacks` says
+	 * whether it was without an upload this phone knows of. An earlier run, stopped
+	 * halfway or for another end, may have found other rows there: what it listed
+	 * goes once another choice lists all of it, and not when this phone holds
+	 * something else since.
+	 */
+	async function keepBeside(
+		rows: readonly WireRecord[],
+		{ end, lacks }: { end: string; lacks: boolean },
+	): Promise<LookedAt> {
+		const theirs = new Map(
+			rows.map(({ table, row }): [string, Held] => {
+				const wire = toWireRow(table, row);
+				const p = { table, row: wire } as Payload;
+				return [nameOf(table, rowIdOf(table, wire)), { v: 0, s: 1, p }];
+			}),
+		);
+		const now = (name: string) => theirs.get(name) ?? null;
+		const mine = rowsOwn(held, lacks);
+		const lost = [...mine].flatMap(
+			([name, { p }]) =>
+				(p && lostOf(name, p, now(name)?.p ?? null, true)) ?? [],
+		);
+		const side = { held: mine, nameOf };
+		await putAside(lost, now, theirs.keys(), { end, side });
+		return { end } as LookedAt;
+	}
+
 	return {
 		adopt,
+		keepBeside,
 		holdParts,
 		waitedUnder,
 		/** For a restored vault that does not add up, so nothing else of it is settled. */
-		keepLostUnder: (merged: Merged) =>
-			putAside(lostUnder(merged), nowIn(merged), merged.changed.keys()),
+		async keepLostUnder(merged: Merged): Promise<void> {
+			await putAside(lostUnder(merged), nowIn(merged), merged.changed.keys());
+		},
 	};
 }

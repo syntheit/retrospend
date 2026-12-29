@@ -171,8 +171,8 @@
 		"id": "pd.known",
 		"what": "A receipt has to know this phone's uploads",
 		"file": "packages/device-sync/src/period.ts",
-		"find": "return isWhole && isKnownTo(mine, theirs) ? \"whole\" : \"incomplete\";",
-		"replace": "return isWhole ? \"whole\" : \"incomplete\";",
+		"find": "return isKnownTo(mine, theirs) ? \"whole\" : \"lacking\";",
+		"replace": "return \"whole\";",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: without a receipt that fits nothing is dropped or sent, and the unsent writes are held and listed"
 		]
@@ -263,8 +263,8 @@
 		"id": "so.aside-kept",
 		"what": "What was set aside outlives the protected account",
 		"file": "packages/device-account/src/send-on.ts",
-		"find": "\t\tif (key.startsWith(ASIDE)) continue;\n",
-		"replace": "",
+		"find": "if (key.startsWith(ASIDE) || key === MARKER) continue;",
+		"replace": "if (key === MARKER) continue;",
 		"tests": ["packages/device-account/src/send-on.test.ts"]
 	},
 	{
@@ -785,6 +785,142 @@
 		"replace": "held.prepared = null;",
 		"tests": [
 			"packages/crypto/test/client-enable-flow.test.ts :: still records that the account is keyed"
+		]
+	},
+	{
+		"id": "nm.number-once",
+		"what": "An upload number is given out once, stored or not",
+		"file": "packages/device-sync/src/naming.ts",
+		"find": "Math.max(known[writer] ?? 0, tried) + 1",
+		"replace": "Math.max(known[writer] ?? 0, tried * 0) + 1",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: no upload gets the number of another one: not after a refusal, a lost answer or a kill, nor from another opener"
+		]
+	},
+	{
+		"id": "nm.outside",
+		"what": "The name is looked at outside of the backups before each upload",
+		"file": "packages/device-sync/src/naming.ts",
+		"find": "const isSure = !host.name || (await host.name.get()) === writer;",
+		"replace": "const isSure = true;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: Y2: a phone put back to its own backup vouches for nothing it forgot"
+		]
+	},
+	{
+		"id": "nm.never-forgets",
+		"what": "A phone never forgets an upload it knew",
+		"file": "packages/device-sync/src/naming.ts",
+		"find": "knows: together(vault.knows, uploadsIn(head)),",
+		"replace": "knows: uploadsIn(head),",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: with 34 names in a period, whoever knows one that a receipt has no room for is asked: awake or asleep, its own receipt too"
+		]
+	},
+	{
+		"id": "pd.may-go",
+		"what": "No rows go before what the other side lacks is set aside",
+		"file": "packages/device-sync/src/period.ts",
+		"find": "return log.vault()?.beside === endOf(receipts, how);",
+		"replace": "return true;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: X6: the copy may go once all that the server's rows lack is set aside, and only where the person said yes"
+		]
+	},
+	{
+		"id": "pd.beside-since",
+		"what": "What was set aside says nothing of a row that is taken in later",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "if (isNews) await naming.forgetBeside();",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a row that was taken in since makes it count for nothing"
+		]
+	},
+	{
+		"id": "pd.leave-keeps",
+		"what": "On again, the rows of before wait for the new vault",
+		"file": "packages/device-sync/src/period.ts",
+		"find": "else await keepWaiting(id, receipts);",
+		"replace": "else await held.bind(id, new Map());",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: stopped before any write of the way over, nothing is lost and each loss is listed once"
+		]
+	},
+	{
+		"id": "en.not-own",
+		"what": "A period somebody else ended is held against the server's rows",
+		"file": "packages/device-account/src/end-period.ts",
+		"find": "endPeriod({ ...parts, isOwn: handedBack })",
+		"replace": "endPeriod({ ...parts, isOwn: true })",
+		"tests": ["packages/device-account/src/end-period.test.ts"]
+	},
+	{
+		"id": "so.held-with-choice",
+		"what": "A change of a set-aside row waits for the choice",
+		"file": "packages/device-account/src/send-on.ts",
+		"find": "rowsOf(entry).some((id) => asides.rows.has(id))",
+		"replace": "false",
+		"tests": ["packages/device-account/src/end-period.test.ts"]
+	},
+	{
+		"id": "hl.other-keys",
+		"what": "Another key set drops no row a phone holds without a word",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "await period.keepWaiting(id, []);",
+		"replace": "await held.bind(id, new Map());",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: whole: on again twice with new keys, the second time before the first pull"
+		]
+	},
+	{
+		"id": "hl.by-row",
+		"what": "What is held is told by the row, whatever key set its record is of",
+		"file": "packages/device-sync/src/holding.ts",
+		"find": "return [{ name: nameOf(table, rowId), table, row, one }];",
+		"replace": "return [{ name: `${table}:${rowId}?`, table, row, one }];",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: whole: off, by a receipt that lacks an upload"
+		]
+	},
+	{
+		"id": "hl.cut-off",
+		"what": "Half a first pull is listed only when a period ended without an upload the phone knows of",
+		"file": "packages/device-sync/src/holding.ts",
+		"find": "holdingOf(source) === \"cut_off\" && !lacks ? new Map() : rowsHeld(source);",
+		"replace": "rowsHeld(source);",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: half a first pull is not listed when the end covers every upload the phone knows of, or it knows of none"
+		]
+	},
+	{
+		"id": "pd.word",
+		"what": "The person's word ends nothing on a phone in a period",
+		"file": "packages/device-sync/src/period.ts",
+		"find": "!log.vault()?.period &&",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: the person's word is enough on a phone in no period only, and with its keys not over a record it could not read"
+		]
+	},
+	{
+		"id": "sy.listed-by-row",
+		"what": "A listed deletion is looked up by its row, not by a record of the old keys",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "isBack(aside, (table, rowId) => now(table, rowId)?.p)",
+		"replace": "isBack(aside, () => held.records.get(aside.rows[0]?.record ?? \"\")?.p)",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a deletion that was listed stays listed when protection is on again with new keys"
+		]
+	},
+	{
+		"id": "hl.heard-by-sync",
+		"what": "Half a first pull waits when a sync hears that its period ended",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "const isEnd = period.read(receipts) !== null;",
+		"replace": "const isEnd = false;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: cut_off: on again with the same keys, and heard of by a sync"
 		]
 	}
 ]

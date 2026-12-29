@@ -1,0 +1,317 @@
+/**
+ * A period that ended without all this phone had confirmed (X6 of
+ * docs/roadmap/plan-content-binding.md): before its rows go, what the other side
+ * lacks of them is set aside. In the clear the server's rows are read
+ * (`keepBeside`); in a vault that was turned on again they wait for its first
+ * pull (`startOver`).
+ */
+import type { WireRecord } from "@retrospend/api-contract/protection-rows";
+import { describe, expect, it } from "vitest";
+import { confirmedIn, type SetAsideRow } from "../../src";
+import { openCore } from "../../src/core";
+import { createPeriod, newPeriod } from "../../src/period";
+import { headId, recordId } from "../../src/records";
+import type { Receipt } from "../../src/types";
+import { balanceOf, spend, titles } from "../ledger";
+import { Crash, type NewWorld, ok, type Phone, p, type World } from "../world";
+
+export const YES = { without: true } as const;
+const edit = (w: World, title: string, amount: string) => ({
+	id: w.id.lunch,
+	title,
+	amount,
+	currency: "ARS",
+	date: "2026-12-23",
+});
+export const rowsOf = async (w: World, phone: Phone): Promise<WireRecord[]> =>
+	(await confirmedIn({ crypto: p, keys: () => w.keys }, phone.cache())).rows;
+const sayingOf = ({ change, table, mine, was, columns }: SetAsideRow) => {
+	const row = mine ?? was ?? {};
+	const what = row.title ?? row.name ?? row.amount;
+	return `${change} ${table} ${what}${columns ? ` (${columns})` : ""}`;
+};
+/** Each choice as its rows, in one order. */
+export const choicesOn = async (phone: Phone) =>
+	(await phone.issues())
+		.flatMap((issue) =>
+			issue.kind === "set_aside" ? [issue.rows.map(sayingOf).sort()] : [],
+		)
+		.sort((a, b) => (a.join() < b.join() ? -1 : 1));
+
+/**
+ * A did what B never heard of: it changed Lunch, bought a taxi from cash and
+ * deleted a category. B turns protection off, and its rows are the server's.
+ */
+export async function endedByB(w: World) {
+	const [a, b] = await w.phones(2);
+	const receipt = (await b.store.period.receiptFor()) as Receipt;
+	const rows = await rowsOf(w, b);
+	ok(await a.do("expenses.update", edit(w, "Rent", "900000")));
+	ok(await a.do("expenses.create", spend(w, "Taxi", "100")));
+	ok(await a.do("categories.delete", { params: { id: w.id.red } }));
+	expect(await a.sync()).toMatchObject({ status: "ok", sent: 3 });
+	expect(await a.store.period.read([receipt])).toBe("lacking");
+	return { a, b, receipt, rows };
+}
+export const LACKED = [
+	["added AccountLeg -100", "added Expense Taxi"],
+	["edited Expense Rent (amount,title)"],
+	["removed Category red"],
+];
+
+export function endPeriodSuite(newWorld: NewWorld) {
+	describe("turned off by a phone that did not know of an upload of this one", () => {
+		it("X6: the copy may go once all that the server's rows lack is set aside, and only where the person said yes", async () => {
+			const w = await newWorld();
+			const { a, receipt, rows } = await endedByB(w);
+			const { period } = a.store;
+			for (const how of [undefined, YES])
+				expect(await period.mayGo([receipt], how)).toBe(false);
+			await period.keepBeside(rows, [receipt]);
+			expect(await choicesOn(a)).toEqual(LACKED);
+			expect(await period.mayGo([receipt])).toBe(false);
+			expect(await period.mayGo([receipt], YES)).toBe(true);
+			await a.restart();
+			expect(await a.store.period.mayGo([receipt], YES)).toBe(true);
+			// Of another end nothing was compared, and of none there is nothing to say.
+			const later = (await a.store.period.receiptWithout()) as Receipt;
+			for (const other of [[later], [receipt, later], []])
+				expect(await a.store.period.mayGo(other, YES)).toBe(false);
+			// One of another period, which the server lists too, says nothing of this one.
+			const strange = { ...receipt, tag: newPeriod(p) };
+			expect(await a.store.period.mayGo([strange, receipt], YES)).toBe(true);
+			for (const none of [[], [strange]])
+				await expect(a.store.period.keepBeside(rows, none)).rejects.toThrow(
+					"No receipt",
+				);
+		});
+
+		it("a row nobody ever touched here is set aside too when the server has none", async () => {
+			const w = await newWorld();
+			const { a, receipt, rows } = await endedByB(w);
+			const less = rows.filter(({ row }) => row.id !== w.id.blue);
+			expect(less).toHaveLength(rows.length - 1);
+			await a.store.period.keepBeside(less, [receipt]);
+			expect((await choicesOn(a)).flat()).toContain("added Category blue");
+		});
+
+		it("nothing is set aside when the server's rows have it all, and a receipt that reads whole asks for none of it", async () => {
+			const w = await newWorld();
+			const { a, b, receipt } = await endedByB(w);
+			await b.sync();
+			await a.store.period.keepBeside(await rowsOf(w, b), [receipt]);
+			expect(await a.issues()).toEqual([]);
+			const whole = (await b.store.period.receiptFor()) as Receipt;
+			expect(await a.store.period.mayGo([whole])).toBe(true);
+		});
+
+		it("stopped before any write of it, it is done again and lists each loss once", async () => {
+			let isDone = false;
+			const halfway = new Set<number>();
+			for (let step = 0; !isDone; step++) {
+				const w = await newWorld();
+				const { a, receipt, rows } = await endedByB(w);
+				a.faults.crashIn = step;
+				isDone = await a.store.period.keepBeside(rows, [receipt]).then(
+					() => true,
+					(error) => {
+						if (error instanceof Crash) return false;
+						throw error;
+					},
+				);
+				a.faults.crashIn = undefined;
+				await a.restart();
+				// Known to be done only when all of it is stored.
+				if (await a.store.period.mayGo([receipt], YES)) {
+					expect(await choicesOn(a), `${step}`).toEqual(LACKED);
+					continue;
+				}
+				halfway.add((await a.issues()).length);
+				// Lunch is changed on the web before it runs again.
+				const since = rows.map((r) =>
+					r.row.id === w.id.lunch
+						? { ...r, row: { ...r.row, title: "Lunch with Ana" } }
+						: r,
+				) as WireRecord[];
+				await a.store.period.keepBeside(since, [receipt]);
+				expect(await choicesOn(a), `${step}`).toEqual(LACKED);
+				expect(await a.store.period.mayGo([receipt], YES)).toBe(true);
+				expect(step).toBeLessThan(40);
+			}
+			expect([...halfway]).toEqual([0, 1, 2, 3]);
+		});
+
+		it("a row that was taken in since makes it count for nothing", async () => {
+			const w = await newWorld();
+			const { a, b, receipt, rows } = await endedByB(w);
+			await a.store.period.keepBeside(rows, [receipt]);
+			// The server says ON again, with the vault of before.
+			await b.sync();
+			ok(await b.do("expenses.create", spend(w, "Tea", "5")));
+			await b.sync();
+			await a.sync();
+			expect(await titles(a)).toContain("Tea");
+			expect(await a.store.period.mayGo([receipt], YES)).toBe(false);
+		});
+
+		it("what an earlier end listed stays when this phone holds something else since", async () => {
+			const w = await newWorld();
+			const { a, b, receipt, rows } = await endedByB(w);
+			await a.store.period.keepBeside(rows, [receipt]);
+			// ON again, where B wrote over Lunch without seeing the 900,000.
+			await b.sync();
+			for (const amount of ["1", "2"]) {
+				ok(await b.do("expenses.update", edit(w, "Lunch", amount)));
+				await b.sync();
+			}
+			await a.sync();
+			expect(await a.read("expenses.get", { id: w.id.lunch })).toMatchObject({
+				amount: "2",
+			});
+			const now = await rowsOf(w, b);
+			await a.store.period.keepBeside(now, [receipt]);
+			expect((await choicesOn(a)).flat()).toContain(
+				"edited Expense Rent (amount,title)",
+			);
+		});
+
+		it("rows that are shown under a head nobody can read are set aside too", async () => {
+			const w = await newWorld();
+			const { a, receipt, rows } = await endedByB(w);
+			await w.backend.damage(headId(p, w.keys));
+			await a.wipeCache();
+			for (let n = 0; n < 3; n++) await a.sync();
+			expect(await a.store.isUnsure()).toBe(true);
+			expect(await a.store.period.read([receipt])).toBe("lacking");
+			await a.store.period.keepBeside(rows, [receipt]);
+			expect((await choicesOn(a)).flat()).toEqual(LACKED.flat());
+		});
+	});
+
+	describe("and turned on again since", () => {
+		/** The vault of the next period, made of the server's rows. */
+		const onAgain = async (
+			w: World,
+			rows: readonly WireRecord[],
+			keys: "same" | "new",
+		) => {
+			if (keys === "new") await w.newKeySet();
+			await w.restore([]);
+			await w.upload(rows, newPeriod(p));
+		};
+		for (const keys of ["same", "new"] as const)
+			it(`X6: this phone goes on in the new vault, and what that lacks is set aside and can be kept (${keys} keys)`, async () => {
+				const w = await newWorld();
+				const { a, receipt, rows } = await endedByB(w);
+				await onAgain(w, rows, keys);
+				expect(await a.sync()).toMatchObject({ otherPeriod: true });
+				expect(await a.store.period.startOver([receipt])).toBe(false);
+				expect(await a.store.period.startOver([receipt], YES)).toBe(true);
+				// Nothing of before is shown for the new vault's.
+				await expect(
+					a.read("expenses.get", { id: w.id.lunch }),
+				).rejects.toThrow("not_ready");
+				await a.restart();
+				for (let n = 0; n < 2; n++)
+					expect(await a.sync()).toMatchObject({ status: "ok" });
+				expect(await choicesOn(a)).toEqual(LACKED);
+				expect(await a.rows()).toEqual(await (await w.fresh()).rows());
+				for (const { id } of await a.issues()) ok(await a.retry(id));
+				expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+				const c = await w.fresh();
+				expect(await titles(c)).toEqual(["Rent", "Taxi"]);
+				expect(await balanceOf(c, w.id.cash)).toBe("900");
+			});
+
+		it("stopped before any write of the way over, nothing is lost and each loss is listed once", async () => {
+			let isDone = false;
+			for (let step = 0; !isDone; step++) {
+				const w = await newWorld();
+				const { a, receipt, rows } = await endedByB(w);
+				await onAgain(w, rows, "same");
+				await a.sync();
+				a.faults.crashIn = step;
+				isDone = await a.store.period
+					.startOver([receipt], YES)
+					.then(() => a.sync())
+					.then(
+						() => a.faults.crashIn !== undefined,
+						(error) => {
+							if (error instanceof Crash) return false;
+							throw error;
+						},
+					);
+				a.faults.crashIn = undefined;
+				await a.restart();
+				if ((await a.sync()).otherPeriod)
+					expect(await a.store.period.startOver([receipt], YES)).toBe(true);
+				for (let n = 0; n < 2; n++) await a.sync();
+				expect(await choicesOn(a), `${step}`).toEqual(LACKED);
+				expect(step).toBeLessThan(80);
+			}
+		});
+
+		it("a later change of the same field in the new vault does not hide the one of before", async () => {
+			const w = await newWorld();
+			const { a, receipt, rows } = await endedByB(w);
+			await onAgain(w, rows, "same");
+			const c = await w.fresh();
+			ok(await c.do("expenses.update", edit(w, "Supper", "7")));
+			await c.sync();
+			await a.sync();
+			expect(await a.store.period.startOver([receipt], YES)).toBe(true);
+			for (let n = 0; n < 2; n++) await a.sync();
+			expect(await choicesOn(a)).toEqual(LACKED);
+		});
+
+		it("with a receipt that reads whole the rows go, and nothing is asked", async () => {
+			const w = await newWorld();
+			const { a, b } = await endedByB(w);
+			await b.sync();
+			const whole = (await b.store.period.receiptFor()) as Receipt;
+			await onAgain(w, await rowsOf(w, b), "same");
+			await a.sync();
+			expect(await a.store.period.startOver([whole])).toBe(true);
+			expect(await a.rows()).toEqual({});
+			for (let n = 0; n < 2; n++) await a.sync();
+			expect(await a.issues()).toEqual([]);
+			expect(await titles(a)).toEqual(["Rent", "Taxi"]);
+		});
+	});
+
+	it("rows that were shown under a head nobody can read are not gone without a word when the account has other keys", async () => {
+		const w = await newWorld();
+		const { a, rows } = await endedByB(w);
+		expect((await a.issues()).length).toBe(0);
+		await w.backend.damage(headId(p, w.keys));
+		// It never read a head, so it is in no period that a receipt could end.
+		const c = await w.fresh();
+		await c.sync();
+		expect(await c.store.isUnsure()).toBe(true);
+		expect(await titles(c)).toEqual(["Rent", "Taxi"]);
+		await w.newKeySet();
+		await w.restore([]);
+		await w.upload(rows, newPeriod(p));
+		for (let n = 0; n < 3; n++) await c.sync();
+		expect(await titles(c)).toEqual(["Lunch"]);
+		expect((await choicesOn(c)).flat()).toEqual(
+			expect.arrayContaining([
+				"added Expense Taxi",
+				"edited Expense Rent (amount,title)",
+			]),
+		);
+	});
+
+	it("nobody can leave a period without saying what its receipts came to", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const lunch = recordId(p, w.keys, "Expense", w.id.lunch);
+		expect(Object.keys(await a.rows())).toContain(lunch);
+		const leave = async () => {
+			const core = await openCore({} as never);
+			// @ts-expect-error What the receipts came to is asked for.
+			await createPeriod(core).leave();
+		};
+		await expect(leave()).rejects.toThrow();
+	});
+}

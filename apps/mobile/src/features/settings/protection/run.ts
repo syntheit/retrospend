@@ -4,11 +4,12 @@
 // background, and a screen that comes back shows where it is. It belongs to
 // the signed-in account (`keepOnly`): another account, or none, aborts and
 // forgets it, and a run for anyone else is refused.
-import type {
-	Progress,
-	ProtectionLifecycle,
-	TurnResult,
-	WayOut,
+import {
+	goesOnProtected,
+	type Progress,
+	type ProtectionLifecycle,
+	type TurnResult,
+	type WayOut,
 } from "@/protection/lifecycle-context";
 import type { Protection } from "@/protection/state";
 import { noteEnd } from "./noteStop";
@@ -24,6 +25,16 @@ export interface Seen {
 	digest?: string;
 	way?: WayOut | null;
 }
+
+/** Whether the words of a way out say that the server may lack what this phone has. */
+const IS_TOLD: Record<WayOut, boolean> = {
+	confirm: false,
+	accept: true,
+	again: true,
+	lacking: true,
+	lackingAgain: true,
+	leave: false,
+};
 
 /** Where the question shows: over the tabs, where it opens by itself, or on the protection page. */
 export type ChoiceHost = "app" | "page";
@@ -178,8 +189,7 @@ export function createRunStore() {
 		if (direction === "off") return lifecycle.turnOff(onProgress, signal);
 		if (direction === "without")
 			return lifecycle.turnOffWithout?.(digest, onProgress, signal);
-		const isTold = way === "accept" || way === "again";
-		const how = isTold ? { without: true as const } : undefined;
+		const how = way && IS_TOLD[way] ? { without: true as const } : undefined;
 		return lifecycle.sendOn?.(onProgress, signal, how);
 	}
 
@@ -191,7 +201,8 @@ export function createRunStore() {
 	) {
 		const mine = new AbortController();
 		abort = mine;
-		const again = (direction === "send" && seen.way === "again") || undefined;
+		const again =
+			(direction === "send" && goesOnProtected(seen.way)) || undefined;
 		let switching = false;
 		set({
 			phase: "running",

@@ -12,6 +12,7 @@ import { showAlert } from "@/ui/alert";
 import { Text } from "@/ui/Text";
 import { TextAction } from "@/ui/TextAction";
 import { useToast } from "@/ui/Toast";
+import { ExportChoiceAction } from "./ExportChoiceAction";
 import { announceEntryChange } from "./events";
 import { actionsOf, refusalOf, UNREADABLE } from "./issueKinds";
 import { KeepAction } from "./KeepAction";
@@ -61,6 +62,12 @@ const SET_ASIDE = {
 	edited: "set_aside_edited",
 	removed: "set_aside_removed",
 } as const;
+/** The same after a period that ended without it: nothing was restored. */
+const ENDED = {
+	added: "ended_added",
+	edited: "ended_edited",
+	removed: "ended_removed",
+} as const;
 
 /**
  * Why it is listed. Nothing refused a change that waits for an earlier one, or
@@ -68,7 +75,8 @@ const SET_ASIDE = {
  */
 function reasonOf(issue: Issue) {
 	if (issue.kind === "held") return "other_period";
-	if (issue.kind === "set_aside") return SET_ASIDE[wordsOf(issue).lost];
+	if (issue.kind === "set_aside")
+		return (issue.ended ? ENDED : SET_ASIDE)[wordsOf(issue).lost];
 	if (issue.kind === "unreadable")
 		return issue.why ? UNREADABLE[issue.why] : "unreadable";
 	if (issue.kind === "check_balance") return null;
@@ -131,6 +139,14 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 			: actions.away === "confirm"
 				? t("balanceRight")
 				: ts("sync.discard");
+	/** Rows only this phone has and nothing here can keep: a file goes before letting go of them. A deletion is no such row. */
+	const lastCopy =
+		issue.kind === "set_aside" &&
+		issue.keeps === "export" &&
+		issue.rows.some(({ change }) => change !== "removed")
+			? issue
+			: null;
+	const [isExported, setExported] = useState(false);
 	const reason = reasonOf(issue);
 	const lines = [
 		setAsideLine(issue),
@@ -236,6 +252,14 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 						removal={removal}
 					/>
 				) : null}
+				{lastCopy ? (
+					<ExportChoiceAction
+						disabled={busy}
+						issue={lastCopy}
+						name={name}
+						onOut={() => setExported(true)}
+					/>
+				) : null}
 				{actions.retry && !isSetAside ? (
 					<TextAction
 						accessibilityLabel={`${tc("retry")}, ${name}`}
@@ -255,7 +279,7 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 				{actions.away ? (
 					<TextAction
 						accessibilityLabel={`${put}, ${name}`}
-						disabled={busy}
+						disabled={busy || (lastCopy !== null && !isExported)}
 						label={put}
 						onPress={actions.away === "giveUp" ? askToGiveUp : discard}
 						tone={

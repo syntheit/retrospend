@@ -19,6 +19,10 @@ const mockSweep = jest.fn();
 jest.mock("@/features/settings/security/exportFiles", () => ({
 	sweepExports: (how: unknown) => mockSweep(how),
 }));
+const mockClear = jest.fn(async () => {});
+jest.mock("../../modules/this-phone", () => ({
+	ThisPhone: { clear: () => mockClear() },
+}));
 const mockKept = new Map<string, string>();
 jest.mock("@/data/sqlite-store", () => ({
 	deviceStore: {
@@ -76,6 +80,10 @@ it("empties when an account leaves the phone, every time", async () => {
 	await clearOutside();
 	await clearOutside();
 	expect(mockEmpty).toHaveBeenCalledTimes(2);
+	// What is kept out of the backups goes with it, and keeps nobody from leaving.
+	expect(mockClear).toHaveBeenCalledTimes(2);
+	mockClear.mockRejectedValueOnce(new Error("no"));
+	await clearOutside();
 });
 
 it("takes exported files and picked pictures with an account that leaves or gives way, and never with the same one", async () => {

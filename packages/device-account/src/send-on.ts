@@ -32,6 +32,7 @@ import type {
 	Outcome,
 	Refusal,
 } from "@retrospend/device-sync/types";
+import { MARKER } from "./durable-part";
 import type { Timed } from "./host";
 
 export interface SendOnParts {
@@ -147,15 +148,33 @@ const isNoAnswer = (status: number | undefined, code: string | undefined) =>
 /** The refusal of an action that builds on a refused one. */
 const HELD: Refusal = { code: "held", status: 424 };
 
-/** Where the log keeps what a restore set aside. */
+/** Where the log keeps what was set aside. */
 const ASIDE = "aside:";
-/** The keys of the actions that would put such a choice back. */
-const keepsIn = async (actions: DurableStore): Promise<ReadonlySet<string>> =>
-	new Set(
-		(await actions.keys(ASIDE)).map((key) =>
-			keepKeyOf(key.slice(ASIDE.length)),
-		),
-	);
+interface Asides {
+	/** The keys of the actions that would put such a choice back. */
+	keeps: ReadonlySet<string>;
+	/** The rows of the choices, and those of them that only a Keep brings back. */
+	rows: ReadonlySet<string>;
+	added: ReadonlySet<string>;
+}
+/** Every choice that is stored, whatever becomes of it. */
+async function asidesIn(actions: DurableStore): Promise<Asides> {
+	const keeps = new Set<string>();
+	const rows = new Set<string>();
+	const added = new Set<string>();
+	for (const key of await actions.keys(ASIDE)) {
+		keeps.add(keepKeyOf(key.slice(ASIDE.length)));
+		const value = await actions.get(key);
+		const { rows: lost = [] } = (value ? JSON.parse(value) : {}) as Partial<
+			Extract<Issue, { kind: "set_aside" }>
+		>;
+		for (const { rowId, change } of lost) {
+			rows.add(rowId);
+			if (change === "added") added.add(rowId);
+		}
+	}
+	return { keeps, rows, added };
+}
 /** Whether an action takes a choice out again that was never sent: the choice is the person's to make once more, and this is none any more. */
 const takesOutKept = (
 	{ undoes }: Pick<Partial<Entry>, "undoes">,
@@ -167,10 +186,13 @@ const NOT_LISTED: Refusal = { code: "not_listed", status: 409 };
 
 /**
  * What becomes of each waiting action when it is sent, asked in their order:
- * `drop` is never a call, `held` builds on a refused one, `no_route` is refused
- * here. `hold` marks a refused one, so that what builds on it waits with it.
+ * `drop` is never a call, `held` builds on a refused one, or is about a row of a
+ * choice nobody decided on yet, or names one that only the choice has; `no_route`
+ * is refused here. `hold` marks a refused one, so that what builds on it waits
+ * with it.
  */
-function sorting(refused: readonly KeptIssue[], keeps: ReadonlySet<string>) {
+function sorting(refused: readonly KeptIssue[], asides: Asides) {
+	const { keeps } = asides;
 	const rows = new Set<string>();
 	const keys = new Set<string>();
 	const hold = (entry: Entry) => {
@@ -190,7 +212,10 @@ function sorting(refused: readonly KeptIssue[], keeps: ReadonlySet<string>) {
 			if (takesOutKept(entry, keeps)) return "drop";
 			if (
 				(entry.undoes && keys.has(entry.undoes.key)) ||
-				[...texts(action.input)].some((text) => rows.has(text))
+				[...texts(action.input)].some(
+					(text) => rows.has(text) || asides.added.has(text),
+				) ||
+				rowsOf(entry).some((id) => asides.rows.has(id))
 			)
 				return "held";
 			return routeOf(action.route) ? "send" : "no_route";
@@ -209,7 +234,7 @@ export async function countSendable(actions: DurableStore): Promise<number> {
 		const issue = await read<KeptIssue>(key);
 		if (issue) issues.set(issue.id, issue);
 	}
-	const sort = sorting([...issues.values()], await keepsIn(actions));
+	const sort = sorting([...issues.values()], await asidesIn(actions));
 	let sendable = 0;
 	// Their keys are numbered, so this is the order they were made in.
 	for (const key of (await actions.keys("action:")).sort()) {
@@ -256,11 +281,16 @@ export async function openSendOn(parts: SendOnParts) {
 	const log = await openActionLog(actions, now, parts.newName);
 	const refused = () =>
 		[...log.issues.values()].flatMap((i) => (i.kind === "refused" ? [i] : []));
-	/** What a restore set aside and nobody decided about. */
+	/** What was set aside and nobody decided about. There are no rows here to keep it in. */
 	const setAside = (): Issue[] =>
-		log
-			.asides()
-			.map(({ id, at, rows }) => ({ id, kind: "set_aside", at, rows }));
+		log.asides().map(({ id, at, rows, ended }) => ({
+			id,
+			kind: "set_aside",
+			at,
+			rows,
+			...(ended && { ended }),
+			keeps: "export",
+		}));
 
 	/** Makes the call. A refusal is answered; no answer rejects. */
 	async function send(
@@ -332,7 +362,7 @@ export async function openSendOn(parts: SendOnParts) {
 				{ id: "", base: 0, wrote: {}, settles: [settled], undo: [] },
 				now(),
 			);
-		const sort = sorting(refused(), await keepsIn(actions));
+		const sort = sorting(refused(), await asidesIn(actions));
 		const waiting = log.pending();
 		for (const [i, entry] of waiting.entries()) {
 			if (parts.signal?.aborted)
@@ -346,18 +376,18 @@ export async function openSendOn(parts: SendOnParts) {
 				continue;
 			}
 			const input = inTheirWords(words, callOf(entry));
-			const isHeld = becomes === "held";
-			const outcome: Outcome = isHeld
-				? { ok: false, error: HELD }
-				: becomes === "no_route"
-					? { ok: false, error: NO_ROUTE }
-					: await send(action, input);
+			const outcome: Outcome =
+				becomes === "held"
+					? { ok: false, error: HELD }
+					: becomes === "no_route"
+						? { ok: false, error: NO_ROUTE }
+						: await send(action, input);
 			if (outcome.ok) {
 				learn(words, answerOf(entry.outcome), outcome.value);
 				await settle({ key, outcome });
 			} else if (
 				ALREADY.has(outcome.error.code) ||
-				(!isHeld && (await isThere(entry, outcome.error)))
+				(becomes !== "held" && (await isThere(entry, outcome.error)))
 			)
 				await settle({ key, outcome: entry.outcome });
 			else {
@@ -378,18 +408,15 @@ export async function openSendOn(parts: SendOnParts) {
 		parts.onProgress(waiting.length, waiting.length);
 	}
 
-	/** The refused action this one was held with, while it is undecided. */
-	const holderOf = (issue: KeptIssue) => {
+	/** Whether what this one was held with is undecided: a refused action, or a choice. */
+	const isHeld = async (issue: KeptIssue): Promise<boolean> => {
 		const { entry } = issue;
-		if (!entry) return undefined;
-		const used = new Set(texts(entry.action.input));
-		return refused().find(
-			(other) =>
-				other.entry &&
-				other.entry.n < entry.n &&
-				(entry.undoes?.key === other.entry.action.key ||
-					rowsOf(other.entry).some((id) => used.has(id))),
+		if (!entry) return false;
+		const before = refused().filter(
+			(other) => other.entry && other.entry.n < entry.n,
 		);
+		const sort = sorting(before, await asidesIn(actions));
+		return sort.of(entry, false) === "held";
 	};
 
 	return {
@@ -399,7 +426,7 @@ export async function openSendOn(parts: SendOnParts) {
 		async retry(id: string, kind: Issue["kind"]): Promise<Outcome> {
 			const issue = refused().find((i) => i.id === id && i.kind === kind);
 			if (!issue) return { ok: false, error: NOT_LISTED };
-			if (holderOf(issue)) return { ok: false, error: HELD };
+			if (await isHeld(issue)) return { ok: false, error: HELD };
 			if (!routeOf(issue.action.route)) return { ok: false, error: NO_ROUTE };
 			const { action, entry } = issue as KeptIssue & {
 				action: Entry["action"];
@@ -443,11 +470,12 @@ export type SendOn = Awaited<ReturnType<typeof openSendOn>>;
 
 /**
  * What stays when the rest of the protected account goes: the refused changes
- * and what was set aside, until the person decided about them.
+ * and what was set aside, until the person decided about them; and the marker,
+ * for the caller to clear once everything went (durable-part.ts).
  */
 export async function dropAllButRefused(actions: DurableStore): Promise<void> {
 	for (const key of await actions.keys("")) {
-		if (key.startsWith(ASIDE)) continue;
+		if (key.startsWith(ASIDE) || key === MARKER) continue;
 		if (key.startsWith("issue:")) {
 			const value = await actions.get(key);
 			if (value && (JSON.parse(value) as KeptIssue).kind === "refused")

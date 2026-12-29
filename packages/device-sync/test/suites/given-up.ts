@@ -1235,7 +1235,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await titles(b)).toEqual(["Lunch", "Tea"]);
 		const said = await receipt(b);
 		expect(said).not.toBeNull();
-		expect(await a.store.period.read(said ? [said] : [])).toBe("incomplete");
+		expect(await a.store.period.read(said ? [said] : [])).toBe("lacking");
 	});
 
 	it("an old try whose writes got there by a later upload says nothing of a damaged record: what this phone did since stays (seed 12801601)", async () => {
@@ -1516,6 +1516,35 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await say(last?.seen)).toBe("done");
 		await b.sync();
 		expect(await asked(await w.fresh())).toEqual([]);
+	});
+
+	it("the word on a balance does not stand once another phone puts a leg back that was given up when it was said (seed 18002352)", async () => {
+		const w = await newWorld();
+		const [a, b] = await w.phones(2);
+		await buy(w, b, "Taxi", "19");
+		await b.sync();
+		await a.sync();
+		const [leg] =
+			Object.entries(await b.rows()).find(
+				([, { table }]) => table === "AccountLeg",
+			) ?? [];
+		const account = (await b.rows())[cashIn(w)] as object;
+		await w.put({ [cashIn(w)]: { ...account, check: true } });
+		await w.backend.damage(leg as string);
+		await a.wipeCache();
+		for (let n = 0; n < 2; n++) await a.sync();
+		await a.discard(leg as string);
+		await a.sync();
+		// Said here, and not sent yet when B, which has the leg, wakes.
+		expect(await a.discard(cashIn(w))).toBe("done");
+		for (let n = 0; n < 2; n++) await b.sync();
+		for (let n = 0; n < 2; n++) await a.sync();
+		expect(await kinds(a)).toEqual(["check_balance"]);
+		// Said of what is there now, it stands.
+		expect(await a.discard(cashIn(w))).toBe("done");
+		for (const phone of [a, b, a]) await phone.sync();
+		for (const phone of [a, b]) expect(await kinds(phone)).toEqual([]);
+		expect((await books(a))[w.id.cash]).toEqual([981, 981]);
 	});
 
 	it("what is listed of a balance changes with what the account holds, counts or has in it, and with nothing else", async () => {

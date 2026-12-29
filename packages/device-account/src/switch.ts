@@ -471,11 +471,18 @@ function requireKnown({ table, row }: { table: string; row: object }) {
 		throw new Stop("app_update", { said: table });
 }
 
-async function exported({ api, timed }: SwitchParts): Promise<WireRecord[]> {
+/** Every sealed-class row of an account that is not protected, as the server has it now. */
+export async function exported({
+	api,
+	timed,
+}: {
+	api: RetrospendClient;
+	timed: Timed;
+}): Promise<WireRecord[]> {
 	const rows: WireRecord[] = [];
 	let cursor: string | undefined;
 	do {
-		const page = await timed.short((o) =>
+		const page = await timed((o) =>
 			api.protection.exportRows({ cursor, limit: EXPORT_PAGE }, o),
 		);
 		page.rows.forEach(requireKnown);
@@ -602,7 +609,7 @@ export function turnOn(given: OnParts): Promise<TurnResult> {
 			await askServer(parts, read);
 		}
 		report(parts, "reading", warm.length, warm.length + 1);
-		const rows = await exported(parts);
+		const rows = await exported({ api, timed: parts.timed.short });
 
 		requireOwnKeys();
 		let sealed = 0;

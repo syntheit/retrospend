@@ -27,10 +27,23 @@ export type {
  * - `accept`: the same, though records were lost and this phone may have some.
  * - `again`: that, and protection was turned on again since: go on with the new
  *   data.
+ * - `lacking`: end protection here, though this phone has uploads that the one
+ *   which turned it off did not know of.
+ * - `lackingAgain`: that, and protection was turned on again since.
  * - `leave`: nothing proves it and this phone holds rows, so all that is left is
  *   the export and signing out.
  */
-export type WayOut = "confirm" | "accept" | "again" | "leave";
+export type WayOut =
+	| "confirm"
+	| "accept"
+	| "again"
+	| "lacking"
+	| "lackingAgain"
+	| "leave";
+
+/** Whether protection stays on: this phone goes on in the vault of now, and the server reads nothing new. */
+export const goesOnProtected = (way: WayOut | null | undefined): boolean =>
+	way === "again" || way === "lackingAgain";
 
 export interface ProtectionLifecycle {
 	/** Resumes by itself after a restart. */
@@ -75,7 +88,7 @@ export interface ProtectionLifecycle {
 	 * The person confirmed it with the password: sends the changes only this
 	 * phone has, and the account is an ordinary one here. What the server
 	 * refuses is among `issues`. Called again, it goes on where it stopped.
-	 * `how`: what the person was told and said yes to (`accept`, `again`).
+	 * `how`: what the person was told and said yes to (every way but `confirm`).
 	 */
 	sendOn?(
 		onProgress: (p: Progress) => void,

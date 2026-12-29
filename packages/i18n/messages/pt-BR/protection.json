@@ -336,6 +336,10 @@
 		"set_aside_added": "O servidor foi restaurado e não tem mais isto.",
 		"set_aside_edited": "O servidor foi restaurado para antes desta alteração.",
 		"set_aside_removed": "Você excluiu isto, mas voltou a existir no servidor restaurado.",
+		"ended_added": "O servidor não tem isto.",
+		"ended_edited": "O servidor não tem esta alteração.",
+		"ended_removed": "Você excluiu isto, mas o servidor ainda tem.",
+		"export": "Exportar este registro",
 		"other_period": "A proteção foi desativada ou ativada de novo em outro celular. Esta alteração espera aqui.",
 		"newer_app": "Uma versão mais nova do app criou este registro. Atualize o app para ler.",
 		"missing_key": "Este celular não tem a chave deste registro. Entre de novo para obtê-la.",
@@ -403,6 +407,7 @@
 		"done": "A proteção avançada está desativada neste celular.",
 		"changed": "O servidor agora informa que a proteção está ativada, então nada mais foi enviado.",
 		"refused": "Algumas alterações foram recusadas.",
+		"lacking": "Alguns registros não estão no servidor.",
 		"doneAgain": "Este celular agora usa os dados novos."
 	}
 }

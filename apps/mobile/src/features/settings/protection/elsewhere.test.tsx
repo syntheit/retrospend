@@ -357,6 +357,43 @@ describe("a turn-off that left records out", () => {
 		});
 	});
 
+	it("without an upload this phone knows of, it says that and not that records were lost, offers the export, and goes on only with that said", async () => {
+		pending = { unsent: 1, way: "lacking" };
+		const tree = await opened();
+		expect(words(tree)).toContain(SAYS);
+		expect(words(tree)).toContain(MAY_HAVE);
+		expect(words(tree)).toContain(WARNING);
+		expect(words(tree)).not.toContain("without some records");
+		press(tree, "Export your data");
+		expect(await exported()).toEqual([[{ records: true }]]);
+		press(tree, "Turn off here");
+		await settle();
+		expect(words(tree)).toContain(MAY_HAVE);
+		await confirm(tree);
+		expect(sendOn.mock.calls[0]?.[2]).toEqual({ without: true });
+	});
+
+	it("the same, turned on again since: it goes on with the new data", async () => {
+		pending = { unsent: 0, way: "lackingAgain" };
+		const tree = await opened();
+		expect(words(tree)).toContain("Protection was turned off and on again.");
+		expect(words(tree)).toContain(MAY_HAVE);
+		expect(words(tree)).toContain(AGAIN_WARNING);
+		expect(words(tree)).not.toContain(READABLE);
+		expect(words(tree)).not.toContain("without some records");
+		expect(has(tree, "Turn off here")).toBe(false);
+		expect(has(tree, "Export your data")).toBe(true);
+		press(tree, "Use the new data");
+		await settle();
+		type(tree, "Your password", "right horse");
+		await act(async () => press(tree, "Use the new data"));
+		await flush();
+		expect(sendOn.mock.calls[0]?.[2]).toEqual({ without: true });
+		expect(world.toast.show).toHaveBeenCalledWith({
+			message: "This phone uses the new data now.",
+		});
+	});
+
 	it("and says nothing of sending or of protection being off, while it runs and when it fails", async () => {
 		pending = { unsent: 2, way: "again" };
 		let finish = (_: TurnResult) => {};
@@ -388,16 +425,21 @@ describe("a turn-off that left records out", () => {
 		});
 	});
 
-	it("the settings row and the page say that it was turned off and on again", async () => {
-		pending = { unsent: 0, way: "again" };
-		for (const screen of [<ProtectionScreen key="p" />, <Row key="r" />]) {
-			const tree = await mount(wrap(screen));
-			expect(words(tree)).toContain("Protection was turned off and on again.");
-			expect(words(tree)).not.toContain(
-				"The server reports protection as off.",
-			);
-		}
-	});
+	it.each(["again", "lackingAgain"] as const)(
+		"the settings row and the page say that it was turned off and on again (%s)",
+		async (way) => {
+			pending = { unsent: 0, way };
+			for (const screen of [<ProtectionScreen key="p" />, <Row key="r" />]) {
+				const tree = await mount(wrap(screen));
+				expect(words(tree)).toContain(
+					"Protection was turned off and on again.",
+				);
+				expect(words(tree)).not.toContain(
+					"The server reports protection as off.",
+				);
+			}
+		},
+	);
 
 	it("with nothing to prove it there is the export and signing out, which warns also with nothing unsent", async () => {
 		pending = { unsent: 0, way: "leave" };
@@ -824,6 +866,34 @@ it("says on the page that changes were refused, once protection is off on this p
 	await flush();
 	expect(words(tree)).toContain("Off");
 	expect(words(tree)).toContain("Some changes were refused.");
+});
+
+it("says that records are not on the server when only those are listed, as none was refused", async () => {
+	pending = null;
+	await protectionState.turnedOff(scope);
+	const choice = {
+		id: "b",
+		kind: "set_aside",
+		at: "2026-12-24T12:00:00.000Z",
+		ended: true,
+		keeps: "export",
+		rows: [
+			{
+				...{ table: "Expense", rowId: "x", record: "x", change: "added" },
+				...{ mine: { title: "Taxi" }, was: null, madeAt: [] },
+			},
+		],
+	};
+	issues = [choice];
+	const only = await mount(wrap(<ProtectionScreen />));
+	await flush();
+	expect(words(only)).toContain("Some records are not on the server.");
+	expect(words(only)).not.toContain("Some changes were refused.");
+	issues = [choice, { id: "a", kind: "refused", error: { code: "x" } }];
+	const both = await mount(wrap(<ProtectionScreen />));
+	await flush();
+	expect(words(both)).toContain("Some changes were refused.");
+	expect(words(both)).not.toContain("Some records are not on the server.");
 });
 
 it("says nothing of refused changes on a page whose wiring cannot send", async () => {

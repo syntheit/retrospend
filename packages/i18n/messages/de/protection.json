@@ -336,6 +336,10 @@
 		"set_aside_added": "Der Server wurde wiederhergestellt und hat das nicht mehr.",
 		"set_aside_edited": "Der Server wurde auf einen Stand vor dieser Änderung zurückgesetzt.",
 		"set_aside_removed": "Du hast das gelöscht, und der wiederhergestellte Server hat es wieder.",
+		"ended_added": "Der Server hat das nicht.",
+		"ended_edited": "Der Server hat diese Änderung nicht.",
+		"ended_removed": "Du hast das gelöscht, und der Server hat es noch.",
+		"export": "Diesen Eintrag exportieren",
 		"other_period": "Der Schutz wurde auf einem anderen Telefon aus- oder wieder eingeschaltet. Diese Änderung wartet hier.",
 		"newer_app": "Eine neuere Version der App hat diesen Eintrag erstellt. Aktualisiere die App, um ihn zu lesen.",
 		"missing_key": "Diesem Telefon fehlt der Schlüssel für diesen Eintrag. Melde dich neu an, um ihn zu erhalten.",
@@ -403,6 +407,7 @@
 		"done": "Der erweiterte Schutz ist auf diesem Telefon aus.",
 		"changed": "Laut Server ist der Schutz jetzt an, daher wurde nichts mehr gesendet.",
 		"refused": "Einige Änderungen wurden abgelehnt.",
+		"lacking": "Einige Einträge sind nicht auf dem Server.",
 		"doneAgain": "Dieses Telefon verwendet jetzt die neuen Daten."
 	}
 }

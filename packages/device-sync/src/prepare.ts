@@ -6,10 +6,11 @@
 import { type KnownUploads, sealedSize } from "@retrospend/crypto";
 import type { Batch, Entry, Settled } from "./action-log";
 import type { Core } from "./core";
-import { countsAfter, isNews, newWriter, together } from "./counts";
+import { countsAfter, isNews } from "./counts";
 import { isApart, writable } from "./held";
 import { isKeep } from "./keep";
 import { mendedPayload } from "./mend";
+import { createNaming } from "./naming";
 import { newPeriod, periodIn } from "./period";
 import { EMPTY_PLAN, fits, type Plan, planned } from "./plan";
 import { type Payload, sealWrite } from "./records";
@@ -34,6 +35,7 @@ interface Gathered {
 
 export function createPrepare(core: Core) {
 	const { host, p, log, held, rows, runner, checksum, keys, idOfHead } = core;
+	const { nextCount } = createNaming(core);
 
 	/**
 	 * What this phone may say it knew. After a restore that includes uploads the
@@ -47,19 +49,6 @@ export function createPrepare(core: Core) {
 			[...held.records.values()].some(isApart);
 		return isOpen ? {} : (held.feed().knows ?? {});
 	}
-	/**
-	 * The number of this phone's next upload. One that was tried and not
-	 * confirmed is used again: had it been stored, this one would be refused, and
-	 * after a restore this phone has another name.
-	 */
-	async function nextCount(): Promise<{ writer: string; count: number }> {
-		const vault = log.vault();
-		const writer = vault?.writer ?? newWriter(p);
-		if (vault && !vault.writer) await log.setVault({ ...vault, writer });
-		const known = together(vault?.knows, held.feed().knows);
-		return { writer, count: (known[writer] ?? 0) + 1 };
-	}
-
 	/** The head of an upload, on the head the server has now. */
 	function headPayload(
 		batch: string,
@@ -220,9 +209,10 @@ export function createPrepare(core: Core) {
 			id: record,
 			baseVersion: baseOf(record),
 		}));
+		const as = await nextCount();
 		const writes = new Map(plan.writes).set(
 			at,
-			planned(headPayload(id, versions, await nextCount())),
+			planned(headPayload(id, versions, as)),
 		);
 		const wrote: Batch["wrote"] = {};
 		const sealed = [...writes].map(([record, { payload }]) => {
@@ -230,7 +220,7 @@ export function createPrepare(core: Core) {
 			wrote[record] = { version: from + 1, payload };
 			return sealWrite(p, keys(), record, from, payload);
 		});
-		await log.sending({ id, base: baseOf(at), wrote, settles, undo });
+		await log.sending({ id, base: baseOf(at), as, wrote, settles, undo });
 		return { id, writes: sealed };
 	}
 

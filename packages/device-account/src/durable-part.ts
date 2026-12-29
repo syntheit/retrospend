@@ -63,7 +63,8 @@ export const stagedMarkOf = (part: DurableStore): StagedMark => ({
 	set: (run) => (run === null ? part.delete(STAGED) : part.set(STAGED, run)),
 });
 
-const MARKER = "switch";
+/** Its key in the account's part. */
+export const MARKER = "switch";
 
 /** `part`: the account's (durablePart). */
 export const markerOf = (part: DurableStore): MarkerStore => ({

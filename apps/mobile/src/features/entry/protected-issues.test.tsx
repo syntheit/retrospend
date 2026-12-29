@@ -8,6 +8,7 @@ import {
 	type ProtectionLifecycle,
 	ProtectionLifecycleContext,
 } from "@/protection/lifecycle-context";
+import { disk, File } from "../../../test/fileSystem";
 import { act, flush, mount, world } from "../../../test/harness";
 import {
 	actionsOf,
@@ -48,6 +49,17 @@ const mockAlert = jest.fn(
 );
 jest.mock("@/ui/alert", () => ({
 	showAlert: (...given: Parameters<typeof mockAlert>) => mockAlert(...given),
+}));
+
+jest.mock("expo-file-system", () => require("../../../test/fileSystem"));
+/** What was handed to the system, as it was then. */
+const mockSaved: { name: string; text: string }[] = [];
+let mockSave = async (): Promise<boolean | null> => true;
+jest.mock("@/lib/share", () => ({
+	saveFile: async (file: { name: string; textSync(): string }) => {
+		mockSaved.push({ name: file.name, text: file.textSync() });
+		return mockSave();
+	},
 }));
 
 jest.mock("expo-router", () => ({
@@ -307,6 +319,223 @@ it("says of a held change that it waits for an earlier one", async () => {
 	);
 	expect(json).toContain("This change waits for an earlier one.");
 	expect(json).not.toContain("This change can't be saved as it is.");
+});
+
+describe("a choice while protection is off", () => {
+	const choice = issues.find((i) => i.kind === "set_aside") as Extract<
+		Issue,
+		{ kind: "set_aside" }
+	>;
+	const LUNCH = {
+		...{ table: "Expense", change: "edited", columns: ["title"] },
+		mine: { title: "Supper" },
+		was: { title: "Lunch" },
+	} as unknown as (typeof choice.rows)[number];
+	const whole = {
+		...choice,
+		rows: [...choice.rows, LUNCH],
+		keeps: "export",
+	} as Issue;
+	const opened = async (issue: Issue) => {
+		const only = { ...lifecycle, issues: async () => [issue] } as never;
+		const tree = await mount(
+			<ProtectionLifecycleContext.Provider value={only}>
+				<SyncIssues />
+			</ProtectionLifecycleContext.Provider>,
+		);
+		await flush();
+		return tree;
+	};
+	type Tree = Awaited<ReturnType<typeof opened>>;
+	const named = (tree: Tree, label: string) =>
+		tree.root.findAll(
+			(n) => n.props.accessibilityLabel === label && "onPress" in n.props,
+		)[0]?.props as { onPress: () => void; disabled?: boolean } | undefined;
+	const EXPORT = "Export this record, Taxi";
+	/** Taps it, and answers the question before a readable copy. */
+	async function exported(tree: Tree, isYes = true) {
+		await act(async () => named(tree, EXPORT)?.onPress());
+		const [title, , buttons] = mockAlert.mock.calls.at(-1) ?? [];
+		expect(title).toBe("Export a readable copy?");
+		await act(async () => buttons?.at(isYes ? -1 : 0)?.onPress?.());
+		await flush();
+	}
+	beforeEach(() => {
+		mockProtected = false;
+		mockAlert.mockClear();
+		mockSaved.length = 0;
+		discard.mockClear();
+		world.toast.show.mockClear();
+	});
+	afterEach(() => {
+		mockProtected = true;
+		mockSave = async () => true;
+	});
+
+	it("offers the file and no Keep, and lets go only once the file was tapped", async () => {
+		const tree = await opened(whole);
+		expect(named(tree, "Keep, Taxi")).toBeUndefined();
+		expect(named(tree, "Discard, Taxi")?.disabled).toBe(true);
+		await exported(tree, false);
+		expect(mockSaved).toEqual([]);
+		expect(named(tree, "Discard, Taxi")?.disabled).toBe(true);
+		await exported(tree);
+		expect(world.toast.show).toHaveBeenCalledWith({ message: "Data exported" });
+		// It still asks, and only then lets go.
+		await act(async () => named(tree, "Discard, Taxi")?.onPress());
+		const [title, , buttons] = mockAlert.mock.calls.at(-1) ?? [];
+		expect(title).toBe("Discard it for good?");
+		expect(discard).not.toHaveBeenCalled();
+		await act(async () => buttons?.at(-1)?.onPress?.());
+		await flush();
+		expect(discard).toHaveBeenCalledWith("k", "set_aside");
+	});
+
+	it("the file has every row of the choice, and does not stay on the phone", async () => {
+		await exported(await opened(whole));
+		expect(mockSaved).toHaveLength(1);
+		const [{ name, text }] = mockSaved as [{ name: string; text: string }];
+		expect(name).toBe("records.json");
+		expect(JSON.parse(text)).toEqual([
+			...choice.rows.map(({ table, change, mine }) => ({
+				table,
+				change,
+				row: mine,
+			})),
+			{
+				...{ table: "Expense", change: "edited", columns: ["title"] },
+				row: { title: "Supper" },
+			},
+		]);
+		expect([...disk.keys()].join()).not.toContain("records.json");
+	});
+
+	/** What `saveFile` (lib/share.ts, share.test.ts) comes to on each system, and what the row does with it. */
+	it.each<[string, () => Promise<boolean | null>, string | null, boolean]>([
+		[
+			"Android, saved where the person chose",
+			async () => true,
+			"Data exported",
+			true,
+		],
+		["Android, backed out of choosing a place", async () => false, null, false],
+		[
+			"Android without a way to choose, after the share sheet",
+			async () => null,
+			null,
+			true,
+		],
+		[
+			"iPhone and iPad, after the share sheet, which never says how it was left",
+			async () => null,
+			null,
+			true,
+		],
+		[
+			"either, it could not be saved or shared",
+			async () => {
+				throw new Error("no share sheet");
+			},
+			"Couldn't export.",
+			true,
+		],
+	])("%s", async (_, save, said, opens) => {
+		mockSave = save;
+		const tree = await opened(whole);
+		await exported(tree);
+		expect(mockSaved).toHaveLength(1);
+		expect(world.toast.show.mock.calls).toEqual(
+			said === null ? [] : [[{ message: said }]],
+		);
+		expect(named(tree, "Discard, Taxi")?.disabled).toBe(!opens);
+		// It can be done again.
+		expect(named(tree, EXPORT)?.disabled).toBe(false);
+	});
+
+	it.each(["create", "write"] as const)(
+		"without room for the file (%s) it says so, leaves none of it, and the row goes on",
+		async (step) => {
+			const full = jest.spyOn(File.prototype, step).mockImplementation(() => {
+				throw new Error("no space left");
+			});
+			const tree = await opened(whole);
+			await exported(tree);
+			full.mockRestore();
+			expect(world.toast.show).toHaveBeenCalledWith({
+				message: "Couldn't export.",
+			});
+			expect([...disk.keys()].join()).not.toContain("records.json");
+			expect(named(tree, EXPORT)?.disabled).toBe(false);
+			expect(named(tree, "Discard, Taxi")?.disabled).toBe(false);
+		},
+	);
+
+	it("two quick taps ask once, and the answer No lets it be asked again", async () => {
+		const tree = await opened(whole);
+		await act(async () => {
+			const { onPress } = named(tree, EXPORT) ?? {};
+			onPress?.();
+			onPress?.();
+		});
+		expect(mockAlert).toHaveBeenCalledTimes(1);
+		await act(async () => mockAlert.mock.calls[0]?.[2][0]?.onPress?.());
+		await exported(tree);
+		expect(mockSaved).toHaveLength(1);
+	});
+
+	it("says what it is: after a restore, and after a period that ended, where nothing was restored", async () => {
+		const lines = async (issue: Issue) => {
+			const tree = (await opened(issue)) as never as { toJSON(): unknown };
+			return JSON.stringify(tree.toJSON());
+		};
+		const removed = [
+			{ ...LUNCH, change: "removed", mine: null, columns: undefined },
+		];
+		for (const [rows, restored, ended] of [
+			[
+				choice.rows,
+				"The server was restored and no longer has this.",
+				"The server doesn't have this.",
+			],
+			[
+				[LUNCH],
+				"The server was restored to before this change.",
+				"The server doesn't have this change.",
+			],
+			[
+				removed,
+				"You deleted this, and the restored server has it again.",
+				"You deleted this, and the server still has it.",
+			],
+		]) {
+			const one = { ...choice, rows } as Issue;
+			const before = await lines(one);
+			expect(before).toContain(restored);
+			expect(before).not.toContain(ended);
+			const after = await lines({ ...one, ended: true } as Issue);
+			expect(after).toContain(ended);
+			expect(after).not.toContain("restored");
+		}
+	});
+
+	it("a deletion that was lost needs no file: its row is on the server", async () => {
+		const gone = {
+			...choice,
+			keeps: "export",
+			rows: [{ ...LUNCH, change: "removed", mine: null, columns: undefined }],
+		} as Issue;
+		const tree = await opened(gone);
+		expect(named(tree, "Export this record, Lunch")).toBeUndefined();
+		expect(named(tree, "Keep, Lunch")?.disabled).toBe(false);
+	});
+
+	it("one that can be kept here is as before", async () => {
+		mockProtected = true;
+		const tree = await opened(choice);
+		expect(named(tree, EXPORT)).toBeUndefined();
+		expect(named(tree, "Keep, Taxi")).toBeDefined();
+		expect(named(tree, "Discard, Taxi")?.disabled).toBe(false);
+	});
 });
 
 it.each([

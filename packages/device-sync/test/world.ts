@@ -152,6 +152,15 @@ export async function newWorld(
 	function phone() {
 		const actions = memoryStore();
 		let cache = memoryStore();
+		/** Where no backup of the phone looks. `isKept`: the name of its uploads is kept there too, as on an iPhone; read when the app starts. */
+		const outside: {
+			isKept: boolean;
+			name: string | null;
+			isBroken?: boolean;
+		} = {
+			isKept: false,
+			name: null,
+		};
 		const faults: Partial<Vault> & {
 			/** Counts down over store writes and vault calls; at 0 the app stops, before that step. */
 			crashIn?: number;
@@ -164,6 +173,8 @@ export async function newWorld(
 			locked?: boolean;
 			/** A host that cannot preview what this package writes itself; read when the app starts. */
 			noPreview?: boolean;
+			/** The server does not say what it has of protection. */
+			noProtection?: boolean;
 			/** Every handler refuses, as after a change this phone cannot see the reason of. */
 			refuse?: boolean;
 			rows?: Partial<Host["rows"]>;
@@ -220,6 +231,10 @@ export async function newWorld(
 			return {
 				...baseHost,
 				keys: () => (faults.locked ? null : mine),
+				protection: async () => {
+					if (faults.noProtection) throw new TypeError("no answer");
+					return baseHost.protection();
+				},
 				rows: {
 					shared: () => (faults.rows?.shared ?? baseHost.rows.shared)(),
 					rates: () => (faults.rows?.rates ?? baseHost.rows.rates)(),
@@ -268,6 +283,19 @@ export async function newWorld(
 						return actions.delete(key);
 					},
 				},
+				...(outside.isKept && {
+					name: {
+						get: async () => {
+							if (outside.isBroken) throw new Error("nothing outside");
+							return outside.name;
+						},
+						set: async (name) => {
+							disk();
+							if (outside.isBroken) throw new Error("nothing outside");
+							outside.name = name;
+						},
+					},
+				}),
 				cache: {
 					...now,
 					commit: async (entries, turn) => {
@@ -282,6 +310,7 @@ export async function newWorld(
 		const self = {
 			faults,
 			actions,
+			outside,
 			warned,
 			cache: () => cache,
 			/** Starts the app again on what the phone kept. */
@@ -302,6 +331,14 @@ export async function newWorld(
 			unlock() {
 				mine = copy();
 				faults.locked = false;
+			},
+			/** The phone is put back to a backup of its actions (`actions.entries("")`), which has nothing of what is outside. */
+			async putBack(backup: [key: string, value: string][]): Promise<void> {
+				for (const [key] of await actions.entries(""))
+					await actions.delete(key);
+				for (const [key, value] of backup) await actions.set(key, value);
+				outside.name = null;
+				await self.wipeCache();
 			},
 			/** The system cleared the cache. */
 			async wipeCache(): Promise<void> {

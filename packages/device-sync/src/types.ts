@@ -4,6 +4,7 @@
 // gain a field and never lose or change one.
 
 import type { RecordModel } from "@retrospend/api-contract/protection-inventory";
+import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import type {
 	VaultChangesDto,
 	VaultWritesDto,
@@ -179,12 +180,24 @@ export interface Receipt {
 }
 
 /**
- * What a person goes on with. `without`: they were told that records are lost
- * and said yes with their password. Only that confirm sets it, never an answer
- * of the server.
+ * What the receipts say of a period that ended on purpose.
+ * - `whole`: the phone that turned it off handed back all that this one knew of.
+ * - `lacking`: it handed back all it had, and did not know of an upload this
+ *   phone knows.
+ * - `incomplete`: it said itself that records were lost; or it knew all that
+ *   this phone can count, and this one took rows in that nothing accounts for.
+ */
+export type PeriodEnd = "whole" | "lacking" | "incomplete";
+
+/**
+ * What a person goes on with. `without`: they were told that records are lost,
+ * or that this phone may have some the server has not, and said yes with their
+ * password. Only that confirm sets it, never an answer of the server.
  */
 export interface Accepted {
 	without?: true;
+	/** Their password alone, on a phone that is in no period and so can read no receipt. */
+	word?: true;
 }
 
 /** Provided by packages/device-sync. */
@@ -291,15 +304,32 @@ export interface ProtectedStore {
 		/** The ids of the records another phone may have a newer copy of than the vault: given up, or put back from an older one. */
 		owed(): Promise<string[]>;
 		/**
-		 * What they say of this phone's period. `whole`: it ended on purpose, and the
-		 * phone that turned it off handed back all that this one knew of.
-		 * `incomplete`: it ended on purpose, but that phone did not know of an upload
-		 * this one knows, or said itself that records were lost; the rows stay until
-		 * the person decides. Null: nothing. It needs no account key.
+		 * What they say of this phone's period; null: nothing. After anything but
+		 * `whole` the rows stay until the person decides. It needs no account key.
 		 */
-		read(receipts: readonly Receipt[]): Promise<"whole" | "incomplete" | null>;
-		/** Whether one of them reads as `whole`, or as `incomplete` where the person accepted that. */
+		read(receipts: readonly Receipt[]): Promise<PeriodEnd | null>;
+		/** Whether one of them reads as `whole`, or as anything else where the person accepted that; or the person's word is enough. */
 		fits(receipts: readonly Receipt[], how?: Accepted): Promise<boolean>;
+		/**
+		 * Sets aside what this phone has confirmed and `rows`, all the server has now
+		 * in the clear, do not: before its copy goes although the phone that ended
+		 * the period lacked some of it. Remembered for these very receipts; stopped
+		 * halfway it is done again and lists the same. Rows in the clear say nothing
+		 * of when they were changed, so what was changed there since is listed too.
+		 * Whatever this phone holds is looked at, also half a first pull or rows
+		 * that wait for the next vault (holding.ts), and it needs no account key.
+		 */
+		keepBeside(
+			rows: readonly WireRecord[],
+			receipts: readonly Receipt[],
+			how?: Accepted,
+		): Promise<void>;
+		/**
+		 * Whether this phone's copy may go: they read as `whole`; or the person
+		 * accepted less, and `keepBeside` was done for these very receipts, with
+		 * nothing taken in since.
+		 */
+		mayGo(receipts: readonly Receipt[], how?: Accepted): Promise<boolean>;
 		/**
 		 * Before the actions go to the server as ordinary calls: the ones in an upload
 		 * that got no answer, and that the phone which ended the period knew of, are
@@ -307,9 +337,11 @@ export interface ProtectedStore {
 		 */
 		settleKnown(receipts: readonly Receipt[]): Promise<void>;
 		/**
-		 * Goes on with the vault the server has now: drops the confirmed rows, and
-		 * the next sync pulls the new ones and runs the pending actions on them.
-		 * Only with a receipt that fits; answers whether it did.
+		 * Goes on with the vault the server has now: the next sync pulls its rows and
+		 * runs the pending actions on them. Only with a receipt that fits; answers
+		 * whether it did. The confirmed rows are dropped when it reads as `whole`.
+		 * Otherwise they stay until that sync, which sets aside what the new vault
+		 * lacks of them.
 		 */
 		startOver(receipts: readonly Receipt[], how?: Accepted): Promise<boolean>;
 		/** Uploads a new head, with nothing else when nothing is pending, so a receipt already shown is out of date. False: not confirmed. */
@@ -325,8 +357,8 @@ export interface ProtectedStore {
  * - `overwritten`: for information: two phones changed the same field.
  * - `held`: an unsent action of a protection period that is not the server's.
  *   It stays pending, and cannot be tried again before the host starts over.
- * - `set_aside`: the server was restored and no longer has these rows, which
- *   this phone does: one choice, to keep or to discard whole.
+ * - `set_aside`: the server was restored, or a period ended (`ended`), without
+ *   these rows, which this phone has: one choice, to keep or to discard whole.
  * - `unreadable`: made by a newer app or under a key this phone lacks; `why`
  *   says which.
  * - `altered`: not what a phone of this account sealed for that place. A phone
@@ -384,7 +416,16 @@ export type Issue =
 	| { id: string; kind: "refused"; action: Action; error: Refusal }
 	| { id: string; kind: "overwritten"; action: Action; clashes: Clash[] }
 	| { id: string; kind: "held"; action: Action }
-	| { id: string; kind: "set_aside"; at: string; rows: SetAsideRow[] }
+	| {
+			id: string;
+			kind: "set_aside";
+			at: string;
+			rows: SetAsideRow[];
+			/** The server was not restored: a period ended without this. */
+			ended?: true;
+			/** It can't be kept while the account is not protected: a file is all there is until then. */
+			keeps?: "export";
+	  }
 	| {
 			/** The account's record. */
 			id: string;
@@ -410,7 +451,7 @@ export type Issue =
 
 /** One row the server lost, or lost a change of. */
 export interface SetAsideRow {
-	/** The record's id in the vault. */
+	/** Tells the row from the others that are lost: the record's id in the vault it was lost from, or the row's own name when a period ended. Never to find it by: another key set gives it another id. */
 	record: string;
 	table: RecordModel;
 	rowId: string;
@@ -505,6 +546,14 @@ export interface Host {
 	crypto: Primitives;
 	actions: DurableStore;
 	cache: CacheStore;
+	/**
+	 * The name this phone counts its uploads under, once more, where no backup of
+	 * the phone looks. A phone that was put back to its own backup has none there,
+	 * or another one, and does not know what it sent since: it goes on under a new
+	 * name then (naming.ts). For a phone whose stores are in its backups; without
+	 * it the stores are taken at their word.
+	 */
+	name?: { get(): Promise<string | null>; set(name: string): Promise<void> };
 	/** Plain data the server still owns: the person's own User row and shared rows, and every rate it prices with. */
 	rows: {
 		shared(): Promise<FullRow[]>;

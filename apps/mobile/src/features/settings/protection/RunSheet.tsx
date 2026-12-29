@@ -3,6 +3,7 @@ import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useFeedback } from "@/features/feedback/FeedbackProvider";
 import { SheetBody } from "@/features/write/parts";
+import { goesOnProtected } from "@/protection/lifecycle-context";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { Sheet } from "@/ui/Sheet";
@@ -63,7 +64,7 @@ export function RunSheet({
 	const exporter = useProtectedExport({
 		records: true,
 		sheet: say,
-		onTried: () => setTriedIn(run),
+		onOut: () => setTriedIn(run),
 	});
 	const toasted =
 		run?.phase === "done" && run.ok
@@ -109,7 +110,7 @@ export function RunSheet({
 
 	function title(current: Run) {
 		if (current.direction === "send") {
-			if (current.phase === "confirm" ? way === "again" : current.again)
+			if (current.phase === "confirm" ? goesOnProtected(way) : current.again)
 				return t("elsewhere.goOn");
 			if (current.phase !== "running") return t("send.title");
 			return t(current.empty ? "turnOff.running" : "send.running");
@@ -244,7 +245,11 @@ export function RunSheet({
 						disabled={!canConfirm}
 						label={
 							current.direction === "send"
-								? t(way === "again" ? "elsewhere.goOn" : "elsewhere.confirm")
+								? t(
+										goesOnProtected(way)
+											? "elsewhere.goOn"
+											: "elsewhere.confirm",
+									)
 								: isWithout
 									? t("without.confirm")
 									: t("turnOff.confirm")

@@ -34,7 +34,7 @@ const timesOf = (payload: Payload | null | undefined) =>
 	(payload?.times ?? {}) as Times;
 
 /** What a record says; "" when there is no such row. */
-function contentOf(payload: Payload | null | undefined): string {
+export function contentOf(payload: Payload | null | undefined): string {
 	const row = rowOf(payload);
 	if (!row) return "";
 	const skip = [...STAMPS, ...(UNTYPED[String(payload?.table)] ?? [])];
@@ -119,6 +119,10 @@ export function createLineage() {
 		/** Whether a row with this content was made from `had`: who has it has all that `had` says. */
 		isFrom: (id: string, row: Payload, had: Payload): boolean =>
 			made.get(`${id}:${contentOf(row)}`)?.has(contentOf(had)) ?? false,
+		/** Whether `now` was made by somebody who had `had`. */
+		knew: (id: string, had: Payload, now: Payload): boolean =>
+			contentOf(had) === contentOf(now) ||
+			(versions.get(key(id, now))?.has(contentOf(had)) ?? false),
 		/** Whether `now` was made by somebody who had `had`, or changed later what `had` changed. */
 		covers(id: string, had: Payload, now: Payload | null | undefined): boolean {
 			const before = contentOf(had);
@@ -236,6 +240,14 @@ export function createWatch(w: World, lineage: Lineage) {
 	) => lineage.covers(lost.id, lost.had, now) && !isTaken(phone, lost, now);
 	/** Contents the person let go of, or wants back, whoever asked them. */
 	const decided = new Set<string>();
+	/** What was let go of, with the phone that was done on: the word counts on every other one too, also for what the row was made from. */
+	const letGo: { by: Phone; name: string; row: Rows[number] }[] = [];
+	const isLetGo = (phone: Phone, name: string, { id, had }: Lost) =>
+		letGo.some(({ by, name: other, row }) => {
+			if (by === phone || row.record !== id) return false;
+			const mine = row.mine && ({ table: row.table, row: row.mine } as Payload);
+			return name === other || (!!mine && lineage.isFrom(id, mine, had));
+		});
 	/**
 	 * Rows, by id, that the person wanted back after they were deleted: kept on a
 	 * phone that never heard of the deletion, or by an undo of it. With those that
@@ -313,7 +325,8 @@ export function createWatch(w: World, lineage: Lineage) {
 			for (const [name, lost] of owed) {
 				const is = now.get(lost.id);
 				const isAsAsked = !rowOf(is) && isGoneAgain(rowOf(lost.had));
-				if (isAsAsked || isCovered(phone, lost, is)) owed.delete(name);
+				const isSaid = isAsAsked || isLetGo(phone, name, lost);
+				if (isSaid || isCovered(phone, lost, is)) owed.delete(name);
 				else if (isListed(listed, lost)) continue;
 				else if (isDeciding) {
 					decided.add(name);
@@ -350,7 +363,7 @@ export function createWatch(w: World, lineage: Lineage) {
 			if (!now?.p?.deleted || now.p.givenUp || now.bad) return false;
 			const { at } = (now.p.mended ?? {}) as { at?: number };
 			const had = { table, row: mine } as Payload;
-			return at !== now.v && lineage.covers(record, had, now.p);
+			return at !== now.v && lineage.knew(record, had, now.p);
 		},
 		/** The person lets go of a lost deletion. Not when another one is on its way already, or stored by now. */
 		stays(phone: Phone, rowId: string, record: string): void {
@@ -379,6 +392,11 @@ export function createWatch(w: World, lineage: Lineage) {
 				decided.add(listed);
 				if (isKept) goes.delete(listed);
 				if (isKept && table === "AssetSnapshot") keptDays.add(listed);
+				if (!isKept) {
+					const gone = { table, deleted: true };
+					const name = mine ? listed : nameOf({ id, had: gone });
+					letGo.push({ by: phone, name, row });
+				}
 				const had = seen.get(phone)?.get(id);
 				if (!had || !saysAll(row, { id, had })) continue;
 				const name = nameOf({ id, had });

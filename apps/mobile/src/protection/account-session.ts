@@ -5,6 +5,7 @@
 // needs it.
 import type { RetrospendClient } from "@retrospend/api-client";
 import { durablePart, markerOf } from "@retrospend/device-account/durable-part";
+import type { Ended } from "@retrospend/device-account/end-period";
 import type { ProtectedStore } from "@retrospend/device-sync/types";
 import type { Outbox } from "@/data/outbox";
 import { accountScope } from "@/data/scope";
@@ -78,23 +79,23 @@ export async function drain({ outbox, api }: Account): Promise<void> {
 }
 
 /**
- * What is left to do on the phone once a commit went through; also at the
- * next start, when the app stopped right after it.
+ * What is left to do on the phone once protection is on; also at the next
+ * start, when the app stopped right after it.
  */
-export async function followSwitch(account: Account): Promise<void> {
-	const scope = scopeOf(account);
-	// Protection was on, also when it went on without an answer and off again
-	// before this phone looked: its keys are not unfinished any more.
+export async function followOn(account: Account): Promise<void> {
+	// Its keys are not unfinished any more.
 	await noteSetup(account, null, account.store);
-	if (protectionState.peek(scope) === "protected") {
-		await clearPlainCopies(scope);
-		await markerFor(account).set(null);
-	} else {
-		// The server has the rows again and no vault: this phone's copy goes.
-		await heavy().forgetAccount(account);
-		await forgetCleared(scope);
-		invalidateReads();
-	}
+	await clearPlainCopies(scopeOf(account));
+	await markerFor(account).set(null);
+}
+/** And once it is off: the server has the rows again and no vault, so this phone's copy goes. */
+export async function followOff(account: Account, ended: Ended): Promise<void> {
+	// Protection was on, also when it went on without an answer and off again
+	// before this phone looked.
+	await noteSetup(account, null, account.store);
+	await heavy().forgetAccount(account, ended);
+	await forgetCleared(scopeOf(account));
+	invalidateReads();
 }
 
 /** `changed`: the open store's status, or what a screen shows of it, may have changed. */
@@ -204,9 +205,9 @@ export function createAccountSession(changed: (account: Account) => void) {
 			await closeNow();
 			// Only now, with the head raised, may this phone take writes again.
 			if (end === "on") await markerFor(account).set(null);
-			else {
+			else if (end.ok) {
 				await protectionState.turnedOff(scope);
-				await followSwitch(account);
+				await followOff(account, end.ended);
 				void drain(account);
 			}
 			return true;

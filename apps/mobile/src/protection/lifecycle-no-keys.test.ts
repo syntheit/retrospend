@@ -89,7 +89,9 @@ describe("a server that ended the session and has no keys for the account any mo
 			const settled = <T>(ask: Promise<T>) => ask.catch(() => "threw");
 			return {
 				offered: await settled(offerToEnd(app.account)),
-				ended: await settled(endProtectionHere(app.account, null)),
+				ended: await settled(
+					endProtectionHere(app.account, null).then((ended) => ended !== null),
+				),
 			};
 		} finally {
 			global.fetch = real;
@@ -212,6 +214,9 @@ describe("a server that ended the session and has no keys for the account any mo
 		// The change in the outbox.
 		expect(await tap(app)).toEqual({ offered: { waiting: 1 }, ended: true });
 		expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
+		// Its rows were still here, and the server gives none in the clear.
+		const { durable } = app.account.store;
+		expect(await durable.keys(`protected:${SCOPE}:aside:`)).not.toEqual([]);
 	});
 
 	it("a refused or set-aside change from an earlier turn-off is no reason to refuse, and stays", async () => {

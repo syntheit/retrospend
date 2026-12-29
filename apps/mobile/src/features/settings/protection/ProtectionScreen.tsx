@@ -4,6 +4,7 @@ import { useSession } from "@/auth/session";
 import { useProtectionIssues } from "@/features/entry/ProtectedIssues";
 import { SyncIssues } from "@/features/entry/SyncIssues";
 import {
+	goesOnProtected,
 	type ProtectionLifecycle,
 	useLifecycle,
 } from "@/protection/lifecycle-context";
@@ -92,7 +93,7 @@ function StateRow({
 	const { scope } = useProtectionRun();
 	const { doubt, asking, next, check, isUnread } = inDoubt;
 	const elsewhere = useTurnedOffElsewhere() !== null;
-	const isAgain = useWayOut() === "again";
+	const isAgain = goesOnProtected(useWayOut());
 	if (elsewhere)
 		return (
 			<ListRow
@@ -163,17 +164,16 @@ function StateRow({
 	);
 }
 
-/** After a sending that left this phone unprotected: what was refused, and where it is. */
-function RefusedAfterSending() {
+/** After a sending that left this phone unprotected: what was refused or is not on the server, and where it is. */
+function LeftAfterSending() {
 	const t = useTranslations("protection.send");
-	const refused = useProtectionIssues().some(
-		({ kind }) => kind === "refused" || kind === "set_aside",
-	);
-	if (!refused) return null;
+	const kinds = new Set(useProtectionIssues().map(({ kind }) => kind));
+	const isRefused = kinds.has("refused");
+	if (!isRefused && !kinds.has("set_aside")) return null;
 	return (
 		<>
 			<Block>
-				<GroupNote>{t("refused")}</GroupNote>
+				<GroupNote>{t(isRefused ? "refused" : "lacking")}</GroupNote>
 			</Block>
 			<SyncIssues padded />
 		</>
@@ -253,7 +253,7 @@ export function ProtectionScreen() {
 						</Block>
 					</>
 				) : lifecycle.sendOn ? (
-					<RefusedAfterSending />
+					<LeftAfterSending />
 				) : null}
 			</SettingsPage>
 			<TurnOnSheet host="page" onMakeKey={newKey.open} read={read} />

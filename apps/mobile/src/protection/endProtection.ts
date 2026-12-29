@@ -3,6 +3,7 @@
 // the app, no sync and no run that goes on calls it.
 import type { RetrospendClient } from "@retrospend/api-client";
 import { durablePart, markerOf } from "@retrospend/device-account/durable-part";
+import type { Ended } from "@retrospend/device-account/end-period";
 import { holdsPeriod } from "@retrospend/device-sync/action-log";
 import { createOutbox } from "@/data/outbox";
 import { accountScope } from "@/data/scope";
@@ -25,9 +26,11 @@ type Account = KeyAccount & { api: RetrospendClient };
  * - without keys here, a phone that is in a period needs that period's own
  *   receipt (device-sync, period.ts), as for a turn-off made elsewhere. One
  *   that holds no period has nothing but the person's word.
- * - with keys, only a phone that signed in anew: it holds no period and no
- *   record, and it has heard OFF in this run. In a period its way is `sendOn`
- *   (switching.ts), which asks for the receipt.
+ * - with keys, only a phone in no period, that has heard OFF in this run: it
+ *   signed in anew, or it left its period for a vault that was turned off before
+ *   its first pull. Rows it holds all the same are set aside first, and a record
+ *   it could not read is a no. In a period its way is `sendOn` (switching.ts),
+ *   which asks for the receipt.
  * - without a period, none with a change that waits in its own store: it is
  *   sent on only with a receipt, and would be gone. A refused or set-aside one
  *   stays on the phone, so it is no reason to refuse. What is written on a phone
@@ -47,10 +50,10 @@ async function endable(account: Account) {
 	const isInPeriod = await holdsPeriod(part);
 	const mine = { scope, part, opened, isInPeriod, hasKeys };
 	if (!isInPeriod && (await heavy().waitingOf(opened)) > 0) return null;
-	if (hasKeys) {
-		const isEmpty = !isInPeriod && !(await heavy().holdsRows(opened));
-		return isEmpty && protectionState.saidOff(scope) ? mine : null;
-	}
+	if (hasKeys)
+		return protectionState.saidOff(scope) && (await heavy().endsByWord(opened))
+			? mine
+			: null;
 	return !isInPeriod || (await heavy().isProvenOff(opened)) ? mine : null;
 }
 
@@ -73,27 +76,31 @@ export async function offerToEnd(
 /**
  * Ends protection on this phone, under the rule of `endable`, which it checks
  * itself. `proof`: what `keySlot.takeProof` gave for the password typed for this
- * very tap, which a phone with keys needs. False, or a rejection: nothing
+ * very tap, which a phone with keys needs. Null, or a rejection: nothing
  * changed. With the receipt, what only this phone has goes to the server first,
  * and its rows go when the app opens (switching.ts, `resumable`).
  */
 export async function endProtectionHere(
 	account: Account,
 	proof: string | null,
-): Promise<boolean> {
+): Promise<Ended | null> {
 	let mine = await endable(account);
-	if (!mine) return false;
+	if (!mine) return null;
 	if (mine.hasKeys) {
-		if (proof === null) return false;
+		if (proof === null) return null;
 		// Asked now, and what the phone holds looked at once more after it: a
 		// period or a record may have come in meanwhile.
 		await account.api.platform.me();
 		mine = await endable(account);
-		if (!mine) return false;
-	} else if (mine.isInPeriod) {
-		if (!(await heavy().sendWithoutKeys(mine.opened)).ok) return false;
-		await markerOf(mine.part).set({ flow: "off" });
+		if (!mine) return null;
 	}
+	const { opened, isInPeriod } = mine;
+	const end = isInPeriod
+		? await heavy().sendWithoutKeys(opened)
+		: await heavy().endByWord(opened);
+	if (!end.ok) return null;
+	// From here on the next start finishes it.
+	await markerOf(mine.part).set({ flow: "off" });
 	await protectionState.turnedOff(mine.scope);
-	return true;
+	return end.ended;
 }

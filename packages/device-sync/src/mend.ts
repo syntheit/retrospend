@@ -106,7 +106,10 @@ export function createMend(core: Core) {
 			(changed.has(id) ? changed.get(id) : held.records.get(id)) ?? undefined;
 		const ask = (id: string) => {
 			const account = now(id);
-			if (!account?.p?.row || toCheck(account)) return;
+			if (!account?.p?.row) return;
+			// Asked about already, it is written again all the same: the person's word
+			// on it may be on its way from a phone that could not read this row.
+			if (toCheck(account) && account.fix) return;
 			const p = { ...account.p, check: true };
 			if (account.fix === "put_back") changed.set(id, { ...account, p });
 			else if (!account.bad)

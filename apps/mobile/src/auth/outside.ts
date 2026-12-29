@@ -2,12 +2,13 @@
 // reminders it scheduled, which fire without the app, the notifications that
 // are still shown, what was shared into it and not taken in yet, files it
 // exported and pictures it picked, and what the system kept of its requests and
-// of the pictures it showed. None is bound to an account's key, so an account
+// of the pictures it showed, and what is kept out of the phone's backups. None is bound to an account's key, so an account
 // that leaves the phone, or gives way to another one, takes them with it here.
 import { deviceStore } from "@/data/sqlite-store";
 import { getErrorLog } from "@/features/feedback/runtime";
 import { sweepExports } from "@/features/settings/security/exportFiles";
 import { emptyUrlCache } from "@/lib/url-cache";
+import { forgetUploadNames } from "@/protection/upload-name";
 import { apns } from "@/push/apns";
 import { dismissShown } from "@/push/shown";
 import { RetrospendSurfaces } from "../../modules/surfaces";
@@ -30,7 +31,12 @@ export async function clearOutside(): Promise<void> {
 	const cleared = dropSharedAndReminders();
 	sweepExports({ evenInUse: true });
 	// Beside them: nothing above waits for the cache.
-	await Promise.all([cleared, dismissShown(), emptyUrlCache()]);
+	await Promise.all([
+		cleared,
+		dismissShown(),
+		emptyUrlCache(),
+		forgetUploadNames(),
+	]);
 }
 
 async function dropSharedAndReminders(): Promise<void> {

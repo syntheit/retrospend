@@ -3,7 +3,7 @@ import { Platform, View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useSignOut } from "@/features/account/useSignOut";
 import { SheetBody } from "@/features/write/parts";
-import type { WayOut } from "@/protection/lifecycle-context";
+import { goesOnProtected, type WayOut } from "@/protection/lifecycle-context";
 import { useTheme } from "@/theme";
 import { Button } from "@/ui/Button";
 import { Sheet } from "@/ui/Sheet";
@@ -28,6 +28,8 @@ const SAYS = {
 	confirm: ["says"],
 	accept: ["incomplete", "mayHave"],
 	again: ["again", "mayHave"],
+	lacking: ["says", "mayHave"],
+	lackingAgain: ["rowAgain", "mayHave"],
 	leave: ["says", "noProof"],
 } as const satisfies Record<WayOut, readonly string[]>;
 
@@ -42,8 +44,9 @@ export function ElsewhereWords({
 	const t = useTranslations("protection.elsewhere");
 	const unlock = useTranslations("protection.unlock");
 	const { space } = useTheme();
-	// With `again` protection stays on: the server reads nothing new.
-	const warning = way === "again" ? t("warning") : unlock("turnOffWarning");
+	const warning = goesOnProtected(way)
+		? t("warning")
+		: unlock("turnOffWarning");
 	return (
 		<View style={{ gap: space[2] }}>
 			{SAYS[way].map((key) => (
@@ -124,7 +127,7 @@ export function ElsewhereSheet({
 					{way === "leave" ? null : (
 						<Button
 							label={t(
-								way === "again" ? "elsewhere.goOn" : "elsewhere.confirm",
+								goesOnProtected(way) ? "elsewhere.goOn" : "elsewhere.confirm",
 							)}
 							onPress={goOn}
 							variant="danger"
