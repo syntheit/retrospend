@@ -19,8 +19,10 @@ import { Locked } from "./core";
 import { ownIn, together, uploadsIn } from "./counts";
 import { type Held, isUnknown, isUnread, type Merged } from "./held";
 import { createJudge, type Verdict } from "./judge";
+import { isKeep, type KeepInput } from "./keep";
 import { createMend } from "./mend";
 import { gapIn } from "./mended";
+import { nameOf } from "./namers";
 import { createNaming, type Raise } from "./naming";
 import { fromVault, persist, VaultFailure, waitAfter } from "./network";
 import { createPeriod, isOtherPeriod } from "./period";
@@ -28,6 +30,7 @@ import { createPlain } from "./plain";
 import { createPrepare, type Upload } from "./prepare";
 import { type Pulled, pullPages } from "./pull";
 import { createRestore } from "./restore";
+import { knewOf } from "./sealing";
 import { createSettling } from "./settle";
 import { LeaseLost } from "./stored-keys";
 import type {
@@ -43,6 +46,9 @@ const MAX_DOUBTS = 4;
 
 /** Rounds a sync goes again for new rates while somebody keeps writing. */
 const MORE_ROUNDS = 3;
+
+const nameIn = ({ table, rowId }: Aside["rows"][number]) =>
+	nameOf(table, rowId);
 
 /** What one sync still wonders about. */
 interface Doubts {
@@ -72,7 +78,7 @@ export function createSync(core: Core) {
 		});
 
 	const { prepare } = createPrepare(core);
-	const { adopt, holdParts, keepBeside, keepLostUnder, waitedUnder } =
+	const { adopt, holdParts, keepBeside, keepLostUnder, keepUnseen } =
 		createRestore(core);
 	const { settleKnown, settleStored, storedIn } = createSettling(core);
 	const naming = createNaming(core);
@@ -173,11 +179,31 @@ export function createSync(core: Core) {
 			held.records.get(core.idOf(table, rowId));
 		const isOpen = ({ rows: lost }: Aside) =>
 			lost.some(({ table, rowId }) => isUnknown(now(table, rowId)));
+		const kept = new Set(
+			[...log.entries.values()].flatMap(({ action }) =>
+				isKeep(action.route)
+					? (action.input as KeepInput).rows.map(nameIn)
+					: [],
+			),
+		);
+		/**
+		 * Decided on another phone: whoever wrote what is there now had seen each row
+		 * of it (sealing.ts). Not one an undo listed again, nor of a row that a Keep of
+		 * this phone has: that may be taken back.
+		 */
+		const isDecided = ({ rows: lost, undone }: Aside) =>
+			!undone &&
+			lost.every(
+				(row) =>
+					!kept.has(nameIn(row)) &&
+					knewOf(core.p, now(row.table, row.rowId), row.seen ?? []),
+			);
 		for (const aside of log.asides())
 			if (
 				!isUndoing(aside) &&
 				!isOpen(aside) &&
-				isBack(aside, (table, rowId) => now(table, rowId)?.p)
+				(isBack(aside, (table, rowId) => now(table, rowId)?.p) ||
+					isDecided(aside))
 			)
 				await log.dropAside(aside.id);
 		return fresh.filter(([record, now]) => wrote[record]?.version !== now?.v)
@@ -259,11 +285,7 @@ export function createSync(core: Core) {
 			await keepLostUnder({ ...merged, replaced });
 			// Told of the restore just now or, under a head nobody could read, before.
 			await (verdict === "whole" ? adopt(merged) : keepLostUnder(merged));
-		} else {
-			const covered = mend.closeGaps(merged);
-			const replaced = new Map([...waitedUnder(merged), ...covered]);
-			await keepLostUnder({ ...merged, replaced });
-		}
+		} else await keepUnseen(merged, mend.closeGaps(merged));
 		if (verdict !== "whole") holdParts(merged);
 		const after = new Map(judging.after(merged));
 		if (verdict === "wrong") mend.waitForWord(merged, after);

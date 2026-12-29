@@ -48,12 +48,13 @@ export async function endedByB(w: World) {
 	const [a, b] = await w.phones(2);
 	const receipt = (await b.store.period.receiptFor()) as Receipt;
 	const rows = await rowsOf(w, b);
+	const before = await w.pulled();
 	ok(await a.do("expenses.update", edit(w, "Rent", "900000")));
 	ok(await a.do("expenses.create", spend(w, "Taxi", "100")));
 	ok(await a.do("categories.delete", { params: { id: w.id.red } }));
 	expect(await a.sync()).toMatchObject({ status: "ok", sent: 3 });
 	expect(await a.store.period.read([receipt])).toBe("lacking");
-	return { a, b, receipt, rows };
+	return { a, b, receipt, rows, before };
 }
 export const LACKED = [
 	["added AccountLeg -100", "added Expense Taxi"],
@@ -158,9 +159,10 @@ export function endPeriodSuite(newWorld: NewWorld) {
 
 		it("what an earlier end listed stays when this phone holds something else since", async () => {
 			const w = await newWorld();
-			const { a, b, receipt, rows } = await endedByB(w);
+			const { a, b, receipt, rows, before } = await endedByB(w);
 			await a.store.period.keepBeside(rows, [receipt]);
 			// ON again, where B wrote over Lunch without seeing the 900,000.
+			await w.restore(before);
 			await b.sync();
 			for (const amount of ["1", "2"]) {
 				ok(await b.do("expenses.update", edit(w, "Lunch", amount)));
@@ -191,6 +193,34 @@ export function endPeriodSuite(newWorld: NewWorld) {
 	});
 
 	describe("and turned on again since", () => {
+		// The next vault numbers its versions from 1, and a list has 32: after 40 the
+		// two name none in common, and only `isOfBefore` says that this is another one.
+		for (const edits of [1, 40])
+			it(`a row with ${edits} versions of before is held against the new vault, whatever its times say`, async () => {
+				const w = await newWorld();
+				const [a, b] = await w.phones(2);
+				for (let n = 0; n < edits; n++) {
+					ok(await a.do("expenses.update", edit(w, "Lunch", `${n + 20}`)));
+					await a.sync();
+				}
+				await b.sync();
+				const receipt = (await b.store.period.receiptFor()) as Receipt;
+				const rows = await rowsOf(w, b);
+				ok(await a.do("expenses.update", edit(w, "Rent", "900000")));
+				await a.sync();
+				await w.restore([]);
+				await w.upload(rows, newPeriod(p));
+				const c = await w.fresh();
+				ok(await c.do("expenses.update", edit(w, "Supper", "7")));
+				await c.sync();
+				await a.sync();
+				expect(await a.store.period.startOver([receipt], YES)).toBe(true);
+				for (let n = 0; n < 2; n++) await a.sync();
+				expect((await choicesOn(a)).flat()).toEqual([
+					"edited Expense Rent (amount,title)",
+				]);
+			});
+
 		/** The vault of the next period, made of the server's rows. */
 		const onAgain = async (
 			w: World,

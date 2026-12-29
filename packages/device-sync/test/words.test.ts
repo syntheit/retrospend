@@ -28,7 +28,13 @@ import {
 	WIDEST,
 	type Words,
 } from "../src/records";
-import { copyOf, mergedSeen, NO_SEALING, seenAfter } from "../src/sealing";
+import {
+	copyOf,
+	hasSeen,
+	mergedSeen,
+	NO_SEALING,
+	seenAfter,
+} from "../src/sealing";
 import type { Keys } from "../src/types";
 import { p } from "./world";
 
@@ -350,5 +356,37 @@ describe("the versions the next one names", () => {
 		expect(seenAfter(p, held({ p: { ...row, ...more } }))).toEqual(
 			seenAfter(p, held({})),
 		);
+	});
+});
+
+describe("whether a writer had seen what this phone had", () => {
+	const as = (text: string) =>
+		text
+			.split(" ")
+			.map((pair) => `${pair.slice(0, -1)}:${pair.slice(-1).repeat(8)}`);
+	const mine = as("3C 2B 1A");
+	const cases: [string, string, boolean | null][] = [
+		["it is in the list", "4D 3C 2B 1A", true],
+		["the same content under another number", "4C 2B 1A", true],
+		["an older content of mine under a later number", "4B 2B 1A", false],
+		["the same with an edit on top", "5D 4B 2B 1A", false],
+		["another content at the newest number both name", "3X 2B 1A", false],
+		["two histories from the start", "9X 3X 2X 1X", false],
+		["the vault went back, and nobody wrote", "2B 1A", null],
+		["two histories in it, one of them mine", "4D 3X 3C 2B 1A", true],
+		["the older content is under its own number", "5E 2B 1A", null],
+		["no version in common", "9X 8X", null],
+		["nothing", "", null],
+	];
+	it("by the lists alone", () => {
+		for (const [name, theirs, is] of cases)
+			expect(hasSeen(theirs ? as(theirs) : [], mine), name).toBe(is);
+		expect(hasSeen(as("4B 2B 1A"), [])).toBeNull();
+	});
+
+	it("a list that ends above my version may have lost it, so an old content in it says nothing", () => {
+		// All of 1 to 3 was cut from it. What is in the place of 4 went back from 2.
+		expect(hasSeen(as("6E 5D 4B"), mine)).toBeNull();
+		expect(hasSeen(as("6E 5D 4B 2B"), mine)).toBe(false);
 	});
 });

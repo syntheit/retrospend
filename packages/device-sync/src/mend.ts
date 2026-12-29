@@ -21,7 +21,14 @@ import {
 	type Merged,
 	sameContent,
 } from "./held";
-import { gapAfter, missedIn, originOf, standing, withGap } from "./mended";
+import {
+	gapAfter,
+	gapIn,
+	missedIn,
+	originOf,
+	standing,
+	withGap,
+} from "./mended";
 import { placeIn } from "./namers";
 import { aboutIn, isGivenUp, type Payload, sealHead } from "./records";
 import { copyOf, NO_SEALING, nameOfCopy } from "./sealing";
@@ -376,6 +383,14 @@ export function createMend(core: Core) {
 			if (!isAged) covered.set(id, mine);
 			const isHead = id === head;
 			const copy = { ...before, name: nameOfCopy(before) };
+			if (!isHead && isMadeOf(before, now)) {
+				// Its writer had this very copy, and what that one missed as well.
+				const [own = ""] = copyOf(core.p, before)?.seen ?? [];
+				const gap = now.seal.seen.includes(own) ? undefined : gapIn(mine);
+				const p = withGap(now.p, gap);
+				changed.set(id, { ...now, p, theirs: now.p, fix: "rewrite" });
+				continue;
+			}
 			const how = standing(copy, now.v, now.p);
 			if (how !== "covered" && !(isHead && how)) continue;
 			// A lost head is only known to have said nothing more to a phone that
@@ -391,6 +406,17 @@ export function createMend(core: Core) {
 		}
 		for (const [id, theirs] of writtenOver(changed)) covered.set(id, theirs);
 		return covered;
+	}
+
+	/**
+	 * Whether what is there was made from the very sealing that its gap names, so
+	 * nothing is missing. Two damages one after the other bring such a gap back:
+	 * whoever put the first copy back does not know what became of its own gap.
+	 */
+	function isMadeOf(before: Held, { p, seal }: Held): boolean {
+		const over = gapIn(p)?.over;
+		const [, pair] = before.once?.find(([name]) => name === over) ?? [];
+		return pair !== undefined && seal.seen.includes(pair);
 	}
 
 	/**

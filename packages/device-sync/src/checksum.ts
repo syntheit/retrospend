@@ -137,14 +137,18 @@ export function createChecksum(p: Primitives, keys: () => Keys) {
 
 	/**
 	 * The sealing of each record that this head vouches for: it is in the sum, and
-	 * the server did not only say so. Null when nothing proves the vault, and under
-	 * a head with the mark: whatever names the server gave were counted there.
+	 * the server did not only say so. Null when nothing proves the vault; when the
+	 * head is not the very one the server has, as that may speak of an older vault;
+	 * and under a head with the mark: whatever names the server gave were counted
+	 * there. Which head is the newest no phone can know, so a name says who puts a
+	 * copy back, and never whether something was lost (sealing.ts, `hasSeen`).
 	 */
 	function vouched(
 		counting: Counting,
 		records: ReadonlyMap<string, Held>,
 	): ReadonlyMap<string, string> | null {
-		if (unprovenIn(counting.payload) !== undefined) return null;
+		const { payload, isServers } = counting;
+		if (!isServers || unprovenIn(payload) !== undefined) return null;
 		const hurt = proves(counting, records);
 		return (
 			hurt &&

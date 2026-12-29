@@ -202,6 +202,10 @@ it("a row that was sent again with an edit after a restore, and then deleted, is
 		expect(Object.values(await b.rows()).some((r) => r.row.id === id)).toBe(
 			false,
 		);
+		// The deletion says that its writer saw another version there, so this phone
+		// asks all the same. The model is asked about the list being gone.
+		expect((await choiceOn(b)).rows.map((r) => r.change)).toContain("added");
+		await loseList(b);
 		const said = await watch.look(b);
 		if (isKnown) expect(said).toBeNull();
 		else expect(said).toContain("lost without a word");
@@ -755,7 +759,8 @@ describe("who saw what", () => {
 				await b.sync();
 			}
 			await a.sync();
-			expect(await a.issues()).toEqual([]);
+			expect(await a.issues()).toHaveLength(isRestored ? 1 : 0);
+			await loseList(a);
 			expect(await seen.look(a)).toEqual(
 				isRestored
 					? {
@@ -781,8 +786,17 @@ describe("who saw what", () => {
 		seen.decide(choice.rows, true);
 		// Under the number the 900,000 had, which it was made from.
 		await a.sync();
+		const { row: mine } = (await c.rows())[lunchOf(w)] as SealedRow;
 		await c.sync();
-		expect((await choiceOn(c)).rows).toMatchObject([{ change: "edited" }]);
+		expect(await c.issues()).toEqual([]);
+		expect(await seen.look(c)).toEqual({});
+		// As a phone would list it that did not ask what the other one had seen.
+		const rows = choice.rows.map((row) => ({ ...row, mine, madeAt: [] }));
+		await c.actions.set(
+			"aside:x",
+			JSON.stringify({ ...choice, id: "x", rows }),
+		);
+		await c.restart();
 		expect(await seen.look(c)).toEqual({
 			needless: expect.stringContaining("edited Expense"),
 		});
@@ -856,11 +870,12 @@ describe("who saw what", () => {
 		}
 		await a.sync();
 		expect(await seen.look(a)).toEqual({});
-		expect(
-			(await a.issues()).flatMap((i) =>
-				i.kind === "set_aside" ? i.rows.map(({ table }) => table) : [],
-			),
-		).not.toContain("AssetAccount");
+		// Something of the account was not seen, and the list can't say which column:
+		// the name is asked about beside the taxi (threat-model.md, section 6).
+		const tables = (await a.issues()).flatMap((i) =>
+			i.kind === "set_aside" ? i.rows.map(({ table }) => table) : [],
+		);
+		expect(tables).toEqual(expect.arrayContaining(["AssetAccount", "Expense"]));
 	});
 
 	it("a deletion that is taken back in a vault that never had the row is no loss (seed 16100151)", async () => {
@@ -1014,7 +1029,9 @@ async function editUnderDeletion({ hoursBack = 1 } = {}) {
 	};
 	expect((await timeOn(a)) === (await timeOn(b))).toBe(hoursBack > 0);
 	await a.sync();
-	expect(await a.issues()).toEqual([]);
+	expect((await choiceOn(a)).rows.map((x) => x.change)).toContain("added");
+	// As it was before a version said what its writer had seen.
+	await loseList(a);
 	return { r, a, taxi };
 }
 

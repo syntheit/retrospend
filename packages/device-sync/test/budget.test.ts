@@ -98,7 +98,7 @@ it("changed records are hashed by their own number", async () => {
 	expect(sent.keyed).toBeLessThanOrEqual(9 * K + HEAD);
 	expect(sent.prints).toBeLessThanOrEqual(2 * K);
 	expect(pulled.keyed).toBeLessThanOrEqual(2 * K + HEAD);
-	expect(pulled.prints).toBeLessThanOrEqual(2 * K);
+	expect(pulled.prints).toBeLessThanOrEqual(K);
 });
 
 it("a restore prints what it replaced, and searches for nothing", async () => {

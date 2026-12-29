@@ -10,14 +10,14 @@ import type { Core } from "./core";
 import { countsAfter, isNews } from "./counts";
 import { isDue } from "./due";
 import { type Held, isApart, writable } from "./held";
-import { isKeep } from "./keep";
+import { isKeep, isUndoKeep, type KeepInput } from "./keep";
 import { markOf, mendedPayload } from "./mend";
 import { createNaming } from "./naming";
 import { labelOf, periodIn } from "./period";
 import { EMPTY_PLAN, fits, type Plan, planned } from "./plan";
 import { type Payload, sealHead, sealOf, sealWrite } from "./records";
 import { newPass, type Pass, type Ran } from "./runner";
-import { seenAfter } from "./sealing";
+import { type Decided, seenAfter } from "./sealing";
 import type { Refusal } from "./types";
 
 /** For the size of a head. */
@@ -174,6 +174,32 @@ export function createPrepare(core: Core) {
 		await core.settle(batch);
 	}
 
+	/**
+	 * What the person decided on with these actions, by record: a kept choice, and
+	 * the undo of one that was sent. One that is kept and taken back again before it
+	 * leaves was never said.
+	 */
+	function decidedWith(settles: readonly Settled[]): Map<string, Decided> {
+		const said = new Map<string, Decided>();
+		const add = ({ input }: Entry["action"], what: keyof Decided) => {
+			for (const { table, rowId, seen = [] } of (input as KeepInput).rows) {
+				const id = core.idOf(table, rowId);
+				const now = said.get(id);
+				said.set(id, { ...now, [what]: [...(now?.[what] ?? []), ...seen] });
+			}
+		};
+		for (const { key, outcome } of settles) {
+			const entry = log.entries.get(key);
+			if (!outcome?.ok || !entry) continue;
+			const { action, undoes } = entry;
+			if (isKeep(action.route) && !isUndone(key)) add(action, "told");
+			const kept = undoes && log.entries.get(undoes.key);
+			if (isUndoKeep(action.route) && kept?.sentAt && isKeep(kept.action.route))
+				add(kept.action, "untold");
+		}
+		return said;
+	}
+
 	/** The records to be written again now, as many as fit; the head goes with every upload. */
 	function mends(isDueNow: (record: Held) => boolean): Plan["writes"] {
 		const at = idOfHead();
@@ -246,8 +272,10 @@ export function createPrepare(core: Core) {
 			wrote[record] = { version, payload, seal: { name, seen } };
 			return { id: record, seal: name };
 		};
+		const decided = decidedWith(settles);
 		const names = [...plan.writes].map(([record, { payload }]) => {
-			const seen = seenAfter(p, held.records.get(record));
+			const now = held.records.get(record);
+			const seen = seenAfter(p, now, decided.get(record));
 			const words = { era, seen };
 			const base = baseOf(record);
 			const write = sealWrite(p, keys(), record, base, payload, words);

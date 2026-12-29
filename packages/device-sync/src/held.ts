@@ -11,6 +11,7 @@ import {
 	gapIn,
 	hasMissed,
 	type Missed,
+	mendedIn,
 	missedIn,
 	sameGap,
 	standing,
@@ -63,7 +64,15 @@ export interface Held {
 	part?: true;
 	/** Of a deleted leg, while nobody here can read what became of its entry: the leg as this phone had it, to go back with the entry (mend.ts). */
 	had?: { v: number; p: Payload; own: Sealing };
+	/**
+	 * Of a record that was mended: the copies this phone had before this one, each
+	 * by the name of its sealing and as a pair. A gap names a sealing, and a list a
+	 * content: only who had it knows that the two are one (mend.ts, `closeGaps`).
+	 */
+	once?: readonly (readonly [name: string, pair: string])[];
 }
+/** Copies a phone remembers of a mended record: more than were ever damaged one after the other. */
+const MOST_ONCE = 8;
 
 /** Whether two versions say the same of the row. A later app's notes (`about`) are no change that anybody is asked about: another sealing is noticed by the checksum. */
 export const sameContent = (a: Payload | null, b: Payload | null) =>
@@ -135,14 +144,36 @@ export const isForgottenBy = (
 
 /** `held` without what was said of the version the server had. Whose sealing its content is of then, the caller has to say. */
 function bare(held: Held): Omit<Held, "s" | "seal" | "own"> {
-	const { v, p, theirs, fix, part, had } = held;
+	const { v, p, theirs, fix, part, had, once } = held;
 	const mine = fix === "rewrite" ? (theirs ?? p) : p;
-	return { v, p: mine, ...(part && { part }), ...(had && { had }) };
+	return {
+		...{ v, p: mine },
+		...(part && { part }),
+		...(had && { had }),
+		...(once && { once }),
+	};
 }
 
 /** Kept from a vault this phone has left (`bind`): this one was not made from it, whatever the times say. */
 export const isOfBefore = (held: Held | undefined) =>
 	held?.v === 0 && held.s === 0 && !held.bad;
+
+/** What this phone had of a record until now, when the next version was mended. */
+function onceAfter(
+	p: Primitives,
+	held: Held | undefined,
+	payload: Payload,
+): Pick<Held, "once"> {
+	const copy = mendedIn(payload) && copyOf(p, held);
+	const [pair] = copy?.seen ?? [];
+	if (!copy?.name || !pair) return {};
+	return {
+		once: [[copy.name, pair] as const, ...(held?.once ?? [])].slice(
+			0,
+			MOST_ONCE,
+		),
+	};
+}
 
 /** What a record from the feed does to what is held. A refused one never touches the content that is held. `name`: of the sealing the server gave. */
 export function take(
@@ -205,10 +236,16 @@ export function take(
 					counted: countedFor(copy, missedIn(payload)),
 					fix: "put_back",
 				}
-			: { ...given, p: payload };
+			: {
+					...{ ...given, p: payload },
+					...(!isHead && onceAfter(p, held, payload)),
+				};
 	}
 	return sameContent(kept.p, payload)
-		? { ...given, p: withNotesOf(kept.p, payload) }
+		? {
+				...{ ...given, p: withNotesOf(kept.p, payload) },
+				...(kept.once && { once: kept.once }),
+			}
 		: { ...mine(), bad: "forked", theirs: payload };
 }
 

@@ -1123,8 +1123,8 @@
 		"id": "md.marked",
 		"what": "A head whose sums were made anew vouches for no name",
 		"file": "packages/device-sync/src/checksum.ts",
-		"find": "if (unprovenIn(counting.payload) !== undefined) return null;",
-		"replace": "",
+		"find": "if (!isServers || unprovenIn(payload) !== undefined) return null;",
+		"replace": "if (!isServers) return null;",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: nor one that a head counts only because the person let another record go"
 		]
@@ -1183,6 +1183,104 @@
 		"replace": "",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: a row that a restore brought back before the Keep was sent is not the Keep's: its undo leaves all as if nothing had been kept (seed 22000902)"
+		]
+	},
+	{
+		"id": "sl.seen",
+		"what": "What its writer had seen is no loss",
+		"file": "packages/device-sync/src/sealing.ts",
+		"find": "if (isNamed(own)) return true;",
+		"replace": "",
+		"tests": ["packages/device-sync/test/words.test.ts"]
+	},
+	{
+		"id": "sl.older",
+		"what": "Whoever went on from an older copy never saw this phone's, whatever a repair says",
+		"file": "packages/device-sync/src/sealing.ts",
+		"find": "if (isWhole && isOlder) return false;",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: the whole of it with the record damaged, and two copies go back in turn"
+		]
+	},
+	{
+		"id": "sl.cut",
+		"what": "A list that was cut above a version says nothing of it",
+		"file": "packages/device-sync/src/sealing.ts",
+		"find": "if (isWhole && isOlder) return false;",
+		"replace": "if (isOlder) return false;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a repair and a Keep in it: a list that was cut just above a version doesn't say that it was never seen"
+		]
+	},
+	{
+		"id": "sl.apart",
+		"what": "Another content at the newest version both name means that they went apart before",
+		"file": "packages/device-sync/src/sealing.ts",
+		"find": "return met === undefined || theirs.includes(met) ? null : false;",
+		"replace": "return null;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: E: another phone wrote first (the same field): the lost edit is listed"
+		]
+	},
+	{
+		"id": "rs.of-before",
+		"what": "Rows of a period that ended are held against the next vault whatever the times say",
+		"file": "packages/device-sync/src/restore.ts",
+		"find": "const sure = knew === false || isOfBefore(held.records.get(id));",
+		"replace": "const sure = knew === false;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a row with 40 versions of before is held against the new vault, whatever its times say"
+		]
+	},
+	{
+		"id": "rs.asked-always",
+		"what": "A vault that only went on is asked what its writers had seen, too",
+		"file": "packages/device-sync/src/restore.ts",
+		"find": "new Map([...merged.replaced, ...told])",
+		"replace": "new Map([...told])",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: C1: one shown to a phone of the other (the same field)"
+		]
+	},
+	{
+		"id": "sy.decided",
+		"what": "A choice that was decided on another phone goes",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "isDecided(aside))",
+		"replace": "false)",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: T2: keep, then edited, on a phone that had listed it too"
+		]
+	},
+	{
+		"id": "pr.told",
+		"what": "A Keep says what it was made from",
+		"file": "packages/device-sync/src/prepare.ts",
+		"find": "if (isKeep(action.route) && !isUndone(key)) add(action, \"told\");",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: T2: keep, then edited, on a phone that had listed it too"
+		]
+	},
+	{
+		"id": "pr.untold",
+		"what": "The undo of a Keep takes that out again",
+		"file": "packages/device-sync/src/prepare.ts",
+		"find": "add(kept.action, \"untold\");",
+		"replace": "{}",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a loss that was kept and taken back is asked about on every phone that had it"
+		]
+	},
+	{
+		"id": "md.made-of",
+		"what": "A content made from the sealing a gap names closes the gap",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "if (!isHead && isMadeOf(before, now)) {",
+		"replace": "if (false as boolean) {",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: two honest damages one after the other leave no gap that nobody can close"
 		]
 	}
 ]

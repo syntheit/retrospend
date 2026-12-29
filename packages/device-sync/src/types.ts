@@ -476,6 +476,12 @@ export interface SetAsideRow {
 	 * brings it along in the same way (undo-keep.ts).
 	 */
 	brought?: true;
+	/**
+	 * This phone's copy by its version and its content, and what that was made from
+	 * that the server's had not seen (sealing.ts). Whoever keeps or discards the
+	 * choice says it with the row, so no other phone asks again.
+	 */
+	seen?: readonly string[];
 }
 
 /** Fields two phones both changed, as the contract names them. The later change stays. A deleted row is `{deleted: true}`. */

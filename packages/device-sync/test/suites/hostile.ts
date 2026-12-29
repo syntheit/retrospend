@@ -441,33 +441,137 @@ export function hostileSuite(newWorld: NewWorld) {
 			);
 	});
 
-	describe("two histories", () => {
-		for (const how of ["another field", "the same field", "deleted"] as const)
-			endsWith(
-				"C",
-				`C1: one shown to a phone of the other (${how})`,
+	/**
+	 * The second look of the review: the server gives an older vault once more, or an
+	 * older name, and somebody puts a copy back in it. No phone can know which head is
+	 * the newest, so nothing that writes there can tell. The lists can.
+	 */
+	describe("an older vault that somebody mended", () => {
+		/** Lunch is 12.5 on A, 500 on B and 900,000 on C; the vault of each. */
+		async function apart(w: World) {
+			const [a, b] = await w.phones(2);
+			const c = await w.fresh();
+			const vaults = [await w.pulled()];
+			for (const [phone, amount] of [
+				[b, "500"],
+				[c, "900000"],
+			] as const) {
+				await phone.sync();
+				ok(await phone.do("expenses.update", edit(w, "Lunch", amount)));
+				await syncs(phone, 2);
+				vaults.push(await w.pulled());
+			}
+			return { a, b, c, vaults };
+		}
+		const isAsked = (c: Phone) => async () =>
+			expect(await lossesOn(c)).toEqual(["edited Expense amount"]);
+		for (const isEdited of [false, true])
+			holds(
+				`the whole of it with the record damaged, and two copies go back in turn${isEdited ? ", and an edit on top" : ""}`,
 				async (w) => {
-					const [a, b] = await w.phones(2);
-					const { show } = await secondHistory(w);
-					ok(await a.do("expenses.update", edit(w, "Lunch", "900000")));
-					await a.sync();
-					show(b);
-					await b.sync();
-					for (const n of [1, 2, 3]) {
-						const amount = how === "the same field" ? `${n}` : "12.5";
-						ok(
-							how === "deleted" && n === 3
-								? await b.do("expenses.delete", { params: { id: w.id.lunch } })
-								: await b.do("expenses.update", edit(w, `Lunch ${n}`, amount)),
-						);
-						await b.sync();
+					const { a, b, c, vaults } = await apart(w);
+					const { other, show } = await secondHistory(w);
+					await other.restore(vaults[1] as WireRecordDto[]);
+					await other.damage(lunchOf(w));
+					for (const phone of [a, b]) {
+						show(phone);
+						await syncs(phone);
 					}
-					show(a);
-					await syncs(a, 2);
-					expect(await lunchOn(a, w)).not.toBe("900000");
-					return async () => expect(await kinds(a)).toContain("set_aside");
+					if (isEdited) {
+						ok(await b.do("expenses.update", edit(w, "Lunch", "700")));
+						await syncs(b);
+					}
+					show(c);
+					await syncs(c);
+					expect(await lunchOn(c, w)).toBe(isEdited ? "700" : "500");
+					return isAsked(c);
 				},
 			);
+		holds(
+			"a damaged head, and the oldest name on the newest version: one tap on the head",
+			async (w) => {
+				const { a, c, vaults } = await apart(w);
+				const head = headId(p, w.keys);
+				const { other, show } = await secondHistory(w);
+				const bytesOf = (vault: WireRecordDto[] | undefined, id: string) =>
+					Buffer.from(
+						vault?.find((r) => r.id === id)?.ciphertext ?? "",
+						"base64url",
+					);
+				const newest = await w.pulled();
+				const wires = newest.map((r) => {
+					if (r.id !== lunchOf(w) && r.id !== head) return r;
+					const bytes = bytesOf(newest, r.id);
+					if (r.id !== head) bytesOf(vaults[0], r.id).copy(bytes, 18, 18, 42);
+					bytes[bytes.length - 1] = 255 - (bytes.at(-1) as number);
+					return { ...r, ciphertext: bytes.toString("base64url") };
+				});
+				await other.restore(wires);
+				show(a);
+				await syncs(a);
+				await a.discard(head);
+				await syncs(a, 4);
+				show(c);
+				await syncs(c, 4);
+				return async () => {
+					if ((await lunchOn(c, w)) !== "900000") await isAsked(c)();
+				};
+			},
+		);
+	});
+
+	holds(
+		"two honest damages one after the other leave no gap that nobody can close",
+		async (w) => {
+			const [a, b] = await w.phones(2);
+			const c = await w.fresh();
+			ok(await b.do("expenses.update", edit(w, "Lunch", "500")));
+			await b.sync();
+			await c.sync();
+			ok(await c.do("expenses.update", edit(w, "Lunch", "900000")));
+			await syncs(c, 2);
+			for (const phone of [a, b]) {
+				await w.backend.damage(lunchOf(w));
+				await syncs(phone);
+			}
+			for (let n = 0; n < 3; n++)
+				for (const phone of [c, a, b]) await phone.sync();
+			return async () => {
+				for (const phone of [a, b, c]) {
+					expect(await lunchOn(phone, w)).toBe("900000");
+					expect(await phone.issues()).toEqual([]);
+					expect(await phone.store.period.owed()).toEqual([]);
+				}
+				const before = await w.pulled();
+				for (const phone of [a, b, c]) await phone.sync();
+				expect(await w.pulled()).toEqual(before);
+			};
+		},
+	);
+
+	describe("two histories", () => {
+		for (const how of ["another field", "the same field", "deleted"] as const)
+			holds(`C1: one shown to a phone of the other (${how})`, async (w) => {
+				const [a, b] = await w.phones(2);
+				const { show } = await secondHistory(w);
+				ok(await a.do("expenses.update", edit(w, "Lunch", "900000")));
+				await a.sync();
+				show(b);
+				await b.sync();
+				for (const n of [1, 2, 3]) {
+					const amount = how === "the same field" ? `${n}` : "12.5";
+					ok(
+						how === "deleted" && n === 3
+							? await b.do("expenses.delete", { params: { id: w.id.lunch } })
+							: await b.do("expenses.update", edit(w, `Lunch ${n}`, amount)),
+					);
+					await b.sync();
+				}
+				show(a);
+				await syncs(a, 2);
+				expect(await lunchOn(a, w)).not.toBe("900000");
+				return async () => expect(await kinds(a)).toContain("set_aside");
+			});
 
 		for (const how of ["refused", "no answer", "killed"] as const)
 			holds(
@@ -546,8 +650,7 @@ export function hostileSuite(newWorld: NewWorld) {
 
 	describe("an honest server that was restored", () => {
 		for (const how of ["the same field", "deleted"] as const)
-			endsWith(
-				"C",
+			holds(
 				`E: another phone wrote first (${how}): the lost edit is listed`,
 				async (w) => {
 					const [a, b] = await w.phones(2);
@@ -569,8 +672,7 @@ export function hostileSuite(newWorld: NewWorld) {
 					return async () => expect(await kinds(a)).toContain("set_aside");
 				},
 			);
-		endsWith(
-			"C",
+		holds(
 			"T3: the same after the newer edit was damaged and went back whole",
 			async (w) => {
 				const [a, b] = await w.phones(2);
@@ -592,8 +694,7 @@ export function hostileSuite(newWorld: NewWorld) {
 				return async () => expect(await kinds(a)).toContain("set_aside");
 			},
 		);
-		endsWith(
-			"C",
+		holds(
 			"a loss that was kept and taken back is asked about on every phone that had it",
 			async (w) => {
 				const { a, c } = await loseToB(w);
@@ -609,8 +710,7 @@ export function hostileSuite(newWorld: NewWorld) {
 					expect(await lossesOn(c)).toEqual(["edited Expense amount"]);
 			},
 		);
-		endsWith(
-			"C",
+		holds(
 			"another field that was changed on a busy account is listed",
 			async (w) => {
 				const [a, b] = await w.phones(2);
@@ -657,9 +757,93 @@ export function hostileSuite(newWorld: NewWorld) {
 					expect(await lunchOn(c, w)).toBe("950000");
 					return async () => expect(await lossesOn(c)).toEqual([]);
 				};
-				if (isListed) endsWith("C", name, day);
+				if (word === "discard") endsWith("C", name, day);
 				else holds(name, day);
 			}
+	});
+
+	// Only 32 versions fit in a record. Whoever slept through more of them has to be
+	// asked about what is lost, and about nothing else.
+	describe("more versions than a record can name", () => {
+		const writes = async (w: World, phone: Phone, amounts: string[]) => {
+			for (const amount of amounts) {
+				ok(await phone.do("expenses.update", edit(w, "Lunch", amount)));
+				await phone.sync();
+			}
+		};
+		const upTo = (n: number) =>
+			Array.from({ length: n }, (_, i) => String(i + 1));
+		for (const lost of [3, 40])
+			holds(
+				`a restore takes ${lost} of them, and another phone writes three over the last one`,
+				async (w) => {
+					const [a, b] = await w.phones(2);
+					const backup = await w.pulled();
+					await writes(w, a, upTo(lost - 1));
+					await writes(w, a, ["900000"]);
+					await w.restore(backup);
+					await b.sync();
+					await writes(w, b, ["7", "8", "9"]);
+					await syncs(a);
+					return async () =>
+						expect(await lossesOn(a)).toEqual(["edited Expense amount"]);
+				},
+			);
+		for (const word of ["keep"] as const)
+			holds(
+				`F1: a loss is decided on (${word}) in a row of 40 versions, and a phone that slept since the first asks about nothing`,
+				async (w) => {
+					const [a, b] = await w.phones(2);
+					const c = await w.fresh();
+					await writes(w, b, upTo(38));
+					await syncs(a);
+					const backup = await w.pulled();
+					await writes(w, a, ["900000"]);
+					await w.restore(backup);
+					await syncs(b);
+					ok(await b.do("expenses.update", edit(w, "Lunch 2", "38")));
+					await syncs(b);
+					await syncs(a);
+					ok(await a.retry((await choiceOn(a)).id));
+					await syncs(a);
+					expect(await lunchOn(a, w)).toBe("900000");
+					await syncs(c);
+					await syncs(b);
+					return async () =>
+						expect([await lossesOn(c), await lossesOn(b)]).toEqual([[], []]);
+				},
+			);
+		/** What a record says that its writer had seen. */
+		const seenIn = async (w: World) => {
+			const wire = (await w.pulled()).find((r) => r.id === lunchOf(w));
+			const opened = openWire(p, w.keys, wire as WireRecordDto);
+			return "seen" in opened ? opened.seen : [];
+		};
+		holds(
+			"a repair and a Keep in it: a list that was cut just above a version doesn't say that it was never seen",
+			async (w) => {
+				const [a, b] = await w.phones(2);
+				const c = await w.fresh();
+				const slept = await w.fresh();
+				await writes(w, c, ["500"]);
+				await syncs(slept);
+				await syncs(a);
+				await w.backend.damage(lunchOf(w));
+				// B puts version 1 back as version 3, and writes on top of that.
+				await syncs(b);
+				await writes(w, b, ["7"]);
+				await syncs(c);
+				expect(await lossesOn(c)).toEqual(["edited Expense amount"]);
+				ok(await c.retry((await choiceOn(c)).id));
+				await syncs(c);
+				await syncs(a);
+				expect(await lossesOn(a)).toEqual([]);
+				for (let n = 0; !(await seenIn(w)).at(-1)?.startsWith("3:"); n++)
+					await writes(w, c, [String(n + 10)]);
+				await syncs(slept);
+				return async () => expect(await slept.issues()).toEqual([]);
+			},
+		);
 	});
 
 	describe("a damaged record that went back whole is no loss", () => {

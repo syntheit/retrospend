@@ -11,6 +11,7 @@ import {
 	type Aside,
 	choicesOf,
 	lostOf,
+	mayBeOld,
 	parentsOf,
 	timesOf,
 	wholesOf,
@@ -30,9 +31,10 @@ import {
 	sameContent,
 } from "./held";
 import { rowsOwn } from "./holding";
+import { mendedIn } from "./mended";
 import { nameOf, placeIn } from "./namers";
 import { type Payload, placeOf, rowIdOf } from "./records";
-import { copyOf, NO_SEALING } from "./sealing";
+import { copyOf, hasSeen, knewOf, NO_SEALING, seenOnServer } from "./sealing";
 import type { FullRow, SetAsideRow } from "./types";
 
 type Row = FullRow["row"];
@@ -101,6 +103,17 @@ export function createRestore(core: Core) {
 		return all;
 	}
 
+	/** With what this phone's copy says of the versions before it, for the word on the choice. */
+	function withSeen(
+		row: SetAsideRow,
+		now: (record: string) => Held | null | undefined,
+		mine: Side["held"],
+	): SetAsideRow {
+		const seen = row.seen ?? copyOf(core.p, mine.get(row.record))?.seen ?? [];
+		const known = new Set(seenOnServer(core.p, now(row.record)));
+		return { ...row, seen: seen.filter((pair) => !known.has(pair)) };
+	}
+
 	const nowIn =
 		({ changed }: Merged) =>
 		(id: string) =>
@@ -114,7 +127,9 @@ export function createRestore(core: Core) {
 	 * its way back (action-log.ts), so nobody would be told.
 	 */
 	function choiceName(before: Payload, rows: readonly SetAsideRow[]): string {
-		const sorted = [...rows].sort((a, b) => (a.record < b.record ? -1 : 1));
+		const sorted = rows
+			.map(({ seen: _seen, ...row }) => row)
+			.sort((a, b) => (a.record < b.record ? -1 : 1));
 		let id = core.print({ before, rows: sorted as unknown as Payload[] });
 		while (log.entries.get(keepKeyOf(id))?.sentAt) id = core.print({ id });
 		return id;
@@ -156,7 +171,9 @@ export function createRestore(core: Core) {
 	): Promise<void> {
 		if (found.length === 0) return;
 		const { held: own, nameOf: named } = ended?.side ?? vaultOfNow;
-		const lost = withParts(found, now, own);
+		const lost = withParts(found, now, own).map((row) =>
+			withSeen(row, now, own),
+		);
 		const mineOf = (table: string, id: string) =>
 			own.get(named(table, id))?.p?.row as Row | undefined;
 		const mine = {
@@ -214,16 +231,54 @@ export function createRestore(core: Core) {
 		await dropListedTwice();
 	}
 
-	/** Changes that a newer version does not know of: written since the restore, by a phone that had the older copy, or by this one over a copy from before it. */
-	function lostUnder({ changed, replaced }: Merged): SetAsideRow[] {
+	/**
+	 * What whoever wrote a newer version had not seen: written by a phone that had
+	 * an older copy, or by this one over a copy from before a restore. The version
+	 * itself says it (sealing.ts, `hasSeen`), also of a copy somebody put back. Where
+	 * it can't tell, the times do, but for the records in `silent`.
+	 */
+	function lostUnder(
+		{ changed, replaced, own }: Merged,
+		silent?: ReadonlySet<string>,
+	): SetAsideRow[] {
 		const head = idOfHead();
 		return [...replaced].flatMap(([id, mine]) => {
 			const now = changed.get(id);
 			if (id === head || !now || now.bad) return [];
-			const sure = isOfBefore(held.records.get(id));
-			return lostOf(id, mine, now.p, sure, now.v) ?? [];
+			// Or what the server has, that this phone's copy goes over.
+			const isTheirs = mine === now.theirs;
+			const before = own.get(id) ?? held.records.get(id);
+			const seen = isTheirs
+				? seenOnServer(core.p, now)
+				: (copyOf(core.p, before)?.seen ?? []);
+			const knew = isTheirs
+				? hasSeen(copyOf(core.p, now)?.seen ?? [], seen)
+				: knewOf(core.p, now, seen);
+			// A deletion of no known age is asked about by everybody who has the row.
+			const isSeen = knew && !mayBeOld(now.p, now.v);
+			if (isSeen || (knew === null && silent?.has(id))) return [];
+			// The versions of a new period begin at 1 again. Of a row with more than 32
+			// before, none is in both lists then, and the times would hide the loss.
+			const sure = knew === false || isOfBefore(held.records.get(id));
+			const row = lostOf(id, mine, now.p, sure, now.v);
+			return row ? { ...row, seen } : [];
 		});
 	}
+
+	/**
+	 * The records whose times say nothing where the lists don't either: a copy that
+	 * went back is as old as it was, on purpose. What its gap covers is asked about
+	 * all the same (mend.ts, `closeGaps`), and so is what waited for a word.
+	 */
+	const silentIn = (
+		{ changed }: Merged,
+		told: ReadonlyMap<string, Payload>,
+	): Set<string> =>
+		new Set(
+			[...changed].flatMap(([id, now]) =>
+				!told.has(id) && now && mendedIn(now.p)?.at === now.v ? [id] : [],
+			),
+		);
 
 	/** What this phone had of the records that waited for a word on a restore, and that somebody wrote anew before there was one: nobody asked about them yet. */
 	const waitedUnder = ({ replaced }: Merged): [string, Payload][] =>
@@ -264,9 +319,10 @@ export function createRestore(core: Core) {
 					{ table: p?.table as string, mine: p?.row as Row },
 					now,
 				);
-			const row =
-				id !== head && p && !isOver && lostOf(id, p, theirs ?? null, true, s);
-			if (row) lost.push(row);
+			const seen = copyOf(core.p, record)?.seen ?? [];
+			const isLost = id !== head && !isOver && !knewOf(core.p, record, seen);
+			const row = isLost && p && lostOf(id, p, theirs ?? null, true, s);
+			if (row) lost.push({ ...row, seen });
 			const v = anyway ? 0 : s;
 			taken.set(id, theirs ? { v, s, seal, own: null, p: theirs } : null);
 		}
@@ -356,10 +412,19 @@ export function createRestore(core: Core) {
 		adopt,
 		keepBeside,
 		holdParts,
-		waitedUnder,
 		/** For a restored vault that does not add up, so nothing else of it is settled. */
 		async keepLostUnder(merged: Merged): Promise<void> {
 			await putAside(lostUnder(merged), nowIn(merged), merged.changed.keys());
+		},
+		/** In a vault that only went on: `covered` is what a gap says of the copies this phone had (mend.ts). */
+		async keepUnseen(
+			merged: Merged,
+			covered: ReadonlyMap<string, Payload>,
+		): Promise<void> {
+			const told = new Map([...waitedUnder(merged), ...covered]);
+			const replaced = new Map([...merged.replaced, ...told]);
+			const lost = lostUnder({ ...merged, replaced }, silentIn(merged, told));
+			await putAside(lost, nowIn(merged), merged.changed.keys());
 		},
 	};
 }
