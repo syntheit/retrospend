@@ -28,6 +28,12 @@ everyTestOnASealedPhone();
 
 describe("protection turned off on another phone", () => {
 	const ROWS = `protectedRows:${SCOPE}:record:`;
+	const FEED = `protectedRows:${SCOPE}:feed`;
+	/** A record as the store holds one that nobody here could read (device-sync, held.ts). */
+	const UNREAD = {
+		...{ v: 0, s: 1, p: null, bad: "altered" },
+		...{ seal: { name: "", seen: [] }, own: null },
+	};
 	const rowsOf = async (app: App) =>
 		(await app.account.store.cache.keys(ROWS)).length;
 	const waiting = (app: App) =>
@@ -710,7 +716,11 @@ describe("protection turned off on another phone", () => {
 		[
 			"holds a record it cannot open",
 			async (app) =>
-				app.account.store.cache.commit([[`${ROWS}r1`, '{"p":null}']]),
+				app.account.store.cache.commit([
+					[`${ROWS}r1`, JSON.stringify(UNREAD)],
+					// With the position of the pull that brought it, as one commit does.
+					[FEED, JSON.stringify({ complete: false, form: 2 })],
+				]),
 		],
 		[
 			"heard ON",
