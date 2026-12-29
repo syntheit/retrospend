@@ -811,6 +811,36 @@ describe("who saw what", () => {
 		expect(await a.issues()).toEqual([]);
 		expect(await seen.look(a)).toEqual({});
 	});
+
+	it("a leg that goes back with its entry is no loss of its deletion: its account asks (seed 18010033)", async () => {
+		const w = await newWorld(await memoryBackend());
+		const seen = followSeen(w);
+		const [a, b] = await w.phones(2);
+		const taxi = { currency: "ARS", date: "2026-12-24", amount: "5" };
+		const made = await a.do("expenses.create", {
+			...{ ...taxi, title: "Taxi", accountId: w.id.cash },
+		});
+		const { id } = ok<{ expense: { id: string } }>(made).expense;
+		await a.sync();
+		await b.sync();
+		ok(await a.do("expenses.delete", { params: { id } }));
+		await a.sync();
+		// Under another key id, so it waits for the person's word.
+		const record = recordId(p, w.keys, "Expense", id);
+		await w.backend.damage(record, { key: true });
+		for (let n = 0; n < 2; n++) await b.sync();
+		expect(await seen.look(b)).toEqual({});
+		await b.discard(record);
+		await b.sync();
+		const legs = Object.values(await b.rows()).filter(
+			({ table }) => table === "AccountLeg",
+		);
+		expect(legs).toHaveLength(1);
+		expect((await b.issues()).map(({ kind }) => kind)).toEqual([
+			"check_balance",
+		]);
+		expect(await seen.look(b)).toEqual({});
+	});
 });
 
 it("a loss somebody let go of on one phone is owed on no other, nor is what it was made from", async () => {

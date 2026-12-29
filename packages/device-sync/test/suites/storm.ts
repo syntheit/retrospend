@@ -1211,7 +1211,8 @@ function hurtLegs({ hurt, past }: Round): Map<string, number[]> {
  * restore, or with STORM_STRICT=1, either makes the round wrong.
  */
 const LATER_EDIT = "E: an edit a restore took gave way to a later one";
-const DECIDED = "T2: a loss is listed again that was decided on elsewhere";
+const DECIDED =
+	"T2: asked about rows that whoever wrote what is there had seen";
 
 async function lookAtSeen(r: Round, phone: Phone, isDeciding: boolean) {
 	const { lost, needless } = await r.seen.look(phone, isDeciding);

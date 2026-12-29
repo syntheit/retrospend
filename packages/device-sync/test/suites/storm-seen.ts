@@ -266,6 +266,10 @@ export function createSeen(keys: () => World["keys"]) {
 				if (isDeciding || (to !== null && has(id, to, from))) continue;
 				const lost = lostOf(id, was, now?.p ?? null, true, now?.v);
 				if (lost?.change === "removed" && absent.has(id)) continue;
+				// A leg goes back with its entry, over its deletion too, and its account asks.
+				const { at } = (now?.p?.mended ?? {}) as { at?: number };
+				const isLeg = lost?.table === "AccountLeg" && lost.change === "removed";
+				if (isLeg && at === now?.v) continue;
 				// Whoever wrote it had one that lacks only what follows from other rows.
 				const isAsGood = [...(contents.get(id) ?? [])].some(
 					([node, x]) =>
