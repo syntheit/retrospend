@@ -244,6 +244,38 @@ export function sealSuite(newWorld: NewWorld) {
 		});
 	});
 
+	it("of a deletion that goes back over a record somebody gave up after a restore", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const id = recordId(p, w.keys, "Expense", w.id.lunch);
+		const nameNow = async () => {
+			const wire = (await w.pulled()).find((r) => r.id === id);
+			return wire && sealOf(wire);
+		};
+		const backup = await w.pulled();
+		ok(await a.do("expenses.delete", { params: { id: w.id.lunch } }));
+		await a.sync();
+		const deletion = await nameNow();
+		await w.restore(backup);
+		await w.backend.damage(id);
+		const late = await w.fresh();
+		await late.discard(id);
+		await late.sync();
+		a.faults.writes = async () => {
+			throw new Error("offline");
+		};
+		for (let n = 0; n < 2; n++) await a.sync();
+		const { records } = await openHeld(onlyRead(a.cache()));
+		expect(records.get(id)).toMatchObject({
+			...{ v: 0, s: 2, fix: "put_back", p: { deleted: true } },
+			...{ theirs: { givenUp: true }, seal: { name: await nameNow() } },
+			own: {
+				name: deletion,
+				seen: [...["2", "1"].map((n) => expect.stringMatching(`^${n}:`))],
+			},
+		});
+	});
+
 	it("a cache of a build that kept no seals counts as a cleared one, and nothing of it is left", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
