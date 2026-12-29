@@ -16,7 +16,7 @@ import {
 	sealer,
 	writeOf,
 } from "~/server/services/vault/vault-test-support";
-import { holdLock, holdSetLock } from "~/test/locks";
+import { holdLock, holdLockForTwo, lockSetOf } from "~/test/locks";
 import { createTestUser, fixtureDb } from "~/test/pg-harness";
 import { endsWithProtectionOff } from "~/test/protected-accounts";
 import { expectProblem } from "../../core/__tests__/harness";
@@ -100,18 +100,6 @@ async function readyToTurnOn(): Promise<{ phone: Phone; rows: WireRecord[] }> {
 	expect(await held(user.id)).toBe(rows.length + 1);
 	return { phone, rows };
 }
-/** Two backends of this database wait at a lock. */
-const bothWait = () =>
-	vi.waitFor(
-		async () => {
-			const [row] = await adminDb.$queryRaw<{ n: number }[]>`
-				SELECT count(*)::int AS n FROM pg_stat_activity
-				WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-			expect(row?.n).toBeGreaterThanOrEqual(2);
-		},
-		{ timeout: 30_000, interval: 50 },
-	);
-
 describe("emptying the vault", () => {
 	it("takes every record and no row, and nothing of another account", async () => {
 		const { phone, rows } = await readyToTurnOn();
@@ -198,16 +186,12 @@ describe("emptying the vault while something else is at work", () => {
 	) {
 		const { phone, rows } = await readyToTurnOn();
 		const text = await digestOf(rows);
-		let emptied: Promise<Response> | undefined;
-		const on = await holdSetLock(
-			phone.userId,
-			async () => {
-				emptied = empty(phone.headers);
-				await bothWait();
-			},
+		const [on, emptied] = await holdLockForTwo(
+			lockSetOf(phone.userId),
 			() => turnOn(phone, text),
+			() => empty(phone.headers),
 		);
-		return { phone, on, emptied: await (emptied as Promise<Response>) };
+		return { phone, on, emptied };
 	}
 
 	it("waits for a turn-on, and is refused once that landed: its vault is whole", async () => {
@@ -244,18 +228,14 @@ describe("emptying the vault while something else is at work", () => {
 	it("waits for an upload, whose records go too", async () => {
 		const userId = await accountWithKeys();
 		const headers = await mobileHeaders(userId, 126);
-		let emptied: Promise<Response> | undefined;
 		// An upload holds the key set by the time it counts what there is.
-		const uploaded = await holdLock(
+		const [uploaded, emptied] = await holdLockForTwo(
 			(tx) => lockName(tx, `vault-room:${userId}`),
-			async () => {
-				emptied = empty(headers);
-				await bothWait();
-			},
 			() => post(headers, [toWire(writeOf(seal, userId, "late", 0))]),
+			() => empty(headers),
 		);
 		expect(uploaded.status).toBe(200);
-		expect(await removedBy(await (emptied as Promise<Response>))).toBe(1);
+		expect(await removedBy(emptied)).toBe(1);
 		expect(await held(userId)).toBe(0);
 	}, 60_000);
 });

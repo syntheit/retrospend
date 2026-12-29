@@ -19,9 +19,9 @@ import {
 	lockCredential,
 	removeKeySet,
 } from "~/server/services/protection-keys/password-writes";
-import { holdLock, holdSetLock } from "~/test/locks";
+import { holdLock, holdLockForTwo, lockSetOf } from "~/test/locks";
 import type { Marker } from "../../../packages/device-account/src/durable-part";
-import { turnOn } from "../../../packages/device-account/src/switch";
+import { settleOn, turnOn } from "../../../packages/device-account/src/switch";
 import type { TurnResult } from "../../../packages/device-account/src/turn";
 import { confirmedIn } from "../../../packages/device-sync/src";
 import { headId } from "../../../packages/device-sync/src/records";
@@ -283,26 +283,13 @@ describe("turning on", () => {
 			expect(w.net.sent).toEqual([EMPTIED]);
 			// Even when it is at work by then, as the emptying waits for it.
 			const other = await lost();
-			const asRequest = AsyncLocalStorage.snapshot();
-			let settled: Promise<unknown> | undefined;
-			const landed = await holdSetLock(
-				other.w.userId,
-				async () => {
-					settled = asRequest(() => other.w.settleOn());
-					await vi.waitFor(
-						async () => {
-							const [row] = await adminDb.$queryRaw<{ n: number }[]>`
-								SELECT count(*)::int AS n FROM pg_stat_activity
-								WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-							expect(row?.n).toBeGreaterThanOrEqual(2);
-						},
-						{ timeout: 30_000, interval: 50 },
-					);
-				},
+			const [landed, settled] = await holdLockForTwo(
+				lockSetOf(other.w.userId),
 				other.arrives,
+				() => other.w.settleOn(),
 			);
 			expect(landed.status).toBeLessThan(300);
-			expect(await settled).toBe("settled");
+			expect(settled).toBe("settled");
 			expect(other.w.marker()).not.toBeNull();
 			await openTransactionsEnded();
 			await freeRequests();
@@ -311,6 +298,46 @@ describe("turning on", () => {
 			expect(await phone.store.issues()).toEqual([]);
 		}, 400_000);
 	});
+
+	it("another phone settles an old turn-on of its own after each upload of this one: three tries, then changed, and no row is touched", async () => {
+		const w = await world();
+		const theirs = await sessionOf(w.userId);
+		const api = remote(() => theirs);
+		const settle = async () => {
+			let marker: Marker | null = { flow: "on", sent: "lost" };
+			const settled = await settleOn({
+				...(await w.parts({ api })),
+				marker: {
+					get: async () => marker,
+					set: async (next) => {
+						marker = next;
+					},
+				},
+			});
+			expect([settled, marker]).toEqual(["settled", null]);
+		};
+		expect(await w.on({ authKey: "A".repeat(43) })).toMatchObject({
+			reason: "password",
+		});
+		const rows = await rowsOnServer(w);
+		let isTheirs = true;
+		w.net.after = async (request, response) => {
+			if (isTheirs && request.url.endsWith("/vault/writes") && response.ok)
+				await settle();
+		};
+		w.net.sent.length = 0;
+		expect(await w.on()).toEqual({
+			...{ ok: false, reason: "changed", detail: "conflict" },
+			nothingSent: true,
+		});
+		expect(w.net.sent.filter((r) => r === EMPTIED)).toHaveLength(3);
+		expect(w.marker()).toBeNull();
+		expect(await stateOf(w.userId)).toBe("OFF");
+		expect(await rowsOnServer(w)).toEqual(rows);
+		isTheirs = false;
+		await freeRequests();
+		expect(await w.on()).toEqual({ ok: true });
+	}, 300_000);
 
 	it("another phone turned it on first: that one's session ends and its next try ends well; over the same session, the first does", async () => {
 		const w = await world();

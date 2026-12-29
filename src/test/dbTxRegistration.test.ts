@@ -45,6 +45,8 @@ const AS_OWNER: Record<string, string> = {
 		"reads the state under a lock, which the app role may not read",
 	"src/server/services/protection/turn-off.ts":
 		"sets the state, deletes the vault and links shared rows by the caller's own membership",
+	"src/server/services/vault/empty.ts":
+		"locks the caller's own state and key set, and deletes the caller's own vault once the state says OFF, which the app role may not do",
 	"src/server/services/protection/turn-on.ts":
 		"locks and deletes the rows it digested, and sets the state, which the app role may not touch",
 };
