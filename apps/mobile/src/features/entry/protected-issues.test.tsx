@@ -484,8 +484,10 @@ describe("a choice while protection is off", () => {
 	});
 
 	it("says what it is: after a restore, and after a period that ended, where nothing was restored", async () => {
-		const lines = async (issue: Issue) =>
-			JSON.stringify((await opened(issue)).toJSON());
+		const lines = async (issue: Issue) => {
+			const tree = (await opened(issue)) as never as { toJSON(): unknown };
+			return JSON.stringify(tree.toJSON());
+		};
 		const removed = [
 			{ ...LUNCH, change: "removed", mine: null, columns: undefined },
 		];
