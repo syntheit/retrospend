@@ -270,6 +270,8 @@ export async function newWorld(
 				return "Does not name the version its copy is of";
 			if (had && !isOf(had.own, had.p))
 				return "Holds a leg that is of another sealing";
+			if (!own && mine && theirs && fix !== "rewrite")
+				return "Does not say which sealing its copy is of";
 			if (!own && mine && !isOf(seal, theirs ?? mine))
 				return "Holds something else than the server gave";
 			return null;
