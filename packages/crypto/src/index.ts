@@ -116,10 +116,22 @@ export {
 	sealKnownUploads,
 } from "./receipt";
 export { rowPrint, rowsDigest } from "./row-digest";
-export { addSums, EMPTY_SUM, recordTerm, subtractSums } from "./set-sum";
+export {
+	addSums,
+	EMPTY_SUM,
+	recordTerm,
+	sealTerm,
+	subtractSums,
+} from "./set-sum";
 export {
 	isSignInSecret,
 	SIGN_IN_SECRET_LENGTH,
 	signInSecret,
 } from "./sign-in-secret";
 export { VAULT_ENTITIES, type VaultEntityName } from "./vault-entities";
+export {
+	NOT_CONTENT,
+	periodLabel,
+	RECORD_SCHEMA_VERSION,
+	recordPrint,
+} from "./vault-record";

@@ -102,5 +102,113 @@
 			},
 			"ciphertext": "AQGgoaKjpKWmp6ipqqusra6vQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDVzrRj9y8x_e46kZqhhemsvv3YzCnbTSPD28Os3LgC473jy3D0fEJwbCoUvZEC8y0sSMujKawgnhpndkm60jKLOBNvcMBT6aQ3Zzc277sexj60Ri5wNcgDTICIRj2-KematvT34ETfv9b66mlR0t-t5paAgQgsi6v0ASifF_MGy4XPX9rsDUl0ck0haZcJmIyEdZADZ0qhCz9PDkbrS-yZgB7hxfMWDFUrMuTRiPNrDIAts99PzczJ-sRvi97q7ThGMdtLF1x-9rEHRPuINjd6Q"
 		}
-	}
+	},
+	"sealTerms": [
+		{
+			"id": "uJTn2eNor__SYHUAokFhJOGJkZ8aSOMX05vnfWUqJ1k",
+			"seal": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYX",
+			"term": "97219f4ac940fb363bc0acc5f8169edd81c1536c6056ef343a7d7dd8cb26b50b"
+		},
+		{
+			"id": "uJTn2eNor__SYHUAokFhJOGJkZ8aSOMX05vnfWUqJ1k",
+			"seal": "",
+			"term": "924b2c4740b9e01e4b21cc70616ebceeb8bb1bb99cb206f1767ad96a8a1129f2"
+		}
+	],
+	"era": "mSW_n4ZtXz4",
+	"notContent": ["mended", "check", "checked", "era", "seen", "about"],
+	"prints": [
+		{
+			"what": "a row",
+			"payload": {
+				"table": "Expense",
+				"row": {
+					"id": "4b0c1f0a-0000-4000-8000-000000000001",
+					"title": "Café",
+					"amount": "12.5"
+				},
+				"times": {
+					"row": "2026-12-24T10:00:00.000Z"
+				}
+			},
+			"print": "NmEnd_c2"
+		},
+		{
+			"what": "the same row with all six names",
+			"payload": {
+				"table": "Expense",
+				"row": {
+					"id": "4b0c1f0a-0000-4000-8000-000000000001",
+					"title": "Café",
+					"amount": "12.5"
+				},
+				"times": {
+					"row": "2026-12-24T10:00:00.000Z"
+				},
+				"mended": {
+					"from": 1,
+					"at": 2
+				},
+				"check": true,
+				"checked": "x",
+				"era": "mSW_n4ZtXz4",
+				"seen": ["1:AAAAAAAA"],
+				"about": {
+					"later": "app"
+				}
+			},
+			"print": "NmEnd_c2"
+		},
+		{
+			"what": "another time",
+			"payload": {
+				"table": "Expense",
+				"row": {
+					"id": "4b0c1f0a-0000-4000-8000-000000000001",
+					"title": "Café",
+					"amount": "12.5"
+				},
+				"times": {
+					"row": "2026-12-24T10:00:00.001Z"
+				}
+			},
+			"print": "7LrseZhJ"
+		},
+		{
+			"what": "a name nobody knows yet",
+			"payload": {
+				"table": "Expense",
+				"row": {
+					"id": "4b0c1f0a-0000-4000-8000-000000000001",
+					"title": "Café",
+					"amount": "12.5"
+				},
+				"times": {
+					"row": "2026-12-24T10:00:00.000Z"
+				},
+				"later": true
+			},
+			"print": "Y5NdEUpK"
+		},
+		{
+			"what": "a deletion",
+			"payload": {
+				"table": "Category",
+				"id": "clcat0000000000000000001",
+				"deleted": true,
+				"times": {
+					"row": "2026-12-24T11:00:00.000Z"
+				}
+			},
+			"print": "9HCPVb3S"
+		},
+		{
+			"what": "a record that was given up",
+			"payload": {
+				"deleted": true,
+				"givenUp": true
+			},
+			"print": "w3rJ7i5O"
+		}
+	]
 }

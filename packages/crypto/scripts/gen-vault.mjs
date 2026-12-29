@@ -2,9 +2,10 @@
 // account's vault, all of it in this one place: the keys that name records and
 // check the whole (keys.ts, subkeys 3 and 4), the entity numbers and their
 // collections (vault-entities.ts), the ids of the head and of the rows, their
-// payloads (device-sync records.ts) and the sum the head carries (set-sum.ts).
+// payloads (device-sync records.ts), the label of the period and the print of a
+// content (vault-record.ts), and the sums the head carries (set-sum.ts).
 //
-// Run: node packages/crypto/scripts/gen-vault.mjs
+// Run: node packages/crypto/scripts/gen-vault.mjs, then biome check --write on it.
 //
 // Independent of the code under test: only lib.mjs, the format text of those
 // files, and the constants written out below. A test that holds the code to it
@@ -16,7 +17,7 @@
 // was written before no longer read, so the old answers must stay valid, and a
 // red test here means that the change would lose somebody's records.
 import { writeFileSync } from "node:fs";
-import { blake2b, hex, kdf, seal, unhex } from "./lib.mjs";
+import { ascii, blake2b, canon, hex, kdf, seal, unhex } from "./lib.mjs";
 
 /** Entity number and collection id of each kind of record. */
 const entities = {
@@ -110,10 +111,63 @@ const head = sealed("head", headId, 5, "43", {
 	sum,
 });
 
+// The term of one sealing: the hash of the record's id, the word "seal" and the
+// name of the sealing. The name is the 24 bytes of the nonce as base64url. A
+// record without bytes to read one from counts with an empty name, which is
+// framed as four zero bytes and nothing after them.
+const sealTerms = [
+	{
+		id: expense.id,
+		seal: Buffer.from(Array.from({ length: 24 }, (_, i) => i)).toString(
+			"base64url",
+		),
+	},
+	{ id: expense.id, seal: "" },
+].map((of) => ({ ...of, term: hashOf(sumKey, [of.id, "seal", of.seal]) }));
+
+// The label of a period: the first 8 bytes of the hash of the word "records"
+// under the 32 bytes of the period.
+const periodBytes = Buffer.from(head.payload.period, "base64url");
+const era = unhex(hashOf(hex(periodBytes), ["records"]))
+	.subarray(0, 8)
+	.toString("base64url");
+
+// The print of a content: 8 characters of the hash of [["record"], payload],
+// without these six names and no others.
+const notContent = ["mended", "check", "checked", "era", "seen", "about"];
+const printOf = (payload) => {
+	const content = Object.fromEntries(
+		Object.entries(payload).filter(([name]) => !notContent.includes(name)),
+	);
+	const text = canon([["record"], content]);
+	return unhex(blake2b(ascii(text), 32))
+		.toString("base64url")
+		.slice(0, 8);
+};
+const beside = {
+	mended: { from: 1, at: 2 },
+	check: true,
+	checked: "x",
+	era,
+	seen: ["1:AAAAAAAA"],
+	about: { later: "app" },
+};
+const prints = [
+	["a row", row.payload],
+	["the same row with all six names", { ...row.payload, ...beside }],
+	[
+		"another time",
+		{ ...row.payload, times: { row: "2026-12-24T10:00:00.001Z" } },
+	],
+	["a name nobody knows yet", { ...row.payload, later: true }],
+	["a deletion", deletion.payload],
+	["a record that was given up", { deleted: true, givenUp: true }],
+].map(([what, payload]) => ({ what, payload, print: printOf(payload) }));
+
 const about =
 	"The format of a protected account's vault. Regenerate with node packages/crypto/scripts/gen-vault.mjs, whose header says when that is allowed.";
 writeFileSync(
 	new URL("../vectors/vault.vectors.json", import.meta.url),
-	`${JSON.stringify({ about, entities, accountKey, idKey, sumKey, headId, recordIds, records: { userId, keyId, key, row, deletion, head } }, null, "\t")}\n`,
+	`${JSON.stringify({ about, entities, accountKey, idKey, sumKey, headId, recordIds, records: { userId, keyId, key, row, deletion, head }, sealTerms, era, notContent, prints }, null, "\t")}\n`,
 );
 console.log("wrote vault vectors");
