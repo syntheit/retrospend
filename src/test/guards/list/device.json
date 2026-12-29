@@ -915,5 +915,15 @@
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: a change that was taken in as the app died is listed or waits, never both: held against the server's rows (seed 80)"
 		]
+	},
+	{
+		"id": "sy.taken-in-whole",
+		"what": "A change is not taken for sent before all rows of its upload are here, also when a head names it",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "if (core.takenIn()) await settleStored();",
+		"replace": "await settleStored();",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a change whose upload a head names is not taken for sent before its rows are here too: half a pull, and the period ends"
+		]
 	}
 ]

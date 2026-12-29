@@ -394,6 +394,63 @@ export function endPeriodSuite(newWorld: NewWorld) {
 		expect([...ends].sort()).toEqual(["listed", "waits"]);
 	});
 
+	it("a change whose upload a head names is not taken for sent before its rows are here too: half a pull, and the period ends", async () => {
+		for (const isOn of [true, false]) {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const backup = await w.pulled();
+			ok(
+				await a.do("accounts.updateBalance", { id: w.id.cash, balance: "868" }),
+			);
+			// Stored, and nobody tells A. Then its cache is gone.
+			const offline = async () => {
+				throw new TypeError("offline");
+			};
+			a.faults.writes = async (batch) => {
+				a.faults.changes = offline;
+				await w.vault.writes(batch);
+				return offline();
+			};
+			await a.sync();
+			a.faults.writes = undefined;
+			await a.wipeCache();
+			// The new pull is cut off after the head, which names the upload.
+			const head = (await w.pulled()).filter((r) => r.id === headId(p, w.keys));
+			a.faults.changes = async (q) => {
+				a.faults.changes = offline;
+				const page = await w.vault.changes(q);
+				return { ...page, records: head, hasMore: true };
+			};
+			expect(await a.sync()).toMatchObject({ status: "offline" });
+			a.faults.changes = undefined;
+			const [[, feed] = ["", "{}"]] = await a.cache().entries("feed");
+			expect(JSON.parse(feed)).toMatchObject({
+				complete: false,
+				head: { version: head[0]?.version },
+			});
+			// A restore takes the upload, B buys a taxi for 14, and the period ends.
+			await w.restore(backup);
+			await b.sync();
+			ok(await b.do("expenses.create", spend(w, "Taxi", "14")));
+			await b.sync();
+			const receipt = (await b.store.period.receiptFor()) as Receipt;
+			const rows = await rowsOf(w, b);
+			if (!isOn) await a.store.period.keepBeside(rows, [receipt], YES);
+			else {
+				await w.restore([]);
+				await w.upload(rows, newPeriod(p));
+				expect(await a.store.period.startOver([receipt], YES)).toBe(true);
+			}
+			// It has no row of it to list, so the change itself is all there is.
+			expect(await choicesOn(a)).toEqual([]);
+			expect(await countWaiting(a.actions), `${isOn}`).toBe(1);
+			if (!isOn) continue;
+			// By hand: what was typed is sent now, over the 986 there.
+			for (let n = 0; n < 2; n++) await a.sync();
+			expect(await balanceOf(await w.fresh(), w.id.cash)).toBe("868");
+		}
+	});
+
 	it("rows that were shown under a head nobody can read are not gone without a word when the account has other keys", async () => {
 		const w = await newWorld();
 		const { a, rows } = await endedByB(w);
