@@ -64,7 +64,7 @@ export function RunSheet({
 	const exporter = useProtectedExport({
 		records: true,
 		sheet: say,
-		onTried: () => setTriedIn(run),
+		onOut: () => setTriedIn(run),
 	});
 	const toasted =
 		run?.phase === "done" && run.ok

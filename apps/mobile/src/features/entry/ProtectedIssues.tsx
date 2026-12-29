@@ -62,6 +62,12 @@ const SET_ASIDE = {
 	edited: "set_aside_edited",
 	removed: "set_aside_removed",
 } as const;
+/** The same after a period that ended without it: nothing was restored. */
+const ENDED = {
+	added: "ended_added",
+	edited: "ended_edited",
+	removed: "ended_removed",
+} as const;
 
 /**
  * Why it is listed. Nothing refused a change that waits for an earlier one, or
@@ -69,7 +75,8 @@ const SET_ASIDE = {
  */
 function reasonOf(issue: Issue) {
 	if (issue.kind === "held") return "other_period";
-	if (issue.kind === "set_aside") return SET_ASIDE[wordsOf(issue).lost];
+	if (issue.kind === "set_aside")
+		return (issue.ended ? ENDED : SET_ASIDE)[wordsOf(issue).lost];
 	if (issue.kind === "unreadable")
 		return issue.why ? UNREADABLE[issue.why] : "unreadable";
 	if (issue.kind === "check_balance") return null;
@@ -250,7 +257,7 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 						disabled={busy}
 						issue={lastCopy}
 						name={name}
-						onTried={() => setExported(true)}
+						onOut={() => setExported(true)}
 					/>
 				) : null}
 				{actions.retry && !isSetAside ? (

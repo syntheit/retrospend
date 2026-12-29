@@ -336,6 +336,10 @@
 		"set_aside_added": "Le serveur a été restauré et n'a plus ceci.",
 		"set_aside_edited": "Le serveur a été restauré à un état antérieur à cette modification.",
 		"set_aside_removed": "Tu as supprimé ceci, et le serveur restauré l'a de nouveau.",
+		"ended_added": "Le serveur n'a pas ceci.",
+		"ended_edited": "Le serveur n'a pas cette modification.",
+		"ended_removed": "Tu as supprimé ceci, et le serveur l'a encore.",
+		"export": "Exporter cet enregistrement",
 		"other_period": "La protection a été désactivée ou réactivée sur un autre téléphone. Cette modification attend ici.",
 		"newer_app": "Une version plus récente de l'app a créé cet enregistrement. Mets l'app à jour pour le lire.",
 		"missing_key": "Ce téléphone n'a pas la clé de cet enregistrement. Reconnecte-toi pour l'obtenir.",
@@ -403,6 +407,7 @@
 		"done": "La protection avancée est désactivée sur ce téléphone.",
 		"changed": "Le serveur indique maintenant que la protection est activée, rien d'autre n'a été envoyé.",
 		"refused": "Certaines modifications ont été refusées.",
+		"lacking": "Certains enregistrements ne sont pas sur le serveur.",
 		"doneAgain": "Ce téléphone utilise maintenant les nouvelles données."
 	}
 }

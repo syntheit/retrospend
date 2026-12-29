@@ -868,6 +868,34 @@ it("says on the page that changes were refused, once protection is off on this p
 	expect(words(tree)).toContain("Some changes were refused.");
 });
 
+it("says that records are not on the server when only those are listed, as none was refused", async () => {
+	pending = null;
+	await protectionState.turnedOff(scope);
+	const choice = {
+		id: "b",
+		kind: "set_aside",
+		at: "2026-12-24T12:00:00.000Z",
+		ended: true,
+		keeps: "export",
+		rows: [
+			{
+				...{ table: "Expense", rowId: "x", record: "x", change: "added" },
+				...{ mine: { title: "Taxi" }, was: null, madeAt: [] },
+			},
+		],
+	};
+	issues = [choice];
+	const only = await mount(wrap(<ProtectionScreen />));
+	await flush();
+	expect(words(only)).toContain("Some records are not on the server.");
+	expect(words(only)).not.toContain("Some changes were refused.");
+	issues = [choice, { id: "a", kind: "refused", error: { code: "x" } }];
+	const both = await mount(wrap(<ProtectionScreen />));
+	await flush();
+	expect(words(both)).toContain("Some changes were refused.");
+	expect(words(both)).not.toContain("Some records are not on the server.");
+});
+
 it("says nothing of refused changes on a page whose wiring cannot send", async () => {
 	pending = null;
 	await protectionState.turnedOff(scope);

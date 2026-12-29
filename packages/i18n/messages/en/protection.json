@@ -336,6 +336,10 @@
 		"set_aside_added": "The server was restored and no longer has this.",
 		"set_aside_edited": "The server was restored to before this change.",
 		"set_aside_removed": "You deleted this, and the restored server has it again.",
+		"ended_added": "The server doesn't have this.",
+		"ended_edited": "The server doesn't have this change.",
+		"ended_removed": "You deleted this, and the server still has it.",
+		"export": "Export this record",
 		"other_period": "Protection was turned off or on again on another phone. This change waits here.",
 		"newer_app": "A newer version of the app made this record. Update the app to read it.",
 		"missing_key": "This phone doesn't have the key for this record. Sign in again to get it.",
@@ -403,6 +407,7 @@
 		"done": "Advanced protection is off on this phone.",
 		"changed": "The server now says protection is on, so nothing more was sent.",
 		"refused": "Some changes were refused.",
+		"lacking": "Some records are not on the server.",
 		"doneAgain": "This phone uses the new data now."
 	}
 }

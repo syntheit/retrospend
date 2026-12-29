@@ -336,6 +336,10 @@
 		"set_aside_added": "El servidor se restauró y ya no tiene esto.",
 		"set_aside_edited": "El servidor se restauró a un momento anterior a este cambio.",
 		"set_aside_removed": "Eliminaste esto y el servidor restaurado lo tiene de nuevo.",
+		"ended_added": "El servidor no tiene esto.",
+		"ended_edited": "El servidor no tiene este cambio.",
+		"ended_removed": "Eliminaste esto y el servidor todavía lo tiene.",
+		"export": "Exportar este registro",
 		"other_period": "La protección se desactivó o se volvió a activar en otro teléfono. Este cambio espera aquí.",
 		"newer_app": "Una versión más reciente de la app creó este registro. Actualiza la app para leerlo.",
 		"missing_key": "Este teléfono no tiene la clave de este registro. Vuelve a iniciar sesión para obtenerla.",
@@ -403,6 +407,7 @@
 		"done": "La protección avanzada está desactivada en este teléfono.",
 		"changed": "El servidor ahora indica que la protección está activada, así que no se envió nada más.",
 		"refused": "Se rechazaron algunos cambios.",
+		"lacking": "Algunos registros no están en el servidor.",
 		"doneAgain": "Este teléfono ya usa los datos nuevos."
 	}
 }
