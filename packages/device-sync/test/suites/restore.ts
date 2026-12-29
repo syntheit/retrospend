@@ -135,7 +135,7 @@ export async function decideOnJar(
 	id: string,
 	how: "without them" | "jar first" | "jar last",
 ) {
-	const choiceWith = async (table: string) =>
+	const choiceWith = async (table: SetAsideRow["table"]) =>
 		(await choices(a)).find((c) => tablesOf(c).includes(table));
 	const keep = async (choice: Choice | undefined) => {
 		if (choice) ok(await a.retry(choice.id));
