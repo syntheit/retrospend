@@ -32,6 +32,7 @@ import {
 import { rowsOwn } from "./holding";
 import { nameOf, placeIn } from "./namers";
 import { type Payload, placeOf, rowIdOf } from "./records";
+import { copyOf, NO_SEALING } from "./sealing";
 import type { FullRow, SetAsideRow } from "./types";
 
 type Row = FullRow["row"];
@@ -251,7 +252,8 @@ export function createRestore(core: Core) {
 			if (!record || !(isApart(record) || isMark)) continue;
 			const { s, p, theirs, seal } = record;
 			if (theirs && isForgottenBy(theirs, p)) {
-				taken.set(id, { v: 0, s, p, theirs, fix: "put_back" });
+				const own = copyOf(core.p, record);
+				taken.set(id, { v: 0, s, seal, own, p, theirs, fix: "put_back" });
 				continue;
 			}
 			// The row it waited for is there again since, by somebody's undo.
@@ -264,11 +266,8 @@ export function createRestore(core: Core) {
 			const row =
 				id !== head && p && !isOver && lostOf(id, p, theirs ?? null, true, s);
 			if (row) lost.push(row);
-			const given: Held | null = theirs
-				? { v: anyway ? 0 : s, s, p: theirs }
-				: null;
-			if (given && seal !== undefined) given.seal = seal;
-			taken.set(id, given);
+			const v = anyway ? 0 : s;
+			taken.set(id, theirs ? { v, s, seal, own: null, p: theirs } : null);
 		}
 		await putAside(
 			lost,
@@ -311,10 +310,12 @@ export function createRestore(core: Core) {
 			if (!mine.row || !place || !has?.p?.deleted || has.bad) continue;
 			const part = { table: place.table, mine: mine.row as Row };
 			if (!isWithGoneWhole(part, now)) continue;
-			const v = held.records.get(id)?.v ?? 0;
-			const theirs = has.p;
-			const own = { v, s: has.s, p: mine, part: true } as const;
-			changed.set(id, { ...own, bad: "forked", theirs });
+			const before = merged.own.get(id) ?? held.records.get(id);
+			changed.set(id, {
+				...{ v: before?.v ?? 0, p: mine, own: copyOf(core.p, before) },
+				...{ s: has.s, seal: has.seal, theirs: has.p },
+				...{ part: true, bad: "forked" },
+			});
 		}
 	}
 
@@ -334,7 +335,9 @@ export function createRestore(core: Core) {
 			rows.map(({ table, row }): [string, Held] => {
 				const wire = toWireRow(table, row);
 				const p = { table, row: wire } as Payload;
-				return [nameOf(table, rowIdOf(table, wire)), { v: 0, s: 1, p }];
+				// In the clear a row has neither a sealing nor times.
+				const plain = { v: 0, s: 1, seal: NO_SEALING, own: null, p };
+				return [nameOf(table, rowIdOf(table, wire)), plain];
 			}),
 		);
 		const now = (name: string) => theirs.get(name) ?? null;

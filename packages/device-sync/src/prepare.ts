@@ -13,7 +13,7 @@ import { mendedPayload } from "./mend";
 import { createNaming } from "./naming";
 import { newPeriod, periodIn } from "./period";
 import { EMPTY_PLAN, fits, type Plan, planned } from "./plan";
-import { type Payload, sealWrite } from "./records";
+import { type Payload, sealOf, sealWrite } from "./records";
 import { newPass, type Pass, type Ran } from "./runner";
 import type { Refusal } from "./types";
 
@@ -217,8 +217,10 @@ export function createPrepare(core: Core) {
 		const wrote: Batch["wrote"] = {};
 		const sealed = [...writes].map(([record, { payload }]) => {
 			const from = baseOf(record);
-			wrote[record] = { version: from + 1, payload };
-			return sealWrite(p, keys(), record, from, payload);
+			const write = sealWrite(p, keys(), record, from, payload);
+			const seal = { name: sealOf(write), seen: [] };
+			wrote[record] = { version: from + 1, payload, seal };
+			return write;
 		});
 		await log.sending({ id, base: baseOf(at), as, wrote, settles, undo });
 		return { id, writes: sealed };

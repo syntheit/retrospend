@@ -15,6 +15,7 @@ import {
 import { fromVault, VaultFailure } from "./network";
 import type { Pulled } from "./pull";
 import { openWire } from "./records";
+import { copyOf } from "./sealing";
 import type { RecordProblem } from "./types";
 
 /**
@@ -40,6 +41,7 @@ export function createJudge(core: Core) {
 
 	const merge = ({ wires, ids, whole }: Pulled, isLast: boolean): Merged =>
 		held.merge(
+			p,
 			wires,
 			(wire) => openWire(p, keys(), wire),
 			isLast && whole ? ids : null,
@@ -59,31 +61,44 @@ export function createJudge(core: Core) {
 		{ changed, replaced, own }: Merged,
 		{ wrote }: Batch,
 	): void {
-		for (const [id, { version, payload }] of Object.entries(wrote)) {
+		for (const [id, { version, payload, seal }] of Object.entries(wrote)) {
+			const isHead = id === idOfHead();
+			/** What this phone wrote, as if the feed had given it. */
+			const mine: Held = {
+				...{ v: version, s: version, p: payload },
+				...{ seal, own: null },
+			};
+			/** Its copy, under a version nobody can read. */
+			const asCopy = () => ({
+				...{ v: version, p: payload },
+				own: copyOf(p, mine, { isHead }),
+			});
 			// Of a first pull it may have come with an earlier page.
 			const now = changed.get(id) ?? held.records.get(id);
 			const { complete } = held.feed();
 			const seen = (complete && held.records.get(id)?.v) || 0;
-			if (now && now.s > version && seen < version && id !== idOfHead()) {
-				const mine: Held = { v: version, s: version, p: payload };
+			if (now && now.s > version && seen < version && !isHead) {
 				const later = onServer(now);
-				if (!later) changed.set(id, { ...now, v: version, p: payload });
-				else changed.set(id, take(mine, now.s, { payload: later }));
+				if (!later) changed.set(id, { ...now, ...asCopy() });
+				else {
+					const { name, seen } = now.seal;
+					const opened = { payload: later, seen: [...seen] };
+					changed.set(id, take(p, mine, now.s, opened, { name, isHead }));
+				}
 				own.set(id, mine);
 				replaced.set(id, payload);
 			}
 			if (now?.s !== version) continue;
-			if (isUnread(now)) changed.set(id, { ...now, v: version, p: payload });
+			if (isUnread(now)) changed.set(id, { ...now, ...asCopy() });
 			// Not `p`: that may be what this phone writes next, its question on the
 			// account in it.
 			const given = onServer(now);
 			if (!given || now.bad || sameContent(given, payload)) continue;
 			const before = held.feed().complete ? held.records.get(id) : undefined;
-			const { v, p: had } = before ?? { v: 0, p: null };
-			const { s, seal } = now;
 			changed.set(id, {
-				...{ v, p: had, s, bad: "altered", theirs: given },
-				...(seal !== undefined && { seal }),
+				...{ v: before?.v ?? 0, p: before?.p ?? null },
+				own: copyOf(p, before, { isHead }),
+				...{ s: now.s, seal: now.seal, bad: "altered", theirs: given },
 			});
 			replaced.delete(id);
 		}

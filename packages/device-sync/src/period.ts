@@ -26,6 +26,7 @@ import { gapIn } from "./mended";
 import { placeIn } from "./namers";
 import type { Payload } from "./records";
 import type { LookedAt } from "./restore";
+import { copyOf, NO_SEALING } from "./sealing";
 import { openStored } from "./stored-keys";
 import type { Accepted, DurableStore, Host, PeriodEnd, Receipt } from "./types";
 import type { Confirmed } from "./upload";
@@ -169,10 +170,12 @@ export function createPeriod(core: Core) {
 		held.bind(
 			vault,
 			new Map(
-				[...rowsOwn(held, lacks(receipts))].map(([name, one]) => [
-					core.idOf(...placeIn(name)),
-					(isInDoubt(one) ? { ...one.p, check: true } : one.p) as Payload,
-				]),
+				[...rowsOwn(held, lacks(receipts))].map(([name, one]) => {
+					const asked = isInDoubt(one) && { check: true };
+					const kept = { ...one.p, ...asked } as Payload;
+					const own = copyOf(p, one) ?? NO_SEALING;
+					return [core.idOf(...placeIn(name)), { p: kept, own }];
+				}),
 			),
 		);
 	/** Made under the period's secret, over the uploads this phone knows. */

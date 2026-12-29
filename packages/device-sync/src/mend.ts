@@ -23,6 +23,7 @@ import {
 import { gapAfter, gapIn, originOf, standing, withGap } from "./mended";
 import { placeIn } from "./namers";
 import { isGivenUp, type Payload, sealWrite } from "./records";
+import { copyOf } from "./sealing";
 import type { Discarding, FullRow, Issue } from "./types";
 
 type Row = FullRow["row"];
@@ -39,7 +40,9 @@ export class DiscardRefused extends Error {
 const BALANCED: readonly unknown[] = ["AccountLeg", "AssetSnapshot"];
 
 /** What an upload writes over the version the server has. */
-export function mendedPayload(held: Held): Payload {
+export function mendedPayload(
+	held: Pick<Held, "v" | "s" | "p" | "counted" | "fix">,
+): Payload {
 	const { v, s, p, counted, fix } = held;
 	const newest = counted ?? s;
 	const at = s + 1;
@@ -56,6 +59,11 @@ export function mendedPayload(held: Held): Payload {
 		gap,
 	);
 }
+
+const NOTHING_REPLACED: Pick<Merged, "replaced" | "own"> = {
+	replaced: new Map(),
+	own: new Map(),
+};
 
 /** The row of an account whose balance nobody can vouch for, or null. */
 export function toCheck(held: Held | undefined): Row | null {
@@ -154,15 +162,18 @@ export function createMend(core: Core) {
 	 */
 	function bringLegs(
 		changed: Merged["changed"],
-		replaced: ReadonlyMap<string, Payload> = new Map(),
+		{ replaced, own }: Pick<Merged, "replaced" | "own"> = NOTHING_REPLACED,
 	): void {
 		const now = (id: string) =>
 			(changed.has(id) ? changed.get(id) : held.records.get(id)) ?? undefined;
 		for (const [id, p] of replaced) {
 			const has = changed.get(id);
 			if (p.table !== "AccountLeg" || !p.row || !has?.p?.deleted) continue;
-			const { v = 0 } = held.records.get(id) ?? {};
-			changed.set(id, { ...has, had: { v, p } });
+			// `p` is the content of this one, whichever it is.
+			const before = own.get(id) ?? held.records.get(id);
+			const from = copyOf(core.p, before);
+			if (!before || !from) continue;
+			changed.set(id, { ...has, had: { v: before.v, p, own: from } });
 		}
 		for (const id of new Set([...held.records.keys(), ...changed.keys()])) {
 			const is = now(id);
@@ -176,7 +187,8 @@ export function createMend(core: Core) {
 				account?.p?.deleted === true || hasOther(row, changed);
 			if (goesBack && !isApart()) {
 				const theirs = leg.theirs ?? is.p;
-				changed.set(id, { ...had, s: leg.s, theirs, fix: "put_back" });
+				const { s, seal } = leg;
+				changed.set(id, { ...had, s, seal, theirs, fix: "put_back" });
 			} else if (goesBack || !wholes.some((w) => isUnread(w) && !!w?.p?.row))
 				changed.set(id, leg);
 		}
@@ -270,11 +282,11 @@ export function createMend(core: Core) {
 	): Map<string, Payload> {
 		const taken = new Map<string, Payload>();
 		for (const [id, record] of after) {
-			const { s, p, bad, theirs, fix } = record;
+			const { s, p, bad, theirs, fix, seal } = record;
 			if (id === idOfHead() || !p) continue;
 			const isNewer = !bad && fix === "put_back" && !!theirs;
 			if (isNewer && !isForgottenBy(theirs, p)) {
-				changed.set(id, { v: s, s, p: theirs });
+				changed.set(id, { v: s, s, seal, own: null, p: theirs });
 				taken.set(id, p);
 			} else if (isNewer || isUnread(record))
 				changed.set(id, { ...record, v: 0 });
@@ -372,8 +384,9 @@ export function createMend(core: Core) {
 		forgetAges,
 		closeGaps,
 		/** What else goes back with the rows that do, and what all of it does to the balances. */
-		settleMoney({ changed, replaced }: Merged): void {
-			bringLegs(changed, replaced);
+		settleMoney(merged: Merged): void {
+			const { changed } = merged;
+			bringLegs(changed, merged);
 			askBalances(changed);
 		},
 		/** The person says that the balance is right. */

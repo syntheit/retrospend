@@ -5,6 +5,7 @@
 import { expect, it } from "vitest";
 import type { Held } from "../src/held";
 import { EMPTY_PLAN, type Plan, withChanges } from "../src/plan";
+import { NO_SEALING } from "../src/sealing";
 import type { RowChange } from "../src/types";
 
 const EXPENSE = {
@@ -18,7 +19,7 @@ const LINK = {
 	table: "SharedTransaction",
 	row: { id: "e", categoryId: "food" },
 };
-const held = (p: Held["p"]) => new Map([["e", { v: 1, s: 1, p }]]);
+const held = (p: Held["p"]) => new Map([["e", { v: 1, s: 1, seal: NO_SEALING, own: null, p }]]);
 const plan = (change: Partial<RowChange>, of = new Map<string, Held>()) =>
 	withChanges(
 		EMPTY_PLAN,

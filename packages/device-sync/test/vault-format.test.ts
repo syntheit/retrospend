@@ -69,7 +69,10 @@ it.each([
 ])(
 	"reads %s that was sealed before, and seals the same bytes",
 	(_, { payload, ...wire }) => {
-		expect(openWire(p, keys, wire as WireRecordDto)).toEqual({ payload });
+		expect(openWire(p, keys, wire as WireRecordDto)).toEqual({
+			payload,
+			seen: [],
+		});
 		const nonce = Buffer.from(wire.ciphertext, "base64url").subarray(18, 42);
 		const written = sealWrite(
 			{ ...p, randomBytes: () => Uint8Array.from(nonce) },

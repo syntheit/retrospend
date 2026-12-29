@@ -25,6 +25,7 @@
 import type { KnownUploads } from "@retrospend/crypto";
 import type { Aside } from "./aside";
 import type { Payload } from "./records";
+import type { Sealing } from "./sealing";
 import {
 	keysOf,
 	type NamesMarked,
@@ -89,8 +90,8 @@ export interface Batch {
 	local?: true;
 	/** What the head counts it as (counts.ts). No other upload has this number, stored or not. None in one of an older app. */
 	as?: { writer: string; count: number };
-	/** The version and content it gives each record, the head among them. */
-	wrote: Record<string, { version: number; payload: Payload }>;
+	/** The version, content and sealing it gives each record, the head among them. */
+	wrote: Record<string, { version: number; payload: Payload; seal: Sealing }>;
 	settles: Settled[];
 	/** Undo copies written or used up. */
 	undo: [id: string, row: FullRow["row"] | null][];

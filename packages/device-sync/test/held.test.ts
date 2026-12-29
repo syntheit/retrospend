@@ -1,10 +1,21 @@
 /** Whether anybody can say what an account held before its entries, by how its record waits. */
 import { expect, it } from "vitest";
-import { type Held, isInDoubt } from "../src/held";
-import type { Payload } from "../src/records";
+import { type Held, isInDoubt, openHeld } from "../src/held";
+import { rowsHeld } from "../src/holding";
+import { memoryStore } from "../src/memory";
+import type { Payload, WireRecordDto } from "../src/records";
+import { NO_SEALING } from "../src/sealing";
+import { p } from "./world";
 
 const jar: Payload = { table: "AssetAccount", row: { id: "jar" } };
-const at = (more: Partial<Held>): Held => ({ v: 2, s: 2, p: jar, ...more });
+const at = (more: Partial<Held>): Held => ({
+	v: 2,
+	s: 2,
+	seal: NO_SEALING,
+	own: null,
+	p: jar,
+	...more,
+});
 
 it("an account is in doubt when it was asked about, or while its record waits and this copy is not of that very version", () => {
 	const theirs: Payload = { ...jar, row: { id: "jar", balance: "1" } };
@@ -36,4 +47,48 @@ it("an account is in doubt when it was asked about, or while its record waits an
 	];
 	for (const [what, held, isIn] of cases)
 		expect(isInDoubt(held), what).toBe(isIn);
+});
+
+it("a record the feed gives twice in one pull, as it was written between two pages, is replaced once: by the last one, from what this phone had", async () => {
+	const store = memoryStore();
+	const held = await openHeld({
+		entries: store.entries,
+		commit: (entries) => store.commit(entries, 1),
+	});
+	const says = (title: string): Payload => ({
+		table: "Expense",
+		row: { id: "e", title },
+	});
+	const wire = (version: number) =>
+		({ id: "e", version, ciphertext: null }) as WireRecordDto;
+	const pull = (...wires: [WireRecordDto, string][]) =>
+		held.merge(
+			p,
+			wires.map(([one]) => one),
+			(one) => {
+				const title = wires.find(([it]) => it === one)?.[1] ?? "";
+				return { payload: says(title), seen: [] };
+			},
+			null,
+			{ id: "head", mark: 0 },
+		);
+	await held.commit(pull([wire(1), "mine"]).changed);
+	const { changed, replaced } = pull(
+		[wire(2), "in between"],
+		[wire(3), "theirs"],
+	);
+	expect(changed.get("e")).toMatchObject({ v: 3, p: says("theirs") });
+	expect(replaced.get("e")).toEqual(says("mine"));
+});
+
+it("a leg that waits for its entry is held as it was: with its version, its row and the sealing that is from", () => {
+	const leg: Payload = { table: "AccountLeg", row: { id: "leg" } };
+	const [now, before] = ["B", "A"].map((x) => ({ name: x, seen: [`1:${x}`] }));
+	const deleted = { table: "AccountLeg", id: "leg", deleted: true };
+	const held = at({
+		...{ v: 3, s: 3, p: deleted, seal: now },
+		had: { v: 2, p: leg, own: before as never },
+	});
+	const [one] = rowsHeld({ records: new Map([["x", held]]) }).values();
+	expect(one).toMatchObject({ v: 2, p: leg, own: before, seal: now });
 });

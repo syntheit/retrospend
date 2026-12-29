@@ -33,6 +33,7 @@ import {
 	sealOf,
 	sealWrite,
 } from "./records";
+import { NO_SEALING } from "./sealing";
 import { isGone } from "./still-there";
 import { openProtectedStore } from "./store";
 import type { CacheStore, Host, Keys, ProtectedStore } from "./types";
@@ -91,7 +92,7 @@ const headOf = (
 ): Confirmed["head"] => ({
 	id,
 	version: held?.[at] ?? 0,
-	seal: held?.seal ?? "",
+	seal: held?.seal.name ?? "",
 });
 
 /** Everything confirmed in a store's cache; pending actions are not in it. */
@@ -195,8 +196,6 @@ export async function uploadAll(
 
 	const checksum = createChecksum(p, keys);
 	const stored = new Map<string, Held>();
-	/** The name this phone sealed the head under. */
-	let seal = "";
 	/** The shortest write of each upload that was answered. */
 	const uploads: VaultWriteDto[] = [];
 	const headPayload = (writes: Plan["writes"]): Payload => ({
@@ -234,8 +233,8 @@ export async function uploadAll(
 			},
 		);
 		for (const write of sealed) {
-			stored.set(write.id, { v: 1, s: 1, p: null });
-			if (write.id === head) seal = sealOf(write);
+			const seal = { ...NO_SEALING, name: sealOf(write) };
+			stored.set(write.id, { v: 1, s: 1, seal, own: null, p: null });
 		}
 		uploads.push(sealed.reduce((a, b) => (sizeOf(b) < sizeOf(a) ? b : a)));
 		return full;
@@ -252,6 +251,7 @@ export async function uploadAll(
 		const { status, issues } = await store.sync();
 		const found = await confirmedIn(host, cache);
 		// Another phone's vault of the same rows reads just like this one.
+		const { name: seal } = stored.get(head)?.seal ?? NO_SEALING;
 		if (found.head.version > 0 && found.head.seal !== seal) throw notAlone();
 		if (
 			status === "ok" &&

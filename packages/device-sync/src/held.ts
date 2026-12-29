@@ -1,7 +1,11 @@
 // The confirmed records: what this phone last accepted from the vault, by
 // record id, with the marks that refuse a step back. Kept in the cache store,
 // one entry per record, so a restart does not pull again.
-import { canonicalJson, type KnownUploads } from "@retrospend/crypto";
+import {
+	canonicalJson,
+	type KnownUploads,
+	type Primitives,
+} from "@retrospend/crypto";
 import type { LeasedCache } from "./lease";
 import { gapIn, standing, withGap } from "./mended";
 import {
@@ -12,6 +16,7 @@ import {
 	sealOf,
 	type WireRecordDto,
 } from "./records";
+import { copyOf, NO_SEALING, type Sealing } from "./sealing";
 import type { CacheStore, Issue, RecordProblem, UnreadableWhy } from "./types";
 
 export interface Held {
@@ -22,11 +27,13 @@ export interface Held {
 	/** The newest content this phone accepted. */
 	p: Payload | null;
 	/**
-	 * Of the head only: the name of the sealing the server gave as version `s`
-	 * (records.ts, `sealOf`), also when nobody can open it. Never from anything
-	 * this phone made: a commit names it, and has to mean the vault the server has.
+	 * What the server gave as version `s`, also when nobody can open it. Never from
+	 * anything this phone made: the checksum counts it, a commit names the head's,
+	 * and both have to mean the vault the server has.
 	 */
-	seal?: string;
+	seal: Sealing;
+	/** The sealing `p` is from when that is not version `s`: a copy the server's went another way from. Null while the two are one. */
+	own: Sealing | null;
 	/** Version `s` is not one this phone took in, so nothing is written over it or built on `p`. */
 	bad?: RecordProblem;
 	/** Of an unreadable one. */
@@ -44,7 +51,7 @@ export interface Held {
 	/** A leg that somebody deleted, held until its entry is asked about (restore.ts). Its account went on without it. */
 	part?: true;
 	/** Of a deleted leg, while nobody here can read what became of its entry: the leg as this phone had it, to go back with the entry (mend.ts). */
-	had?: { v: number; p: Payload };
+	had?: { v: number; p: Payload; own: Sealing };
 }
 
 export const sameContent = (a: Payload | null, b: Payload | null) =>
@@ -103,36 +110,37 @@ export const isForgottenBy = (
 	mine: Payload | null,
 ): boolean => isGivenUp(theirs) && mine?.deleted === true && !isGivenUp(mine);
 
-/** `held` without what was said of the version the server had, its seal included. */
-function bare(held: Held): Held {
-	const { v, s, p, theirs, fix, part, had } = held;
-	const own = fix === "rewrite" ? (theirs ?? p) : p;
-	return { v, s, p: own, ...(part && { part }), ...(had && { had }) };
+/** `held` without what was said of the version the server had. Whose sealing its content is of then, the caller has to say. */
+function bare(held: Held): Omit<Held, "s" | "seal" | "own"> {
+	const { v, p, theirs, fix, part, had } = held;
+	const mine = fix === "rewrite" ? (theirs ?? p) : p;
+	return { v, p: mine, ...(part && { part }), ...(had && { had }) };
 }
 
 /** Kept from a vault this phone has left (`bind`): this one was not made from it, whatever the times say. */
 export const isOfBefore = (held: Held | undefined) =>
 	held?.v === 0 && held.s === 0 && !held.bad;
 
-/** What a record from the feed does to what is held. A refused one never touches the content that is held. `head`: of the head record, with the seal the server gave. */
+/** What a record from the feed does to what is held. A refused one never touches the content that is held. `name`: of the sealing the server gave. */
 export function take(
+	p: Primitives,
 	held: Held | undefined,
 	version: number,
 	opened: Opened,
-	head?: { seal: string },
+	{ name, isHead }: { name: string; isHead: boolean },
 ): Held {
-	const kept: Held = {
-		v: 0,
-		p: null,
-		...(held && bare(held)),
-		s: version,
-		...head,
+	const seal: Sealing = {
+		name,
+		seen: "bad" in opened || isHead ? [] : opened.seen,
 	};
+	const kept = { v: 0, p: null, ...(held && bare(held)), s: version, seal };
+	/** What is held stays, and is not what the server has. Only then its print is asked for. */
+	const mine = () => ({ ...kept, own: copyOf(p, held, { isHead }) });
 	if ("bad" in opened) {
 		const isSame = held?.s === version && held.bad === opened.bad;
 		const { fix, counted } = isSame ? held : {};
 		return {
-			...kept,
+			...mine(),
 			...opened,
 			...(fix && { fix }),
 			...(counted !== undefined && { counted }),
@@ -141,28 +149,29 @@ export function take(
 	const { payload } = opened;
 	if (held?.fix === "rewrite" && held.theirs && version >= held.v) {
 		const closed = closedAgain(held, version, payload);
-		if (closed) return { ...closed, ...head };
+		if (closed) return { ...closed, seal };
 	}
 	// Also of a deletion that was written again.
 	const stillHad = kept.had && payload.deleted && { had: kept.had };
-	if (version < kept.v) return { ...kept, bad: "older", theirs: payload };
+	const given = { v: version, s: version, seal, own: null, ...stillHad };
+	if (version < kept.v) return { ...mine(), bad: "older", theirs: payload };
 	if (version > kept.v || !kept.p) {
 		const isNewer =
-			!head &&
+			!isHead &&
 			(standing(kept, version, payload) === "newer" ||
 				isForgottenBy(payload, kept.p));
 		return isNewer
 			? {
-					...kept,
+					...mine(),
 					theirs: payload,
 					counted: gapIn(payload)?.[1],
 					fix: "put_back",
 				}
-			: { v: version, s: version, p: payload, ...head, ...stillHad };
+			: { ...given, p: payload };
 	}
 	return sameContent(kept.p, payload)
-		? { v: version, s: version, p: kept.p, ...head, ...stillHad }
-		: { ...kept, bad: "forked", theirs: payload };
+		? { ...given, p: kept.p }
+		: { ...mine(), bad: "forked", theirs: payload };
 }
 
 /** This phone was about to close a gap, and somebody's change of the record still carries it. */
@@ -170,7 +179,7 @@ function closedAgain(
 	{ p, theirs }: Held,
 	version: number,
 	payload: Payload,
-): Held | null {
+): Omit<Held, "seal"> | null {
 	const [before, now] = [gapIn(theirs), gapIn(payload)];
 	if (!p || !before || String(before) !== String(now)) return null;
 	if (String(gapIn(p)) === String(before)) return null;
@@ -179,6 +188,7 @@ function closedAgain(
 	return {
 		v: version,
 		s: version,
+		own: null,
 		p: withGap(asking, gapIn(p)),
 		theirs: payload,
 		fix: "rewrite",
@@ -192,6 +202,13 @@ export const holdsRecords = async (
 ): Promise<boolean> => (await cache.entries(RECORD)).length > 0;
 const PROBLEM = "problem:";
 const FEED = "feed";
+
+/**
+ * The form of the entries. A cache of another one is taken for a cleared one:
+ * all of it can be pulled again, and nothing in it says what a build before
+ * did not keep.
+ */
+const FORM = 2;
 
 export interface Feed {
 	/** The head record's id of the vault the records are from: another key set has another one. */
@@ -240,6 +257,8 @@ export async function openHeld(cache: LeasedCache) {
 	const records = new Map<string, Held>();
 	const problems = new Map<string, Issue>();
 	let feed: Feed = { complete: false };
+	/** Keys of a cache of another form, which go with the next write. */
+	let old: string[] = [];
 
 	async function load(): Promise<void> {
 		const fill = async <T>(map: Map<string, T>, prefix: string) => {
@@ -249,15 +268,38 @@ export async function openHeld(cache: LeasedCache) {
 		};
 		await fill(records, RECORD);
 		await fill(problems, PROBLEM);
-		const at = new Map<string, Feed>();
+		const at = new Map<string, Feed & { form?: number }>();
 		await fill(at, FEED);
-		feed = at.get("") ?? { complete: false };
+		const { form, ...stored } = at.get("") ?? { complete: false };
+		old = [];
+		if (form === FORM) feed = stored;
+		else {
+			old = [
+				...[...records.keys()].map((id) => RECORD + id),
+				...[...problems.keys()].map((id) => PROBLEM + id),
+			];
+			records.clear();
+			problems.clear();
+			feed = { complete: false };
+		}
 	}
 
 	const entry = (key: string, value: unknown): [string, string | null] => [
 		key,
 		value === null ? null : JSON.stringify(value),
 	];
+	/** Writes entries with the feed's position, all of one form, as one step. */
+	async function write(
+		entries: readonly [string, string | null][],
+		next: Feed,
+	): Promise<void> {
+		await cache.commit([
+			...old.map((key): [string, null] => [key, null]),
+			...entries,
+			entry(FEED, { ...next, form: FORM }),
+		]);
+		old = [];
+	}
 
 	/** Stores changed records, their problems and the feed's position as one step, then shows them. */
 	async function commit(
@@ -270,11 +312,13 @@ export async function openHeld(cache: LeasedCache) {
 			const place = payload && placeOf(payload);
 			return [id, kind && { id, kind, ...place }];
 		});
-		await cache.commit([
-			...[...changed].map(([id, held]) => entry(RECORD + id, held)),
-			...issues.map(([id, issue]) => entry(PROBLEM + id, issue)),
-			entry(FEED, next),
-		]);
+		await write(
+			[
+				...[...changed].map(([id, held]) => entry(RECORD + id, held)),
+				...issues.map(([id, issue]) => entry(PROBLEM + id, issue)),
+			],
+			next,
+		);
 		for (const [id, held] of changed)
 			held ? records.set(id, held) : records.delete(id);
 		for (const [id, issue] of issues)
@@ -297,25 +341,29 @@ export async function openHeld(cache: LeasedCache) {
 	 */
 	async function bind(
 		vault: string,
-		kept: ReadonlyMap<string, Payload>,
+		kept: ReadonlyMap<string, { p: Payload; own: Sealing }>,
 	): Promise<void> {
 		const next = new Map<string, Held | null>();
 		for (const id of records.keys()) next.set(id, null);
-		for (const [id, p] of kept) next.set(id, { v: 0, s: 0, p });
+		for (const [id, one] of kept)
+			next.set(id, { v: 0, s: 0, seal: NO_SEALING, ...one });
 		const feed: Feed =
 			kept.size > 0
 				? { vault, complete: true, fromStart: true }
 				: { vault, complete: false };
-		await cache.commit([
-			...[...next].map(([id, held]) => entry(RECORD + id, held)),
-			...[...problems.keys()].map((id) => entry(PROBLEM + id, null)),
-			entry(FEED, feed),
-		]);
+		await write(
+			[
+				...[...next].map(([id, held]) => entry(RECORD + id, held)),
+				...[...problems.keys()].map((id) => entry(PROBLEM + id, null)),
+			],
+			feed,
+		);
 		await load();
 	}
 
 	/** Pages of the feed over what is held; stores nothing. `seen`: every id the vault has, so what is held and not among them is not there. */
 	function merge(
+		p: Primitives,
 		wires: readonly WireRecordDto[],
 		open: (wire: WireRecordDto) => Opened,
 		seen: ReadonlySet<string> | null,
@@ -336,21 +384,27 @@ export async function openHeld(cache: LeasedCache) {
 			const isHead = id === head.id;
 			let before = changed.get(id) ?? records.get(id);
 			if (!before && isHead && head.mark > 0)
-				before = { v: head.mark, s: 0, p: null };
-			const after = take(
-				before,
-				version,
-				content,
-				isHead ? { seal: sealOf(wire) } : undefined,
-			);
-			if (before?.p && after.p !== before.p) replaced.set(id, before.p);
+				before = { v: head.mark, s: 0, seal: NO_SEALING, own: null, p: null };
+			const name = sealOf(wire);
+			const after = take(p, before, version, content, { name, isHead });
+			// The feed gives a record twice when it was written between two pages.
+			if (before?.p && after.p !== before.p && !replaced.has(id))
+				replaced.set(id, before.p);
 			changed.set(id, after);
 		}
 		for (const [id, held] of seen ? records : []) {
 			if (seen?.has(id)) continue;
 			// One it never had a copy of, or never showed, is simply gone.
-			const had = feed.complete && held.p;
-			changed.set(id, had ? { ...bare(held), s: 0, bad: "missing" } : null);
+			const hasCopy = feed.complete && held.p;
+			const isHead = id === head.id;
+			const gone = () => ({
+				...bare(held),
+				s: 0,
+				seal: NO_SEALING,
+				own: copyOf(p, held, { isHead }),
+				bad: "missing" as const,
+			});
+			changed.set(id, hasCopy ? gone() : null);
 		}
 		return { changed, given, replaced, own: new Map() };
 	}

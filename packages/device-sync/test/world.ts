@@ -8,7 +8,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import type { VaultWriteDto } from "@retrospend/api-contract/vault";
-import { rowIdKey, setSumKey } from "@retrospend/crypto";
+import { recordPrint, rowIdKey, setSumKey } from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
 import type { PrismaClient } from "~prisma";
 import {
@@ -34,7 +34,9 @@ import {
 	type Payload,
 	sealOf,
 	sealWrite,
+	type WireRecordDto,
 } from "../src/records";
+import { NO_SEALING } from "../src/sealing";
 import type { Backend, Vault } from "./backend";
 import { newDeviceDb, wholeRow } from "./fake-db";
 import { fakeHandlers } from "./fake-handlers";
@@ -152,6 +154,16 @@ export async function newWorld(
 	const rows = await firstRows(shared, userId, id, randomUUID());
 
 	const everyPhone: { unlock(): void }[] = [];
+	/** What each sealing that anybody could open says, as its version and print, by its name. */
+	const said = new Map<string, string>();
+	const learn = (wire: WireRecordDto) => {
+		const opened = openWire(p, keys, wire);
+		if ("payload" in opened)
+			said.set(
+				sealOf(wire),
+				`${wire.version}:${recordPrint(p, opened.payload)}`,
+			);
+	};
 	/** The movements the host was asked about, as they were given. */
 	const movesAsked: FullRow["row"][] = [];
 	/** One phone. `faults` can be changed while it runs. */
@@ -199,14 +211,38 @@ export async function newWorld(
 			});
 		let store: ProtectedStore | undefined;
 		let life = 0;
-		/** The heads the server gave this phone, each as its version and its seal. */
-		const heads = new Set<string>();
-		/** The head it holds is one of them: a commit names it. */
-		async function requireGivenHead(): Promise<void> {
+		/** What the server gave this phone, each as its record, version and the name of its sealing. */
+		const given = new Set<string>();
+		/** Every record it holds says of itself what is true (`Held.seal`, `own`). */
+		async function requireTrueSeals(): Promise<void> {
 			const { records } = await openHeld(onlyRead(cache));
-			const now = records.get(headId(p, keys));
-			if (now?.s && !heads.has(`${now.s} ${now.seal}`))
-				throw new Error(`Holds no seal the server gave for head ${now.s}`);
+			for (const [id, held] of records) {
+				const why = wrongSeal(id, held);
+				if (why) throw new Error(`${why}: ${id} ${JSON.stringify(held)}`);
+			}
+		}
+		function wrongSeal(
+			id: string,
+			{ s, seal, own, p: mine, theirs, had, fix }: Held,
+		): string | null {
+			if (s === 0 && seal.name) return "Names a sealing the server has not";
+			if (s > 0 && !given.has(`${id} ${s} ${seal.name}`))
+				return "Names a sealing the server never gave";
+			const isOf = (of: typeof seal, content: Payload) => {
+				const now = said.get(of.name)?.split(":")[1];
+				return now === recordPrint(p, content);
+			};
+			// A leg may go back as the deletion its entry's one means for it.
+			const isLeft = fix === "put_back" && mine?.deleted === true;
+			if (own && mine && !isLeft && !isOf(own, mine))
+				return "Holds a copy that is of another sealing";
+			if (own && id !== headId(p, keys) && own.seen[0] !== said.get(own.name))
+				return "Does not name the version its copy is of";
+			if (had && !isOf(had.own, had.p))
+				return "Holds a leg that is of another sealing";
+			if (!own && mine && !isOf(seal, theirs ?? mine))
+				return "Holds something else than the server gave";
+			return null;
 		}
 		const warned: string[] = [];
 
@@ -271,14 +307,17 @@ export async function newWorld(
 						if (!extra) await faults.nap?.();
 						step();
 						const page = await noting((faults.changes ?? vault.changes)(q));
-						for (const wire of page.records)
-							if (wire.id === headId(p, keys))
-								heads.add(`${wire.version} ${sealOf(wire)}`);
+						for (const wire of page.records) {
+							given.add(`${wire.id} ${wire.version} ${sealOf(wire)}`);
+							learn(wire);
+						}
 						return page;
 					},
 					writes: async (w) => {
 						if (!extra) await faults.nap?.();
 						step();
+						for (const { baseVersion, ...write } of w.writes)
+							learn({ ...write, version: baseVersion + 1, deletedAt: null });
 						return noting((faults.writes ?? vault.writes)(w));
 					},
 				},
@@ -378,7 +417,7 @@ export async function newWorld(
 			async sync() {
 				const result = await self.store.sync();
 				if (failed) throw failed;
-				await requireGivenHead();
+				await requireTrueSeals();
 				return result;
 			},
 			issues: (): Promise<Issue[]> => self.store.issues(),
@@ -456,7 +495,9 @@ export async function newWorld(
 		const head = headId(p, keys);
 		let last: Payload = {};
 		for (const wire of (await pullPages({ vault }, undefined)).wires) {
-			now.set(wire.id, { v: wire.version, s: wire.version, p: null });
+			const seal = { ...NO_SEALING, name: sealOf(wire) };
+			const { version } = wire;
+			now.set(wire.id, { v: version, s: version, seal, own: null, p: null });
 			const opened = wire.id === head ? openWire(p, keys, wire) : null;
 			if (opened && "payload" in opened) last = opened.payload;
 		}

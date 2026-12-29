@@ -47,7 +47,8 @@ const SCHEMA_VERSION = 1;
 export type Payload = { [key: string]: Json };
 export type WireRecordDto = VaultChangesDto["records"][number];
 export type Opened =
-	| { payload: Payload }
+	/** `seen`: what its writer had seen of the record (sealing.ts); empty for a head. */
+	| { payload: Payload; seen: string[] }
 	| { bad: "unreadable"; why: UnreadableWhy }
 	| { bad: "altered" };
 const NEWER: Opened = { bad: "unreadable", why: "newer_app" };
@@ -124,12 +125,12 @@ export function openWire(
 			sealed,
 		);
 		if (schemaVersion > SCHEMA_VERSION) return NEWER;
-		if (head || isGivenUp(record)) return { payload: record };
+		if (head || isGivenUp(record)) return { payload: record, seen: [] };
 		// It is a phone's own work, in a form this one does not know.
 		const place = placeOf(record);
 		if (!place) return NEWER;
 		return recordId(p, keys, place.table, place.rowId) === wire.id
-			? { payload: record }
+			? { payload: record, seen: [] }
 			: { bad: "altered" };
 	} catch {
 		return { bad: "altered" };
