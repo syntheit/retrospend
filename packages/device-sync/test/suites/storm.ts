@@ -196,6 +196,8 @@ interface Round {
 	lineage: Lineage;
 	/** What each phone held, and what is owed for it. */
 	watch: ReturnType<typeof createWatch>;
+	/** Records of which an edit gave way to a later one (LATER_EDIT): that it is gone is counted already. */
+	gaveWay: Set<string>;
 	/** Which content was made by somebody who saw which. */
 	seen: ReturnType<typeof createSeen>;
 	balances: ReturnType<typeof createBalances>;
@@ -1217,7 +1219,7 @@ const DECIDED =
 async function lookAtSeen(r: Round, phone: Phone, isDeciding: boolean) {
 	const { lost, needless } = await r.seen.look(phone, isDeciding);
 	for (const [limit, what] of [
-		[LATER_EDIT, lost && `lost without a word ${lost}`],
+		[LATER_EDIT, lost && `lost without a word ${lost.what}`],
 		[DECIDED, needless && `lists for nothing ${needless}`],
 	] as const) {
 		if (!what) continue;
@@ -1226,6 +1228,7 @@ async function lookAtSeen(r: Round, phone: Phone, isDeciding: boolean) {
 			throw new Error(`Phone ${r.phones.indexOf(phone)}: ${what}`);
 		r.tally.limits.push(limit);
 	}
+	if (lost) r.gaveWay.add(lost.record);
 }
 
 /** Whatever a phone held is there, listed or decided on, and no balance is off without a word. */
@@ -1970,6 +1973,7 @@ function lostEdit(
 	if (!row || !newest || isFrom(row, all)) return null;
 	const isDecided = one.judged || one.letGo || one.unsure || one.loose;
 	if (isDecided || r.turnedBack || saysTitle(texts, newest.title)) return null;
+	if (r.gaveWay.has(recordId(p, r.w.keys, "Expense", one.id))) return null;
 	return `${row.title} ${row.amount}, and its edit to ${newest.title} ${newest.amount} is lost without a word`;
 }
 
@@ -2189,6 +2193,7 @@ export async function stormRound(
 		lineage,
 		watch: createWatch(w, lineage),
 		seen,
+		gaveWay: new Set(),
 		balances: createBalances(w),
 		units: createUnits(),
 		opened: [],

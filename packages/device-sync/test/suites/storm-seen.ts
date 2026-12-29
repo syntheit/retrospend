@@ -39,7 +39,7 @@ type Write = { id: string; baseVersion: number; ciphertext: string | null };
 /** What a phone did that nobody could follow from what was written. */
 export interface Strange {
 	/** It went on to a content made by somebody who never saw what it had, and said nothing. */
-	lost?: string;
+	lost?: { record: string; what: string };
 	/** It asks about rows that whoever wrote what is there now had seen, all of them. */
 	needless?: string;
 }
@@ -294,7 +294,8 @@ export function createSeen(keys: () => World["keys"]) {
 						!isKept && nodesOf(row).some((n) => has(id, n, from)),
 				);
 				if (isElsewhere || isDropped) continue;
-				strange.lost ??= `${lost.change} ${lost.table} ${id.slice(0, 4)} ${lost.columns ?? ""}`;
+				const what = `${lost.change} ${lost.table} ${id.slice(0, 4)} ${lost.columns ?? ""}`;
+				strange.lost ??= { record: id, what };
 			}
 			phones.set(phone, next);
 			return strange;

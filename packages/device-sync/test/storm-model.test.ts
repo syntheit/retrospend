@@ -664,6 +664,7 @@ const lunchIs = (w: World, amount: string, title = "Lunch") => ({
 	currency: "ARS",
 	date: "2026-12-23",
 });
+const lunchOf = (w: World) => recordId(p, w.keys, "Expense", w.id.lunch);
 /** The list loses what was set aside, as a fault of the phone would. */
 async function loseList(phone: Phone) {
 	for (const [key] of await phone.actions.entries("aside:"))
@@ -697,7 +698,14 @@ describe("who saw what", () => {
 			await a.sync();
 			expect(await a.issues()).toEqual([]);
 			expect(await seen.look(a)).toEqual(
-				isRestored ? { lost: expect.stringContaining("edited Expense") } : {},
+				isRestored
+					? {
+							lost: {
+								record: lunchOf(w),
+								what: expect.stringContaining("edited Expense"),
+							},
+						}
+					: {},
 			);
 		}
 	});
@@ -738,7 +746,12 @@ describe("who saw what", () => {
 			await loseList(c);
 			expect(await seen.look(c), how).toEqual(
 				how === "nobody asked"
-					? { lost: expect.stringContaining("edited Expense") }
+					? {
+							lost: {
+								record: lunchOf(w),
+								what: expect.stringContaining("edited Expense"),
+							},
+						}
 					: {},
 			);
 		}
