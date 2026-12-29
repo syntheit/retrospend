@@ -80,6 +80,10 @@ export const vaultWritesResultSchema = z
 	.object({ results: z.array(vaultWriteResultSchema) })
 	.meta({ id: "VaultWritesResult" });
 
+export const emptyVaultResultSchema = z
+	.object({ removed: z.int().min(0) })
+	.meta({ id: "EmptyVaultResult" });
+
 export const vaultChangesQuerySchema = z.object({
 	cursor: z.string().min(1).max(512).optional().meta({
 		description:
@@ -121,8 +125,9 @@ export type VaultChangesQuery = z.infer<typeof vaultChangesQuerySchema>;
 
 /**
  * Pull and push a protected account's sealed records (E2EE F7b). Only the
- * phone app's session may (scope `vault`), and both routes stay reachable once
- * protection is on. Nothing here opens a record.
+ * phone app's session may (scope `vault`), and all routes stay reachable once
+ * protection is on, though the vault is only emptied before that. Nothing here
+ * opens a record.
  */
 export const vaultContract = {
 	changes: v1
@@ -151,4 +156,16 @@ export const vaultContract = {
 		.meta({ scope: "vault", event: "vault.changed" })
 		.input(vaultWritesSchema)
 		.output(vaultWritesResultSchema),
+	empty: v1
+		.route({
+			method: "DELETE",
+			path: "/vault",
+			operationId: "emptyVault",
+			tags: TAG,
+			summary: "Delete every sealed record while protection is off",
+			description:
+				"Deletes every record of your vault, only while protection is off: your rows are all on the server then, and are not touched. Send it before you seal and upload them to turn protection on, so nothing an earlier try left is in the way. It waits for a turn-on of yours that is at work, up to 90 seconds; longer is 503 busy with nothing deleted. Once it answered 200, no POST /me/protection/on sent before it can take effect any more: the head record that one names is gone. Any other answer says nothing about that. Send a new Idempotency-Key each time: a key that was used answers for the first time and deletes nothing. 409 conflict (`reason` wrong_state) when protection is on: nothing was deleted. Works without protection keys, and when the server does not offer Advanced protection. Counts as one of the 30 batches a minute of POST /vault/writes.",
+		})
+		.meta({ scope: "vault", event: "vault.changed" })
+		.output(emptyVaultResultSchema),
 };

@@ -188,8 +188,6 @@ async function newServer() {
 		online: true,
 		/** Until a password reset deletes the key set. */
 		hasKeys: true,
-		/** Another one is another key set, or another password. */
-		salt: KDF.salt,
 		receipts: [] as Receipt[],
 		/** The account's rows in the clear, as the server has them while protection is off. */
 		rows: [] as WireRecord[],
@@ -249,7 +247,7 @@ async function newServer() {
 								};
 					case "/me/protection/keys":
 						if (!self.hasKeys) throw { status: 404, code: "not_found" };
-						return { kdf: { ...KDF, salt: self.salt } };
+						return { kdf: KDF };
 					case "/me/protection/rows":
 						return { rows: self.rows, nextCursor: null };
 					case "/auth/prelogin":
@@ -258,6 +256,10 @@ async function newServer() {
 						return vault.changes({
 							cursor: url.searchParams.get("cursor") ?? undefined,
 						});
+					case "/vault":
+						if (self.protection === "ON")
+							throw { status: 409, code: "conflict", reason: "wrong_state" };
+						return vault.empty();
 					case "/vault/writes":
 						return vault.writes(JSON.parse(body) as VaultWritesDto);
 					case "/sync/shared-rows":
@@ -279,9 +281,13 @@ async function newServer() {
 					headers: { date: new Date().toUTCString() },
 				});
 			} catch (error) {
-				const { status, code } = error as { status: number; code: string };
+				const { status, code, reason } = error as {
+					status: number;
+					code: string;
+					reason?: string;
+				};
 				return Response.json(
-					{ type: "x", title: code, status, code },
+					{ type: "x", title: code, status, code, reason },
 					{ status },
 				);
 			}
@@ -438,7 +444,7 @@ export async function sealLunch(server: Server, more: WireRecord[] = []) {
 		wholeRow("User", { ...user, monthlyIncomeCurrency: "USD" }),
 		...more,
 	];
-	await uploadAll(host, plainRows);
+	await uploadAll({ ...host, vault: server.vault }, plainRows);
 }
 
 /** The receipt of a phone that turned protection off, and knew what this one knows or, `incomplete`, nothing of it. `purpose`: what that phone said of it. */

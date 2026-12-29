@@ -1,7 +1,7 @@
 import type { VaultChangesDto } from "@retrospend/api-contract/vault";
-import type { Host } from "../src/types";
+import type { UploadHost } from "../src";
 
-export type Vault = Host["vault"];
+export type Vault = UploadHost["vault"];
 
 export interface Backend {
 	userId: string;

@@ -64,7 +64,7 @@ export interface ProtectionLifecycle {
 	unsettled(): Promise<null | "on" | "off">;
 	/**
 	 * Tries to settle that, and switches nothing. `retry`: no answer, or not now.
-	 * `password`: only a run can, for which the person types it.
+	 * `password`: of a turn-off, only a run can, for which the person types it.
 	 */
 	settle(): Promise<Settled>;
 	/** What turning off without the lost records changes, or why that can't be said. Writes nothing. */

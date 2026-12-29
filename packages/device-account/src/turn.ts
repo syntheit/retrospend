@@ -141,8 +141,8 @@ export type TurnResult =
 			rows?: { table: string; id: string }[];
 	  };
 /**
- * What trying to settle a switch without an answer came to. `retry`: no answer.
- * `password`: not without the keys, which this phone does not have open.
+ * What trying to settle a switch without an answer came to. `retry`: nobody can
+ * say yet. `password`: of a turn-off only, whose own run can still settle it.
  */
 export type Settled = "settled" | "retry" | "password";
 export type Refused = Extract<TurnResult, { ok: false }>;

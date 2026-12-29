@@ -22,6 +22,7 @@ import {
 	type Held,
 	isApart,
 	isForgottenBy,
+	isInDoubt,
 	isOfBefore,
 	isUnread,
 	type Merged,
@@ -189,11 +190,7 @@ export function createRestore(core: Core) {
 			const parents = parentsOf(rows, mineOf, mine.entries);
 			const asks = parents.flatMap(({ table, id }) => {
 				const has = own.get(named(table, id));
-				// One that already waited apart from the server's: its entries may have
-				// gone on without it, so nobody can say what it held before them.
-				const isBehind = !!has && isApart(has);
-				const isAsked = has?.p?.check === true || isBehind;
-				return table === "AssetAccount" && isAsked ? [id] : [];
+				return has && isInDoubt(has) ? [id] : [];
 			});
 			// What waited for this vault is of a period that ended (holding.ts).
 			const isEnded =
@@ -252,7 +249,7 @@ export function createRestore(core: Core) {
 			// A cleared phone has only the mark of its head: the person decides.
 			const isMark = anyway && id === head && record?.theirs;
 			if (!record || !(isApart(record) || isMark)) continue;
-			const { s, p, theirs } = record;
+			const { s, p, theirs, seal } = record;
 			if (theirs && isForgottenBy(theirs, p)) {
 				taken.set(id, { v: 0, s, p, theirs, fix: "put_back" });
 				continue;
@@ -267,7 +264,11 @@ export function createRestore(core: Core) {
 			const row =
 				id !== head && p && !isOver && lostOf(id, p, theirs ?? null, true, s);
 			if (row) lost.push(row);
-			taken.set(id, theirs ? { v: anyway ? 0 : s, s, p: theirs } : null);
+			const given: Held | null = theirs
+				? { v: anyway ? 0 : s, s, p: theirs }
+				: null;
+			if (given && seal !== undefined) given.seal = seal;
+			taken.set(id, given);
 		}
 		await putAside(
 			lost,

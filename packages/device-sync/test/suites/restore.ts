@@ -82,6 +82,82 @@ export function sharedCost(w: World) {
 	];
 }
 
+/**
+ * A jar opened with 15, a taxi of 20 paid from it, and 120 moved in that the
+ * budget counts, when `moves`. The server goes back to before the entries, and
+ * the jar's record is damaged by then, under a key nobody has, so no phone puts
+ * its copy back by itself: the entries are set aside, and A goes on with the jar
+ * as it was with them. `empty` is a backup from before the jar.
+ */
+export async function jarWaits(w: World, { moves = false } = {}) {
+	const [a] = await w.phones(1);
+	const cash = recordId(p, w.keys, "AssetAccount", w.id.cash);
+	const { row: account } = (await a.rows())[cash] as SealedRow;
+	const counts = { ...account, countedUnits: "300" };
+	await w.put({ [cash]: { table: "AssetAccount", row: counts } as never });
+	await a.sync();
+	const empty = await w.pulled();
+	const { id } = await make(a, "accounts.create", {
+		name: "Jar",
+		balance: "15",
+	});
+	await a.sync();
+	const backup = await w.pulled();
+	const into = { from: w.id.cash, to: id, amount: "120", counted: "120" };
+	if (moves) await make(a, "transfers.create", into);
+	else
+		await make(a, "expenses.create", {
+			...spend(w, "Taxi", "20"),
+			accountId: id,
+		});
+	await a.sync();
+	const jar = recordId(p, w.keys, "AssetAccount", id);
+	await w.restore(backup);
+	await w.backend.damage(jar, { key: true });
+	for (let n = 0; n < 2; n++) await a.sync();
+	expect((await choices(a)).map(tablesOf)).toEqual([
+		moves
+			? ["AccountLeg", "AccountLeg", "Transfer"]
+			: ["AccountLeg", "Expense"],
+	]);
+	return { a, id, jar, empty };
+}
+/** Somebody without a copy of a record lets go of it. */
+export async function givenUpElsewhere(w: World, record: string) {
+	const other = await w.fresh();
+	await other.discard(record);
+	for (let n = 0; n < 2; n++) await other.sync();
+	return other;
+}
+/** What the jar holds once the entries are let go of, or kept after or before it, and the balances that are asked about, each with whether a budget is named. */
+export async function decideOnJar(
+	a: Phone,
+	id: string,
+	how: "without them" | "jar first" | "jar last",
+) {
+	const choiceWith = async (table: SetAsideRow["table"]) =>
+		(await choices(a)).find((c) => tablesOf(c).includes(table));
+	const keep = async (choice: Choice | undefined) => {
+		if (choice) ok(await a.retry(choice.id));
+		await a.sync();
+	};
+	const [entries, jar] = [
+		await choiceWith("AccountLeg"),
+		await choiceWith("AssetAccount"),
+	];
+	expect([!!entries, !!jar]).toEqual([true, true]);
+	if (how === "without them") await a.discard(entries?.id as string);
+	if (how === "jar last") await keep(entries);
+	// Kept with the entries it is there already, and no choice of its own any more.
+	await keep(how === "jar last" ? await choiceWith("AssetAccount") : jar);
+	if (how === "jar first") await keep(entries);
+	const { balance, countedUnits } = (await row(a, id)) ?? {};
+	const asked = (await a.issues()).flatMap((i) =>
+		i.kind === "check_balance" ? [[i.account.id, i.budget !== null]] : [],
+	);
+	return { balance, counted: countedUnits, asked };
+}
+
 export function restoreSuite(newWorld: NewWorld) {
 	it("P19: a loss is listed also when the phones' clocks went back before the restore was noticed", async () => {
 		for (const hours of [0, 24]) {
@@ -1906,6 +1982,125 @@ export function restoreSuite(newWorld: NewWorld) {
 				account: { id, name: "Jar" },
 			}),
 		);
+	});
+
+	for (const way of ["kept once and taken back", "restored again"] as const)
+		it(`an account whose entries went while nobody could read its record asks for its balance when it is kept: ${way} (seed 20000235)`, async () => {
+			const goes = async () => {
+				const w = await newWorld();
+				const { a, id, jar, empty } = await jarWaits(w);
+				if (way === "restored again") await w.restore(empty);
+				else {
+					await givenUpElsewhere(w, jar);
+					await a.sync();
+					const account = (await choices(a)).find((c) =>
+						tablesOf(c).includes("AssetAccount"),
+					);
+					const kept = await a.retry(account?.id as string);
+					const { undo } = ok<{ undo: string }>(kept);
+					ok(await a.do("sync.undo", { token: undo }));
+				}
+				await a.sync();
+				return { a, id };
+			};
+			// By hand it is 15 without the taxi. The phone had -5 with it, and no entry
+			// that says so any more: nobody can tell, so the person is asked.
+			const without = await goes();
+			expect(
+				await decideOnJar(without.a, without.id, "without them"),
+			).toMatchObject({ balance: "-5", asked: [[without.id, false]] });
+			// 15 less 20 is -5, and the taxi goes off the -5 once more.
+			const first = await goes();
+			expect(await decideOnJar(first.a, first.id, "jar first")).toMatchObject({
+				balance: "-25",
+				asked: [[first.id, false]],
+			});
+			// The taxi brings the jar as it was before it: 15 less 20, and no question.
+			const last = await goes();
+			expect(await decideOnJar(last.a, last.id, "jar last")).toMatchObject({
+				balance: "-5",
+				asked: [],
+			});
+		});
+
+	it("nor can anybody say what the budget counts of it: the question names the budget, and none comes when the entry brings the account", async () => {
+		for (const [how, balance, counted, isAsked] of [
+			// By hand 15 and none counted: the 120 came with the transfer.
+			["without them", "135", "120", true],
+			// 135 with 120 counted, and the 120 is in there twice.
+			["jar first", "255", "240", true],
+			["jar last", "135", "120", false],
+		] as const) {
+			const w = await newWorld();
+			const { a, id, empty } = await jarWaits(w, { moves: true });
+			await w.restore(empty);
+			await a.sync();
+			expect(await decideOnJar(a, id, how), how).toEqual({
+				balance,
+				counted,
+				asked: isAsked ? [[id, true]] : [],
+			});
+			// The other side of the transfer is right in any order: 1000 less 120, 300 less 120.
+			const cash = await row(a, w.id.cash);
+			expect([cash?.balance, cash?.countedUnits], how).toEqual(
+				how === "without them" ? ["1000", "300"] : ["880", "180"],
+			);
+		}
+	});
+
+	it("an account nothing ever moved asks as well after such a restore: its entries may have gone, and no copy says", async () => {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const empty = await w.pulled();
+		const { id } = await make(a, "accounts.create", {
+			name: "Jar",
+			balance: "15",
+		});
+		await a.sync();
+		await w.restore(await w.pulled());
+		await w.backend.damage(recordId(p, w.keys, "AssetAccount", id), {
+			key: true,
+		});
+		for (let n = 0; n < 2; n++) await a.sync();
+		expect((await a.issues()).map((i) => i.kind)).toEqual(["unreadable"]);
+		await w.restore(empty);
+		await a.sync();
+		await keepAll(a);
+		await a.sync();
+		expect(await balanceOf(a, id)).toBe("15");
+		expect((await a.issues()).map((i) => i.kind)).toEqual(["check_balance"]);
+	});
+
+	it("an account that was unread asks nothing when the phone's copy is of that very version, also once it went back", async () => {
+		for (const goesBack of [false, true]) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const empty = await w.pulled();
+			const jar = { name: "Jar", balance: "15" };
+			const { id } = await make(a, "accounts.create", jar);
+			await make(a, "expenses.create", {
+				...spend(w, "Taxi", "20"),
+				accountId: id,
+			});
+			await a.sync();
+			const record = recordId(p, w.keys, "AssetAccount", id);
+			await w.backend.damage(record, { key: true });
+			for (let n = 0; n < 2; n++) await a.sync();
+			if (goesBack) {
+				await a.discard(record);
+				for (let n = 0; n < 2; n++) await a.sync();
+			}
+			expect((await a.issues()).map((i) => i.kind)).toEqual(
+				goesBack ? [] : ["unreadable"],
+			);
+			// Lost with its taxi in one restore: 15 before it, and -5 with it.
+			await w.restore(empty);
+			await a.sync();
+			expect(await decideOnJar(a, id, "jar first")).toMatchObject({
+				balance: "-5",
+				asked: [],
+			});
+		}
 	});
 
 	it("a balance the person said is right is not asked about again by a Keep of a transfer from before that", async () => {

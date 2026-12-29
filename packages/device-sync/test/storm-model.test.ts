@@ -1,9 +1,11 @@
 /** What the random rounds take for a loss, on days written out by hand. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { openWire, recordId, type WireRecordDto } from "../src/records";
 import type { SetAsideRow } from "../src/types";
 import { wholeRow } from "./fake-db";
+import { spend } from "./ledger";
 import { memoryBackend } from "./memory-vault";
+import { backUp, look, openRound } from "./suites/storm";
 import {
 	createLineage,
 	createUnits,
@@ -918,6 +920,127 @@ it("a deletion by somebody who never saw an edit is no reason not to list it, wh
 		} as SetAsideRow;
 		const watch = createWatch(w, lineage);
 		expect(await watch.isNeedless(a, listed)).toBe(isSeen);
+	}
+});
+
+/**
+ * An expense of 39 is on both phones, and the clocks go back an hour. A makes it
+ * 28, and a restore takes that. B, which has the 39, makes it 15 and then deletes
+ * it. A time never goes back, so the edit and the deletion have the same one.
+ */
+async function editUnderDeletion({ hoursBack = 1 } = {}) {
+	const { r } = await openRound(578);
+	const { w, phones } = r;
+	const [a, b] = phones;
+	for (const phone of phones) await phone.sync();
+	const made = await a.do("expenses.create", spend(w, "Taxi", "39"));
+	const { id } = ok<{ expense: { id: string } }>(made).expense;
+	for (const phone of phones) await phone.sync();
+	const backup = await backUp(r);
+	w.wait(-hoursBack * 3_600_000);
+	const edit = (amount: string) => ({ ...spend(w, "Taxi", amount), id });
+	ok(await a.do("expenses.update", edit("28")));
+	await a.sync();
+	await look(r, a);
+	await w.restore(backup.wires);
+	r.lineage.restored(backup.server);
+	r.restores++;
+	await b.sync();
+	ok(await b.do("expenses.update", edit("15")));
+	await b.sync();
+	ok(await b.do("expenses.delete", { params: { id } }));
+	await b.sync();
+	const taxi = recordId(p, w.keys, "Expense", id);
+	const timeOn = async (phone: Phone) => {
+		const [[, text = ""] = []] = await phone.cache().entries(`record:${taxi}`);
+		return JSON.parse(text).p.times.row;
+	};
+	expect((await timeOn(a)) === (await timeOn(b))).toBe(hoursBack > 0);
+	await a.sync();
+	expect(await a.issues()).toEqual([]);
+	return { r, a, taxi };
+}
+
+describe("an edit a restore took, under a deletion by somebody who never saw it (E, seed 20000578)", () => {
+	it("is counted once, whatever the clocks did", async () => {
+		for (const hoursBack of [0, 1]) {
+			const { r, a } = await editUnderDeletion({ hoursBack });
+			await look(r, a);
+			expect(r.tally.limits, `${hoursBack}`).toEqual([
+				expect.stringContaining("E: an edit a restore took"),
+			]);
+			// And it is not owed any more.
+			await look(r, a);
+			expect(r.tally.limits).toHaveLength(1);
+		}
+	});
+
+	it("is wrong in a round without a restore, and in a strict one", async () => {
+		const said = "lost without a word added Expense";
+		const { r, a } = await editUnderDeletion();
+		r.restores = 0;
+		await expect(look(r, a)).rejects.toThrow(said);
+		expect(r.tally.limits).toEqual([]);
+		const strict = await editUnderDeletion();
+		vi.stubEnv("STORM_STRICT", "1");
+		try {
+			await expect(look(strict.r, strict.a)).rejects.toThrow(said);
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
+	it("excuses no other record, and none in a later look", async () => {
+		const { r, a, taxi } = await editUnderDeletion();
+		const other = recordId(p, r.w.keys, "Expense", r.w.id.lunch);
+		for (const counted of [undefined, other])
+			expect(await r.watch.look(a, false, counted)).toContain(
+				"lost without a word: Expense",
+			);
+		expect(await r.watch.look(a, false, taxi)).toBeNull();
+	});
+});
+
+it("a row that a Keep only brought along is no loss while the choice has its copy, and is one without (seed 21000245)", async () => {
+	const w = await newWorld(await memoryBackend());
+	const [a] = await w.phones(1);
+	const empty = await w.pulled();
+	const made = await a.do("categories.create", { name: "Fares" });
+	const { id } = ok<{ id: string }>(made);
+	await a.sync();
+	const there = await w.pulled();
+	const taxi = { ...spend(w, "Taxi", "5"), categoryId: id };
+	ok(await a.do("expenses.create", taxi));
+	await a.sync();
+	await w.restore(there);
+	await a.sync();
+	// Only the taxi is lost. Then its category is gone too, and the phone's copy of that.
+	const { rows } = await choiceOn(a);
+	expect(rows.map((r) => r.table).sort()).toEqual(["AccountLeg", "Expense"]);
+	await w.restore(empty);
+	await a.wipeCache();
+	for (let n = 0; n < 6; n++) {
+		await a.sync();
+		const older = (await a.issues()).find((i) => i.kind === "older");
+		if (older) await a.discard(older.id);
+	}
+	const [[key, text] = ["", ""]] = await a.actions.entries("aside:");
+	const { parents, ...one } = JSON.parse(text);
+	const fares = parents.find((x: { id: string }) => x.id === id);
+	const record = recordId(p, w.keys, "Category", id);
+	const along = { record, table: "Category", rowId: id, change: "added" };
+	const watch = createWatch(w, createLineage());
+	for (const [brought, copies, isLoss] of [
+		[true, parents, false],
+		[true, [], true],
+		[undefined, parents, true],
+	] as const) {
+		await a.actions.set(key, JSON.stringify({ ...one, parents: copies }));
+		const lost = { ...along, mine: fares.row, was: null, madeAt: [] };
+		watch.owesAgain(a, [{ ...lost, brought } as SetAsideRow]);
+		const said = await watch.look(a);
+		if (isLoss) expect(said).toContain("lost without a word: Category");
+		else expect(said).toBeNull();
 	}
 });
 

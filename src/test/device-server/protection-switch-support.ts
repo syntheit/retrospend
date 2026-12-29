@@ -180,12 +180,7 @@ export async function world({
 		marker: () => marker,
 		on: async (over?: Partial<OnParts>): Promise<TurnResult> =>
 			turnOn(await parts(over)),
-		/** Without the keys when `locked`, as after another phone made new ones. */
-		settleOn: async ({ locked = false } = {}) => {
-			const mine = await parts();
-			const host = locked ? { ...mine.host, keys: () => null } : mine.host;
-			return settleOn({ ...mine, host });
-		},
+		settleOn: async () => settleOn(await parts()),
 	};
 }
 

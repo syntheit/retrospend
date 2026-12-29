@@ -4,7 +4,9 @@
 //   byte 0       format version (1)
 //   byte 1       algorithm (1 = XChaCha20-Poly1305-IETF)
 //   bytes 2..17  keyId, names the collection key version
-//   bytes 18..41 nonce, 24 random bytes (random is safe at this size)
+//   bytes 18..41 nonce, 24 random bytes (random is safe at this size); it also
+//                names the sealing (`sealName`), so bytes 0..41 stay where they
+//                are in every later form
 //   bytes 42..   ciphertext, then the 16-byte tag
 //   plaintext    schema version (u16, big endian) | canonical JSON | padding
 //   AAD          "rs.v1|<header hex>|userId|collectionId|entity|recordId|version"
@@ -51,7 +53,9 @@ export const KEY_ID_BYTES = 16;
  * the vault can match a record's key id to a wrap.
  */
 export const KEY_ID_HEX_PATTERN = new RegExp(`^[0-9a-f]{${KEY_ID_BYTES * 2}}$`);
-export const HEADER_BYTES = 2 + KEY_ID_BYTES + NONCE_BYTES;
+/** Where the nonce starts. */
+export const NONCE_AT = 2 + KEY_ID_BYTES;
+export const HEADER_BYTES = NONCE_AT + NONCE_BYTES;
 export const PAD_BUCKET_BYTES = 64;
 /** Largest plaintext (schema version, JSON and padding) accepted either way. */
 export const MAX_PLAINTEXT_BYTES = 1024 * 1024;
@@ -227,7 +231,7 @@ export function sealRecordWithNonce(
 		const encrypted = p.aeadEncrypt(recordKey.key, nonce, padded, aad);
 		const out = new Uint8Array(HEADER_BYTES + encrypted.length);
 		out.set(header);
-		out.set(nonce, 2 + KEY_ID_BYTES);
+		out.set(nonce, NONCE_AT);
 		out.set(encrypted, HEADER_BYTES);
 		return out;
 	} finally {
@@ -277,6 +281,18 @@ export function readHeader(sealed: Uint8Array): SealedHeader {
 }
 
 /**
+ * The name of one sealing: its nonce as base64url, 32 characters. No two
+ * sealings ever have the same one, where an id and a version can come again in
+ * another vault. Needs no key, and nothing vouches for it. The one reader of the
+ * nonce but for `openRecord`. Throws `decrypt_failed` for input too short to hold
+ * a record.
+ */
+export function sealName(sealed: Uint8Array): string {
+	readHeader(sealed);
+	return toBase64Url(sealed.slice(NONCE_AT, HEADER_BYTES));
+}
+
+/**
  * Open a sealed record. `findKey` maps the header's keyId to its key (or
  * undefined). Throws `invalid_input` for a version or algorithm this build
  * does not know, and `decrypt_failed` for everything else that goes wrong
@@ -310,7 +326,7 @@ export function openRecord(
 	}
 	const padded = p.aeadDecrypt(
 		key,
-		sealed.slice(2 + KEY_ID_BYTES, HEADER_BYTES),
+		sealed.slice(NONCE_AT, HEADER_BYTES),
 		encrypted,
 		recordAad(ctx, sealed.subarray(0, 2 + KEY_ID_BYTES)),
 	);

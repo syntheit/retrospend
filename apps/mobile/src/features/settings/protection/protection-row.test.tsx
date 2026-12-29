@@ -457,7 +457,7 @@ describe("the row with the wiring in place", () => {
 		};
 		it("never says Off nor offers to turn on, and opens the page", async () => {
 			withMe({});
-			settle.mockResolvedValue("password");
+			settle.mockResolvedValue("retry");
 			unsettled.mockResolvedValue("on");
 			const tree = await show();
 			expect(words(tree)).toBe("Advanced protection");

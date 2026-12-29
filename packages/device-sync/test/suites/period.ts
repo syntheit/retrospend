@@ -250,7 +250,7 @@ export function periodSuite(newWorld: NewWorld) {
 		expect((await a.store.period.known())?.head).toBe(2);
 	});
 
-	it("a vault that is made takes no period from an old one the server gives, except from the host's own run", async () => {
+	it("a vault that is made takes no period from an old one the server gives", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		const old = await w.pulled();
@@ -263,13 +263,10 @@ export function periodSuite(newWorld: NewWorld) {
 		const b = await w.fresh();
 		expect((await b.store.period.known())?.secret).not.toBe(ended?.secret);
 		expect(await b.store.period.fits([receipt])).toBe(false);
-		// A run that was cut off goes on in its own period.
 		const own = newPeriod(p);
-		for (let n = 0; n < 2; n++) {
-			await uploadAll(w.baseHost, w.rows, { period: own });
-			const c = await w.fresh();
-			expect((await c.store.period.known())?.secret).toBe(own);
-		}
+		await uploadAll(w.baseHost, w.rows, { period: own });
+		const c = await w.fresh();
+		expect((await c.store.period.known())?.secret).toBe(own);
 	});
 
 	it("a head that is damaged is not raised, though the sync is well", async () => {

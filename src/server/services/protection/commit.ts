@@ -3,6 +3,7 @@
  * in, the locks they take first and the vault they were sealed against.
  */
 import type { VaultHead } from "@retrospend/api-contract";
+import { fromBase64Url, NONCE_AT, NONCE_BYTES } from "@retrospend/crypto";
 import { db } from "~/server/db";
 import { isSerializationFailure } from "~/server/db-contention";
 import { LONGEST_TRANSACTION_MS } from "~/server/db-pool-config";
@@ -131,22 +132,31 @@ export async function lockUser(
 	if (user?.state !== from) throw new ProtectionSwitchError("wrong_state");
 }
 
+/** The second lock: the key set, which every vault write reads FOR SHARE, so the vault stands still. */
+export async function lockKeySet(tx: Tx, userId: string): Promise<void> {
+	await tx.$executeRaw`
+		SELECT 1 FROM "protection_key_set" WHERE "userId" = ${userId} FOR UPDATE`;
+}
+
 /**
- * Locks the key set, which every vault write reads FOR SHARE, so the vault
- * stands still, and refuses unless the vault's head record is live at the
- * version the phone names: every upload moves the head, so another version
- * means another phone wrote since.
+ * Locks the vault, and refuses unless its head record is live at the version the
+ * phone names and sealed with the nonce it names. Every upload moves the head, so
+ * another version means that another phone wrote since. The version alone is not
+ * enough: a vault that was emptied or restored counts from an old number again,
+ * and only the nonce says that it is the vault the phone looked at.
  */
 export async function lockVault(
 	tx: Tx,
 	userId: string,
 	head: VaultHead,
 ): Promise<void> {
-	await tx.$executeRaw`
-		SELECT 1 FROM "protection_key_set" WHERE "userId" = ${userId} FOR UPDATE`;
+	const seal = fromBase64Url(head.seal);
+	if (seal?.length !== NONCE_BYTES) throw new ProtectionSwitchError("stale");
+	await lockKeySet(tx, userId);
 	const found = await tx.$queryRaw<{ one: number }[]>`
 		SELECT 1 AS "one" FROM "vault_record"
 		WHERE "userId" = ${userId} AND "id" = ${head.id}
-		  AND "version" = ${head.version} AND "deletedAt" IS NULL`;
+		  AND "version" = ${head.version} AND "deletedAt" IS NULL
+		  AND substring("ciphertext" FROM ${NONCE_AT + 1}::int FOR ${NONCE_BYTES}::int) = ${Buffer.from(seal)}::bytea`;
 	if (found.length === 0) throw new ProtectionSwitchError("stale");
 }

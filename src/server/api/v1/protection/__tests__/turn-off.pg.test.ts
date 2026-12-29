@@ -777,6 +777,34 @@ describe("P55: a turn-off that does not finish", () => {
 		expect((await turnOff(s.phone, s.rows)).status).toBe(200);
 	}, 60_000);
 
+	it("refuses the rows of a vault that was restored since, when its head was written again under the same version", async () => {
+		const s = await protectedSmall();
+		const backup = await adminDb.vaultRecord.findMany({
+			where: { userId: s.userId },
+		});
+		const second: Phone = {
+			...(await newPhone(s.userId)),
+			head: { ...s.phone.head },
+			versions: new Map(s.phone.versions),
+		};
+		await upload(s.phone, []);
+		await adminDb.vaultRecord.deleteMany({ where: { userId: s.userId } });
+		for (const data of backup) await adminDb.vaultRecord.create({ data });
+		const lunch = s.of("Expense");
+		await upload(second, [
+			{ ...lunch, row: { ...lunch.row, amount: "900000" } },
+		]);
+		expect(second.head.version).toBe(s.phone.head.version);
+		const vault = await vaultCount(s.userId);
+		await stage(s.phone, s.rows);
+		await expectProblem(
+			await turnOff(s.phone, s.rows),
+			409,
+			"protection_rows_changed",
+		);
+		await stillProtected(s.userId, vault);
+	});
+
 	it("refuses a row that does not fit the inventory before it is kept, and keeps a row sent twice once", async () => {
 		const s = await protectedSmall();
 		const expense = s.of("Expense");

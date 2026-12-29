@@ -175,8 +175,8 @@ export const SERVER_FIELDS: Readonly<Record<string, string>> = {
 	"protection.stageRows": "!rows[].row.* rows[].table",
 	"protection.state": "",
 	"protection.turnOff":
-		"authKey digest head.id head.version nothingToRestore receipt.head receipt.knows receipt.tag",
-	"protection.turnOn": "authKey digest head.id head.version",
+		"authKey digest head.id head.seal head.version nothingToRestore receipt.head receipt.knows receipt.tag",
+	"protection.turnOn": "authKey digest head.id head.seal head.version",
 	"push.list": PAGE,
 	"push.register":
 		"apnsSandbox appVersion deviceName endpoint keys.auth keys.p256dh platform token transport",
@@ -203,6 +203,7 @@ export const SERVER_FIELDS: Readonly<Record<string, string>> = {
 	"tokens.list": PAGE,
 	"tokens.revoke": "id",
 	"vault.changes": PAGE,
+	"vault.empty": "",
 	// The ciphertext, and ids that say nothing of what they name.
 	"vault.writes":
 		"writes[].baseVersion writes[].ciphertext writes[].collectionId writes[].entity writes[].id",

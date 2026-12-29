@@ -137,8 +137,10 @@ describe("turning on", () => {
 		const cuts: [string, number][] = [
 			["/sync/shared-rows", 1],
 			["/budget/", 2],
+			// The first call to the vault empties it.
+			["/api/v1/vault", 1],
 			["/vault/writes", 1],
-			["/vault/changes", 3],
+			["/vault/changes", 1],
 			["/expenses", 6],
 		];
 		for (const [path, count] of cuts) {
@@ -167,8 +169,7 @@ describe("turning on", () => {
 		expect(await stateOf(w.userId)).toBe("OFF");
 		expect(await rowsOnServer(w)).toEqual(before);
 
-		// What is in the vault already is not sent again, but for its head: a run
-		// that ended has given up its period, and the next one is of its own.
+		// What the runs before left in the vault goes: this one sends all of its own.
 		const written: number[] = [];
 		w.net.before = async (request) => {
 			if (!request.url.endsWith("/vault/writes")) return;
@@ -178,8 +179,12 @@ describe("turning on", () => {
 		w.steps.length = 0;
 		const from = Date.now();
 		expect(await w.on()).toEqual({ ok: true });
-		console.log("turn-on, already uploaded:", Date.now() - from, "ms");
-		expect(written).toEqual([1]);
+		console.log("turn-on, after others that stopped:", Date.now() - from, "ms");
+		const { length } = before;
+		expect(written.reduce((n, size) => n + size)).toBe(length + 1);
+		expect(
+			await adminDb.vaultRecord.count({ where: { userId: w.userId } }),
+		).toBe(length + 1);
 		expect(await stateOf(w.userId)).toBe("ON");
 		expect([...new Set(w.steps.map((s) => s.step))]).toEqual([
 			"checking",

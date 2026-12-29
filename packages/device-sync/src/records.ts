@@ -36,6 +36,7 @@ import {
 	openRecord,
 	type Primitives,
 	readHeader,
+	sealName,
 	sealRecord,
 	VAULT_ENTITIES,
 } from "@retrospend/crypto";
@@ -132,6 +133,17 @@ export function openWire(
 			: { bad: "altered" };
 	} catch {
 		return { bad: "altered" };
+	}
+}
+
+/** The name of the sealing the server gave (crypto `sealName`), also of one that nobody can open; empty when there is none, which no commit takes. */
+export function sealOf({
+	ciphertext,
+}: Pick<WireRecordDto, "ciphertext">): string {
+	try {
+		return ciphertext === null ? "" : sealName(decodeSealed(ciphertext));
+	} catch {
+		return "";
 	}
 }
 

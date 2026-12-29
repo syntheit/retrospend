@@ -74,7 +74,6 @@ beforeAll(async () => {
 			defaultCurrency: "ARS",
 			defaultRateTypes: { ARS: "blue" },
 			timeZone: ZONE,
-			protectionState: "ON",
 		},
 	});
 	phones = phonesOf({
@@ -83,6 +82,7 @@ beforeAll(async () => {
 		zone: ZONE,
 		bundle: device,
 	});
+	await phones.protectEmpty();
 	bob = (await createTestUser()).user.id;
 }, 120_000);
 afterAll(cleanUpVaultTests);

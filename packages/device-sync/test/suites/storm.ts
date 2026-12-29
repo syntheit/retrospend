@@ -14,6 +14,7 @@
 import { createHash } from "node:crypto";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { canonicalJson } from "@retrospend/crypto";
+import { confirmedIn } from "../../src";
 import { keepKeyOf } from "../../src/action-log";
 import type { Aside } from "../../src/aside";
 import { LEASE_MS } from "../../src/lease";
@@ -22,6 +23,7 @@ import {
 	headId,
 	openWire,
 	recordId,
+	sealOf,
 	type WireRecordDto,
 } from "../../src/records";
 import type {
@@ -1216,7 +1218,12 @@ const LATER_EDIT = "E: an edit a restore took gave way to a later one";
 const DECIDED =
 	"T2: asked about rows that whoever wrote what is there had seen";
 
-async function lookAtSeen(r: Round, phone: Phone, isDeciding: boolean) {
+/** Answers the record whose loss it counted. */
+async function lookAtSeen(
+	r: Round,
+	phone: Phone,
+	isDeciding: boolean,
+): Promise<string | undefined> {
 	const { lost, needless } = await r.seen.look(phone, isDeciding);
 	for (const [limit, what] of [
 		[LATER_EDIT, lost && `lost without a word ${lost.what}`],
@@ -1229,13 +1236,16 @@ async function lookAtSeen(r: Round, phone: Phone, isDeciding: boolean) {
 		r.tally.limits.push(limit);
 	}
 	if (lost) r.gaveWay.add(lost.record);
+	return lost?.record;
 }
 
 /** Whatever a phone held is there, listed or decided on, and no balance is off without a word. */
-async function look(r: Round, phone: Phone, isDeciding = false) {
-	if (r.phones.includes(phone)) await lookAtSeen(r, phone, isDeciding);
+export async function look(r: Round, phone: Phone, isDeciding = false) {
+	const counted = r.phones.includes(phone)
+		? await lookAtSeen(r, phone, isDeciding)
+		: undefined;
 	const said =
-		(await r.watch.look(phone, isDeciding)) ??
+		(await r.watch.look(phone, isDeciding, counted)) ??
 		(await r.balances.look(phone, r.restored ? hurtLegs(r) : new Map()));
 	if (r.balances.isShort()) r.tally.limits.push(UNREAD_LEG);
 	if (!said) return;
@@ -1798,6 +1808,11 @@ async function vouch(r: Round, phone: Phone) {
 	// A host syncs first, so it knows of a restore.
 	const isGuest = !r.phones.includes(phone);
 	if (!isGuest && (r.since.get(phone) ?? 0) !== r.restores) return;
+	const { seal } = (await confirmedIn(w.baseHost, phone.cache())).head;
+	if (seal !== sealOf(theirs)) {
+		if (isGuest) return;
+		throw new Error(`Names another head of version ${receipt.head}`);
+	}
 	r.tally.vouched++;
 	await look(r, phone);
 	for (const other of r.phones) {

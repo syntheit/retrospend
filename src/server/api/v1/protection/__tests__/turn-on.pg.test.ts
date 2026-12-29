@@ -818,9 +818,41 @@ describe("P38: anything that changed", () => {
 		);
 		await expectProblem(
 			await turnOn(
-				{ ...s.phone, head: { id: "no-such-record", version: 1 } },
+				{ ...s.phone, head: { ...s.phone.head, id: "no-such-record" } },
 				s.sealed,
 			),
+			409,
+			"protection_rows_changed",
+		);
+		// The nonce of the record that is there, with another version.
+		const { version } = other.head;
+		await expectProblem(
+			await turnOn(
+				{ ...s.phone, head: { ...other.head, version: version + 1 } },
+				s.sealed,
+			),
+			409,
+			"protection_rows_changed",
+		);
+		await untouched(s.userId);
+	});
+
+	it("Y1: refuses the commit of a vault that was emptied since, though the head of the one in its place has the same id and version", async () => {
+		const s = await small();
+		// What the other phone read a moment before the last change.
+		const older = (await exportAll(s.phone)).map((r) =>
+			r.table === "Expense" ? { ...r, row: { ...r.row, amount: "1" } } : r,
+		);
+		expect((await openVault(s.phone)).length).toBeGreaterThan(0);
+		const other = await newPhone(s.userId);
+		await adminDb.vaultRecord.deleteMany({ where: { userId: s.userId } });
+		await upload(other, older);
+		expect(other.head).toMatchObject({
+			id: s.phone.head.id,
+			version: s.phone.head.version,
+		});
+		await expectProblem(
+			await turnOn(s.phone, s.sealed),
 			409,
 			"protection_rows_changed",
 		);

@@ -2,19 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Marker } from "./durable-part";
 import { type OnParts, settleOn, turnOn } from "./switch";
 
-// The period of a turn-on (device-sync's uploadAll): which one each run seals
-// under. The upload itself is a stand-in, as the app has to stop inside it.
+// What a turn-on does with the vault an earlier try left, and with a commit that
+// got no answer. The upload is a stand-in, as the app has to stop inside it; like
+// the real one (device-sync, upload.ts) it empties the vault first.
 
 const uploads: { period?: string; kept: Marker | null }[] = [];
 /** The periods this phone keeps as begun. */
 const began: object[] = [];
 let onBegin = async () => {};
-/** The versions a head was moved away from. */
-const moved: unknown[] = [];
-let onMove = async () => {};
-/** The account's key set on the server, by its salt; null is none. */
-let salt: string | null = "salt1";
-let hasKeys = true;
 const ACTIONS = {};
 let marker: Marker | null = null;
 let onUpload: () => Promise<unknown>;
@@ -22,13 +17,14 @@ let isForeign: () => boolean = () => false;
 vi.mock("@retrospend/device-sync", () => ({
 	newPeriod: (p: { randomBytes(n: number): Uint8Array }) =>
 		`period${p.randomBytes(1)[0]}`,
-	uploadAll: async (_host: unknown, _rows: unknown, options: object) => {
+	uploadAll: async (
+		host: { vault: { empty(): Promise<unknown> } },
+		_rows: unknown,
+		options: object,
+	) => {
+		await host.vault.empty();
 		uploads.push({ ...options, kept: marker });
 		return onUpload();
-	},
-	moveHead: async (_host: unknown, from: unknown) => {
-		moved.push(from);
-		await onMove();
 	},
 	beginPeriod: async (_host: unknown, actions: unknown, of: object) => {
 		began.push({ actions, ...of });
@@ -39,13 +35,30 @@ vi.mock("@retrospend/device-sync", () => ({
 vi.mock("./reads", () => ({ personalReads: () => [] }));
 
 const LOST = new TypeError("Network request failed");
-const COPY = { head: { id: "h", version: 1 }, digest: "d", store: {} };
+const refusal = (status: number, code: string, data?: object) =>
+	Object.assign(new Error(code), { status, code, data });
+const COPY = {
+	head: { id: "h", version: 1, seal: "n" },
+	digest: "d",
+	store: {},
+};
 let made = 0;
-/** Each commit has a key of its own. */
+/** Each commit has a key of its own, and each emptying. */
 let keys = 0;
 let commit: () => Promise<unknown>;
+/** The key of each commit that was sent. */
+const commits: string[] = [];
+/** The key of each call to empty the vault, and what the server answers it. */
+const empties: string[] = [];
+let onEmpty: () => Promise<unknown>;
 /** What the server says the account is; null is no answer. */
 let state: "ON" | "OFF" | null = "OFF";
+const emptied = async () => {
+	if (state === null) throw LOST;
+	if (state === "ON") throw refusal(409, "conflict", { reason: "wrong_state" });
+	return { removed: 1 };
+};
+type Options = { context: { idempotencyKey: string } };
 const parts = () => {
 	const api = {
 		platform: {
@@ -55,17 +68,17 @@ const parts = () => {
 			},
 		},
 		protection: {
-			keys: async () => {
-				if (state === null) throw LOST;
-				if (salt === null)
-					throw Object.assign(new Error("x"), {
-						status: 404,
-						code: "not_found",
-					});
-				return { kdf: { salt } };
-			},
 			exportRows: async () => ({ rows: [], nextCursor: null }),
-			turnOn: () => commit(),
+			turnOn: (_body: unknown, { context }: Options) => {
+				commits.push(context.idempotencyKey);
+				return commit();
+			},
+		},
+		vault: {
+			empty: (_input: undefined, { context }: Options) => {
+				empties.push(context.idempotencyKey);
+				return onEmpty();
+			},
 		},
 	};
 	return {
@@ -76,7 +89,7 @@ const parts = () => {
 		},
 		host: {
 			crypto: { randomBytes: () => new Uint8Array([++made]) },
-			keys: () => (hasKeys ? {} : null),
+			keys: () => ({}),
 			rows: { shared: async () => [] },
 			vault: {},
 			savedZone: () => "UTC",
@@ -102,7 +115,11 @@ const parts = () => {
 	} as unknown as OnParts;
 };
 const run = () => turnOn(parts());
-const settle = () => settleOn(parts());
+/** With no more than the app gives it: no host, so no keys. */
+const settle = () => {
+	const { api, timed, marker, newKey } = parts();
+	return settleOn({ api, timed, marker, newKey });
+};
 beforeEach(() => {
 	uploads.length = 0;
 	marker = null;
@@ -110,14 +127,14 @@ beforeEach(() => {
 	isForeign = () => false;
 	state = "OFF";
 	began.length = 0;
-	moved.length = 0;
-	onMove = async () => {};
-	salt = "salt1";
-	hasKeys = true;
+	commits.length = 0;
+	empties.length = 0;
+	onEmpty = emptied;
+	onUpload = async () => COPY;
 	onBegin = async () => {};
 });
 
-it("is kept before anything is sealed, and a run the app stopped in goes on in it", async () => {
+it("each try has a period of its own, and one the app stopped in leaves none to go on in", async () => {
 	// The app is killed inside the first upload: that run never ends.
 	const reached = new Promise<void>((there) => {
 		onUpload = () => {
@@ -127,53 +144,61 @@ it("is kept before anything is sealed, and a run the app stopped in goes on in i
 	});
 	void run();
 	await reached;
-	const [first] = uploads;
-	expect(first?.period).toMatch(/^period/);
-	expect(first?.kept).toEqual({ flow: "on", period: first?.period });
+	expect(marker).toEqual({ flow: "on" });
 
-	onUpload = async () => {
-		throw LOST;
+	onUpload = async () => COPY;
+	let tries = 0;
+	commit = async () => {
+		if (++tries < 3)
+			throw refusal(409, "protection_rows_changed", { reason: "stale" });
 	};
-	expect(await run()).toMatchObject({ reason: "offline" });
-	expect(uploads[1]?.period).toBe(first?.period);
+	expect(await run()).toEqual({ ok: true });
+	const periods = uploads.map(({ period }) => period);
+	expect(periods).toHaveLength(4);
+	expect(new Set(periods).size).toBe(4);
+	for (const period of periods) expect(period).toMatch(/^period/);
+	expect(empties).toHaveLength(4);
+	expect(began).toMatchObject([{ period: periods[3] }]);
 });
 
-it("is not used again once a commit was sent: it may have ended since", async () => {
-	onUpload = async () => COPY;
-	commit = async () => {
-		throw LOST;
+it("a vault that somebody empties under each try ends as changed after three, with nothing in doubt", async () => {
+	onUpload = async () => {
+		throw Object.assign(new Error("x"), { code: "conflict" });
 	};
-	expect(await run()).toMatchObject({ reason: "offline" });
-	expect(marker).toEqual({
-		flow: "on",
-		sent: "key1",
-		head: 1,
-		salt: "salt1",
+	expect(await run()).toEqual({
+		...{ ok: false, reason: "changed", detail: "conflict" },
+		nothingSent: true,
 	});
-	await run();
-	expect(uploads[1]?.period).not.toBe(uploads[0]?.period);
+	expect(empties).toHaveLength(3);
+	expect(commits).toEqual([]);
+	expect(marker).toBeNull();
+});
+
+it("a session that ended may have been by another phone's switch, so nobody says that protection is as it was", async () => {
+	onUpload = async () => {
+		throw refusal(401, "unauthenticated");
+	};
+	const result = { ok: false, reason: "failed", detail: "unauthenticated" };
+	expect(await run()).toEqual(result);
+	// A refusal that ends no session leaves it certain.
+	onUpload = async () => {
+		throw refusal(400, "bad_request");
+	};
+	expect(await run()).toMatchObject({ nothingSent: true });
 });
 
 it("nothing is uploaded with keys this phone did not make, also when they came in after the start", async () => {
-	onUpload = async () => COPY;
 	isForeign = () => true;
-	expect(await run()).toEqual({
-		ok: false,
-		nothingSent: true,
-		reason: "foreign_keys",
-	});
+	const stopped = { ok: false, nothingSent: true, reason: "foreign_keys" };
+	expect(await run()).toEqual(stopped);
 	let asked = 0;
 	isForeign = () => asked++ > 0;
-	expect(await run()).toEqual({
-		ok: false,
-		nothingSent: true,
-		reason: "foreign_keys",
-	});
+	expect(await run()).toEqual(stopped);
 	expect(uploads).toEqual([]);
+	expect(empties).toEqual([]);
 });
 
 it("begins on this phone with the answer to the commit, not with the first head the server gives", async () => {
-	onUpload = async () => COPY;
 	commit = async () => ({});
 	expect(await run()).toEqual({ ok: true });
 	expect(began).toEqual([
@@ -189,206 +214,240 @@ it("begins on this phone with the answer to the commit, not with the first head 
 });
 
 it("does not begin with a commit that was refused or never answered", async () => {
-	onUpload = async () => COPY;
 	commit = async () => {
 		throw LOST;
 	};
 	await run();
 	commit = async () => {
-		throw Object.assign(new Error("x"), {
-			status: 400,
-			code: "wrong_password",
-		});
+		throw refusal(400, "wrong_password");
 	};
 	await run();
 	expect(began).toEqual([]);
 });
 
+/** What the server, or whatever stands in front of it, may answer an emptying with that says nothing of the vault. */
+const NO_PROOF = [
+	["no answer", LOST, "offline"],
+	["a server that is busy", refusal(503, "busy"), "offline"],
+	["an error of the server", refusal(500, "internal"), "offline"],
+	["too much asked at once", refusal(429, "rate_limited"), "offline"],
+	[
+		"one under this key at work",
+		refusal(409, "idempotency_in_progress"),
+		"offline",
+	],
+	["a session that ended", refusal(401, "unauthenticated"), "failed"],
+	["a scope it lacks", refusal(403, "missing_scope"), "failed"],
+	["a server without the route", refusal(404, "not_found"), "failed"],
+	["another conflict", refusal(409, "conflict"), "changed"],
+] as const;
+
 describe("a turn-on that was sent and never answered", () => {
-	const SENT = { flow: "on", sent: "key1", head: 1, salt: "salt1" };
 	const refuse = async () => {
-		throw Object.assign(new Error("x"), {
-			status: 400,
-			code: "wrong_password",
-		});
+		throw refusal(400, "wrong_password");
 	};
-	const copyAt = (version: number) => async () => ({
-		...COPY,
-		head: { id: "h", version },
-	});
+	/** What an app before this one left, with what it proved the end by. */
+	const OLDER = { flow: "on", sent: "k", head: 1, salt: "s", period: "p" };
+	let SENT: Marker;
 	beforeEach(async () => {
-		onUpload = copyAt(1);
 		commit = async () => {
 			throw LOST;
 		};
 		expect(await run()).toEqual({ ok: false, reason: "offline" });
+		SENT = { flow: "on", sent: commits[0] as string };
 		expect(marker).toEqual(SENT);
+		// It asked again under the same key.
+		expect(new Set(commits).size).toBe(1);
+		for (const list of [uploads, commits, empties]) list.length = 0;
 		commit = refuse;
 	});
 
-	it("stays noted when a later run hears OFF and ends early, so no run after it says that nothing was sent", async () => {
+	it.each(NO_PROOF)(
+		"stays noted, and nothing goes over it, while emptying the vault gets %s",
+		async (_, error, reason) => {
+			onEmpty = async () => {
+				throw error;
+			};
+			const result = await run();
+			expect(result).toMatchObject({ ok: false, reason });
+			expect(result).not.toHaveProperty("nothingSent");
+			expect(empties.length).toBeGreaterThan(0);
+			expect(uploads).toEqual([]);
+			expect(commits).toEqual([]);
+			expect(marker).toEqual(SENT);
+		},
+	);
+
+	it("stays noted when a later run ends before it emptied the vault", async () => {
+		isForeign = () => true;
+		expect(await run()).toMatchObject({ reason: "foreign_keys" });
+		expect(marker).toEqual(SENT);
+		state = null;
+		expect(await run()).toEqual({ ok: false, reason: "offline" });
+		expect(marker).toEqual(SENT);
+	});
+
+	it("is settled once the vault is empty: that is stored before the first upload, and however the run ends, nothing is in doubt", async () => {
 		onUpload = async () => {
 			throw LOST;
 		};
 		expect(await run()).toEqual({ ok: false, reason: "offline" });
-		expect(marker).toEqual(SENT);
-		// One that ends for another reason settles it no more than that.
-		onUpload = async () => {
-			throw new Error("x");
-		};
-		expect(await run()).toMatchObject({ reason: "failed" });
-		expect(marker).toEqual(SENT);
+		expect(uploads).toMatchObject([{ kept: { flow: "on" } }]);
+		expect(uploads[0]?.kept).not.toHaveProperty("sent");
+		expect(marker).toBeNull();
+	});
 
+	it("is settled for a commit after it too: one that is refused leaves nothing in doubt", async () => {
+		expect(await run()).toMatchObject({ reason: "password" });
+		expect(commits).toHaveLength(1);
+		expect(marker).toBeNull();
+	});
+
+	it("stays noted when the phone can't write down that a later run began", async () => {
+		const mine = parts();
+		const { set } = mine.marker;
+		let writes = 0;
+		mine.marker.set = async (next) => {
+			if (++writes === 1) throw new Error("disk full");
+			return set(next);
+		};
+		expect(await turnOn(mine)).toMatchObject({ reason: "failed" });
+		expect(empties).toEqual([]);
+		expect(marker).toEqual(SENT);
+	});
+
+	it("that landed ends a later run well: nothing is uploaded, no second commit goes out, and the marker waits for the phone to follow", async () => {
+		onEmpty = async () => {
+			state = "ON";
+			return emptied();
+		};
+		expect(await run()).toEqual({ ok: true });
+		expect(uploads).toEqual([]);
+		expect(commits).toEqual([]);
+		expect(marker).toEqual(SENT);
+	});
+
+	it("is not settled by a server that says ON to one question and OFF to the next", async () => {
+		onEmpty = async () => {
+			throw refusal(409, "conflict", { reason: "wrong_state" });
+		};
+		expect(await run()).toEqual({ ok: false, reason: "changed" });
+		expect(marker).toEqual(SENT);
+	});
+
+	it("is not settled by the refusal of a second try: the first may still land", async () => {
+		let tries = 0;
+		commit = async () => {
+			if (++tries === 1) throw LOST;
+			return refuse();
+		};
+		expect(await run()).toEqual({ ok: false, reason: "password" });
+		expect(tries).toBe(2);
+		expect(marker).toEqual({ flow: "on", sent: commits[0] });
 		state = null;
 		expect(await run()).toEqual({ ok: false, reason: "offline" });
 	});
 
-	it.each([
-		["newer", 5, 6],
-		["of a vault that was made since", 5, 2],
-	])(
-		"is settled once the head is %s and the server says OFF after that",
-		async (_, was, now) => {
-			marker = { flow: "on", sent: "key1", head: was };
-			onUpload = copyAt(now);
-			let atCommit: Marker | null = null;
-			commit = async () => {
-				atCommit = marker;
-				return refuse();
-			};
-			expect(await run()).toMatchObject({ reason: "password" });
-			expect(atCommit).toEqual({ ...SENT, sent: "key2", head: now });
-			expect(marker).toBeNull();
-		},
-	);
-
-	it("is not settled by the head it named itself, and no second one goes out", async () => {
-		const second = vi.fn(refuse);
-		commit = second;
-		onUpload = copyAt(1);
-		expect(await run()).toEqual({ ok: false, reason: "changed" });
-		expect(second).not.toHaveBeenCalled();
-		expect(marker).toEqual(SENT);
+	it("whose second try found other rows goes on in an emptied vault, under another key", async () => {
+		let tries = 0;
+		commit = async () => {
+			if (++tries === 1) throw LOST;
+			if (tries === 2)
+				throw refusal(409, "protection_rows_changed", { reason: "stale" });
+		};
+		expect(await run()).toEqual({ ok: true });
+		expect(uploads.map(({ kept }) => kept)).toEqual([
+			{ flow: "on" },
+			{ flow: "on" },
+		]);
+		expect(new Set(commits).size).toBe(2);
 	});
 
-	it.each([
-		["password", "wrong_password"],
-		["changed", "stale"],
-	])(
-		"is not settled by the refusal of a second try: the first may still land",
-		async (reason, code) => {
-			marker = null;
-			let tries = 0;
-			commit = async () => {
-				if (++tries === 1) throw LOST;
-				throw Object.assign(new Error("x"), { status: 400, code });
-			};
-			expect(await run()).toMatchObject({ ok: false, reason });
-			// Nor does this run send another commit over the same head.
-			expect(tries).toBe(2);
-			expect(marker).toEqual({ ...SENT, sent: "key2" });
-			state = null;
-			expect(await run()).toEqual({ ok: false, reason: "offline" });
-		},
-	);
+	it("each emptying has a key of its own, also one that is asked again: the server repeats what it said to a key it knows", async () => {
+		let calls = 0;
+		onEmpty = async () => {
+			if (++calls === 1) throw refusal(429, "rate_limited", { retryAfter: 1 });
+			return emptied();
+		};
+		let tries = 0;
+		commit = async () => {
+			if (++tries < 3)
+				throw refusal(409, "protection_rows_changed", { reason: "stale" });
+		};
+		expect(await run()).toEqual({ ok: true });
+		expect(empties).toHaveLength(4);
+		expect(new Set([...empties, ...commits]).size).toBe(7);
+	});
 
-	it("is not settled when the server says nothing after the upload", async () => {
-		const second = vi.fn(refuse);
-		commit = second;
+	it("noted by an older app is settled like any other", async () => {
+		marker = OLDER as Marker;
 		onUpload = async () => {
-			state = null;
-			return copyAt(2)();
+			throw LOST;
+		};
+		onEmpty = async () => {
+			throw LOST;
 		};
 		expect(await run()).toEqual({ ok: false, reason: "offline" });
-		expect(second).not.toHaveBeenCalled();
-		expect(marker).toEqual(SENT);
+		expect(marker).toEqual({ flow: "on", sent: "k" });
+		marker = OLDER as Marker;
+		expect(await settle()).toBe("retry");
+		expect(marker).toEqual(OLDER);
+		onEmpty = emptied;
+		expect(await settle()).toBe("settled");
+		expect(marker).toBeNull();
 	});
 
-	it("that landed during a later run ends that one well, with no second commit", async () => {
-		const second = vi.fn(refuse);
-		commit = second;
-		onUpload = async () => {
-			state = "ON";
-			return copyAt(2)();
-		};
-		expect(await run()).toEqual({ ok: true });
-		expect(second).not.toHaveBeenCalled();
-	});
-
-	it("does not hold up a run with a new key set whose head has the same number", async () => {
-		salt = "salt2";
-		onUpload = copyAt(1);
-		commit = async () => ({});
-		expect(await run()).toEqual({ ok: true });
-	});
-
-	describe("settled without turning anything on", () => {
-		it("by a head that is moved from the version it named, and OFF after that", async () => {
+	describe("settled without turning anything on, and without keys", () => {
+		it("by an emptied vault, and OFF after that", async () => {
 			expect(await settle()).toBe("settled");
-			expect(moved).toEqual([1]);
 			expect(marker).toBeNull();
-			expect(uploads).toHaveLength(1);
+			expect(empties).toHaveLength(1);
+			expect(uploads).toEqual([]);
 			// With nothing left there is nothing to do.
 			expect(await settle()).toBe("settled");
-			expect(moved).toEqual([1]);
+			expect(empties).toHaveLength(1);
+		});
+
+		it.each(NO_PROOF)("not by %s", async (_, error) => {
+			onEmpty = async () => {
+				throw error;
+			};
+			expect(await settle()).toBe("retry");
+			expect(marker).toEqual(SENT);
+		});
+
+		it("not with no word from the server after it", async () => {
+			onEmpty = async () => {
+				state = null;
+				return { removed: 1 };
+			};
+			expect(await settle()).toBe("retry");
+			expect(marker).toEqual(SENT);
 		});
 
 		it.each([
-			["the key set is gone", null],
-			["another one took its place", "salt2"],
-		])("without the keys, and with no write, when %s", async (_, now) => {
-			salt = now;
-			hasKeys = false;
-			expect(await settle()).toBe("settled");
-			expect(moved).toEqual([]);
-			expect(marker).toBeNull();
-		});
-
-		it("not without the keys while the set is the same, or the marker names none", async () => {
-			hasKeys = false;
-			expect(await settle()).toBe("password");
-			expect(marker).toEqual(SENT);
-			salt = "salt2";
-			marker = { flow: "on", sent: "key1", head: 1 };
-			expect(await settle()).toBe("password");
-			expect(marker).not.toBeNull();
-			// No set at all is proof for any of them.
-			salt = null;
-			expect(await settle()).toBe("settled");
-		});
-
-		it("not while the head could not be moved", async () => {
-			for (const [error, end] of [
-				[LOST, "retry"],
-				[Object.assign(new Error("x"), { status: 503 }), "retry"],
-				[new Error("The head cannot be read"), "password"],
-			] as const) {
-				onMove = async () => {
-					throw error;
-				};
-				expect(await settle()).toBe(end);
-				expect(marker).toEqual(SENT);
-			}
-		});
-
-		it("not with no word from the server, before or after", async () => {
-			onMove = async () => {
-				state = null;
-			};
-			expect(await settle()).toBe("retry");
-			expect(marker).toEqual(SENT);
-			expect(await settle()).toBe("retry");
-			expect(moved).toEqual([1]);
-		});
-
-		it("and keeps the marker for the phone to follow when it did happen", async () => {
-			onMove = async () => {
+			["it landed before", emptied],
+			["another phone did it since", async () => ({ removed: 1 })],
+		])(
+			"and keeps the marker for the phone to follow when protection is on: %s",
+			async (_, answer) => {
 				state = "ON";
-			};
-			expect(await settle()).toBe("settled");
-			expect(marker).toEqual(SENT);
-			expect(await settle()).toBe("settled");
-			expect(moved).toEqual([1]);
+				onEmpty = answer;
+				expect(await settle()).toBe("settled");
+				expect(marker).toEqual(SENT);
+			},
+		);
+
+		it("leaves the vault alone when it is a turn-off that got no answer, or a turn-on that was never sent", async () => {
+			for (const other of [
+				{ flow: "off", sent: "k" },
+				{ flow: "on" },
+			] as const) {
+				marker = other;
+				expect(await settle()).toBe("settled");
+				expect(marker).toEqual(other);
+			}
+			expect(empties).toEqual([]);
 		});
 	});
 });

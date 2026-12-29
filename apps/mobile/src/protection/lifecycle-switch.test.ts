@@ -729,10 +729,10 @@ describe("turning on with keys that somebody else may have made", () => {
 		expect(uploads()).toBe(0);
 	});
 
-	it("seals nothing with keys that come in between two uploads", async () => {
+	it("seals nothing with keys that come in while the vault is emptied", async () => {
 		const app = await ready(() => ({}));
 		server.before = async (path) => {
-			if (path === "/vault/changes")
+			if (path === "/vault")
 				await app.keySlot.adopt(app.account, {
 					...accountKeys(),
 					createdAt: "2026-12-25T10:00:00.000Z",
@@ -744,12 +744,15 @@ describe("turning on with keys that somebody else may have made", () => {
 	});
 
 	describe("and a turn-on of an earlier start that got no answer", () => {
+		/** What the app before this one kept of it, too. */
 		const SENT = {
 			flow: "on",
 			sent: "k",
 			head: 1,
 			salt: "oKGio6SlpqeoqaqrrK2urw",
 		};
+		const empties = () =>
+			server.requests.filter((r) => r === "DELETE /vault").length;
 		async function left(made: Parameters<typeof ready>[0] = () => ({})) {
 			const app = await ready(made);
 			const { durablePart, markerOf } = require("@retrospend/device-account");
@@ -758,34 +761,44 @@ describe("turning on with keys that somebody else may have made", () => {
 			return { app, marker, life: app.protectedAccount.lifecycle };
 		}
 
-		it("is settled with the phone's own keys, and turns nothing on", async () => {
+		it("is settled by an emptied vault, and turns nothing on", async () => {
 			const { app, marker, life } = await left();
 			expect(await life.unsettled()).toBe("on");
 			expect(await life.settle()).toBe("settled");
-			expect(uploads()).toBeGreaterThan(0);
+			expect(empties()).toBe(1);
+			expect(uploads()).toBe(0);
 			expect(server.requests).not.toContain("POST /me/protection/on");
 			expect(await marker.get()).toBeNull();
 			expect(await life.unsettled()).toBeNull();
 			expect(app.protectionState.peek(SCOPE)).toBe("unprotected");
 		});
 
-		it("is settled with no write once the keys are gone or somebody else's", async () => {
-			const gone = await left();
-			server.hasKeys = false;
-			expect(await gone.life.settle()).toBe("settled");
-			expect(await gone.marker.get()).toBeNull();
-			server.hasKeys = true;
+		it("is settled whoever has keys: none here, or somebody else's", async () => {
+			const none = await left();
+			await none.app.keySlot.wipe(none.app.slot);
+			expect(await none.life.settle()).toBe("settled");
+			expect(await none.marker.get()).toBeNull();
 
-			// Nor does it write with those, while nothing proves that it is over.
 			const others = await left(() => ({
 				createdAt: "2026-12-23T10:00:00.000Z",
 			}));
-			expect(await others.life.settle()).toBe("password");
-			expect(await others.marker.get()).toEqual(SENT);
-			server.salt = "another";
 			expect(await others.life.settle()).toBe("settled");
 			expect(await others.marker.get()).toBeNull();
 			expect(uploads()).toBe(0);
+		});
+
+		it("that landed is followed at the next start, and the vault is whole", async () => {
+			const { app, marker, life } = await left();
+			const record = { id: "a", collectionId: "c", entity: 1, version: 1 };
+			await server.fill([{ ...record, ciphertext: "AQE", deletedAt: null }]);
+			server.protection = "ON";
+			expect(await life.settle()).toBe("settled");
+			expect(await marker.get()).toEqual(SENT);
+			expect(await server.records()).toHaveLength(1);
+			await app.protectionState.learn(SCOPE, { protection: "ON" });
+			expect(await life.unsettled()).toBeNull();
+			expect(await life.resumable()).toBeNull();
+			expect(await marker.get()).toBeNull();
 		});
 
 		it("holds up a turn-on that is asked for meanwhile, so its own marker stays", async () => {
@@ -798,7 +811,7 @@ describe("turning on with keys that somebody else may have made", () => {
 			};
 			const looking = new Promise<void>((there) => {
 				server.before = async (path) => {
-					if (path === "/me/protection/keys") there();
+					if (path === "/vault") there();
 				};
 			});
 			const settling = life.settle();

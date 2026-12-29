@@ -19,10 +19,12 @@ import {
 	lockCredential,
 	removeKeySet,
 } from "~/server/services/protection-keys/password-writes";
-import { holdLock } from "~/test/locks";
-import { turnOn } from "../../../packages/device-account/src/switch";
+import { holdLock, holdLockForTwo, lockSetOf } from "~/test/locks";
+import type { Marker } from "../../../packages/device-account/src/durable-part";
+import { settleOn, turnOn } from "../../../packages/device-account/src/switch";
 import type { TurnResult } from "../../../packages/device-account/src/turn";
 import { confirmedIn } from "../../../packages/device-sync/src";
+import { headId } from "../../../packages/device-sync/src/records";
 import { call } from "../../server/api/v1/core/__tests__/harness";
 import {
 	newKnows,
@@ -37,10 +39,12 @@ import {
 	hostFor,
 	type Net,
 	openPhone,
+	primitives,
 	remote,
 } from "./phone-kit";
 import {
 	on,
+	rowsOnServer,
 	sessionOf,
 	staged,
 	stateOf,
@@ -64,6 +68,18 @@ vi.mock("~/env", async (importOriginal) => {
 		}),
 	};
 });
+
+const EMPTIED = "DELETE /api/v1/vault";
+/** The vault's head as the server has it. */
+async function headOf({
+	input,
+}: Pick<Awaited<ReturnType<typeof world>>, "input">) {
+	const keys = (await hostFor(input)).keys();
+	if (!keys) throw new Error("The keys are locked");
+	return adminDb.vaultRecord.findFirstOrThrow({
+		where: { userId: input.userId, id: headId(primitives, keys) },
+	});
+}
 
 describe("turning on", () => {
 	it("a commit whose answer was lost is asked about, never sent as another one", async () => {
@@ -93,7 +109,7 @@ describe("turning on", () => {
 		expect(w.net.sent).toEqual(["GET /api/v1/me"]);
 	}, 240_000);
 
-	it("a turn-on that was lost on the way stays noted until a newer head is there, and then comes to nothing when it arrives late", async () => {
+	it("a turn-on that was lost on the way stays noted until the vault was emptied, and then comes to nothing when it arrives late, though the same rows are there again under a head of the same version", async () => {
 		const w = await world();
 		let late: Request | undefined;
 		w.net.before = (request) => {
@@ -102,16 +118,19 @@ describe("turning on", () => {
 		};
 		expect(await w.on()).toEqual({ ok: false, reason: "offline" });
 		const lost = w.marker();
-		expect(lost).toMatchObject({ flow: "on", head: expect.any(Number) });
-		expect(lost?.sent).toBeDefined();
+		expect(lost).toEqual({ flow: "on", sent: expect.any(String) });
 
 		// The server says OFF, and it proves nothing: the head is still the one it named.
+		const head = await headOf(w);
+		w.net.sent.length = 0;
 		w.net.before = (request) => {
-			if (request.url.includes("/vault/writes"))
+			if (request.method === "DELETE")
 				throw new TypeError("Network request failed");
 		};
 		expect(await w.on()).toEqual({ ok: false, reason: "offline" });
+		expect(w.net.sent).not.toContain("POST /api/v1/vault/writes");
 		expect(w.marker()).toEqual(lost);
+		const rows = await rowsOnServer(w);
 
 		// The next one gets as far as comparing the figures.
 		w.net.before = undefined;
@@ -123,10 +142,66 @@ describe("turning on", () => {
 			}),
 		).toEqual({ ok: false, reason: "failed", detail: "stopped" });
 		expect(w.marker()).toBeNull();
+		const now = await headOf(w);
+		expect(now).toMatchObject({ id: head.id, version: head.version });
+		expect(now.ciphertext).not.toEqual(head.ciphertext);
 		const answer = await handleV1Request((late as unknown as Request).clone());
 		expect(answer.status).toBe(409);
+		expect(await answer.json()).toMatchObject({ reason: "stale" });
 		expect(await stateOf(w.userId)).toBe("OFF");
+		expect(await rowsOnServer(w)).toEqual(rows);
 	}, 300_000);
+
+	it.each([
+		["DELETE", "/vault", "before"],
+		["DELETE", "/vault", "after"],
+		["POST", "/vault/writes", "before"],
+		["POST", "/vault/writes", "after"],
+		["POST", "/me/protection/on", "before"],
+		["POST", "/me/protection/on", "after"],
+	] as const)(
+		"an app that is killed at %s %s, %s the server did it, turns on at the next try",
+		async (method, path, when) => {
+			const w = await world({ bare: true });
+			let kept: Marker | null = null;
+			let isDead = false;
+			const marker = {
+				get: async () => kept,
+				// A dead app writes nothing down.
+				set: async (next: Marker | null) => {
+					if (!isDead) kept = next;
+				},
+			};
+			const dies = (request: Request) => {
+				isDead ||=
+					request.method === method && request.url.endsWith(`/api/v1${path}`);
+				if (isDead) throw new TypeError("Network request failed");
+			};
+			w.net[when] = dies;
+			await w.on({ marker });
+			expect(isDead).toBe(true);
+			const isCommit = path === "/me/protection/on";
+			expect(kept).toEqual({
+				flow: "on",
+				...(isCommit && { sent: expect.any(String) }),
+			});
+			const isOn = isCommit && when === "after";
+			expect(await stateOf(w.userId)).toBe(isOn ? "ON" : "OFF");
+
+			isDead = false;
+			w.net[when] = undefined;
+			await openTransactionsEnded();
+			await freeRequests();
+			expect(await w.on({ marker })).toEqual({ ok: true });
+			expect(await stateOf(w.userId)).toBe("ON");
+			const phone = await openPhone(w.input);
+			expect(await phone.store.sync()).toMatchObject({
+				status: "ok",
+				issues: 0,
+			});
+		},
+		120_000,
+	);
 
 	describe("a turn-on that was lost on the way, and nobody wants to turn on any more", () => {
 		/** The run is over, the connection is back and its commit is still under way. */
@@ -139,11 +214,7 @@ describe("turning on", () => {
 			};
 			expect(await w.on()).toEqual({ ok: false, reason: "offline" });
 			expect(await w.settleOn()).toBe("retry");
-			expect(w.marker()).toMatchObject({
-				flow: "on",
-				head: expect.any(Number),
-				salt: expect.any(String),
-			});
+			expect(w.marker()).toEqual({ flow: "on", sent: expect.any(String) });
 			w.net.before = undefined;
 			w.net.sent.length = 0;
 			const arrives = () =>
@@ -161,20 +232,17 @@ describe("turning on", () => {
 		}
 		const hash = () => keyedCredential(signInSecret(randomBytes(32)));
 
-		it("with the keys: the head is moved, nothing else is sent, and turning on works later", async () => {
+		it("the vault is emptied, nothing else is sent, and turning on works later", async () => {
 			const it = await lost();
 			expect(await it.w.settleOn()).toBe("settled");
-			expect(it.w.net.sent.filter((r) => !r.startsWith("GET"))).toEqual([
-				"POST /api/v1/vault/writes",
-			]);
+			expect(it.w.net.sent).toEqual([EMPTIED, "GET /api/v1/me"]);
 			expect((await isOver(it)).status).toBe(409);
 			expect(await it.w.on()).toEqual({ ok: true });
 		}, 300_000);
 
-		it("after a password reset by email took the keys: without them, and with no write", async () => {
+		it("after a password reset by email took the keys", async () => {
 			const it = await lost();
 			const { userId } = it.w;
-			expect(await it.w.settleOn({ locked: true })).toBe("password");
 			await resetPasswordHash({
 				userId,
 				hashed: hash(),
@@ -182,13 +250,11 @@ describe("turning on", () => {
 				whenNoCredential: "not_found",
 			});
 			await it.w.signInAgain();
-			it.w.net.sent.length = 0;
-			expect(await it.w.settleOn({ locked: true })).toBe("settled");
-			expect(it.w.net.sent.every((r) => r.startsWith("GET"))).toBe(true);
+			expect(await it.w.settleOn()).toBe("settled");
 			await isOver(it);
 		}, 300_000);
 
-		it("after another phone made new keys: without them, and with no write", async () => {
+		it("after another phone made new keys", async () => {
 			const it = await lost();
 			const { userId } = it.w;
 			// What enable does with `replace`, over the same functions.
@@ -198,9 +264,7 @@ describe("turning on", () => {
 				await tx.account.deleteMany({ where: { userId } });
 			});
 			await addKeys(userId);
-			it.w.net.sent.length = 0;
-			expect(await it.w.settleOn({ locked: true })).toBe("settled");
-			expect(it.w.net.sent.every((r) => r.startsWith("GET"))).toBe(true);
+			expect(await it.w.settleOn()).toBe("settled");
 			await isOver(it);
 		}, 300_000);
 
@@ -216,16 +280,17 @@ describe("turning on", () => {
 			expect((await arrives()).status).toBeLessThan(300);
 			expect(await w.settleOn()).toBe("settled");
 			expect(w.marker()).not.toBeNull();
-			expect(w.net.sent).toEqual(["GET /api/v1/me"]);
-			// Even when it lands between the look and the write.
+			expect(w.net.sent).toEqual([EMPTIED]);
+			// Even when it is at work by then, as the emptying waits for it.
 			const other = await lost();
-			other.w.net.before = async (request) => {
-				if (request.url.includes("/vault/writes"))
-					expect((await other.arrives()).status).toBeLessThan(300);
-			};
-			expect(await other.w.settleOn()).toBe("settled");
+			const [landed, settled] = await holdLockForTwo(
+				lockSetOf(other.w.userId),
+				other.arrives,
+				() => other.w.settleOn(),
+			);
+			expect(landed.status).toBeLessThan(300);
+			expect(settled).toBe("settled");
 			expect(other.w.marker()).not.toBeNull();
-			other.w.net.before = undefined;
 			await openTransactionsEnded();
 			await freeRequests();
 			const phone = await openPhone(other.w.input);
@@ -233,6 +298,46 @@ describe("turning on", () => {
 			expect(await phone.store.issues()).toEqual([]);
 		}, 400_000);
 	});
+
+	it("another phone settles an old turn-on of its own after each upload of this one: three tries, then changed, and no row is touched", async () => {
+		const w = await world();
+		const theirs = await sessionOf(w.userId);
+		const api = remote(() => theirs);
+		const settle = async () => {
+			let marker: Marker | null = { flow: "on", sent: "lost" };
+			const settled = await settleOn({
+				...(await w.parts({ api })),
+				marker: {
+					get: async () => marker,
+					set: async (next) => {
+						marker = next;
+					},
+				},
+			});
+			expect([settled, marker]).toEqual(["settled", null]);
+		};
+		expect(await w.on({ authKey: "A".repeat(43) })).toMatchObject({
+			reason: "password",
+		});
+		const rows = await rowsOnServer(w);
+		let isTheirs = true;
+		w.net.after = async (request, response) => {
+			if (isTheirs && request.url.endsWith("/vault/writes") && response.ok)
+				await settle();
+		};
+		w.net.sent.length = 0;
+		expect(await w.on()).toEqual({
+			...{ ok: false, reason: "changed", detail: "conflict" },
+			nothingSent: true,
+		});
+		expect(w.net.sent.filter((r) => r === EMPTIED)).toHaveLength(3);
+		expect(w.marker()).toBeNull();
+		expect(await stateOf(w.userId)).toBe("OFF");
+		expect(await rowsOnServer(w)).toEqual(rows);
+		isTheirs = false;
+		await freeRequests();
+		expect(await w.on()).toEqual({ ok: true });
+	}, 300_000);
 
 	it("another phone turned it on first: that one's session ends and its next try ends well; over the same session, the first does", async () => {
 		const w = await world();
@@ -373,6 +478,37 @@ describe("turning off, and the export", () => {
 		expect(await late.json()).toMatchObject({
 			code: "protection_rows_changed",
 		});
+		expect(await stateOf(w.userId)).toBe("ON");
+	}, 300_000);
+
+	it("a commit that never arrived, and a server restored since: the head is raised to the very version it named, and it is refused all the same", async () => {
+		const w = await on();
+		const backup = await adminDb.vaultRecord.findMany({
+			where: { userId: w.userId },
+		});
+		expect((await write(w.phone, "Lost in the restore")).ok).toBe(true);
+		expect((await w.phone.store.sync()).status).toBe("ok");
+		const connection = cut(w.net, "request");
+		expect(await w.off()).toEqual({ ok: false, reason: "offline" });
+		const named = await headOf(w);
+		connection.online();
+
+		await adminDb.vaultRecord.deleteMany({ where: { userId: w.userId } });
+		for (const data of backup) await adminDb.vaultRecord.create({ data });
+		// The feed answers 410 to a cursor cut under another key set.
+		await adminDb.$executeRaw`
+			UPDATE "protection_key_set" SET "createdAt" = "createdAt" + interval '1 second'
+			WHERE "userId" = ${w.userId}`;
+		await openTransactionsEnded();
+		// What the restore took is the person's to decide on; the doubt is over.
+		expect(await w.settle()).toBe("on");
+		const raised = await headOf(w);
+		expect(raised).toMatchObject({ id: named.id, version: named.version });
+		expect(raised.ciphertext).not.toEqual(named.ciphertext);
+		expect(await w.phone.store.issues()).toMatchObject([{ kind: "set_aside" }]);
+
+		const late = await connection.arrives();
+		expect(late.status).toBe(409);
 		expect(await stateOf(w.userId)).toBe("ON");
 	}, 300_000);
 
@@ -536,7 +672,7 @@ describe("turning off", () => {
 				idempotent: true,
 				body: {
 					authKey: secretOf(p.userId),
-					head: { id: randomUUID(), version: 1 },
+					head: { id: randomUUID(), version: 1, seal: "A".repeat(32) },
 					digest: "A".repeat(43),
 					receipt: { head: 1, tag: newTag(), knows: newKnows() },
 				},

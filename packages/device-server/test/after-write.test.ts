@@ -69,7 +69,7 @@ it("shows the new home currency when it was changed from ARS to EUR while a sync
 		sleep: async () => undefined,
 		warn: () => undefined,
 	};
-	await uploadAll(host, []);
+	await uploadAll({ ...host, vault }, []);
 	const store = await openProtectedStore(host);
 	const remote = createRetrospendClient({
 		baseUrl: "https://example.test",

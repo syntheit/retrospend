@@ -169,8 +169,8 @@
 		"id": "commit.lockVault.version",
 		"what": "Vault head must stand at the version the phone names",
 		"file": "src/server/services/protection/commit.ts",
-		"find": "\t\t  AND \"version\" = ${head.version} AND \"deletedAt\" IS NULL`;",
-		"replace": "\t\t  AND ${head.version}::int IS NOT NULL AND \"deletedAt\" IS NULL`;",
+		"find": "\t\t  AND \"version\" = ${head.version} AND \"deletedAt\" IS NULL\n",
+		"replace": "\t\t  AND ${head.version}::int IS NOT NULL AND \"deletedAt\" IS NULL\n",
 		"tests": [
 			"src/server/api/v1/protection/__tests__/turn-on.pg.test.ts :: P38: refuses when the vault's head is not the version the phone wrote"
 		]
@@ -717,6 +717,38 @@
 		"replace": "",
 		"tests": [
 			"src/server/api/v1/protection/__tests__/switch-guards.pg.test.ts :: says why with a stable reason"
+		]
+	},
+	{
+		"id": "commit.nonce",
+		"what": "A commit that switches protection is for the very head it names, not another of the same version",
+		"file": "src/server/services/protection/commit.ts",
+		"find": "\n\t\t  AND substring(\"ciphertext\" FROM ${NONCE_AT + 1}::int FOR ${NONCE_BYTES}::int) = ${Buffer.from(seal)}::bytea`;",
+		"replace": "`;",
+		"tests": [
+			"src/server/api/v1/protection/__tests__/turn-on.pg.test.ts :: Y1: refuses the commit of a vault that was emptied since, though the head of the one in its place has the same id and version",
+			"src/server/api/v1/protection/__tests__/turn-off.pg.test.ts :: refuses the rows of a vault that was restored since, when its head was written again under the same version"
+		]
+	},
+	{
+		"id": "empty.off",
+		"what": "A vault is emptied only while protection is off",
+		"file": "src/server/services/vault/empty.ts",
+		"find": "await lockUser(tx, userId, \"OFF\");",
+		"replace": "",
+		"tests": [
+			"src/server/api/v1/vault/__tests__/vault-empty.pg.test.ts :: is refused while protection is on, whatever its phone thinks, and the vault is whole",
+			"src/server/api/v1/vault/__tests__/vault-empty.pg.test.ts :: waits for a turn-on, and is refused once that landed: its vault is whole"
+		]
+	},
+	{
+		"id": "empty.upload",
+		"what": "Emptying a vault waits for an upload at work, whose records go too",
+		"file": "src/server/services/vault/empty.ts",
+		"find": "await lockKeySet(tx, userId);",
+		"replace": "",
+		"tests": [
+			"src/server/api/v1/vault/__tests__/vault-empty.pg.test.ts :: waits for an upload, whose records go too"
 		]
 	}
 ]

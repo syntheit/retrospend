@@ -146,7 +146,7 @@ export function hostileSuite(newWorld: NewWorld) {
 	const holds = (name: string, day: Day) =>
 		it(name, async () => (await day(await newWorld()))());
 	/** One that does not even get to its question is no proof of the fault, so it is red too. */
-	const endsWith = (branch: "B" | "C", name: string, day: Day) =>
+	const endsWith = (branch: "C", name: string, day: Day) =>
 		it.fails(`${name} (ends with branch ${branch})`, async () => {
 			const ask = await day(await newWorld()).catch((error: Error) => {
 				console.error(name, error);
@@ -294,13 +294,16 @@ export function hostileSuite(newWorld: NewWorld) {
 					);
 			},
 		);
-		endsWith(
-			"B",
+		holds(
 			"Y1: two turn-ons end at one head version, and a commit tells them apart",
 			async (w) => {
 				const first = await w.upload(w.rows, newPeriod(p));
 				await w.restore([]);
 				const second = await w.upload(w.rows, newPeriod(p));
+				expect(second.head).toMatchObject({
+					id: first.head.id,
+					version: first.head.version,
+				});
 				return () => expect(second.head).not.toEqual(first.head);
 			},
 		);

@@ -9,12 +9,14 @@ import {
 	CREDENTIAL_TEXT,
 	ENABLE_WRAP_ROLES,
 	enableWrapSchema,
+	vaultHeadSchema,
 } from "@retrospend/api-contract";
 import {
 	ARGON2_DEFAULT,
 	credentialText,
 	ID_PATTERN,
 	KEY_ID_HEX_PATTERN,
+	NONCE_BYTES,
 	PUBLIC_WRAP_BYTES,
 	SYMMETRIC_ROLES,
 	SYMMETRIC_WRAP_BYTES,
@@ -60,6 +62,15 @@ describe("the id pattern, written outside the crypto package", () => {
 				KEY_ID_HEX_PATTERN.source,
 			),
 		).toBe(1);
+	});
+});
+
+describe("the name of a sealing in the API contract", () => {
+	it("is as long as the nonce the crypto package seals with", () => {
+		const seal = toBase64Url(new Uint8Array(NONCE_BYTES).fill(255));
+		expect(vaultHeadSchema.shape.seal.safeParse(seal).success).toBe(true);
+		const longer = toBase64Url(new Uint8Array(NONCE_BYTES + 1));
+		expect(vaultHeadSchema.shape.seal.safeParse(longer).success).toBe(false);
 	});
 });
 

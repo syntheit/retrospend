@@ -11,11 +11,13 @@ import {
 	type WireRecord,
 } from "@retrospend/api-contract/protection-rows";
 import {
+	decodeSealed,
 	fromBase64Url,
 	openRecord,
 	type Primitives,
 	rowPrint,
 	rowsDigest,
+	sealName,
 	toHex,
 } from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
@@ -46,8 +48,8 @@ const recordId = (record: WireRecord) =>
 export interface Phone {
 	userId: string;
 	headers: Record<string, string>;
-	/** The head version it last wrote. */
-	head: { id: string; version: number };
+	/** The head it last wrote: its version, and the nonce it sealed it with. */
+	head: { id: string; version: number; seal: string };
 	/** Every record's vault version. */
 	versions: Map<string, number>;
 }
@@ -56,7 +58,7 @@ export async function newPhone(userId: string): Promise<Phone> {
 	return {
 		userId,
 		headers: await asMobile(userId),
-		head: { id: HEAD, version: 0 },
+		head: { id: HEAD, version: 0, seal: "" },
 		versions: new Map(),
 	};
 }
@@ -94,6 +96,11 @@ export async function digest(rows: readonly WireRecord[]): Promise<string> {
 	);
 }
 
+const sealOf = (writes: readonly VaultWriteDto[]) =>
+	sealName(
+		decodeSealed(writes.find(({ id }) => id === HEAD)?.ciphertext as string),
+	);
+
 /** Seals and uploads the rows; every batch moves the head, as the plan says. */
 export async function upload(
 	phone: Phone,
@@ -128,6 +135,7 @@ export async function upload(
 			contract.vault.writes,
 		);
 		phone.head.version += 1;
+		phone.head.seal = sealOf(writes);
 	}
 }
 

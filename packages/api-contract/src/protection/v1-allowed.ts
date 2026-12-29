@@ -111,6 +111,8 @@ export const V1_ALLOWED: Readonly<Record<string, string>> = {
 		"Vault: the account's own sealed records, which only its keys open",
 	"POST /vault/writes":
 		"Vault: stores the account's own sealed records, which only its keys open",
+	"DELETE /vault":
+		"Vault: empties the account's own vault while protection is off. While it is on it is refused with `wrong_state` and deletes nothing: a phone whose turn-on got no answer learns from that that it landed",
 	"GET /events":
 		"Feed: the account's own events, filtered to types with no personal ids or amounts",
 	"GET /tokens": "Security: the account's own access tokens",

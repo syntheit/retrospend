@@ -56,11 +56,11 @@ async function person() {
 			defaultCurrency: "ARS",
 			defaultRateTypes: { ARS: "blue" },
 			timeZone: ZONE,
-			protectionState: "ON",
 		},
 	});
 	const headers = await mobileHeaders(userId, 78);
 	const phones = phonesOf({ userId, headers, zone: ZONE, bundle: device });
+	await phones.protectEmpty();
 	type Phone = Awaited<ReturnType<typeof phones.phone>>;
 	const one = await phones.phone();
 	const { api, store } = one;

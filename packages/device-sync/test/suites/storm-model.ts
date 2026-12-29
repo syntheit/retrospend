@@ -165,15 +165,19 @@ async function heldBy(phone: Phone): Promise<Map<string, Stored> | null> {
 		]),
 	);
 }
-const asidesOf = async (phone: Phone) =>
-	(await phone.actions.entries("aside:")).flatMap(
-		([, text]) => (JSON.parse(text) as Aside).rows,
+const choicesOf = async (phone: Phone) =>
+	(await phone.actions.entries("aside:")).map(
+		([, text]) => JSON.parse(text) as Aside,
 	);
+const asidesOf = async (phone: Phone) =>
+	(await choicesOf(phone)).flatMap(({ rows }) => rows);
 
 type Rows = readonly Aside["rows"][number][];
 interface Lost {
 	id: string;
 	had: Payload;
+	/** The Keep that was taken back had only brought it along, under this row id. */
+	brought?: string;
 }
 /** What each phone once held, and what of it is still owed to the person. */
 export function createWatch(w: World, lineage: Lineage) {
@@ -278,6 +282,16 @@ export function createWatch(w: World, lineage: Lineage) {
 	};
 	const isListed = (rows: Rows, lost: Lost) =>
 		rows.some((row) => saysAll(row, lost));
+	/** A row that was only brought along is no loss while a choice has its copy: the next Keep brings it again. It is listed only when the undo took it out. */
+	const isCarried = (choices: readonly Aside[], { had, brought }: Lost) =>
+		choices.some(({ parents }) =>
+			parents.some(
+				({ table, id, row }) =>
+					table === had.table &&
+					id === brought &&
+					contentOf({ table, row } as Payload) === contentOf(had),
+			),
+		);
 	const say = ({ id, had }: Lost, now: Payload | null | undefined) => {
 		const apart = columnsApart(had, now).map(
 			(c) => `${c} ${rowOf(had)?.[c]} is ${rowOf(now)?.[c]}`,
@@ -291,8 +305,18 @@ export function createWatch(w: World, lineage: Lineage) {
 	};
 
 	return {
-		/** After every sync. `isDeciding`: the person just chose the server's rows. */
-		async look(phone: Phone, isDeciding = false): Promise<string | null> {
+		/**
+		 * After every sync. `isDeciding`: the person just chose the server's rows.
+		 * `counted`: the record whose loss was found by who saw what (storm-seen.ts)
+		 * in this very look, and counted as a known limit. It is no second loss here,
+		 * where the times decide: they say so of a deletion that came later, and not
+		 * of one with the same time, which clocks that went back leave.
+		 */
+		async look(
+			phone: Phone,
+			isDeciding = false,
+			counted?: string,
+		): Promise<string | null> {
 			const held = await heldBy(phone);
 			if (!held) return null;
 			const owed = owedBy(phone);
@@ -321,13 +345,16 @@ export function createWatch(w: World, lineage: Lineage) {
 				if (!going.get(phone)?.delete(name)) owed.set(name, { id, had });
 			}
 			seen.set(phone, now);
-			const listed = await asidesOf(phone);
+			const choices = await choicesOf(phone);
+			const listed = choices.flatMap(({ rows }) => rows);
 			for (const [name, lost] of owed) {
 				const is = now.get(lost.id);
 				const isAsAsked = !rowOf(is) && isGoneAgain(rowOf(lost.had));
 				const isSaid = isAsAsked || isLetGo(phone, name, lost);
-				if (isSaid || isCovered(phone, lost, is)) owed.delete(name);
-				else if (isListed(listed, lost)) continue;
+				const isCounted = lost.id === counted;
+				if (isSaid || isCounted || isCovered(phone, lost, is))
+					owed.delete(name);
+				else if (isListed(listed, lost) || isCarried(choices, lost)) continue;
 				else if (isDeciding) {
 					decided.add(name);
 					owed.delete(name);
@@ -407,12 +434,13 @@ export function createWatch(w: World, lineage: Lineage) {
 		},
 		/** They were kept, and that was taken back: they are listed as before. */
 		owesAgain(phone: Phone, rows: Rows): void {
-			for (const { record: id, table, rowId, mine } of rows) {
+			for (const { record: id, table, rowId, mine, brought } of rows) {
 				const had = (
 					mine ? { table, row: mine } : { table, id: rowId, deleted: true }
 				) as Payload;
 				wanted.delete(rowId);
-				owedBy(phone).set(nameOf({ id, had }), { id, had });
+				const along = brought && { brought: rowId };
+				owedBy(phone).set(nameOf({ id, had }), { id, had, ...along });
 				decided.delete(nameOf({ id, had }));
 				keptDays.delete(nameOf({ id, had }));
 				going.get(phone)?.delete(nameOf({ id, had }));
