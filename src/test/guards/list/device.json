@@ -917,5 +917,25 @@
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: cut_off: on again with the same keys, and heard of by a sync"
 		]
+	},
+	{
+		"id": "rs.in-doubt",
+		"what": "An account that waited while its entries went is kept with a question on its balance",
+		"file": "packages/device-sync/src/restore.ts",
+		"find": "return has && isInDoubt(has) ? [id] : [];",
+		"replace": "return has?.p?.check === true ? [id] : [];",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an account whose entries went while nobody could read its record asks for its balance when it is kept: restored again (seed 20000235)"
+		]
+	},
+	{
+		"id": "pd.in-doubt",
+		"what": "And takes that question into the vault of the next period",
+		"file": "packages/device-sync/src/period.ts",
+		"find": "(isInDoubt(one) ? { ...one.p, check: true } : one.p) as Payload",
+		"replace": "one.p as Payload",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an account whose entries went while nobody could read its record takes its question into the new vault"
+		]
 	}
 ]

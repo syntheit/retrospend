@@ -77,6 +77,22 @@ export const onServer = (held: Held | undefined) =>
 export const isApart = ({ bad, p }: Held) =>
 	p !== null && (bad === "older" || bad === "forked" || bad === "missing");
 
+/** This phone's copy is of the very version nobody can read, so nothing went on without it. Never of one from before a restore: its version is 0. */
+const isExactCopy = ({ v, s, counted }: Held) => v > 0 && v === (counted ?? s);
+
+/**
+ * Nobody can say what this account held before its entries: that was asked
+ * already, or the server's record of it waits and this phone goes on with its
+ * own copy, while its entries came and went without it. Whoever writes the
+ * account anew from that copy asks the person (`check`, mend.ts).
+ */
+export const isInDoubt = (held: Held): boolean => {
+	const { bad, p } = held;
+	if (p?.table !== "AssetAccount" || !p.row) return false;
+	const isWaiting = !!bad && !(isUnread(held) && isExactCopy(held));
+	return p.check === true || isWaiting;
+};
+
 /**
  * This phone's deletion over a record that was given up since, which knows of no
  * deletion. Nobody could be shown the row it is about, so it is not listed: it
