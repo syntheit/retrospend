@@ -349,8 +349,8 @@
 		"id": "sw.nothing-sent-own",
 		"what": "A run that sent its commit never says that nothing was sent",
 		"file": "packages/device-account/src/switch.ts",
-		"find": "return sent || mayBeThere ?",
-		"replace": "return mayBeThere ?",
+		"find": "return sent || mayBeThere || isSignedOut",
+		"replace": "return mayBeThere || isSignedOut",
 		"tests": [
 			"packages/device-account/src/switch.test.ts :: says nothing of it once one was sent, answered or not"
 		]
