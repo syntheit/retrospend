@@ -865,7 +865,7 @@ describe("P38: anything that changed", () => {
 			await expectProblem(
 				await turnOn(s.phone, s.sealed, { format }),
 				400,
-				"validation_error",
+				"validation_failed",
 			);
 		await untouched(s.userId);
 		expect((await turnOn(s.phone, s.sealed)).status).toBe(200);
