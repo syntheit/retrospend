@@ -122,8 +122,16 @@ export function wrongUndo(
 			const [had, was] = [first.get(name)?.row, then.get(name)?.row];
 			return !!had && !!was && same(row[c], was[c]) && same(now[c], had[c]);
 		};
+		// The row it deleted is back, in an entry that was on no screen then: one
+		// that came back since, and lost it when the deletion was sent.
+		const { refs } = recordSpec(table as SetAsideRow["table"]);
+		const isNamedAgain = (c: string) => {
+			const to = `${refs[c]}:${now[c]}`;
+			const isDeleted = chosen.get(to)?.change === "removed";
+			return !first.has(name) && !row[c] && isDeleted && !had.has(to);
+		};
 		const changed = apart(table, row, now).filter(
-			(c) => !isKept(c) && !isAsBefore(c),
+			(c) => !isKept(c) && !isAsBefore(c) && !isNamedAgain(c),
 		);
 		if (changed.length > 0) return `changes ${changed} of ${short(name)}`;
 	}

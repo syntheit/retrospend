@@ -431,6 +431,23 @@ it("the undo of a Keep is wrong when it leaves what was chosen, changes another 
 	expect(wrongUndo(unseen, [], [taxi, leg], back)).toContain("puts");
 	const mayStay = () => true;
 	expect(alone([trips], { isAtOnce: true, mayStay })).toBeNull();
+	// A category that was deleted is back in an entry that was on no screen then
+	// (seed 18001898), and in no entry that was there without it, nor another one.
+	const gone = { ...own, table: "Category" as const, rowId: "trips" };
+	const out = { ...gone, change: "removed" as const, mine: null };
+	const at = (more: object) => ({
+		rows: [out],
+		before: [],
+		after: [],
+		...more,
+	});
+	const again = { ...how, listed: [out] };
+	const filed = [trips, hotel("trips")];
+	expect(wrongUndo(at({}), [hotel(null)], filed, again)).toBeNull();
+	const shown = at({ before: [trips, hotel(null)], after: [hotel(null)] });
+	expect(wrongUndo(shown, [hotel(null)], filed, again)).toContain("changes");
+	const other = [trips, hotel("food")];
+	expect(wrongUndo(at({}), [hotel(null)], other, again)).toContain("changes");
 });
 
 it("a Keep may only be refused for what can be seen in the rows, and the model finds it itself", () => {
