@@ -300,7 +300,6 @@ const REFUSED: Rules["refused"] = {
 		"POST /me/protection/password/begin",
 		"POST /me/protection/recovery-key",
 		"POST /vault/writes",
-		"DELETE /vault",
 	),
 	...because(
 		"the account signs in with a derived secret already",

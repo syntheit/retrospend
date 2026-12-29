@@ -206,6 +206,17 @@ export function phonesOf({
 		expect(user.protectionState).toBe("ON");
 	}
 
+	/** Protection is on for an account that has no rows: its vault is filled first, as it is only emptied before. */
+	async function protectEmpty(): Promise<void> {
+		await uploadAll(hostOn(newDisk(), []), []);
+		await adminDb.user.update({
+			where: { id: userId },
+			data: { protectionState: "ON" },
+		});
+		// Of the phones, only what they send from here on is looked at.
+		net.sent.length = 0;
+	}
+
 	/** The vault as it is now; the answer puts it back, as a server restored from a backup has it. */
 	async function backup(): Promise<() => Promise<void>> {
 		const records = await adminDb.vaultRecord.findMany({ where: { userId } });
@@ -255,5 +266,14 @@ export function phonesOf({
 		return [whole.rows, (await remainingIn(host, cache)).rows];
 	};
 
-	return { net, server, phone, turnOn, backup, sealedBefore, goingBack };
+	return {
+		net,
+		server,
+		phone,
+		turnOn,
+		protectEmpty,
+		backup,
+		sealedBefore,
+		goingBack,
+	};
 }
