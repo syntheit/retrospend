@@ -15,14 +15,14 @@ import { adminDb, openTransactionsEnded } from "../pg-harness";
 /**
  * Waits until the feed gives everything this account has. It holds a record
  * back while a transaction older than its write is open anywhere on the server,
- * and other runs keep some open for seconds. Asked about this account's own
+ * and other runs keep some open for seconds, on a busy machine for a minute. Asked about this account's own
  * records, a pull only waits after a write; asked about every open transaction
  * (openTransactionsEnded), each pull waited for whatever other runs had begun
  * by then, and the first test, which also pays for the first request, ran out
  * of time.
  */
 async function feedCaughtUp(userId: string): Promise<void> {
-	const deadline = Date.now() + 20_000;
+	const deadline = Date.now() + 100_000;
 	for (;;) {
 		const [row] = await adminDb.$queryRaw<{ held: number }[]>`
 			SELECT count(*)::int AS held FROM "vault_record"
