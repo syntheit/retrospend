@@ -1483,42 +1483,92 @@
 	},
 	{
 		"id": "el.goes",
-		"what": "A leg that is there without its entry goes, with its money",
+		"what": "A leg that is there without its entry goes",
 		"file": "packages/device-sync/src/entry-legs.ts",
-		"find": "\t\tif (isDeletion(p)) gone.add(nameOf(table, id));\n",
-		"replace": "\t\tif (false) gone.add(nameOf(table, id));\n",
+		"find": "else if (isDeletion(p)) gone.add(",
+		"replace": "else if (false) gone.add(",
 		"tests": [
-			"packages/device-sync/test/sync.test.ts :: a leg whose entry is gone in the vault goes on whichever phone sees it, of a transfer both, and with them their money"
+			"packages/device-sync/test/sync.test.ts :: the legs of a transfer that is gone go both, with their money, and both accounts are asked about"
 		]
 	},
 	{
 		"id": "el.comes",
-		"what": "A leg comes back with its entry, and its money with it",
+		"what": "A leg follows its entry back, also when somebody changed that since",
 		"file": "packages/device-sync/src/entry-legs.ts",
-		"find": "if (isMoved && (goesBack || isIn) && !isApart()) continue;",
-		"replace": "if (isMoved && (goesBack || isIn) && !isApart()) {\n\t\t\t\tchanged.set(id, leg);\n\t\t\t\tcontinue;\n\t\t\t}",
+		"find": "(goesBack || (had.back && isThere)) &&",
+		"replace": "goesBack &&",
 		"tests": [
-			"packages/device-sync/test/sync.test.ts :: an entry that goes back over its damaged deletion brings its leg and its money, and goes whole with whoever deleted it (seed 13300904)"
+			"packages/device-sync/test/sync.test.ts :: its leg follows also when somebody changed the entry since, and not when they answered"
+		]
+	},
+	{
+		"id": "el.answered",
+		"what": "And not once the person answered",
+		"file": "packages/device-sync/src/entry-legs.ts",
+		"find": "had.back === \"asked\" && !account?.bad && !account?.p?.check",
+		"replace": "false",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: its leg follows also when somebody changed the entry since, and not when they answered"
+		]
+	},
+	{
+		"id": "el.first",
+		"what": "The question goes with the entry, before its leg follows",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "for (const id of bringLegs(changed, { replaced, own })) ask(id);",
+		"replace": "bringLegs(changed, { replaced, own });",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an entry that goes back brings the question before its leg follows, on every phone"
+		]
+	},
+	{
+		"id": "el.typed",
+		"what": "A balance somebody typed since stays when a leg goes",
+		"file": "packages/device-sync/src/entry-legs.ts",
+		"find": "if (p.table === \"AssetSnapshot\") say(row?.accountId, row?.recordedAt);",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a balance somebody typed while such a leg waited stays, and is asked about"
+		]
+	},
+	{
+		"id": "el.copy",
+		"what": "So it does under a leg that went back as a copy",
+		"file": "packages/device-sync/src/entry-legs.ts",
+		"find": "mendedIn(p) !== null || ",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: nor does it move when a copy of the leg went back without its money, and the person said nothing"
+		]
+	},
+	{
+		"id": "el.asks",
+		"what": "No leg goes or comes without a question on its account",
+		"file": "packages/device-sync/src/core.ts",
+		"find": "plan = asking(plan, id, account);",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: the legs of a transfer that is gone go both, with their money, and both accounts are asked about"
+		]
+	},
+	{
+		"id": "el.refused",
+		"what": "A leg that can't go leaves nothing but the question",
+		"file": "packages/device-sync/src/core.ts",
+		"find": "if (\"code\" in next) rows.rollback(tx);",
+		"replace": "if (\"code\" in next) return EMPTY_PLAN;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a leg that can't go leaves the question: what it moves can't be written"
 		]
 	},
 	{
 		"id": "el.account",
 		"what": "A leg whose account waits holds up no other",
-		"file": "packages/device-sync/src/entry-legs.ts",
-		"find": "\t\tif (account?.bad) continue;\n",
-		"replace": "",
+		"file": "packages/device-sync/src/core.ts",
+		"find": "if (account && !mayWrite(account)) continue;",
+		"replace": "if (account && !mayWrite(account)) return EMPTY_PLAN;",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: a leg stays while the record of its account can't be read, and holds up no other; then it goes with its money"
-		]
-	},
-	{
-		"id": "el.units",
-		"what": "A transfer's leg that is mended asks about the units the budget counts",
-		"file": "packages/device-sync/src/entry-legs.ts",
-		"find": "return !!transferId && units.some(",
-		"replace": "return false && units.some(",
-		"tests": [
-			"packages/device-sync/test/sync.test.ts :: where the budget counts some of it, the accounts of such a transfer are asked about, and the balances are right"
 		]
 	},
 	{

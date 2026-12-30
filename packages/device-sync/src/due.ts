@@ -11,6 +11,8 @@
 //   a record that is given up      goes     goes, marked    waits          with the head
 //   a change of a record whose
 //   copy waits                     -        refused         refused        waits
+//   a leg that is not where its
+//   entry is (core.ts, `mendLegs`) goes     waits           waits          waits
 //
 // The person's word on a row needs no whole vault: it is a new version of a row
 // this phone holds as the server gave it. Letting go of a record needs every

@@ -235,7 +235,7 @@ export function createPrepare(core: Core) {
 		const now = core.head()?.p;
 		const isTelling = !!now && isNews(passedOn(), now);
 		const raise = isWanted || isTelling;
-		const isAmiss = legsAmiss(held.records, core.idOf).length > 0;
+		const isAmiss = legsAmiss(held.records).length > 0;
 		const isIdle = log.pending().length === 0 && !isAmiss;
 		if (isIdle && !raise && !isMending) return null;
 		if (!writable(core.head())) return null;

@@ -15,7 +15,7 @@ import { timesOf } from "./aside";
 import { asGiven, unprovenIn } from "./checksum";
 import type { Core } from "./core";
 import { saidAt } from "./edits";
-import { createEntryLegs } from "./entry-legs";
+import { createEntryLegs, NOTHING_REPLACED } from "./entry-legs";
 import {
 	type Held,
 	isForgottenBy,
@@ -161,7 +161,12 @@ export function createMend(core: Core) {
 	 * recorded balance from an older copy; a leg that goes after all, with an
 	 * expense or a transfer somebody deleted without knowing it had one.
 	 */
-	function askBalances(changed: Merged["changed"]): void {
+	function askBalances(
+		changed: Merged["changed"],
+		{ replaced, own }: Pick<Merged, "replaced" | "own">,
+		/** At the person's word: the question goes with what they tapped, whatever can be said of the vault. */
+		asked?: true,
+	): void {
 		const now = (id: string) =>
 			(changed.has(id) ? changed.get(id) : held.records.get(id)) ?? undefined;
 		const ask = (id: string) => {
@@ -171,15 +176,19 @@ export function createMend(core: Core) {
 			// on it may be on its way from a phone that could not read this row.
 			if (toCheck(account) && account.fix) return;
 			const p = { ...account.p, check: true };
-			if (account.fix === "put_back") changed.set(id, { ...account, p });
+			// One nobody can read takes the question along once this copy goes back.
+			if (account.fix === "put_back" || isUnread(account))
+				changed.set(id, { ...account, p });
 			else if (!account.bad)
 				changed.set(id, {
 					...account,
 					p,
 					theirs: account.theirs ?? account.p,
 					fix: "rewrite",
+					...(asked && { asked }),
 				});
 		};
+		for (const id of bringLegs(changed, { replaced, own })) ask(id);
 		for (const id of new Set([...held.records.keys(), ...changed.keys()])) {
 			const record = now(id);
 			if (record?.fix !== "put_back" || !record.p) continue;
@@ -188,9 +197,13 @@ export function createMend(core: Core) {
 			// Something went on without it, also when the copy is the newest there was.
 			const isOld =
 				record.v < (record.counted ?? record.s) || isGivenUp(record.theirs);
+			// A leg goes, or is there again, though the server's copy says otherwise.
+			const { theirs } = record;
+			const isMoved = !!theirs && !theirs.row !== !p.row;
 			const accountId = p.accountId ?? (p.row as Row | undefined)?.accountId;
+			const isAsked = isOld || isMoved || p.check === true;
 			if (p.table === "AssetAccount" && isOld) ask(id);
-			else if (BALANCED.includes(p.table) && accountId && (isOld || p.check))
+			else if (BALANCED.includes(p.table) && accountId && isAsked)
 				ask(idOf("AssetAccount", String(accountId)));
 		}
 	}
@@ -208,8 +221,7 @@ export function createMend(core: Core) {
 			...(isHead && { v: core.headAsCounted() ? Math.min(v, s) : 0 }),
 		};
 		const changed: Merged["changed"] = new Map([[id, now]]);
-		bringLegs(changed);
-		askBalances(changed);
+		askBalances(changed, NOTHING_REPLACED, true);
 		await held.commit(changed, new Map([[id, null]]));
 	}
 
@@ -462,13 +474,13 @@ export function createMend(core: Core) {
 		writtenOver,
 		/** What else goes back with the rows that do, and what all of it does to the balances. */
 		settleMoney(merged: Merged): void {
-			const { changed } = merged;
-			bringLegs(changed, merged);
-			askBalances(changed);
+			askBalances(merged.changed, merged);
 		},
 		/** The person says that the balance is right. */
 		async confirm(id: string, record: Held): Promise<void> {
-			const { check: _check, ...p } = record.p as Payload;
+			const { check: _check, ...right } = record.p as Payload;
+			const at = new Date(core.host.now()).toISOString();
+			const p = { ...right, times: saidAt(timesOf(right), at) };
 			const theirs = record.theirs ?? (record.p as Payload);
 			await held.commit(
 				new Map([[id, { ...record, p, theirs, fix: "rewrite", asked: true }]]),

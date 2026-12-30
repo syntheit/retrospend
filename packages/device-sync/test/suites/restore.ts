@@ -16,6 +16,16 @@ import {
 } from "../world";
 
 type Choice = Extract<Issue, { kind: "set_aside" }>;
+/** The accounts that are asked about; the person says of each that it is right. */
+async function sayRight(phone: Phone): Promise<string[]> {
+	const asked: string[] = [];
+	for (const issue of await phone.issues()) {
+		if (issue.kind !== "check_balance") continue;
+		await phone.store.discard(issue.id, issue.kind, issue.seen);
+		asked.push(issue.account.id);
+	}
+	return asked;
+}
 const choices = async (phone: Phone) =>
 	(await phone.issues()).filter((i): i is Choice => i.kind === "set_aside");
 const tablesOf = ({ rows }: { rows: SetAsideRow[] }) =>
@@ -667,9 +677,13 @@ export function restoreSuite(newWorld: NewWorld) {
 				removed.map((r) => `${r.change} ${r.table}`),
 				how,
 			).toEqual(["removed Expense"]);
+			// By hand 1000 less 100, and nobody but the person can vouch for it.
 			expect(await balanceOf(a, w.id.cash), how).toBe("900");
 			// The person still wants it gone.
 			for (const { id } of await choices(a)) ok(await a.retry(id));
+			await a.sync();
+			expect(await balanceOf(a, w.id.cash)).toBe("1000");
+			expect(await sayRight(a), how).toEqual([w.id.cash]);
 			const fresh = await agree(w, {}, a, b);
 			expect(await titles(fresh)).toEqual(["Lunch"]);
 			expect(await balanceOf(fresh, w.id.cash)).toBe("1000");
@@ -725,6 +739,8 @@ export function restoreSuite(newWorld: NewWorld) {
 			await a.sync();
 			// The other person's word is still open, and not done by itself.
 			for (const { id } of await choices(a)) await a.discard(id);
+			expect(await balanceOf(a, w.id.cash)).toBe("900");
+			expect(await sayRight(a)).toEqual([w.id.cash]);
 			const fresh = await agree(w, {}, a, b);
 			expect(await titles(fresh)).toEqual(["Lunch", "Taxi"]);
 			expect(await balanceOf(fresh, w.id.cash)).toBe("900");

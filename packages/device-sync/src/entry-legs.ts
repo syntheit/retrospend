@@ -5,7 +5,7 @@
 // itself:
 //
 //   a leg is there, its entry was deleted          it goes (`legsAmiss`)
-//   an entry goes back over its deletion           its deleted leg does too
+//   an entry goes back over its deletion           its deleted leg follows
 //                                                  (`bringLegs`, `legsAmiss`)
 //   a leg goes back, its entry was deleted         it goes as well (`goesWithItsWhole`)
 //   a deleted leg is lost, the deletion of its     the leg waits for that, and is not
@@ -13,13 +13,14 @@
 //   an entry is made again by the undo of its      the leg that was there without it
 //   deletion                                       gives way (`legsBefore`)
 //
-// The first two move the money as the app does. Where a copy of a leg goes over what
-// nobody could read, nobody can say what the account holds: it is asked about
-// (mend.ts, `askBalances`). A leg whose entry was given up, or can't be read, stays:
-// another phone may still put the entry back.
-import { dec } from "@retrospend/domain/precise-decimal";
-import { wholesOf } from "./aside";
+// A phone never moves a balance by itself without the question: whatever takes a leg
+// out or brings one back puts it on the account in the same upload (`check`), and an
+// entry that goes back does that before its leg follows. The undo is the person's own
+// word, and exact. A leg whose entry was given up, or can't be read, stays: another
+// phone may still put the entry back.
+import { timesOf, wholesOf } from "./aside";
 import type { Core } from "./core";
+import { ROW } from "./edits";
 import { type Held, isUnread, type Merged } from "./held";
 import { tablesOf } from "./keep-tables";
 import { mendedIn } from "./mended";
@@ -51,62 +52,61 @@ export const waitsWithEntry = (
 		return !!entry && isUnread(entry) && isDeletion(entry.p);
 	});
 
-/** Whether this very version was put back from a copy. */
-const isPutBack = ({ v, p }: Held): boolean => mendedIn(p)?.at === v;
-
-/**
- * The legs that are not where their entry is, as losses to be kept: one that is
- * there although the deletion of its entry stands, and one that was deleted with an
- * entry that was put back since (`bringLegs`). They go out and in as any others do,
- * with their money (core.ts, `mendLegs`). Not while the account waits, as nothing
- * may be written over it. A few at a time, for one upload.
- */
-export function legsAmiss(
-	records: ReadonlyMap<string, Held>,
-	idOf: (table: string, rowId: string) => string,
-): SetAsideRow[] {
-	const [gone, back] = [new Set<string>(), new Set<string>()];
-	for (const { v, p, bad, fix, ...one } of records.values()) {
+/** A leg that is not where its entry is: there without it, or away from one that went back. */
+export interface AmissLeg {
+	row: Row;
+	isThere: boolean;
+	/** The account holds what a person said since the leg last changed, or nobody can say that it counts the leg: then only the leg goes. */
+	keepsBalance: boolean;
+}
+/** A few at a time, for one upload. What becomes of them: core.ts, `mendLegs`. */
+export function legsAmiss(records: ReadonlyMap<string, Held>): AmissLeg[] {
+	const [gone, there] = [new Set<string>(), new Set<string>()];
+	/** When a balance was typed or told right last, by account. */
+	const said = new Map<unknown, string>();
+	const unsure = new Set<unknown>();
+	const say = (account: unknown, at: unknown) => {
+		if (String(at ?? "") > (said.get(account) ?? ""))
+			said.set(account, String(at));
+	};
+	for (const { p, bad, fix } of records.values()) {
 		if (!p || (bad && fix !== "put_back")) continue;
-		const { id, row, table } = p as { table: string; id: string; row?: Row };
-		if (isDeletion(p)) gone.add(nameOf(table, id));
-		else if (row && (fix === "put_back" || isPutBack({ v, p, ...one })))
-			back.add(nameOf(table, String(row.id)));
+		const row = p.row as Row | undefined;
+		if (row) there.add(nameOf(String(p.table), String(row.id)));
+		else if (isDeletion(p)) gone.add(nameOf(String(p.table), String(p.id)));
+		if (p.table === "AssetSnapshot") say(row?.accountId, row?.recordedAt);
+		if (p.table === "AssetAccount") say(row?.id, timesOf(p)?.said);
+		// A copy that went back, and nobody vouched for it since.
+		if (row && p.check === true && mendedIn(p)) unsure.add(row.id);
 	}
-	const amiss: SetAsideRow[] = [];
-	for (const [record, { p, had, bad, fix }] of records) {
+	const amiss: AmissLeg[] = [];
+	for (const { p, had, bad, fix } of records.values()) {
 		if (p?.table !== "AccountLeg" || bad || fix === "put_back") continue;
-		const was = (p.row as Row | undefined) ?? null;
-		const mine = was ? null : ((had?.p.row as Row | undefined) ?? null);
-		const leg = was ?? mine;
-		const row = { table: "AccountLeg", mine, was } as const;
-		const where = was ? gone : back;
-		if (!leg || !wholesOf(row).some((name) => where.has(name))) continue;
-		const account = records.get(idOf("AssetAccount", String(leg.accountId)));
-		if (account?.bad) continue;
-		const change = was ? "removed" : "added";
-		const rowId = String(leg.id);
-		amiss.push({ ...row, record, rowId, change, madeAt: [] });
+		const isThere = !!p.row;
+		const leg = isThere ? p : had?.back && had.p;
+		const row = leg && (leg.row as Row);
+		const where = isThere ? gone : there;
+		if (!row || !entriesOf(row).some((name) => where.has(name))) continue;
+		const isSaid = (said.get(row.accountId) ?? "") > (timesOf(p)?.[ROW] ?? "");
+		const keepsBalance =
+			isSaid || mendedIn(p) !== null || unsure.has(row.accountId);
+		amiss.push({ row, isThere, keepsBalance });
 	}
 	return amiss.slice(0, 50);
 }
+/** The names of the rows a leg is part of. */
+const entriesOf = (row: Row) =>
+	wholesOf({ table: "AccountLeg", mine: row, was: null });
 
-/**
- * Whether nobody can say what the budget counts of the account of such a leg: the
- * units of a transfer are in its own row, and went or came with that alone.
- */
-export function isMiscounted(
-	{ mine, was }: SetAsideRow,
-	account: Held | undefined,
-	transfer: Held | undefined,
-): boolean {
-	const { transferId } = (mine ?? was) as Row;
-	const units = [
-		(account?.p?.row as Row | undefined)?.countedUnits,
-		(transfer?.p?.row as Row | undefined)?.countedFromUnits,
-		(transfer?.p?.row as Row | undefined)?.countedToUnits,
-	];
-	return !!transferId && units.some((n) => !dec(String(n ?? 0)).isZero());
+/** Puts it where its entry is; the database moves the money, unless the balance stays. */
+export async function mendLeg(
+	db: DeviceDb,
+	{ row, isThere, keepsBalance }: AmissLeg,
+): Promise<void> {
+	const leg = { table: "AccountLeg" as const, id: String(row.id), row };
+	if (keepsBalance) isThere ? db.unload([leg]) : db.load([leg]);
+	else if (isThere) await tablesOf(db).remove(leg.table, row);
+	else await tablesOf(db).create(leg.table, row);
 }
 
 /** The legs that were there without their entry before these changes made it, with a leg of its own: of an entry that was given up, or lost with its leg left behind. */
@@ -137,7 +137,7 @@ export async function legsBefore(
 	return [...found.values()];
 }
 
-const NOTHING_REPLACED: Pick<Merged, "replaced" | "own"> = {
+export const NOTHING_REPLACED: Pick<Merged, "replaced" | "own"> = {
 	replaced: new Map(),
 	own: new Map(),
 };
@@ -156,21 +156,18 @@ export function createEntryLegs(core: Core) {
 	/**
 	 * The other way round: when nobody here can read what became of an entry, a
 	 * leg of it that was deleted keeps what this phone had. Once the entry goes
-	 * back from this phone's copy, by itself or at the person's word, the leg does
-	 * too: the entry would move no money otherwise. Whoever has the deletions writes
-	 * them on top of all of it. Not a leg that went by itself: its account is gone, or
-	 * the entry was taken back and has another. `replaced`: what this phone had before
+	 * back from this phone's copy, by itself or at the person's word, the leg is to
+	 * follow (`back`), and until then the entry moves no money. So its account is asked
+	 * about: answers those. The leg waits however the entry is changed since, until
+	 * the person answered. Not a leg that went by itself: its account is gone, or the
+	 * entry was taken back and has another. `replaced`: what this phone had before
 	 * this pull.
-	 *
-	 * Its money comes back with it where the deletion had taken that out (`legsAmiss`),
-	 * once the entry is there. Where nobody can read the deletion, or it says that
-	 * nobody took the money out, a copy of the leg goes back and the account is asked
-	 * about.
 	 */
 	function bringLegs(
 		changed: Merged["changed"],
-		{ replaced, own }: Pick<Merged, "replaced" | "own"> = NOTHING_REPLACED,
-	): void {
+		{ replaced, own }: Pick<Merged, "replaced" | "own">,
+	): Set<string> {
+		const asks = new Set<string>();
 		const now = (id: string) =>
 			(changed.has(id) ? changed.get(id) : held.records.get(id)) ?? undefined;
 		for (const [id, p] of replaced) {
@@ -186,22 +183,23 @@ export function createEntryLegs(core: Core) {
 			const is = now(id);
 			if (!is?.had || !is.p?.deleted) continue;
 			const { had, ...leg } = is;
-			const wholes = wholesIn(had.p).map(now);
-			const goesBack = wholes.some((w) => w?.fix === "put_back" && !!w.p?.row);
+			const entries = wholesIn(had.p).map(now);
 			const row = had.p.row as Row;
-			const account = now(idOf("AssetAccount", String(row.accountId)));
+			const accountId = idOf("AssetAccount", String(row.accountId));
+			const account = now(accountId);
+			const goesBack = entries.some((e) => e?.fix === "put_back" && !!e.p?.row);
+			const isThere = entries.some((e) => !!e?.p?.row && !e.bad);
+			const isAnswered = had.back && !account?.p?.check;
 			const isApart = () =>
 				account?.p?.deleted === true || hasOther(row, changed);
-			const isMoved = !leg.bad && !is.p.check && !account?.bad;
-			const isIn = wholes.some((w) => !!w?.p?.row && !w.bad && isPutBack(w));
-			if (isMoved && (goesBack || isIn) && !isApart()) continue;
-			if (goesBack && !isApart()) {
-				const theirs = leg.theirs ?? is.p;
-				const { s, seal } = leg;
-				changed.set(id, { ...had, s, seal, theirs, fix: "put_back" });
-			} else if (goesBack || !wholes.some((w) => isUnread(w) && !!w?.p?.row))
+			const follows = goesBack || (had.back && isThere && !isAnswered);
+			if (follows && !isApart()) {
+				if (goesBack) asks.add(accountId);
+				changed.set(id, { ...is, had: { ...had, back: true } });
+			} else if (goesBack || !entries.some((e) => isUnread(e) && !!e?.p?.row))
 				changed.set(id, leg);
 		}
+		return asks;
 	}
 	/** Whether an entry has another leg for the same account. */
 	const hasOther = (

@@ -10,8 +10,8 @@ import { rowPrint, toBase64Url } from "@retrospend/crypto";
 import { type Batch, type Entry, openActionLog } from "./action-log";
 import { asGiven, type Counting, createChecksum, unprovenIn } from "./checksum";
 import { isHeldUp, type VaultState } from "./due";
-import type { Times } from "./edits";
-import { isMiscounted, legsAmiss } from "./entry-legs";
+import { type Times, timesAfter } from "./edits";
+import { legsAmiss, mendLeg } from "./entry-legs";
 import {
 	type Held,
 	isOpenLoss,
@@ -22,20 +22,12 @@ import {
 } from "./held";
 import { KEEP_ROUTE, keepInputOf } from "./keep";
 import { createLease } from "./lease";
-import { EMPTY_PLAN, type Plan, planned, withChanges, wordOf } from "./plan";
+import { asking, EMPTY_PLAN, type Plan, withChanges, wordOf } from "./plan";
 import { headId, isGivenUp, type Payload, recordId } from "./records";
 import { openRows } from "./rows";
 import { createRunner, newPass, type Pass } from "./runner";
 import { isOfServers } from "./sealing";
-import type {
-	Action,
-	DeviceTx,
-	FullRow,
-	Host,
-	Issue,
-	Keys,
-	RowChange,
-} from "./types";
+import type { DeviceTx, Host, Issue, Keys, RowChange } from "./types";
 
 /** The keys are gone: also in the middle of a step, which then changes nothing. */
 export class Locked extends Error {
@@ -204,6 +196,9 @@ export async function openCore(host: Host) {
 		if (rows.isPricedOld()) rows.forget();
 	}
 
+	/** Whether a change may go on top of this record now. */
+	const mayWrite = (record: Held | undefined) =>
+		writable(record) && !isHeldUp(record, vaultState);
 	/** The plan with what an action changed, or why that cannot be sent. */
 	const added = (
 		plan: Plan,
@@ -216,43 +211,47 @@ export async function openCore(host: Host) {
 			changes,
 			idOf,
 			held.records,
-			(record) => writable(record) && !isHeldUp(record, vaultState),
+			mayWrite,
 			(id) => times.get(id) ?? {},
 			wordOf(action.route, undoes && log.entries.get(undoes.key)?.action.route),
 			keepInputOf(action.route, action.input).asks,
 		);
 
 	/**
-	 * Puts the legs where their entries are (entry-legs.ts), as the Keep of what a
-	 * restore took would: the database moves the money, and what follows from it. In no
-	 * journal, as it follows from the confirmed rows alone. Answers what there is to
-	 * send of it. Not while the vault is not proven: more of it may be there. Where the
-	 * budget may count other units by now, the person is asked about the account.
+	 * Puts the legs where their entries are (entry-legs.ts), each with a question on
+	 * its account; one that can't go or come leaves the question alone. In no journal,
+	 * as it follows from the confirmed rows. Answers what there is to send of it. Not
+	 * while the vault is not proven: more of it may be there.
 	 */
 	async function mendLegs(pass: Pass): Promise<Plan> {
-		const amiss = legsAmiss(held.records, idOf);
+		const amiss = legsAmiss(held.records);
 		if (amiss.length === 0 || vaultState() !== "proven") return EMPTY_PLAN;
-		const action: Action = {
-			...{ key: "legs amiss", route: [...KEEP_ROUTE], seed: "" },
-			input: { rows: amiss, parents: [] },
-			at: new Date(host.now()).toISOString(),
-		};
-		const tx = rows.begin();
-		const ran = await runner.run({ action, zone: host.timeZone() }, pass);
-		const plan = added(EMPTY_PLAN, ran.changes, ran.times, { action });
-		const isSent = !("code" in plan);
-		if (!isSent && ran.outcome.ok) ran.outcome = { ok: false, error: plan };
-		if (!keep(pass, action.key, ran, tx) || !isSent) return EMPTY_PLAN;
-		const writes = new Map(plan.writes);
-		for (const row of amiss) {
-			const { accountId, transferId } = (row.mine ?? row.was) as FullRow["row"];
-			const id = idOf("AssetAccount", String(accountId));
-			const [now, write] = [held.records.get(id), writes.get(id)];
-			const transfer = held.records.get(idOf("Transfer", String(transferId)));
-			if (write?.payload.row && isMiscounted(row, now, transfer))
-				writes.set(id, planned({ ...write.payload, check: true }));
+		const at = new Date(host.now()).toISOString();
+		const action = { key: "", route: KEEP_ROUTE, input: { rows: [] }, at };
+		let plan = EMPTY_PLAN;
+		for (const leg of amiss) {
+			const id = idOf("AssetAccount", String(leg.row.accountId));
+			const account = held.records.get(id);
+			if (account && !mayWrite(account)) continue;
+			const tx = rows.begin();
+			await mendLeg(rows.db(), leg);
+			const changes = rows.db().changesSince(tx);
+			const times = new Map(pass.times);
+			for (const change of changes) {
+				const record = idOf(change.table, change.id);
+				const known = times.get(record) ?? knownTimes(record);
+				times.set(record, timesAfter(change, known, at));
+			}
+			const next = added(plan, changes, times, { action } as never);
+			if ("code" in next) rows.rollback(tx);
+			else {
+				plan = next;
+				for (const [record, time] of times) pass.times.set(record, time);
+				rows.commit(tx);
+			}
+			plan = asking(plan, id, account);
 		}
-		return { ...plan, writes };
+		return plan;
 	}
 
 	/** Runs the pending actions on top of the confirmed rows: all, or the ones the view lacks. */
