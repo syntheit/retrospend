@@ -24,7 +24,7 @@ import {
 	comesApart,
 	createOf,
 	type ExpenseNow,
-	isAllOf,
+	isExactly,
 	isKeptIn,
 	isPlainNow,
 	type PlainExpense,
@@ -90,12 +90,14 @@ const MAY_BE_THERE = new Set([
 /** How often the answer to a new expense may be one from before it was deleted. */
 const OLD_ANSWERS = 5;
 
+const NOTHING_MOVES = { changes: [], unchanged: [], unavailable: [] };
+
 /** What there is to do about a choice, by the server's row now. */
 type Step =
-	/** `input`: that row as it is, for a dry run that says that nothing changes. */
-	| { is: "there"; now: ExpenseNow; zone: string; input: unknown }
-	| { is: "missing"; zone: string; input: unknown }
-	| { is: "changed"; zone: string; input: unknown };
+	/** `input`: that row as it is, for a dry run that says that nothing changes; null for one an update can't say. */
+	| { is: "there"; now: ExpenseNow; zone: string; input: object | null }
+	| { is: "missing"; zone: string; input: object }
+	| { is: "changed"; zone: string; input: object };
 
 class Refused extends Error {
 	constructor(readonly answer: No) {
@@ -182,6 +184,7 @@ export function createKeepOff({ log, newName, server, settle }: KeepOffParts) {
 			return { is: "missing", zone, input: createOf(expense, account) };
 		}
 		if (isKeptIn(expense, now, zone)) {
+			if (!isPlainNow(now)) return { is: "there", now, zone, input: null };
 			const same = { ...expense, columns: [] };
 			const amounts = amountsOf(expense, now);
 			const amount =
@@ -235,7 +238,7 @@ export function createKeepOff({ log, newName, server, settle }: KeepOffParts) {
 		settle(
 			aside,
 			new Map(
-				isAllOf(expense, now, zone)
+				isExactly(expense, now, zone)
 					? [[String(expense.mine.updatedAt), now.updatedAt]]
 					: [],
 			),
@@ -245,6 +248,7 @@ export function createKeepOff({ log, newName, server, settle }: KeepOffParts) {
 		preview: (id: string): Promise<Outcome> =>
 			on(id, async (send, expense) => {
 				const { is, input } = await stepOf(send, expense);
+				if (input === null) return { ok: true, value: NOTHING_MOVES };
 				const twin = is === "missing" ? "previewCreate" : "previewUpdate";
 				return {
 					ok: true,

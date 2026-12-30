@@ -224,19 +224,29 @@ const answered = (now: ExpenseNow, column: string): unknown => {
 	const value = now[column as keyof ExpenseNow];
 	return typeof value === "boolean" ? value : value || null;
 };
+/** 150 pesos are not the 150 dollars that were lost. */
 const isSame = (now: ExpenseNow, row: Row, column: string, zone: string) =>
-	answered(now, column) === asAnswered(row, column, zone);
+	answered(now, column) === asAnswered(row, column, zone) &&
+	(column !== "amount" || now.amount.currency === row.currency);
 
 const SAID = (Object.keys(COLUMNS) as Column[]).filter(
 	(c) => COLUMNS[c] === "said",
 );
 
 /** Whether the server's row says all that this phone's did. Not the name of its rate: the server names the one it booked. */
-export const isAllOf = (
+const isAllOf = (
 	{ mine }: PlainExpense,
 	now: ExpenseNow,
 	zone: string,
 ): boolean => SAID.every((c) => c === "rateType" || isSame(now, mine, c, zone));
+
+/** With that too: a change that was made over this phone's row says nothing else of the server's. */
+export const isExactly = (
+	expense: PlainExpense,
+	now: ExpenseNow,
+	zone: string,
+): boolean =>
+	isAllOf(expense, now, zone) && isSame(now, expense.mine, "rateType", zone);
 
 /**
  * Whether the server's row is what the choice would make of it, whoever did

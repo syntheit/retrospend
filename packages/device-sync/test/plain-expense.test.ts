@@ -10,7 +10,7 @@ import {
 	comesApart,
 	createOf,
 	type ExpenseNow,
-	isAllOf,
+	isExactly,
 	isKeptIn,
 	isPlainNow,
 	type NotPlain,
@@ -142,7 +142,11 @@ describe("a choice that stays a file, and why", () => {
 		["no_copy", "nothing", []],
 		["no_copy", "a row nobody has", [{ ...added(), mine: null }]],
 		["no_copy", "a row of another id", [added({ id: "e2" })]],
-		["no_copy", "an edit of nothing", [{ ...edited({ title: "" }), was: null }]],
+		[
+			"no_copy",
+			"an edit of nothing",
+			[{ ...edited({ title: "" }), was: null }],
+		],
 		[
 			"no_copy",
 			"an edit that does not say of what",
@@ -304,7 +308,10 @@ describe("what is sent", () => {
 	});
 
 	it("reads its day in the zone of the account", () => {
-		const body = createOf(plain(added()), { ...HERE, zone: "Pacific/Honolulu" });
+		const body = createOf(plain(added()), {
+			...HERE,
+			zone: "Pacific/Honolulu",
+		});
 		expect(body.date).toBe("2026-12-01");
 	});
 
@@ -366,12 +373,23 @@ describe("whether the server has it already", () => {
 	])("not one with another %s", (_, over) => {
 		expect(isKeptIn(lost, now(over), ZONE)).toBe(false);
 	});
+	it("150 pesos are not the 150 dollars that were lost", () => {
+		const edit = plain(edited({ amount: "150" }));
+		const amount = { minor: 15_000, currency: "USD" };
+		expect(isKeptIn(edit, now({ amount }), ZONE)).toBe(true);
+		const pesos = { ...amount, currency: "ARS" };
+		expect(isKeptIn(edit, now({ amount: pesos }), ZONE)).toBe(false);
+	});
+	it("a change made over this phone's row fits only one that is just that, its rate too", () => {
+		expect(isExactly(lost, now(), ZONE)).toBe(true);
+		expect(isExactly(lost, now({ rateType: "official" }), ZONE)).toBe(false);
+	});
 	it("of an edit, only what it changed", () => {
 		const edit = plain(edited({ title: "Supper" }));
 		expect(isKeptIn(edit, now(), ZONE)).toBe(false);
 		const there = now({ title: "Supper", location: "Boedo" });
 		expect(isKeptIn(edit, there, ZONE)).toBe(true);
-		expect(isAllOf(edit, there, ZONE)).toBe(false);
+		expect(isExactly(edit, there, ZONE)).toBe(false);
 	});
 });
 
@@ -388,7 +406,12 @@ describe("an amount and its currency stay together", () => {
 	it.each<[string, Row, Partial<ExpenseNow>, boolean]>([
 		["150 dollars over 120 dollars", { amount: "150" }, usd(12_000), false],
 		["150 dollars over pesos", { amount: "150" }, ars, true],
-		["euros over the dollars there were", { currency: "EUR" }, usd(10_000), false],
+		[
+			"euros over the dollars there were",
+			{ currency: "EUR" },
+			usd(10_000),
+			false,
+		],
 		["euros over other dollars", { currency: "EUR" }, usd(12_000), true],
 		[
 			"150 euros over other dollars",

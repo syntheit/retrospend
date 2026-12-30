@@ -339,8 +339,7 @@ describe("a lost expense", () => {
 			const p = await phone(to, [choice()]);
 			to.before = ({ name }) => {
 				if (name === "expenses.create" && !to.row("e1")) to.write(there);
-				if (name === "expenses.get" && !isSeen)
-					throw refusal(404, "not_found");
+				if (name === "expenses.get" && !isSeen) throw refusal(404, "not_found");
 			};
 			expect(await p.keep()).toMatchObject(refusedAs("changed_since"));
 			expect(await p.listed()).toEqual(["a1"]);
@@ -354,10 +353,7 @@ describe("a lost expense", () => {
 
 	it("kept on another phone, and deleted since: the old answer is not taken for a new expense", async () => {
 		const to = server();
-		const [a, b] = [
-			await phone(to, [choice()]),
-			await phone(to, [choice()]),
-		];
+		const [a, b] = [await phone(to, [choice()]), await phone(to, [choice()])];
 		expect(await a.keep()).toMatchObject({ ok: true });
 		to.remove("e1");
 		expect(await b.keep()).toMatchObject({ ok: true });
@@ -442,7 +438,10 @@ describe("a lost edit", () => {
 		to.write({ ...to.row("e1"), location: "Boedo" });
 		expect(await p.keep()).toEqual({ ok: true, value: {} });
 		expect(to.writes()).toHaveLength(1);
-		expect(to.row("e1")).toMatchObject({ title: "Taxi home", location: "Boedo" });
+		expect(to.row("e1")).toMatchObject({
+			title: "Taxi home",
+			location: "Boedo",
+		});
 	});
 
 	it("an answer that is lost, and the same field changed since: the newer one stays", async () => {
@@ -457,6 +456,20 @@ describe("a lost edit", () => {
 		expect(await p.keep()).toMatchObject(refusedAs("changed_since"));
 		expect(to.row("e1")).toMatchObject({ title: "Bus" });
 		expect(await p.listed()).toEqual(["a1"]);
+	});
+
+	it("done elsewhere, and spread there since: there is nothing to send, nor to try", async () => {
+		const to = server([asWas({ title: "Taxi home", amortizeOver: 3 })]);
+		const p = await phone(to, [edit({ title: "Taxi home" })]);
+		expect(await p.look()).toEqual({
+			ok: true,
+			value: { changes: [], unchanged: [], unavailable: [] },
+		});
+		expect(await p.keep()).toEqual({ ok: true, value: {} });
+		expect(to.calls.map(({ name }) => name)).not.toContain(
+			"expenses.previewUpdate",
+		);
+		expect(to.writes()).toEqual([]);
 	});
 
 	it("changed between the look and the write: refused, nothing written over it", async () => {
@@ -499,7 +512,9 @@ describe("a lost edit", () => {
 		const listed = [edit({ title: "Taxi home" }, { amount: "10.125" })];
 		// The same version: this phone was given the row whole.
 		const same = server([asWas({ amount })]);
-		expect(await (await phone(same, listed)).keep()).toMatchObject({ ok: true });
+		expect(await (await phone(same, listed)).keep()).toMatchObject({
+			ok: true,
+		});
 		expect(same.writes()[0]?.input).toMatchObject({ amount: "10.125" });
 		// Another version: the server is asked which it is.
 		const sent = async (exact: string) => {
@@ -576,13 +591,22 @@ describe("the undo of a Keep", () => {
 });
 
 describe("what waited for the choice", () => {
-	const BASED = { id: "e1", title: "Taxi home", expectedUpdatedAt: MINE.updatedAt };
+	const BASED = {
+		id: "e1",
+		title: "Taxi home",
+		expectedUpdatedAt: MINE.updatedAt,
+	};
 	const waiting = [
 		held(1, "expenses.update", BASED),
 		// It builds on the one before.
-		held(2, "expenses.undo", { token: "phone's" }, {
-			undoes: { key: "k1", token: "undo" },
-		}),
+		held(
+			2,
+			"expenses.undo",
+			{ token: "phone's" },
+			{
+				undoes: { key: "k1", token: "undo" },
+			},
+		),
 		// It waits for something else.
 		held(3, "expenses.delete", { params: { id: "e9" } }),
 	];
@@ -660,12 +684,16 @@ it("stopped at any call or any stored value, it is made once and the choice is n
 	const isStep = (name: string) => /create|undo/.test(name);
 	for (let stop = 1; ; stop++) {
 		const to = server();
-		const p = await phone(to, [choice()], [
-			held(1, "expenses.update", {
-				...{ id: "e1", title: "Taxi home" },
-				expectedUpdatedAt: MINE.updatedAt,
-			}),
-		]);
+		const p = await phone(
+			to,
+			[choice()],
+			[
+				held(1, "expenses.update", {
+					...{ id: "e1", title: "Taxi home" },
+					expectedUpdatedAt: MINE.updatedAt,
+				}),
+			],
+		);
 		let steps = 0;
 		let isDead = false;
 		const step = () => {
