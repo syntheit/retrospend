@@ -256,7 +256,16 @@ export function createSeen(keys: () => World["keys"]) {
 				const isWord = rows.some(({ record }) =>
 					(decided.get(record) ?? []).some(({ isKept }) => !isKept),
 				);
-				if (isWord)
+				// Put back after a restore, it may be older than somebody's word that the
+				// row stays, so everybody who has the row is asked.
+				const isOldDeletion = rows.some(({ record }) => {
+					const { p: now, v } = nowOf(record) ?? {};
+					const { from, at } = (now?.mended ?? {}) as Record<string, number>;
+					return now?.deleted === true && from === 0 && at === v;
+				});
+				if (isOldDeletion)
+					strange.excuse = "a deletion of no known age went back";
+				else if (isWord)
 					strange.excuse = "a word that met a newer version before it was sent";
 				else if (rows.some(({ record }) => sentAgain.has(record)))
 					strange.excuse = "a write that ran again after a restore";
