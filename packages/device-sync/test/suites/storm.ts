@@ -936,6 +936,20 @@ const isReady = async (phone: Phone) =>
 	(await isWhole(phone)) &&
 	!(await phone.store.isUnsure()) &&
 	!(await phone.issues()).some((i) => i.kind === "older");
+/**
+ * The undo of a Keep was refused when it was sent, so the Keep stands, and with it
+ * the version the person chose. Also when the app died in the sync that found out.
+ */
+function standsAfterAll(r: Round, issue: Issue) {
+	if (issue.kind !== "refused" || issue.action.route.join(".") !== "sync.undo")
+		return;
+	const { token } = issue.action.input as { token?: string };
+	const kept = r.keeps.find((k) => k.undo === token);
+	for (const { rowId, change } of kept?.rows ?? []) {
+		const one = change === "edited" ? r.saved.get(rowId) : undefined;
+		if (one) one.judged = true;
+	}
+}
 /** The same of one that was told as done, and refused when it was sent. */
 async function mayRefuseLater(r: Round, phone: Phone, issue: Issue) {
 	if (issue.kind !== "refused") return;
@@ -1324,6 +1338,7 @@ async function sync(r: Round, phone: Phone) {
 				await isOfUse(r, phone, issue.rows, waiting);
 		for (const issue of listed) {
 			if (!known.has(issue.id)) await mayRefuseLater(r, phone, issue);
+			standsAfterAll(r, issue);
 			for (const one of r.saved.values())
 				if (issue.kind === "refused" && one.key === issue.id)
 					one.wasRefused = true;
