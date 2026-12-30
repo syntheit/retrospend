@@ -330,6 +330,22 @@ it("says of a held change that it waits for an earlier one", async () => {
 	expect(json).not.toContain("This change can't be saved as it is.");
 });
 
+it("says of a change that nothing holds any more that it is not synced yet, and Try again sends it", async () => {
+	const free = {
+		id: "w",
+		kind: "refused",
+		action,
+		error: { code: "not_sent" },
+	};
+	const again = jest.fn(async () => ({ ok: true }) as const);
+	const screen = await screenOf([free as unknown as Issue], { retry: again });
+	expect(screen.text()).toContain("Not synced yet");
+	expect(screen.text()).not.toContain("This change waits for an earlier one.");
+	expect(screen.text()).not.toContain("This change can't be saved as it is.");
+	await screen.press("Try again, Coffee");
+	expect(again).toHaveBeenCalledWith("w", "refused");
+});
+
 describe("a choice while protection is off", () => {
 	const choice = issues.find((i) => i.kind === "set_aside") as Extract<
 		Issue,

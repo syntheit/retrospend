@@ -96,6 +96,8 @@ function reasonOf(issue: Issue) {
 	if (issue.kind === "check_balance" || issue.kind === "unproven") return null;
 	if (issue.kind === "refused") {
 		if (issue.error.code === "held") return "held";
+		// What it waited for is settled: nothing is wrong with it; the row says that it is not synced yet.
+		if (issue.error.code === "not_sent") return null;
 		if (issue.error.code === "answer_expired") return "unconfirmed";
 	}
 	return issue.kind;
@@ -133,6 +135,7 @@ export function ProtectedIssue({
 	const tw = useTranslations("protection.without");
 	const tc = useTranslations("mobile.common");
 	const ts = useTranslations("mobile.composer");
+	const ta = useTranslations("mobile.activity");
 	const lifecycle = useLifecycle();
 	const toast = useToast();
 	const { space } = useTheme();
@@ -183,6 +186,9 @@ export function ProtectedIssue({
 	const [isExported, setExported] = useState(false);
 	const lines = [
 		setAsideLine(issue),
+		issue.kind === "refused" && issue.error.code === "not_sent"
+			? ta("row.unsynced")
+			: null,
 		!isVault && reason ? t(reason) : null,
 		isVault && reason && kind !== "withheld" && (mayLeave || isPartial)
 			? tw("unsureAny")

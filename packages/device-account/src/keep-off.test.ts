@@ -746,6 +746,36 @@ describe("what waited for the choice", () => {
 		expect(await p.listed()).toEqual([]);
 	});
 
+	it("the new expense is changed elsewhere before this phone has read it: what waited does not go over that", async () => {
+		const to = server();
+		const p = await phone(to, [choice()], waiting);
+		const amount = { minor: 9000, currency: "USD" };
+		to.after = ({ name }) => {
+			if (name === "expenses.create") to.write({ ...to.row("e1"), amount });
+		};
+		expect(await p.keep()).toMatchObject({ ok: true });
+		expect(await again(p, "k1")).toMatchObject(refusedAs("expense_changed"));
+		expect(to.row("e1")).toMatchObject({ title: "Taxi", amount });
+	});
+
+	it("the list says that it waits only for as long as it does", async () => {
+		const to = takesBack();
+		const p = await phone(to, [choice()], waiting);
+		const why = async () =>
+			(await p.open())
+				.issues()
+				.flatMap((i) => (i.kind === "refused" ? [i.error.code] : []));
+		expect(await why()).toEqual(["held", "held"]);
+		const kept = await p.keep();
+		// The deletion still waits for the edit.
+		expect(await why()).toEqual(["not_sent", "held"]);
+		expect(await p.undo(kept)).toMatchObject({ ok: true });
+		expect(await why()).toEqual(["held", "held"]);
+		expect(await p.keep((await p.listed()).at(-1))).toMatchObject({ ok: true });
+		expect(await again(p, "k1")).toMatchObject({ ok: true });
+		expect(await why()).toEqual(["not_sent"]);
+	});
+
 	it("an Undo that is refused leaves it as the Keep made it", async () => {
 		const to = server();
 		const p = await phone(to, [choice()], waiting);
