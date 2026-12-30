@@ -155,3 +155,21 @@ export async function openPhone(input: PhoneInput) {
 	const store = await openProtectedStore(host);
 	return { host, cache, actions, warned, store };
 }
+
+/** The vault as it is; the answer puts it back. `isTold`: the feed says that the server was restored. */
+export async function backupOf(userId: string) {
+	const records = await adminDb.vaultRecord.findMany({ where: { userId } });
+	return async ({ isTold }: { isTold: boolean }) => {
+		await adminDb.vaultRecord.deleteMany({ where: { userId } });
+		// Through the insert's own defaults: each gets its place in the feed anew.
+		for (const { id, collectionId, entity, version, ciphertext } of records)
+			await adminDb.$executeRaw`
+				INSERT INTO "vault_record" ("userId", "id", "collectionId", "entity", "version", "ciphertext")
+				VALUES (${userId}, ${id}, ${collectionId}, ${entity}, ${version}, ${Buffer.from(ciphertext ?? [])}::bytea)`;
+		if (isTold)
+			await adminDb.$executeRaw`
+				UPDATE "protection_key_set" SET "createdAt" = "createdAt" + interval '1 second'
+				WHERE "userId" = ${userId}`;
+		await openTransactionsEnded();
+	};
+}
