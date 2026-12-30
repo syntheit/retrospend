@@ -391,17 +391,19 @@ async function run(
 			one.showed.clear();
 			return null;
 		}
+		// A deletion that gave way to another one is still what the person wanted, and
+		// so is all that whoever deleted it first had seen.
+		for (const was of [...one.showed]) {
+			const is = shows.get(was.split(" ")[0] ?? "");
+			if (!was.includes(" gone ") || !is?.includes(" gone ") || was === is)
+				continue;
+			for (const node of [...one.showed])
+				if (knows(was, node)) one.showed.delete(node);
+		}
 		for (const was of one.showed) {
 			const [id = ""] = was.split(" ");
 			const is = shows.get(id);
 			if (is !== undefined && knows(is, was)) continue;
-			// A deletion that gave way to another one is still what the person wanted.
-			if (was.includes(" gone ") && is?.includes(" gone ")) {
-				// And with it all that whoever deleted it first had seen.
-				for (const node of was === is ? [] : [...one.showed])
-					if (knows(was, node)) one.showed.delete(node);
-				continue;
-			}
 			// Listed, decided on or kept, and with it all that it was made from.
 			const onList = [...one.showed].filter((node) =>
 				listed.has(node.includes(" gone ") ? `${id} gone` : node),
