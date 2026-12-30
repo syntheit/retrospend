@@ -802,6 +802,40 @@ describe("who saw what", () => {
 		});
 	});
 
+	it("a write that runs again after a restore has seen what it goes over by then (seed 24000005)", async () => {
+		const w = await newWorld(await memoryBackend());
+		const seen = followSeen(w);
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		const offline = async () => {
+			throw new Error("offline");
+		};
+		expect(await seen.look(a)).toEqual({});
+		// The older change, so the other one stays.
+		ok(await b.do("expenses.update", lunchIs(w, "31")));
+		// Stored, and the phone does not hear of it.
+		ok(await a.do("expenses.update", lunchIs(w, "19")));
+		a.faults.writes = async (batch) => {
+			await w.vault.writes(batch);
+			a.faults.changes = offline;
+			return offline();
+		};
+		await a.sync();
+		await seen.restore(backup);
+		await b.sync();
+		a.faults.changes = undefined;
+		a.faults.writes = offline;
+		await a.sync();
+		expect(await seen.look(a)).toEqual({});
+		a.faults.writes = undefined;
+		for (let n = 0; n < 2; n++) await a.sync();
+		expect(
+			(await a.read<{ amount: string }>("expenses.get", { id: w.id.lunch }))
+				.amount,
+		).toBe("19");
+		expect(await seen.look(a)).toEqual({});
+	});
+
 	it("what was let go of, or is listed, on another phone is no loss here", async () => {
 		for (const how of ["let go of", "listed there", "nobody asked"]) {
 			const { w, a, b, c, seen, backup } = await lostEdit();

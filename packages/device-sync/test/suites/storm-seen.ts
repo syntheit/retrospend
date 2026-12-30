@@ -131,6 +131,9 @@ export function createSeen(keys: () => World["keys"]) {
 				// A copy that goes back, but not as it was: a leg goes with its entry.
 				const { from, at } = (payload.mended ?? {}) as Record<string, number>;
 				const isBack = at === wire.version;
+				// The same words again, by an action that a restore had taken: by now its
+				// phone had seen what it goes over.
+				if (below && isKnown && !isBack) add(id, now, below.print);
 				if (below && !isKnown && !isBack) {
 					// The undo of a Keep goes on from what was there before it.
 					const by = byKeep.get(`${id} ${below.print}`);
