@@ -8,6 +8,10 @@
 // settled, and a receipt. Without one it stays as it was, and is asked for again at
 // the next pull that is taken in: nothing has to be made up for. What may be
 // concluded without a proof, and why, is in the comment of each such place.
+//
+// Nothing in the type ties a proof to the records it was made of: it is of what
+// was there at that moment. So it is used in the very step that made it, under the
+// lease, and never kept, or handed on over a wait for the server.
 import type { Counting, createChecksum } from "./checksum";
 import { unprovenIn } from "./checksum";
 import type { Held } from "./held";
