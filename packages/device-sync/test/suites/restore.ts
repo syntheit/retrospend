@@ -1472,7 +1472,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await a.sync()).toMatchObject({ status: "syncing", issues: 1 });
 		const head = headId(p, w.keys);
 		expect(await a.issues()).toEqual([
-			{ id: head, kind: "older", discarding: "takes_servers" },
+			{ id: head, kind: "older", isHead: true, discarding: "takes_servers" },
 		]);
 		await a.discard(head);
 		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });

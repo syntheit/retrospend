@@ -454,6 +454,8 @@ export type Issue =
 			why?: UnreadableWhy;
 			/** Of every kind but `dropped`. */
 			discarding?: Discarding;
+			/** It is the head's: about the vault, and no record of the person. */
+			isHead?: true;
 			/**
 			 * Of the head: nothing proves the records of this vault, or some are held
 			 * back, so the person may

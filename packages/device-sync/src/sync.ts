@@ -489,9 +489,11 @@ export function createSync(core: Core) {
 			const { why } = held.records.get(issue.id) ?? {};
 			const discarding = mend.discardingOf(issue.id, issue.kind);
 			const mayLeave = mend.mayLeave(issue.id, issue.kind);
+			const isHead = issue.id === held.feed().vault;
 			return {
 				...issue,
 				...(why && { why }),
+				...(isHead && { isHead }),
 				...(mayLeave && { mayLeave }),
 				discarding,
 			} as Issue;
