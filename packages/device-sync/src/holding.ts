@@ -52,7 +52,7 @@ export function rowsHeld({
 	records,
 }: Pick<Source, "records">): Map<string, Held> {
 	const all = [...records.values()].flatMap(({ had, ...held }) => {
-		const one: Held = had ? { ...held, v: had.v, p: had.p } : held;
+		const one: Held = had ? { ...held, ...had } : held;
 		const place = one.p && placeOf(one.p);
 		if (!one.p || !place) return [];
 		const { table, rowId } = place;

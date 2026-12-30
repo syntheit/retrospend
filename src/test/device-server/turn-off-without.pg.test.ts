@@ -315,7 +315,7 @@ describe("a record nobody can open", () => {
 				primitives,
 				w.keys().sealWith,
 				{ ...place, ...VAULT_ENTITIES.row },
-				2,
+				3,
 				{},
 			),
 		);

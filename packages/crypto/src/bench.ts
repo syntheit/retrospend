@@ -3,9 +3,17 @@
 // apart from the primitives and the clock it is given; the dev screens on the
 // web and the phone only render what it returns. It uses synthetic records, no
 // user data.
-import { type Json, openRecord, type RecordKey, sealRecord } from "./format";
+import {
+	type Json,
+	openRecord,
+	type RecordKey,
+	sealName,
+	sealRecord,
+} from "./format";
 import { generateCollectionKey } from "./keys";
-import type { Argon2Params, Primitives } from "./primitives";
+import { type Argon2Params, KEY_BYTES, type Primitives } from "./primitives";
+import { addSums, EMPTY_SUM, sealTerm } from "./set-sum";
+import { recordPrint } from "./vault-record";
 
 /** The plan's default first (64 MiB, 3 passes), then what to compare it to. */
 export const BENCH_ARGON2_SETS: readonly Argon2Params[] = [
@@ -42,6 +50,10 @@ export interface RecordsResult {
 	sealMs: number;
 	openMs: number;
 	openPerRecordMs: number;
+	/** The terms of a whole vault's checksum: what a start does before it calls one whole. */
+	sumMs: number;
+	/** A print of every record: more than a phone ever does at once, but for a restore that replaced them all. */
+	printMs: number;
 }
 
 /** A step that threw: the error's name only, never its message. */
@@ -145,12 +157,22 @@ export function benchRecords(
 		openRecord(p, find, ctx(i), sealed[i] as Uint8Array);
 	}
 	const openMs = now() - openStart;
+	const sumKey = p.randomBytes(KEY_BYTES);
+	const sumStart = now();
+	let sum = EMPTY_SUM;
+	for (const [i, one] of sealed.entries())
+		sum = addSums(sum, sealTerm(p, sumKey, `rec${i}`, sealName(one)));
+	const sumMs = now() - sumStart;
+	const printStart = now();
+	for (let i = 0; i < count; i++) recordPrint(p, sampleRecord(i));
+	const printMs = now() - printStart;
 	p.wipe(recordKey.key);
 	return {
 		records: count,
 		sealMs,
 		openMs,
 		openPerRecordMs: count > 0 ? openMs / count : 0,
+		...{ sumMs, printMs },
 	};
 }
 
@@ -207,6 +229,10 @@ export function benchRows(report: BenchReport, note = ""): BenchRow[] {
 			label: `Seal ${grouped(r.records)} records${note}`,
 			value: `${ms(r.sealMs)} ms`,
 		},
+		{
+			label: `Sum and print ${grouped(r.records)} records${note}`,
+			value: `${ms(r.sumMs)} ms, ${ms(r.printMs)} ms`,
+		},
 	);
 	return rows;
 }
@@ -238,6 +264,8 @@ export function benchJson(
 						sealMs: ms(r.sealMs),
 						openMs: ms(r.openMs),
 						openPerRecordUs: Math.round(r.openPerRecordMs * 1000),
+						sumMs: ms(r.sumMs),
+						printMs: ms(r.printMs),
 					},
 	});
 }

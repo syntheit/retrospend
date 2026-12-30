@@ -7,7 +7,7 @@ import type { VaultChangesDto } from "@retrospend/api-contract/vault";
 import { encodeSealed, sealRecord, VAULT_ENTITIES } from "@retrospend/crypto";
 import { expect, it } from "vitest";
 import { pullPages } from "../../src/pull";
-import { headId, recordId, sealWrite } from "../../src/records";
+import { headId, recordId, sealWrite, withWords } from "../../src/records";
 import {
 	type NewWorld,
 	ok,
@@ -106,8 +106,11 @@ export function pullSuite(newWorld: NewWorld) {
 			}));
 			await phone.restart();
 			await phone.sync();
-			// The head says which version there was: nothing else is missing.
-			expect(await kinds(phone), name).toEqual(["altered"]);
+			// The head counts a sealing. Where that is still there the record alone is
+			// damaged; without it nobody can tell damage from a swap.
+			const isNamed = name === "altered" || name === "renumbered";
+			const said = isNamed ? ["altered"] : ["altered", "withheld"];
+			expect(await kinds(phone), name).toEqual(said);
 			await expect(title(phone, w.id.lunch), name).rejects.toThrow("not_found");
 			expect(Object.keys(await phone.rows()), name).toHaveLength(
 				w.rows.length - 1,
@@ -192,16 +195,10 @@ export function pullSuite(newWorld: NewWorld) {
 		const [a] = await w.phones(1);
 		const { lunch, rent } = places(w);
 		const newer = { ...w.rows.find((r) => r.table === "Expense")?.row };
-		const strange = sealWrite(
-			p,
-			{
-				...w.keys,
-				sealWith: { keyId: w.keys.sealWith.keyId, key: new Uint8Array(32) },
-			},
-			rent,
-			1,
-			{},
-		);
+		const strange = w.sealAny(rent, 1, {}, undefined, {
+			keyId: w.keys.sealWith.keyId,
+			key: new Uint8Array(32),
+		});
 		await w.put({
 			// A row this app's database cannot hold.
 			[lunch]: { table: "Expense", row: { ...newer, date: "someday" } },
@@ -228,10 +225,8 @@ export function pullSuite(newWorld: NewWorld) {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		const { lunch } = places(w);
-		const sealed = sealWrite(p, w.keys, lunch, 1, {
-			table: "Tomorrow",
-			row: {},
-		});
+		const strange = { table: "Tomorrow", row: {} };
+		const sealed = w.sealAny(lunch, 1, withWords(strange, await w.words()));
 		await w.put({ [lunch]: sealed });
 		ok(await a.do("expenses.update", rename(w.id.lunch, "Cake")));
 		await a.sync();
@@ -274,7 +269,7 @@ export function pullSuite(newWorld: NewWorld) {
 			version: 2,
 			...VAULT_ENTITIES.row,
 		};
-		const sealed = sealRecord(p, w.keys.sealWith, place, 2, {
+		const sealed = sealRecord(p, w.keys.sealWith, place, 3, {
 			table: "Expense",
 			row,
 		});
@@ -294,28 +289,21 @@ export function pullSuite(newWorld: NewWorld) {
 	it("P52: a fork (same version, different content) is refused and listed", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
-		const { lunch, head } = places(w);
+		const { lunch } = places(w);
 		const now = await all(w);
 		const row = w.rows.find((r) => r.table === "Expense")?.row;
-		const forged = sealWrite(p, w.keys, lunch, 0, {
-			table: "Expense",
-			row: { ...row, title: "Fork" },
-		});
+		const fork = { table: "Expense", row: { ...row, title: "Fork" } };
+		const forged = sealWrite(p, w.keys, lunch, 0, fork, await w.words());
 		a.faults.changes = pages(w, (page) => ({
 			...page,
-			records: [
-				...now.filter((r) => r.id === head),
-				{
-					id: lunch,
-					...VAULT_ENTITIES.row,
-					version: 1,
-					ciphertext: forged.ciphertext,
-					deletedAt: null,
-				},
-			],
+			records: now.map((r) =>
+				r.id === lunch ? { ...r, ciphertext: forged.ciphertext } : r,
+			),
+			hasMore: false,
 		}));
 		await a.sync();
-		expect(await kinds(a)).toEqual(["forked"]);
+		// The head counts another sealing of it, so the vault is not proven either.
+		expect(await kinds(a)).toEqual(["forked", "withheld"]);
 		expect(await title(a, w.id.lunch)).toBe("Lunch");
 		// The same content again is no fork.
 		a.faults.changes = undefined;

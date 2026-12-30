@@ -3,7 +3,8 @@
  *
  *   STORM_ROUNDS=3000 STORM_FROM=1000 pnpm vitest run packages/device-sync/test/storm.test.ts
  *
- * STORM_LOG names a file that gets what happened in each round.
+ * STORM_LOG names a file that gets what happened in each round. STORM_NONCE is
+ * the share of all damage that takes the nonce of a record: 0 for none, 1 for all.
  */
 import { appendFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";

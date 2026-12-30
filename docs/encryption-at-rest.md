@@ -1,6 +1,6 @@
 # Encryption at rest
 
-Retrospend can store the text people type (titles, notes, names, contact details) as ciphertext in the database. This is encrypted at rest, and the server holds the keys. It is not end-to-end encryption: the running server opens every cell it needs, so anyone who controls the server process, or holds the master key and a copy of the data, can read the text. What it does and does not protect is in the [threat model](security/threat-model.md), which is still a draft with no outside audit.
+Retrospend can store the text people type (titles, notes, names, contact details) as ciphertext in the database. This is encrypted at rest, and the server holds the keys. It is not end-to-end encryption: the running server opens every cell it needs, so anyone who controls the server process, or holds the master key and a copy of the data, can read the text. What it does and does not protect is in the [threat model](security/threat-model.md), which is still a draft with no outside audit. Advanced protection is something else: a phone seals those records itself, and nothing on this page opens, rotates or repairs them.
 
 This page is for the person who runs the server. It says what is encrypted, where the keys live, what stops the server from starting and what to do about it, and the steps to turn sealing on and, if you must, back. The settings are in [self-hosting.md](self-hosting.md).
 

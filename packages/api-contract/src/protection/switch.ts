@@ -74,9 +74,21 @@ const authKeySchema = z.string().regex(KEY_TEXT).meta({
 		"The sign-in secret you derived from your current password, base64url, 43 characters. Counted as a try, like a password change, and given back when it is right.",
 });
 
+/**
+ * The form of the records a device seals: RECORD_SCHEMA_VERSION of the crypto
+ * package, which this one cannot depend on (crypto-rules.test.ts holds the two
+ * together). No account has records of an earlier form, and one that an older app
+ * filled could be read by nobody.
+ */
+export const RECORD_FORMAT = 2;
+
 export const turnProtectionOnSchema = z
 	.object({
 		authKey: authKeySchema,
+		format: z.literal(RECORD_FORMAT).meta({
+			description:
+				"The form your app sealed the records in: the schema version that is sealed with each. An app that seals an older form can't turn protection on.",
+		}),
 		head: vaultHeadSchema.meta({
 			description:
 				"The vault's head record: the version you last wrote, and its nonce as you read it back.",

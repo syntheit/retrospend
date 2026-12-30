@@ -30,6 +30,7 @@ import {
 	previewWithout,
 	resultOf,
 	type SendOn,
+	type SendOnParts,
 	type SwitchParts,
 	serverClock,
 	settleOff,
@@ -473,14 +474,40 @@ export const waitingOf = (account: OpenedAccount): Promise<number> =>
 export const sendableOf = (account: OpenedAccount): Promise<number> =>
 	countSendable(actionsOf(account));
 
+/** The account's client that reaches the server and never this phone's own store: only for an account that is known not to be protected any more. */
+const serverAlone = ({ baseUrl, userId }: OpenedAccount): RetrospendClient =>
+	createAccountApi({
+		baseUrl,
+		meId: () => userId,
+		protection: async () => "protected",
+		confirmedOff: true,
+	});
+
+/** What is left of an account that is ordinary again. A choice is only kept once the server said, asked right then, that it still is: on again meanwhile, nothing of it leaves in the clear. */
+export const listLeft = (account: OpenedAccount): Promise<SendOn> =>
+	listOf(account, account.api, {
+		async ordinary() {
+			await timed((o) => account.api.platform.me(undefined, o));
+			const scope = accountScope(account.baseUrl, account.userId);
+			if (protectionState.peek(scope) !== "unprotected")
+				throw Object.assign(new Error("Protection is on"), {
+					code: "protected_account",
+					status: 403,
+				});
+			return serverAlone(account);
+		},
+	});
+
 /** The list of changes as the server is told of them, through `api`. */
-export const listOf = (
+const listOf = (
 	account: OpenedAccount,
 	api: RetrospendClient,
-	asked: Partial<Pick<SwitchParts, "onProgress" | "signal">> = {},
+	asked: Partial<Pick<SwitchParts, "onProgress" | "signal">> &
+		Pick<SendOnParts, "ordinary">,
 ): Promise<SendOn> =>
 	openSendOn({
 		api,
+		...(asked.ordinary && { ordinary: asked.ordinary }),
 		timed,
 		actions: actionsOf(account),
 		now: Date.now,
@@ -497,14 +524,8 @@ function endPartsOf(
 	asked: Pick<SwitchParts, "onProgress" | "signal">,
 	how?: Accepted,
 ): EndParts {
-	const { baseUrl, userId } = account;
-	const scope = accountScope(baseUrl, userId);
-	const api = createAccountApi({
-		baseUrl,
-		meId: () => userId,
-		protection: async () => "protected",
-		confirmedOff: true,
-	});
+	const scope = accountScope(account.baseUrl, account.userId);
+	const api = serverAlone(account);
 	return {
 		api,
 		timed: (run) =>

@@ -60,9 +60,8 @@ beforeEach(() => {
 jest.mock("@/lib/money", () => ({
 	useFormatMoney: () => ({ format: () => "ARS 3,500.00" }),
 }));
-jest.mock("@/ui/Toast", () => ({
-	useToast: () => ({ show: jest.fn(), dismiss: jest.fn() }),
-}));
+const mockToast = { show: jest.fn(), dismiss: jest.fn() };
+jest.mock("@/ui/Toast", () => ({ useToast: () => mockToast }));
 jest.mock("use-intl", () => ({
 	useTranslations: () => (key: string) => key,
 }));
@@ -114,6 +113,36 @@ async function labelsOf(entry: Record<string, unknown>) {
 	act(() => tree.unmount());
 	return { labels: [...new Set(labels)], said };
 }
+
+it.each([
+	["in the composer, whose sheet covers the toast, in its row", undefined],
+	["on a page in the toast", true],
+])("a Try again that fails is said %s", async (_, padded) => {
+	mockToast.show.mockClear();
+	const tea = { ...coffee, clientId: "c2", title: "Tea" };
+	mockEntries.splice(0, mockEntries.length, coffee, tea);
+	let tree!: { root: TestNode; unmount(): void };
+	await act(async () => {
+		tree = create(<SyncIssues padded={padded} />);
+	});
+	const [button] = tree.root.findAll(
+		(n) =>
+			n.props.accessibilityLabel === "retry, Tea" &&
+			typeof n.props.onPress === "function",
+	);
+	await act(async () =>
+		(button?.props.onPress as (() => void) | undefined)?.(),
+	);
+	const said = tree.root.findAll(
+		(n) =>
+			typeof n.type === "string" && n.props.children === "sync.retryFailed",
+	);
+	expect(said).toHaveLength(padded ? 0 : 1);
+	expect(mockToast.show.mock.calls).toEqual(
+		padded ? [[{ message: "sync.retryFailed" }]] : [],
+	);
+	act(() => tree.unmount());
+});
 
 it("says another device changed it, and keeps Try again and Discard", async () => {
 	const { labels, said } = await labelsOf({

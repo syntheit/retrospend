@@ -859,6 +859,18 @@ describe("P38: anything that changed", () => {
 		await untouched(s.userId);
 	});
 
+	it("refuses an app that seals the records in an older form, or says nothing of it", async () => {
+		const s = await small();
+		for (const format of [null, 1, 3])
+			await expectProblem(
+				await turnOn(s.phone, s.sealed, { format }),
+				400,
+				"validation_failed",
+			);
+		await untouched(s.userId);
+		expect((await turnOn(s.phone, s.sealed)).status).toBe(200);
+	});
+
 	it("a refused turn-on deletes no file", async () => {
 		const { user } = await createTestUser();
 		await addKeys(user.id);

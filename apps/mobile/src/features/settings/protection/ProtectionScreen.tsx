@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useFormatter, useTranslations } from "use-intl";
 import { useSession } from "@/auth/session";
+import { rowsOf } from "@/features/entry/issueKinds";
 import { useProtectionIssues } from "@/features/entry/ProtectedIssues";
 import { SyncIssues } from "@/features/entry/SyncIssues";
 import {
@@ -63,11 +64,14 @@ function IssuesRow({ lifecycle }: { lifecycle: ProtectionLifecycle }) {
 	const t = useTranslations("protection.page");
 	const format = useFormatter();
 	const status = useSyncStatus(lifecycle);
+	// As many as the list has rows: all of the vault is one.
+	const issues = useProtectionIssues();
+	const merged = issues.length - rowsOf(issues).length;
 	return (
 		<ListRow
 			end={
 				<Text tabular tone="fg2">
-					{format.number(status.issues)}
+					{format.number(Math.max(0, status.issues - merged))}
 				</Text>
 			}
 			title={t("issues")}
@@ -232,7 +236,7 @@ export function ProtectionScreen() {
 						{known ? <IssuesRow lifecycle={lifecycle} /> : null}
 						{known && exporter ? (
 							<ListRow
-								disabled={exporter.busy}
+								disabled={exporter.blocked}
 								end={
 									exporter.busy ? (
 										<LoadingIndicator size={space[6]} />

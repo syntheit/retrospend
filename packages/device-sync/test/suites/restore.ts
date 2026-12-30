@@ -4,7 +4,7 @@ import { countUnsent } from "../../src/action-log";
 import { headId, recordId } from "../../src/records";
 import type { Issue, SetAsideRow } from "../../src/types";
 import { wholeRow } from "../fake-db";
-import { balanceOf, books, spend, titles } from "../ledger";
+import { balanceOf, books, makesHead, spend, titles } from "../ledger";
 import {
 	Crash,
 	type NewWorld,
@@ -1472,7 +1472,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		expect(await a.sync()).toMatchObject({ status: "syncing", issues: 1 });
 		const head = headId(p, w.keys);
 		expect(await a.issues()).toEqual([
-			{ id: head, kind: "older", discarding: "takes_servers" },
+			{ id: head, kind: "older", isHead: true, discarding: "takes_servers" },
 		]);
 		await a.discard(head);
 		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
@@ -1624,7 +1624,7 @@ export function restoreSuite(newWorld: NewWorld) {
 		// The disk of the server lost the account, and the head with it.
 		const lost = [recordId(p, w.keys, "AssetAccount", id), headId(p, w.keys)];
 		await w.restore((await w.pulled()).filter((r) => !lost.includes(r.id)));
-		await a.sync();
+		await makesHead(w, a);
 		expect((await choices(a)).map(tablesOf)).toEqual([["AssetAccount"]]);
 		await keepAll(a);
 		await agree(w, { [id]: 1000 }, a, b);
@@ -2431,7 +2431,7 @@ export function restoreSuite(newWorld: NewWorld) {
 				// The disk of the server lost the account, and the head with it.
 				const lost = [record, headId(p, w.keys)];
 				await w.restore(there.filter((r) => !lost.includes(r.id)));
-				await a.sync();
+				await makesHead(w, a);
 				await keepAll(a);
 			} else {
 				ok(await a.do("accounts.delete", { id }));

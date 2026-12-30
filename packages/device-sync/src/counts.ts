@@ -24,6 +24,7 @@ import {
 	type Primitives,
 	toBase64Url,
 } from "@retrospend/crypto";
+import type { Vouched } from "./proven";
 import type { Payload } from "./records";
 
 /** Writers in a head, and so in a receipt, which has room for these. */
@@ -48,7 +49,7 @@ export const uploadsIn = (head: Payload | null | undefined): KnownUploads =>
 	);
 
 /** What a head counts of one writer. */
-export const ownIn = (head: Payload, writer = ""): KnownUploads => {
+const ownIn = (head: Payload, writer = ""): KnownUploads => {
 	const count = uploadsIn(head)[writer];
 	return count === undefined ? {} : { [writer]: count };
 };
@@ -61,6 +62,19 @@ export function together(...all: (KnownUploads | undefined)[]): KnownUploads {
 			most[writer] = Math.max(most[writer] ?? 0, count);
 	return most;
 }
+
+/**
+ * What a phone knows once it took in the records under this head. Every upload it
+ * counts, when they are all there. Of a vault that nothing proves, or that has the
+ * mark, only this phone's own (`writer`): what it said of the others another phone
+ * would take for knowing their rows. Nothing is stored in between, so the next pull
+ * that is proven learns them all.
+ */
+export const learnedFrom = (
+	head: Payload,
+	proof: Vouched | null,
+	writer: string | undefined,
+): KnownUploads => (proof ? uploadsIn(head) : ownIn(head, writer));
 
 /** Whether `mine` has no upload that `theirs` lacks. */
 export const isKnownTo = (mine: KnownUploads, theirs: KnownUploads) =>

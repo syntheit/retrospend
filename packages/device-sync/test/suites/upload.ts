@@ -213,6 +213,31 @@ export function uploadSuite(newWorld: NewWorld) {
 			60_000,
 		);
 
+		it("because somebody emptied it and is still at it: their rows have the same ids, and there is no head", async () => {
+			const w = await newWorld();
+			w.backend.pageSize = 500;
+			const rows = many(w, 28);
+			const { vault } = w;
+			const batches: Parameters<typeof vault.writes>[0][] = [];
+			w.baseHost.vault = {
+				...vault,
+				writes: async (batch) => {
+					await vault.writes(batch);
+					if (batches.push(batch) !== 2) return {};
+					await vault.empty();
+					// Every row, and not the head, which goes last.
+					for (const { writes } of batches)
+						await vault.writes({
+							writes: writes.filter(({ id }) => id !== headId(p, w.keys)),
+						});
+					return {};
+				},
+			};
+			const seen = watched(w);
+			expect(await failure(w, rows)).toMatchObject({ code: "conflict" });
+			expect(seen.asks).toBe(1);
+		}, 60_000);
+
 		it("because an open transaction holds the feed back: it waits, accuses nobody and starts nothing over", async () => {
 			const w = await newWorld();
 			const release = await w.backend.hold();

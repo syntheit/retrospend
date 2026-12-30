@@ -25,6 +25,7 @@
 import type { KnownUploads } from "@retrospend/crypto";
 import type { Aside } from "./aside";
 import type { Payload } from "./records";
+import type { Sealing } from "./sealing";
 import {
 	keysOf,
 	type NamesMarked,
@@ -34,6 +35,8 @@ import {
 } from "./stored-keys";
 import type { Action, DurableStore, FullRow, Issue, Outcome } from "./types";
 import type { Named } from "./unread";
+
+export type { Aside };
 
 /** Sent actions answer a retry of their key and an undo for this long. */
 export const KEEP_SENT_MS = 30 * 24 * 60 * 60 * 1000;
@@ -60,6 +63,14 @@ export interface Entry {
 	sentAt?: number;
 	/** Of the undo of a Keep: the brought-along rows it took out when the person asked, which are listed (undo-keep.ts). */
 	took?: string[];
+	/**
+	 * It ran, and there was nothing to send: by rows of a vault that nothing proves
+	 * (prepare.ts, `isDone`). It runs again with each upload until one is proven, and
+	 * holds up nothing meanwhile: neither new rates nor what waits for those, and no
+	 * person is told of a change that the server lacks. Gone when there is something to
+	 * send after all.
+	 */
+	isIdle?: true;
 }
 /** An action that was refused or undone: its number, its key and what that key answers. */
 interface Gone {
@@ -89,8 +100,8 @@ export interface Batch {
 	local?: true;
 	/** What the head counts it as (counts.ts). No other upload has this number, stored or not. None in one of an older app. */
 	as?: { writer: string; count: number };
-	/** The version and content it gives each record, the head among them. */
-	wrote: Record<string, { version: number; payload: Payload }>;
+	/** The version, content and sealing it gives each record, the head among them. */
+	wrote: Record<string, { version: number; payload: Payload; seal: Sealing }>;
 	settles: Settled[];
 	/** Undo copies written or used up. */
 	undo: [id: string, row: FullRow["row"] | null][];
@@ -143,6 +154,16 @@ async function unsentEntries(store: Pick<DurableStore, "get" | "keys">) {
 	return entries;
 }
 
+/** The actions there is nothing to send of, as far as anybody knows. */
+const idleIn = (entries: readonly UnsentEntry[]): ReadonlySet<string> =>
+	new Set(
+		entries.flatMap(([name, key, value]) =>
+			name === "action" && value && (JSON.parse(value) as Entry).isIdle
+				? [key]
+				: [],
+		),
+	);
+
 /** How often a store that keeps changing is read before it is counted roughly. */
 const SETTLE_READS = 5;
 
@@ -153,7 +174,8 @@ const SETTLE_READS = 5;
  * refusal of the phone's own work is counted beside it.
  *
  * `leftOut`: the keys of entries a caller does not count, told from the same
- * read the count is made of, so the two can't disagree.
+ * read the count is made of, so the two can't disagree. Unless it says otherwise,
+ * what there is nothing to send of (`isIdle`).
  *
  * A sync or a retry moves a change from an action to a refusal or back while
  * this reads, so it reads until two reads agree. When five never do, the last
@@ -162,7 +184,7 @@ const SETTLE_READS = 5;
  */
 export async function countUnsent(
 	store: Pick<DurableStore, "get" | "keys">,
-	leftOut?: (entries: readonly UnsentEntry[]) => ReadonlySet<string>,
+	leftOut: (entries: readonly UnsentEntry[]) => ReadonlySet<string> = idleIn,
 ): Promise<number> {
 	let entries = await unsentEntries(store);
 	let isStill = false;
@@ -171,7 +193,7 @@ export async function countUnsent(
 		isStill = JSON.stringify(again) === JSON.stringify(entries);
 		entries = again;
 	}
-	const without = isStill ? leftOut?.(entries) : undefined;
+	const without = isStill ? leftOut(entries) : undefined;
 	let unsent = 0;
 	/** The keys of the actions counted: a refusal under one of them is the same change. */
 	const counted = new Set<string>();
@@ -191,7 +213,8 @@ export async function countUnsent(
 /**
  * The actions of `countUnsent` alone: writes that wait to be sent. A refused or
  * set-aside change stays on the phone when protection ends; a waiting one does
- * not. One that cannot be read counts.
+ * not. One that cannot be read counts, and so does an idle one: it is sent on then,
+ * as no vault will prove it any more.
  */
 export async function countWaiting(
 	store: Pick<DurableStore, "get" | "keys">,
@@ -243,6 +266,8 @@ export async function openActionLog(
 	let rates: { id: string; rows: FullRow[] } | null = null;
 
 	const pending = () => [...entries.values()].filter((e) => !e.sentAt);
+	/** Of those, what there is to send: the person was told a price of it, which has to come out again. */
+	const unsent = () => pending().filter((e) => !e.isIdle);
 
 	/** Takes in what a number holds. */
 	function learn(entry: Entry | Gone): void {
@@ -363,6 +388,7 @@ export async function openActionLog(
 			),
 		undo: undo as ReadonlyMap<string, FullRow["row"]>,
 		pending,
+		unsent,
 		load,
 		catchUp,
 		apply,
@@ -391,7 +417,7 @@ export async function openActionLog(
 			if (rates && JSON.stringify(rates.rows) === JSON.stringify(rows))
 				return "same";
 			await catchUp();
-			if (rates && pending().length > 0) return "wait";
+			if (rates && unsent().length > 0) return "wait";
 			const id = newName();
 			// Only these: one who slept from here on would find newer ones in use.
 			const old = await keysOf(durable, "rates");
@@ -421,6 +447,15 @@ export async function openActionLog(
 			}
 			learn(kept);
 			return true;
+		},
+		/** Whether there is nothing to send of it, for now. */
+		async setIdle(key: string, isIdle: boolean): Promise<void> {
+			const entry = entries.get(key);
+			if (!entry || !!entry.isIdle === isIdle) return;
+			const { isIdle: _was, ...rest } = entry;
+			const next: Entry = isIdle ? { ...rest, isIdle } : rest;
+			await store.put("action", numbered(entry.n), next);
+			entries.set(key, next);
 		},
 		/** Before the upload leaves, so a lost answer can still be settled. */
 		async sending(batch: Batch): Promise<void> {

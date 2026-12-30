@@ -51,7 +51,13 @@ export function withheldSuite(newWorld: NewWorld) {
 			};
 			await phone.sync();
 			expect(await phone.issues()).toEqual([
-				{ id: headId(p, w.keys), kind: "withheld", discarding: "refused" },
+				{
+					id: headId(p, w.keys),
+					kind: "withheld",
+					isHead: true,
+					discarding: "refused",
+					mayLeave: true,
+				},
 			]);
 			// The whole vault was asked for again before saying so.
 			expect(asked.slice(1)).toContain(undefined);
@@ -160,10 +166,10 @@ export function withheldSuite(newWorld: NewWorld) {
 		expect(await versionOf()).toBe(remembered);
 		await w.backend.damage(head);
 		await a.sync();
-		expect(await kinds(a)).toEqual(["altered", "older"]);
-		// The person lets the head be written again, and takes the server's rows.
+		// Nor is the row called older: nothing proves which vault this is.
+		expect(await kinds(a)).toEqual(["altered"]);
+		// The person lets the head be written again.
 		await a.discard(head);
-		await a.discard(recordId(p, w.keys, "Category", w.id.red));
 		a.faults.writes = async () => {
 			throw new Error("offline");
 		};
@@ -172,8 +178,13 @@ export function withheldSuite(newWorld: NewWorld) {
 			expect(await a.issues()).toEqual([]);
 		}
 		a.faults.writes = undefined;
-		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
+		// Under that one it goes over to the server's rows, and lists its own.
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 1 });
+		expect(await a.issues()).toMatchObject([
+			{ kind: "set_aside", rows: [{ change: "edited", columns: ["name"] }] },
+		]);
 		expect(await b.sync()).toMatchObject({ status: "ok", issues: 0 });
+		expect(await a.sync()).toMatchObject({ status: "ok", issues: 1 });
 		expect(await a.rows()).toEqual(await b.rows());
 	});
 

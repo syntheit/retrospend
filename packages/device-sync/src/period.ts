@@ -11,12 +11,14 @@ import {
 	openKnownUploads,
 	PERIOD_BYTES,
 	type Primitives,
+	periodLabel,
 	type ReceiptPurpose,
 	receiptTag,
 	sealKnownUploads,
 	toBase64Url,
 } from "@retrospend/crypto";
 import type { Vault } from "./action-log";
+import { unprovenIn } from "./checksum";
 import type { Core } from "./core";
 import { inReceipt, isKnownTo, together } from "./counts";
 import { isInDoubt } from "./held";
@@ -24,14 +26,23 @@ import { holdingOf, holdsUnread, rowsOwn } from "./holding";
 import { toCheck } from "./mend";
 import { gapIn } from "./mended";
 import { placeIn } from "./namers";
+import { vouchedIn } from "./proven";
 import type { Payload } from "./records";
 import type { LookedAt } from "./restore";
+import { copyOf, NO_SEALING } from "./sealing";
 import { openStored } from "./stored-keys";
 import type { Accepted, DurableStore, Host, PeriodEnd, Receipt } from "./types";
 import type { Confirmed } from "./upload";
 
 export const newPeriod = (p: Pick<Primitives, "randomBytes">): string =>
 	toBase64Url(p.randomBytes(PERIOD_BYTES));
+
+/** What every record of this period but the head is labeled with. */
+export function labelOf(p: Primitives, period: string): string {
+	const secret = fromBase64Url(period);
+	if (!secret) throw new Error("No secret of a period");
+	return periodLabel(p, secret);
+}
 
 export const periodIn = (head: Payload | null | undefined) =>
 	typeof head?.period === "string" ? head.period : undefined;
@@ -69,7 +80,7 @@ export async function beginPeriod(
 }
 
 export function createPeriod(core: Core) {
-	const { host, p, log, held, rows, checksum, idOfHead } = core;
+	const { host, p, log, held, rows, idOfHead } = core;
 
 	function known(): { secret: string; head: number } | null {
 		const vault = log.vault();
@@ -169,10 +180,12 @@ export function createPeriod(core: Core) {
 		held.bind(
 			vault,
 			new Map(
-				[...rowsOwn(held, lacks(receipts))].map(([name, one]) => [
-					core.idOf(...placeIn(name)),
-					(isInDoubt(one) ? { ...one.p, check: true } : one.p) as Payload,
-				]),
+				[...rowsOwn(held, lacks(receipts))].map(([name, one]) => {
+					const asked = isInDoubt(one) && { check: true };
+					const kept = { ...one.p, ...asked } as Payload;
+					const own = copyOf(p, one) ?? NO_SEALING;
+					return [core.idOf(...placeIn(name)), { p: kept, own }];
+				}),
 			),
 		);
 	/** Made under the period's secret, over the uploads this phone knows. */
@@ -214,7 +227,9 @@ export function createPeriod(core: Core) {
 	}
 
 	const owed = () =>
-		[...held.records].flatMap(([id, { p }]) => (gapIn(p) ? [id] : []));
+		[...held.records].flatMap(([id, { p }]) =>
+			gapIn(p) || unprovenIn(p) !== undefined ? [id] : [],
+		);
 
 	/** Whether the held rows are all there is to this head, and nothing is left to send or decide. */
 	function isInStep(version: number): boolean {
@@ -226,7 +241,7 @@ export function createPeriod(core: Core) {
 		const isWaiting =
 			log.pending().length + log.batches.size + log.asides().length > 0;
 		if (isOpen || isWaiting || owed().length > 0) return false;
-		return checksum.fits(head.p, held.records);
+		return vouchedIn(core.proof()) !== null;
 	}
 
 	return {

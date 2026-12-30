@@ -27,7 +27,13 @@ import {
 } from "@retrospend/domain/rate-booking";
 import { patient, resultOf, Stop } from "./switch";
 import type { TurnResult, WithoutPreview } from "./turn";
-import { everything, handBack, keptOnBy, type OffParts } from "./turn-off";
+import {
+	everything,
+	handBack,
+	keptOnBy,
+	mayLeave,
+	type OffParts,
+} from "./turn-off";
 import { type Cut, cutLoose } from "./without-lost";
 
 export interface WithoutParts extends OffParts {
@@ -125,7 +131,10 @@ export async function previewWithout(
 			preview: {
 				digest: confirmed.digest,
 				lost: all.lost,
-				isUnsure: await store.isUnsure(),
+				isUnsure:
+					all.isUnproven ||
+					(await store.isUnsure()) ||
+					(await store.issues()).some(mayLeave),
 				along: cut.along,
 				older: all.older,
 				losesBudget: cut.losesBudget,

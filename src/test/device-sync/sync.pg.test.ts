@@ -4,11 +4,15 @@
  */
 import { afterAll, vi } from "vitest";
 import { cleanUpVaultTests } from "~/server/api/v1/vault/__tests__/vault-route-support";
+import { aboutSuite } from "../../../packages/device-sync/test/suites/about";
+import { decidedSuite } from "../../../packages/device-sync/test/suites/decided";
 import { doubtSuite } from "../../../packages/device-sync/test/suites/doubt";
 import { endPeriodSuite } from "../../../packages/device-sync/test/suites/end-period";
 import { givenUpSuite } from "../../../packages/device-sync/test/suites/given-up";
+import { headGoneSuite } from "../../../packages/device-sync/test/suites/head-gone";
 import { hostileSuite } from "../../../packages/device-sync/test/suites/hostile";
 import { periodSuite } from "../../../packages/device-sync/test/suites/period";
+import { proofSuite } from "../../../packages/device-sync/test/suites/proof";
 import { pullSuite } from "../../../packages/device-sync/test/suites/pull";
 import { pushSuite } from "../../../packages/device-sync/test/suites/push";
 import { replaySuite } from "../../../packages/device-sync/test/suites/replay";
@@ -35,5 +39,9 @@ endPeriodSuite(world);
 givenUpSuite(world);
 doubtSuite(world);
 sealSuite(world);
+proofSuite(world);
+aboutSuite(world);
+decidedSuite(world);
+headGoneSuite(world);
 undoKeepSuite(world);
 hostileSuite(world);

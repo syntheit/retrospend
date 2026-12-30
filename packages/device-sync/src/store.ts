@@ -2,7 +2,7 @@
 // A read or a write needs no lease: it runs on the view, and a write only adds
 // to the list of actions. Syncing is in sync.ts.
 
-import { toBase64Url } from "@retrospend/crypto";
+import { sealedSize, toBase64Url } from "@retrospend/crypto";
 import { type Entry, keepKeyOf } from "./action-log";
 import type { Aside } from "./aside";
 import { balancesToCheck } from "./check";
@@ -12,7 +12,7 @@ import { type Held, isApart } from "./held";
 import { isKeep, isUndoKeep, KEEP_ROUTE, type KeepInput } from "./keep";
 import { DiscardRefused } from "./mend";
 import { listedAgain } from "./other-keeps";
-import { EMPTY_PLAN, fits, planned } from "./plan";
+import { EMPTY_PLAN, fits } from "./plan";
 import { TOO_LARGE } from "./prepare";
 import { BrokenRun, type Ran, refuse } from "./runner";
 import { createSync } from "./sync";
@@ -30,7 +30,7 @@ const NOT_READY = refuse("not_ready", 503);
 const DONE: Outcome = { ok: true, value: null };
 const NOT_LISTED = refuse("not_listed", 409);
 /** Room for the head record of an account with many phones, when a write is measured. */
-const HEAD_ROOM = planned({ phones: { x: "x".repeat(6144) } }).bytes;
+const HEAD_ROOM = sealedSize({ phones: { x: "x".repeat(6144) } });
 
 export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	const core = await openCore(host);
@@ -365,6 +365,13 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		});
 	};
 
+	/** A choice that goes is the person's word on it, for the other phones as well. */
+	async function letGoOfChoice({ id, rows: lost }: Aside): Promise<void> {
+		// First: a crash in between lists it once more, and says it once.
+		await mend.sayDecided(lost);
+		await log.dropAside(id);
+	}
+
 	/** Lets go of the problem of a record, as its `discarding` says. */
 	async function discardRecord(id: string, kind: Kind): Promise<boolean> {
 		let refused = false;
@@ -372,11 +379,10 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			const to = mend.discardingOf(id, kind);
 			if (to === "refused") refused = true;
 			else if (to !== "takes_servers") await mend.letGo(id, record);
-			else {
-				await takeServers();
-				const aside = asideWith(id);
-				if (aside) await log.dropAside(aside.id);
-			}
+			// Of every record: what the server's lack is listed, for the person to keep
+			// or discard, also of the one that was tapped. Its line may not even have
+			// had a name.
+			else await takeServers();
 			rows.forget();
 		});
 		if (refused) throw new DiscardRefused(kind);
@@ -415,8 +421,14 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 
 	async function letGoOf(id: string, kind: Kind): Promise<boolean> {
 		if (held.problems.get(id)?.kind === kind) return discardRecord(id, kind);
+		if (kind === "unproven" && isListed(id, kind))
+			throw new DiscardRefused(kind);
 		if (kind === "held") return drop(id, kind, () => core.dropPending(id));
-		if (kind === "set_aside") return drop(id, kind, () => log.dropAside(id));
+		if (kind === "set_aside")
+			return drop(id, kind, async () => {
+				const aside = log.asides().find((a) => a.id === id);
+				if (aside) await letGoOfChoice(aside);
+			});
 		return drop(id, kind, () => log.dropIssue(id));
 	}
 	const discard: ProtectedStore["discard"] = async (id, kind, seen) => {

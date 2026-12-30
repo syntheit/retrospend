@@ -12,23 +12,30 @@
 // person is told.
 
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
+import { VAULT_ENTITIES } from "@retrospend/crypto";
 import { type Aside, isBack } from "./aside";
 import { balancesToCheck } from "./check";
+import { unprovenIn } from "./checksum";
 import type { Core } from "./core";
 import { Locked } from "./core";
-import { ownIn, together, uploadsIn } from "./counts";
+import { learnedFrom, together } from "./counts";
 import { type Held, isUnknown, isUnread, type Merged } from "./held";
-import { createJudge, type Verdict } from "./judge";
+import { createJudge } from "./judge";
+import { isKeep, type KeepInput } from "./keep";
 import { createMend } from "./mend";
 import { gapIn } from "./mended";
+import { nameOf } from "./namers";
 import { createNaming, type Raise } from "./naming";
 import { fromVault, persist, VaultFailure, waitAfter } from "./network";
 import { createPeriod, isOtherPeriod } from "./period";
 import { createPlain } from "./plain";
 import { createPrepare, type Upload } from "./prepare";
+import { type Proven, proofIn, type Verdict, vouchedIn } from "./proven";
 import { type Pulled, pullPages } from "./pull";
 import { createRestore } from "./restore";
+import { knewOf } from "./sealing";
 import { createSettling } from "./settle";
+import { isGone } from "./still-there";
 import { LeaseLost } from "./stored-keys";
 import type {
 	Accepted,
@@ -43,6 +50,9 @@ const MAX_DOUBTS = 4;
 
 /** Rounds a sync goes again for new rates while somebody keeps writing. */
 const MORE_ROUNDS = 3;
+
+const nameIn = ({ table, rowId }: Aside["rows"][number]) =>
+	nameOf(table, rowId);
 
 /** What one sync still wonders about. */
 interface Doubts {
@@ -72,9 +82,9 @@ export function createSync(core: Core) {
 		});
 
 	const { prepare } = createPrepare(core);
-	const { adopt, holdParts, keepBeside, keepLostUnder, waitedUnder } =
+	const { adopt, holdParts, keepBeside, keepLostUnder, keepUnseen } =
 		createRestore(core);
-	const { settleKnown, storedIn } = createSettling(core);
+	const { settleKnown, settleStored, storedIn } = createSettling(core);
 	const naming = createNaming(core);
 	const pullPlain = createPlain(core, hold);
 	const period = createPeriod(core);
@@ -84,6 +94,45 @@ export function createSync(core: Core) {
 		judging;
 
 	// ── What the server has ─────────────────────────────────────────────────
+
+	/**
+	 * Lets go of the choices that nobody has to decide any more: the server has the
+	 * rows again, or whoever wrote what is there now had seen them (sealing.ts). Not of
+	 * a row that a Keep of this phone has, as that may be taken back, or was and is
+	 * listed again. Only in a vault that is proven: a server could give the lost
+	 * version once more, and take the choice away by it. Each pull looks again.
+	 */
+	async function dropDecided(_proof: Proven): Promise<void> {
+		// One listed again by an undo (store.ts) has its rows until that is sent,
+		// and is stored before it.
+		const isUndoing = ({ id, undone }: Aside) =>
+			undone && !log.entries.get(id)?.sentAt;
+		const now = (table: string, rowId: string) =>
+			held.records.get(core.idOf(table, rowId));
+		const isOpen = ({ rows: lost }: Aside) =>
+			lost.some(({ table, rowId }) => isUnknown(now(table, rowId)));
+		const kept = new Set(
+			[...log.entries.values()].flatMap(({ action }) =>
+				isKeep(action.route)
+					? (action.input as KeepInput).rows.map(nameIn)
+					: [],
+			),
+		);
+		const isDecided = ({ rows: lost }: Aside) =>
+			lost.every(
+				(row) =>
+					!kept.has(nameIn(row)) &&
+					knewOf(core.p, now(row.table, row.rowId), row.seen ?? []),
+			);
+		for (const aside of log.asides())
+			if (
+				!isUndoing(aside) &&
+				!isOpen(aside) &&
+				(isBack(aside, (table, rowId) => now(table, rowId)?.p) ||
+					isDecided(aside))
+			)
+				await log.dropAside(aside.id);
+	}
 
 	/** Stores a merged pull; answers how many rows have content this phone did not write. */
 	async function takeIn(
@@ -100,9 +149,17 @@ export function createSync(core: Core) {
 			([record, now]) =>
 				record !== id && now?.p !== held.records.get(record)?.p,
 		);
+		// Before its head came, a record with the label of another period says nothing:
+		// the whole vault may be of that one. So each page tells of its own others.
+		const isTold = (record: string) =>
+			isEnd || (changed.has(record) && !merged.foreign.has(record));
 		const said = [...findings(merged, verdict)].filter(
-			([record, kind]) => (held.problems.get(record)?.kind ?? null) !== kind,
+			([record, kind]) =>
+				isTold(record) && (held.problems.get(record)?.kind ?? null) !== kind,
 		);
+		// A phone that knew no period compared no label. The next look at all of the
+		// vault names the record that does not belong there.
+		const isUnnamed = verdict === "wrong" && log.vault()?.period === undefined;
 		const feed = held.feed();
 		// Without its rows of before, or before they are all here, a phone cannot
 		// tell what is missing under a head it cannot read.
@@ -117,12 +174,14 @@ export function createSync(core: Core) {
 		const isBlind = [...judging.after(merged)].some(
 			([, r]) => isUnread(r) || gapIn(r.p),
 		);
+		const proof = proofIn(verdict);
+		const vouched = vouchedIn(proof);
 		const knows =
 			!complete || !head || badHead
 				? feed.knows
 				: together(
 						feed.knows,
-						isBlind ? ownIn(head, log.vault()?.writer) : uploadsIn(head),
+						learnedFrom(head, isBlind ? null : vouched, log.vault()?.writer),
 					);
 		const isNews = changed.size + said.length > 0 || feed.cursor !== cursor;
 		const isOther = feed.complete !== complete || !!feed.partial !== partial;
@@ -136,9 +195,11 @@ export function createSync(core: Core) {
 				...(given ? { head: given } : {}),
 				...(partial && { partial }),
 				// Whoever kept the head back may have moved the cursor past it.
-				...(partial && isHeadless && { fromStart: true as const }),
+				...(((partial && isHeadless) || isUnnamed) && {
+					fromStart: true as const,
+				}),
 				...(knows && { knows }),
-				...(verdict !== "whole" &&
+				...(!vouched &&
 					(feed.unsure || fresh.length > 0) && { unsure: true as const }),
 			});
 		// Rows of the pages before were stored and never put in the database.
@@ -149,27 +210,13 @@ export function createSync(core: Core) {
 		if (!complete) return fresh.length;
 		await naming.noteHead();
 		const wrote = core.storedBatch()?.wrote ?? {};
-		await settleKnown();
+		await settleKnown(proof);
 		if (fresh.length > 0) {
 			rows.refresh(fresh.map(([record]) => record));
 			await listRefused();
 			core.changed();
 		}
-		// One listed again by an undo (store.ts) has its rows until that is sent,
-		// and is stored before it.
-		const isUndoing = ({ id, undone }: Aside) =>
-			undone && !log.entries.get(id)?.sentAt;
-		const now = (table: string, rowId: string) =>
-			held.records.get(core.idOf(table, rowId));
-		const isOpen = ({ rows: lost }: Aside) =>
-			lost.some(({ table, rowId }) => isUnknown(now(table, rowId)));
-		for (const aside of log.asides())
-			if (
-				!isUndoing(aside) &&
-				!isOpen(aside) &&
-				isBack(aside, (table, rowId) => now(table, rowId)?.p)
-			)
-				await log.dropAside(aside.id);
+		if (proof) await dropDecided(proof);
 		return fresh.filter(([record, now]) => wrote[record]?.version !== now?.v)
 			.length;
 	}
@@ -217,6 +264,15 @@ export function createSync(core: Core) {
 		});
 		return true;
 	}
+	/**
+	 * The same as in `run`, before the rows of a period that ended are held against
+	 * the server's or wait for another vault. No head there names the upload: what
+	 * it did would be listed as lost, and run again as well. A phone without keys
+	 * comes here too.
+	 */
+	async function finishTakenIn(): Promise<void> {
+		if (core.takenIn()) await settleStored();
+	}
 	async function markOther(isOther: boolean) {
 		const now = log.vault();
 		if (!now || !!now.isOther === isOther) return;
@@ -231,6 +287,7 @@ export function createSync(core: Core) {
 		verdict: Verdict,
 		restored: boolean,
 	): Promise<void> {
+		const proof = proofIn(verdict);
 		const isBack = restored || wentBack(merged);
 		if (isBack || naming.isForgotten(merged.given?.payload))
 			await naming.takeNewName();
@@ -239,26 +296,24 @@ export function createSync(core: Core) {
 			const replaced = mend.forgetAges(merged, after);
 			await keepLostUnder({ ...merged, replaced });
 			// Told of the restore just now or, under a head nobody could read, before.
-			await (verdict === "whole" ? adopt(merged) : keepLostUnder(merged));
+			await (proof ? adopt(merged) : keepLostUnder(merged));
 		} else {
-			const covered = mend.closeGaps(merged);
-			const replaced = new Map([...waitedUnder(merged), ...covered]);
-			await keepLostUnder({ ...merged, replaced });
+			mend.closeGaps(merged);
+			await keepUnseen(merged, mend.writtenOver(merged.changed));
 		}
-		if (verdict !== "whole") holdParts(merged);
-		if (verdict === "whole" && merged.given) {
-			const after = new Map(judging.after(merged));
-			mend.putBack(merged, after, merged.given.payload);
-		}
+		if (!proof) holdParts(merged);
+		const after = new Map(judging.after(merged));
+		if (verdict === "wrong") mend.waitForWord(merged, after);
+		if (proof && merged.given) mend.putBack(merged, after, merged.given);
 		mend.settleMoney(merged);
 	}
 
-	/** One pull is in: takes it in when it adds up, and answers what to send, `again` for another pull, or null at the end. */
+	/** One pull is in: takes it in when it adds up, and answers what to send, `again` for another pull, `headless` when the server has to be asked for its head, or null at the end. */
 	async function turn(
 		pages: Pulled,
 		doubts: Doubts,
 		count: (pulled: number) => void,
-	): Promise<Upload | "again" | null> {
+	): Promise<Upload | "again" | "headless" | null> {
 		/** Pull once more, the last time over the whole vault. */
 		const again = (fromStart: boolean) => {
 			doubts.behind = doubts.tries === MAX_DOUBTS;
@@ -269,17 +324,21 @@ export function createSync(core: Core) {
 		};
 		doubts.restored ||= pages.restored;
 		const isLate = isBehind(pages);
-		if (isLate && again(false)) return "again";
+		if (isLate && mend.isHeadGone()) {
+			// It waits for the person, or for a head to come after all.
+			doubts.behind = !core.head()?.asked;
+			if (doubts.behind) return null;
+		} else if (isLate && again(false)) return "again";
 		const merged = merge(pages, true);
 		if (isLate) {
 			const head =
 				!doubts.madeHead && mend.headAgain(new Map(judging.after(merged)));
-			if (head) return { writes: [head] };
+			if (head && head !== "waits") return { writes: [head] };
 			// Every look was in vain. A phone that has shown nothing yet shows what
 			// there is; the next sync takes the head when it was only behind.
 			if (pages.whole && !held.feed().complete)
 				count(await takeIn(merged, pages, false, "unknown", true));
-			return null;
+			return head === "waits" ? "headless" : null;
 		}
 		for (const batch of storedIn(merged)) judging.compareOwn(merged, batch);
 		// Without a head yet there is nothing to tell a period by.
@@ -368,6 +427,14 @@ export function createSync(core: Core) {
 				return true;
 			}
 			if (!next) return false;
+			if (next === "headless") {
+				const head = { id: idOfHead(), ...VAULT_ENTITIES.head };
+				if ((await isPeriodOn()) && (await isGone(host, [head]))) {
+					await hold(mend.listHeadGone);
+					core.changed();
+				}
+				return false;
+			}
 			// The step before may have outlived the lease: whoever went on from
 			// there may be sending the same actions.
 			await hold(async () => {});
@@ -390,7 +457,7 @@ export function createSync(core: Core) {
 		// The app died before all of an upload was settled. That is finished before
 		// the server is asked: once it was restored its head does not name the
 		// upload, and the rest would run again after newer actions.
-		if (core.takenIn()) await hold(settleKnown);
+		if (core.takenIn()) await hold(() => settleKnown(core.proof()));
 		const askRates = async () => {
 			const came = await pullPlain();
 			inStep(came === "in step");
@@ -413,10 +480,10 @@ export function createSync(core: Core) {
 			rates === "wait" && !doubts.behind && n < MORE_ROUNDS;
 			n++
 		) {
-			const waiting = log.pending().length;
+			const waiting = log.unsent().length;
 			if (waiting > 0) {
 				await exchange(doubts, count);
-				if (log.pending().length >= waiting) break;
+				if (log.unsent().length >= waiting) break;
 			}
 			rates = await askRates();
 		}
@@ -428,10 +495,27 @@ export function createSync(core: Core) {
 		...core.issues((issue) => {
 			const { why } = held.records.get(issue.id) ?? {};
 			const discarding = mend.discardingOf(issue.id, issue.kind);
-			return { ...issue, ...(why && { why }), discarding } as Issue;
+			const mayLeave = mend.mayLeave(issue.id, issue.kind);
+			const isHead = issue.id === held.feed().vault;
+			return {
+				...issue,
+				...(why && { why }),
+				...(isHead && { isHead }),
+				...(mayLeave && { mayLeave }),
+				discarding,
+			} as Issue;
 		}),
 		...balancesToCheck(core),
+		...unproven(),
 	];
+	/** The mark of the head: nobody can take it off, and it goes with the period. */
+	function unproven(): Issue[] {
+		const { vault: id, complete } = held.feed();
+		if (!id || !complete) return [];
+		return unprovenIn(held.records.get(id)?.p) === undefined
+			? []
+			: [{ id, kind: "unproven", discarding: "refused", mayLeave: true }];
+	}
 
 	/** What a sync that stopped came to. */
 	async function stopped(error: unknown): Promise<SyncResult["status"]> {
@@ -552,10 +636,13 @@ export function createSync(core: Core) {
 			const changed: Merged["changed"] = new Map();
 			const given = held.feed().head;
 			const [replaced, own] = [new Map(), new Map()];
-			const merged: Merged = { changed, given, replaced, own };
+			const foreign = new Set<string>();
+			const merged: Merged = { changed, given, replaced, own, foreign };
 			await adopt(merged, { anyway: true });
 			const found = [...changed.keys()].map((id): [string, null] => [id, null]);
-			await held.startOver(changed, new Map(found));
+			// What they bring is not among what this phone knows before the next pull
+			// that is proven: until then no receipt speaks for them (holding.ts).
+			await held.startOver(changed, new Map(found), true);
 			const head = core.head();
 			const vault = log.vault();
 			if (head?.p && vault) await log.setVault({ ...vault, mark: head.s });
@@ -580,6 +667,7 @@ export function createSync(core: Core) {
 				between(async () => {
 					const end = period.endOf(receipts, how);
 					if (!end) throw new Error("No receipt of this period");
+					await finishTakenIn();
 					const lacks = period.lacks(receipts);
 					await period.setBeside(await keepBeside(given, { end, lacks }));
 				}),
@@ -594,7 +682,9 @@ export function createSync(core: Core) {
 					// Checked where the rows are dropped, whatever the host asked before.
 					const said = period.read(receipts);
 					isDone = said !== null && period.isEnded(receipts, how);
-					if (said && isDone) await period.leave(said, receipts);
+					if (!said || !isDone) return;
+					await finishTakenIn();
+					await period.leave(said, receipts);
 				});
 				return isDone;
 			},

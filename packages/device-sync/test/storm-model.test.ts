@@ -1,5 +1,5 @@
 /** What the random rounds take for a loss, on days written out by hand. */
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { openWire, recordId, type WireRecordDto } from "../src/records";
 import type { SetAsideRow } from "../src/types";
 import { wholeRow } from "./fake-db";
@@ -202,6 +202,10 @@ it("a row that was sent again with an edit after a restore, and then deleted, is
 		expect(Object.values(await b.rows()).some((r) => r.row.id === id)).toBe(
 			false,
 		);
+		// The deletion says that its writer saw another version there, so this phone
+		// asks all the same. The model is asked about the list being gone.
+		expect((await choiceOn(b)).rows.map((r) => r.change)).toContain("added");
+		await loseList(b);
 		const said = await watch.look(b);
 		if (isKnown) expect(said).toBeNull();
 		else expect(said).toContain("lost without a word");
@@ -528,6 +532,63 @@ it("a Keep may only be refused for what can be seen in the rows, and the model f
 	expect(why([of(taxi)], [trips], "not_enough_left")).toBeNull();
 });
 
+it("the undo of a Keep may leave a row that a restore brought back before the Keep, and none that the Keep put in (seed 22000902)", async () => {
+	const w = await newWorld(await memoryBackend());
+	const [a] = await w.phones(1);
+	const lineage = createLineage();
+	follow(w, lineage);
+	const backup = async () => ({
+		wires: await w.pulled(),
+		server: lineage.backup(),
+	});
+	const restore = async ({
+		wires,
+		server,
+	}: Awaited<ReturnType<typeof backup>>) => {
+		await w.restore(wires);
+		lineage.restored(server);
+	};
+	const none = await backup();
+	const money = { from: w.id.cash, to: w.id.bank };
+	const at = w.tick();
+	const move = async (amount: string) =>
+		ok<{ id: string }>(
+			await a.do("transfers.create", { ...money, amount }, { at }),
+		).id;
+	const back = await move("12");
+	await a.sync();
+	const half = await backup();
+	const own = await move("33");
+	await a.sync();
+	await restore(none);
+	await a.sync();
+	await restore(half);
+	const { id, rows } = await choiceOn(a);
+	const shown = () => a.read<SealedRow[]>("test.ledger");
+	const [before, writes] = [await shown(), lineage.count()];
+	const kept = ok<{ undo: string }>(await a.retry(id));
+	const choice = { rows, before, after: await shown() };
+	await a.sync();
+	const isOthers = (rowId: string) =>
+		rows.some((x) => x.rowId === rowId && lineage.hadBefore(x.record, writes));
+	expect([back, own].map(isOthers)).toEqual([true, false]);
+	const then = await shown();
+	ok(await a.do("sync.undo", { token: kept.undo }));
+	const [listed, after] = [(await choiceOn(a)).rows, await shown()];
+	const how = { listed, isAtOnce: false, isOthers, mayStay: () => false };
+	expect(wrongUndo(choice, then, after, how)).toBeNull();
+	// The 33 stays too, as a fault of the phone would leave it.
+	expect(wrongUndo(choice, then, then, how)).toContain("leaves");
+	const without = then.filter(
+		({ row }) => ![row.id, row.transferId].includes(own),
+	);
+	expect(wrongUndo(choice, then, without, how)).toBeNull();
+	// Nor is it there by itself once a restore took it again.
+	await restore(none);
+	await a.sync();
+	expect(isOthers(back)).toBe(false);
+});
+
 it("the undo of a Keep may only be refused for what can be seen in the rows", () => {
 	const { trips, taxi, hotel, own, kept } = keptTaxi();
 	const how = { code: "changed_since", isPartial: false };
@@ -698,7 +759,8 @@ describe("who saw what", () => {
 				await b.sync();
 			}
 			await a.sync();
-			expect(await a.issues()).toEqual([]);
+			expect(await a.issues()).toHaveLength(isRestored ? 1 : 0);
+			await loseList(a);
 			expect(await seen.look(a)).toEqual(
 				isRestored
 					? {
@@ -724,10 +786,85 @@ describe("who saw what", () => {
 		seen.decide(choice.rows, true);
 		// Under the number the 900,000 had, which it was made from.
 		await a.sync();
+		const { row: mine } = (await c.rows())[lunchOf(w)] as SealedRow;
 		await c.sync();
-		expect((await choiceOn(c)).rows).toMatchObject([{ change: "edited" }]);
+		expect(await c.issues()).toEqual([]);
+		expect(await seen.look(c)).toEqual({});
+		// As a phone would list it that did not ask what the other one had seen.
+		const rows = choice.rows.map((row) => ({ ...row, mine, madeAt: [] }));
+		await c.actions.set(
+			"aside:x",
+			JSON.stringify({ ...choice, id: "x", rows }),
+		);
+		await c.restart();
 		expect(await seen.look(c)).toEqual({
 			needless: expect.stringContaining("edited Expense"),
+		});
+	});
+
+	it("a write that runs again after a restore has seen what it goes over by then (seed 24000005)", async () => {
+		const w = await newWorld(await memoryBackend());
+		const seen = followSeen(w);
+		const [a, b] = await w.phones(2);
+		const backup = await w.pulled();
+		const offline = async () => {
+			throw new Error("offline");
+		};
+		expect(await seen.look(a)).toEqual({});
+		// The older change, so the other one stays.
+		ok(await b.do("expenses.update", lunchIs(w, "31")));
+		// Stored, and the phone does not hear of it.
+		ok(await a.do("expenses.update", lunchIs(w, "19")));
+		a.faults.writes = async (batch) => {
+			await w.vault.writes(batch);
+			a.faults.changes = offline;
+			return offline();
+		};
+		await a.sync();
+		await seen.restore(backup);
+		await b.sync();
+		a.faults.changes = undefined;
+		a.faults.writes = offline;
+		await a.sync();
+		expect(await seen.look(a)).toEqual({});
+		a.faults.writes = undefined;
+		for (let n = 0; n < 2; n++) await a.sync();
+		expect(
+			(await a.read<{ amount: string }>("expenses.get", { id: w.id.lunch }))
+				.amount,
+		).toBe("19");
+		expect(await seen.look(a)).toEqual({});
+	});
+
+	it("a Keep that brings back a row another restore took since is no answer about that row, and the model says why (seed 24060144)", async () => {
+		const w = await newWorld(await memoryBackend());
+		const seen = followSeen(w);
+		const [a] = await w.phones(1);
+		const empty = await w.pulled();
+		const { id } = ok<{ id: string }>(
+			await a.do("categories.create", { name: "Fares" }),
+		);
+		await a.sync();
+		expect(await seen.look(a)).toEqual({});
+		const there = await w.pulled();
+		ok(await a.do("categories.update", { id, name: "Rides" }));
+		const taxi = { ...spend(w, "Taxi", "5"), categoryId: id };
+		ok(await a.do("expenses.create", taxi));
+		await a.sync();
+		expect(await seen.look(a)).toEqual({});
+		await seen.restore(there);
+		await a.sync();
+		expect(await seen.look(a)).toEqual({});
+		for (const one of await a.issues()) {
+			if (one.kind !== "set_aside") continue;
+			ok(await a.retry(one.id));
+			seen.decide(one.rows, true);
+		}
+		await seen.restore(empty);
+		await a.sync();
+		expect(await seen.look(a)).toEqual({
+			needless: expect.stringContaining("added Category"),
+			excuse: "a Keep that was sent after another restore",
 		});
 	});
 
@@ -799,11 +936,12 @@ describe("who saw what", () => {
 		}
 		await a.sync();
 		expect(await seen.look(a)).toEqual({});
-		expect(
-			(await a.issues()).flatMap((i) =>
-				i.kind === "set_aside" ? i.rows.map(({ table }) => table) : [],
-			),
-		).not.toContain("AssetAccount");
+		// Something of the account was not seen, and the list can't say which column:
+		// the name is asked about beside the taxi (threat-model.md, section 6).
+		const tables = (await a.issues()).flatMap((i) =>
+			i.kind === "set_aside" ? i.rows.map(({ table }) => table) : [],
+		);
+		expect(tables).toEqual(expect.arrayContaining(["AssetAccount", "Expense"]));
 	});
 
 	it("a deletion that is taken back in a vault that never had the row is no loss (seed 16100151)", async () => {
@@ -957,48 +1095,89 @@ async function editUnderDeletion({ hoursBack = 1 } = {}) {
 	};
 	expect((await timeOn(a)) === (await timeOn(b))).toBe(hoursBack > 0);
 	await a.sync();
-	expect(await a.issues()).toEqual([]);
-	return { r, a, taxi };
+	expect((await choiceOn(a)).rows.map((x) => x.change)).toContain("added");
+	// As it was before a version said what its writer had seen.
+	await loseList(a);
+	return { r, a };
 }
 
-describe("an edit a restore took, under a deletion by somebody who never saw it (E, seed 20000578)", () => {
-	it("is counted once, whatever the clocks did", async () => {
-		for (const hoursBack of [0, 1]) {
-			const { r, a } = await editUnderDeletion({ hoursBack });
-			await look(r, a);
-			expect(r.tally.limits, `${hoursBack}`).toEqual([
-				expect.stringContaining("E: an edit a restore took"),
-			]);
-			// And it is not owed any more.
-			await look(r, a);
-			expect(r.tally.limits).toHaveLength(1);
-		}
-	});
+it("an account deleted over an older copy that went back is asked about by whoever had a newer balance, and one deleted by somebody who had it is not (seed 24050908)", async () => {
+	for (const isSeen of [true, false]) {
+		const w = await newWorld(await memoryBackend());
+		const [a, b] = await w.phones(2);
+		const lineage = createLineage();
+		follow(w, lineage);
+		ok(await a.do("expenses.create", spend(w, "Taxi", "38")));
+		await a.sync();
+		const cash = recordId(p, w.keys, "AssetAccount", w.id.cash);
+		if (!isSeen) await w.backend.damage(cash);
+		await b.sync();
+		ok(await b.do("accounts.delete", { id: w.id.cash }));
+		await b.sync();
+		await a.sync();
+		const rows = (await a.issues()).flatMap((i) =>
+			i.kind === "set_aside" ? i.rows : [],
+		);
+		const asked = rows.filter(({ record }) => record === cash);
+		expect(asked).toHaveLength(isSeen ? 0 : 1);
+		const watch = createWatch(w, lineage);
+		for (const row of asked) expect(await watch.isNeedless(a, row)).toBe(false);
+	}
+});
 
-	it("is wrong in a round without a restore, and in a strict one", async () => {
-		const said = "lost without a word added Expense";
-		const { r, a } = await editUnderDeletion();
-		r.restores = 0;
-		await expect(look(r, a)).rejects.toThrow(said);
+it("an edit a restore took, under a deletion by somebody who never saw it, is wrong in every round, whatever the clocks did (E, seed 20000578)", async () => {
+	for (const hoursBack of [0, 1]) {
+		const { r, a } = await editUnderDeletion({ hoursBack });
+		await expect(look(r, a)).rejects.toThrow(
+			"lost without a word added Expense",
+		);
 		expect(r.tally.limits).toEqual([]);
-		const strict = await editUnderDeletion();
-		vi.stubEnv("STORM_STRICT", "1");
-		try {
-			await expect(look(strict.r, strict.a)).rejects.toThrow(said);
-		} finally {
-			vi.unstubAllEnvs();
-		}
-	});
+	}
+});
 
-	it("excuses no other record, and none in a later look", async () => {
-		const { r, a, taxi } = await editUnderDeletion();
-		const other = recordId(p, r.w.keys, "Expense", r.w.id.lunch);
-		for (const counted of [undefined, other])
-			expect(await r.watch.look(a, false, counted)).toContain(
-				"lost without a word: Expense",
+it("a leg is no loss where its entry has another one that moves the same money, and is one where it has none (seed 24010637)", async () => {
+	for (const isMoved of [true, false]) {
+		const w = await newWorld(await memoryBackend());
+		const [a] = await w.phones(1);
+		const { expense } = ok<{ expense: { id: string } }>(
+			await a.do("expenses.create", spend(w, "Taxi", "38")),
+		);
+		await a.sync();
+		const backup = await w.pulled();
+		const { undo } = ok<{ undo: string }>(
+			await a.do("expenses.delete", { params: { id: expense.id } }),
+		);
+		// Taken back, it has a leg of its own.
+		ok(await a.do("expenses.undo", { token: undo }));
+		await a.sync();
+		const watch = createWatch(w, createLineage());
+		expect(await watch.look(a)).toBeNull();
+		const legs = async () =>
+			Object.entries(await a.rows()).filter(
+				([, { table }]) => table === "AccountLeg",
 			);
-		expect(await r.watch.look(a, false, taxi)).toBeNull();
-	});
+		const [[mine] = [""]] = await legs();
+		await w.restore(backup);
+		await a.sync();
+		for (const [key] of await a.actions.entries("aside:"))
+			await a.actions.delete(key);
+		await a.restart();
+		const [[theirs] = [""]] = await legs();
+		expect(theirs).not.toBe(mine);
+		if (!isMoved) {
+			const all = await a.cache().entries("record:");
+			const gone = all.filter(([key]) => key === `record:${theirs}`);
+			await a.cache().commit(
+				gone.map(([key]) => [key, null]),
+				1000,
+			);
+			await a.restart();
+		}
+		const said = await watch.look(a);
+		// The deletion of the first leg is lost all the same, and is said before.
+		const isLost = !!said?.includes("a row, and it is gone");
+		expect(isLost, String(said)).toBe(!isMoved);
+	}
 });
 
 it("a row that a Keep only brought along is no loss while the choice has its copy, and is one without (seed 21000245)", async () => {

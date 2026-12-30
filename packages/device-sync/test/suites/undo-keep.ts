@@ -7,7 +7,7 @@ import { expect, it } from "vitest";
 import { headId, recordId } from "../../src/records";
 import type { Issue, SetAsideRow } from "../../src/types";
 import { wholeRow } from "../fake-db";
-import { books, spend } from "../ledger";
+import { books, makesHead, spend } from "../ledger";
 import {
 	type NewWorld,
 	ok,
@@ -348,7 +348,7 @@ export function undoKeepSuite(newWorld: NewWorld) {
 			)?.[0];
 			const lost = [leg, headId(p, w.keys)];
 			await w.restore((await w.pulled()).filter((r) => !lost.includes(r.id)));
-			await a.sync();
+			await makesHead(w, a);
 			const lunch = recordId(p, w.keys, "Expense", w.id.lunch);
 			await w.backend.damage(lunch);
 			await a.wipeCache();
@@ -729,6 +729,64 @@ export function undoKeepSuite(newWorld: NewWorld) {
 		await a.sync();
 		expect(await undo(a, token)).toBe("ok");
 		expect(await filed(await agree(w, {}, a, b))).toEqual(["Trips"]);
+	});
+
+	/**
+	 * Two transfers from cash to the bank, 12 and 33, that belong together. A
+	 * restore takes both, and a second one, which A has not heard of, brings the 12
+	 * back. A keeps them, `kept`, and takes that back, before or after it was sent.
+	 */
+	async function halfIsBack(how: "never kept" | "sent" | "not sent") {
+		const w = await newWorld();
+		const [a] = await w.phones(1);
+		const none = await w.pulled();
+		const both = { from: w.id.cash, to: w.id.bank };
+		const at = w.tick();
+		const move = async (amount: string) =>
+			ok(await a.do("transfers.create", { ...both, amount }, { at }));
+		await move("12");
+		await a.sync();
+		const half = await w.pulled();
+		await move("33");
+		await a.sync();
+		await w.restore(none);
+		await a.sync();
+		expect((await choiceOf(a, "12")).rows).toHaveLength(6);
+		expect(await money(a, w.id.cash, w.id.bank)).toEqual(["1000/0", "1000/0"]);
+		await w.restore(half);
+		if (how !== "never kept") {
+			const token = await keep(a, "12");
+			// By hand: 12 and 33 are 45.
+			const kept = ["955/0", "1045/0"];
+			expect(await money(a, w.id.cash, w.id.bank)).toEqual(kept);
+			if (how === "sent") await a.sync();
+			expect(await money(a, w.id.cash, w.id.bank)).toEqual(kept);
+			expect(await undo(a, token)).toBe("ok");
+		}
+		for (let n = 0; n < 2; n++) await a.sync();
+		return { w, a };
+	}
+
+	it("a row that a restore brought back before the Keep was sent is not the Keep's: its undo leaves all as if nothing had been kept (seed 22000902)", async () => {
+		for (const how of ["never kept", "sent", "not sent"] as const) {
+			for (const last of ["keep", "discard"] as const) {
+				const { w, a } = await halfIsBack(how);
+				const holds = () => money(a, w.id.cash, w.id.bank);
+				// The 12 is the server's: 1000 less 12. Both are still listed, as one choice.
+				expect(await holds(), how).toEqual(["988/0", "1012/0"]);
+				const [choice, ...more] = await choices(a);
+				expect([choice?.rows.length, more.length], how).toEqual([6, 0]);
+				if (last === "keep") await keep(a, "12");
+				else await a.discard(choice?.id as string);
+				await a.sync();
+				// The 12 is in there once, whatever the person says of the choice.
+				expect(await holds(), `${how}, ${last}`).toEqual(
+					last === "keep" ? ["955/0", "1045/0"] : ["988/0", "1012/0"],
+				);
+				expect(await a.issues()).toEqual([]);
+				await agree(w, {}, a);
+			}
+		}
 	});
 
 	it("an undo whose choice somebody deleted by the time it is sent is done, and leaves what came along", async () => {
@@ -1725,7 +1783,7 @@ export function undoKeepSuite(newWorld: NewWorld) {
 		const lost = [leg, cash, headId(p, w.keys)];
 		const left = (await w.pulled()).filter((r) => !lost.includes(r.id));
 		await w.restore([...left, ...old]);
-		await a.sync();
+		await makesHead(w, a);
 		const token = await keep(a, "AccountLeg");
 		expect(await undo(a, token)).toBe("ok");
 		await b.sync();

@@ -1,9 +1,12 @@
 import { useTranslations } from "use-intl";
+import type { SheetSay } from "@/features/settings/protection/SheetToast";
 import { useExportFlow } from "@/features/settings/protection/useExportFlow";
 import {
 	exportFile,
 	removeFile,
 } from "@/features/settings/security/exportFiles";
+import { useTheme } from "@/theme";
+import { LoadingIndicator } from "@/ui/LoadingIndicator";
 import { TextAction } from "@/ui/TextAction";
 import type { SetAside } from "./setAside";
 
@@ -19,23 +22,27 @@ export const recordsOf = ({ rows }: Pick<SetAside, "rows">): string =>
 	);
 
 /**
- * A choice that can't be kept while protection is off, as a file: until it can,
- * that is the one way to it. `onOut`: as in useExportFlow.ts.
+ * A choice as a file, while protection is off: the one way to what can't be kept
+ * then, and beside Keep for what the server may refuse. `say` and `onOut`: as
+ * `sheet` and `onOut` in useExportFlow.ts.
  */
 export function ExportChoiceAction({
 	issue,
 	name,
 	disabled,
+	say,
 	onOut,
 }: {
 	issue: SetAside;
 	/** What the row is called. */
 	name: string;
 	disabled: boolean;
+	say?: SheetSay;
 	onOut: () => void;
 }) {
 	const t = useTranslations("protection.issues");
-	const { busy, run } = useExportFlow({ onOut });
+	const { busy, blocked, run } = useExportFlow({ sheet: say, onOut });
+	const { space } = useTheme();
 	const make = async () => {
 		const file = exportFile("records.json");
 		try {
@@ -52,11 +59,14 @@ export function ExportChoiceAction({
 		};
 	};
 	return (
-		<TextAction
-			accessibilityLabel={`${t("export")}, ${name}`}
-			disabled={disabled || busy}
-			label={t("export")}
-			onPress={() => run(make)}
-		/>
+		<>
+			{busy ? <LoadingIndicator size={space[6]} /> : null}
+			<TextAction
+				accessibilityLabel={`${t("export")}, ${name}`}
+				disabled={disabled || blocked}
+				label={t("export")}
+				onPress={() => run(make)}
+			/>
+		</>
 	);
 }

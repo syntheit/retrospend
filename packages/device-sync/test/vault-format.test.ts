@@ -19,6 +19,8 @@ import {
 	type Payload,
 	recordId,
 	rowIdOf,
+	sealHead,
+	sealOf,
 	sealWrite,
 	type WireRecordDto,
 } from "../src/records";
@@ -69,15 +71,18 @@ it.each([
 ])(
 	"reads %s that was sealed before, and seals the same bytes",
 	(_, { payload, ...wire }) => {
-		expect(openWire(p, keys, wire as WireRecordDto)).toEqual({ payload });
+		const { era = "", seen = [] } = wire as { era?: string; seen?: string[] };
+		expect(openWire(p, keys, wire as WireRecordDto)).toEqual({
+			payload,
+			seen,
+		});
 		const nonce = Buffer.from(wire.ciphertext, "base64url").subarray(18, 42);
-		const written = sealWrite(
-			{ ...p, randomBytes: () => Uint8Array.from(nonce) },
-			keys,
-			wire.id,
-			wire.version - 1,
-			payload as Payload,
-		);
+		const same = { ...p, randomBytes: () => Uint8Array.from(nonce) };
+		const base = wire.version - 1;
+		const told = payload as Payload;
+		const written = era
+			? sealWrite(same, keys, wire.id, base, told, { era, seen })
+			: sealHead(same, keys, base, told);
 		expect(written).toEqual({
 			id: wire.id,
 			collectionId: wire.collectionId,
@@ -88,11 +93,32 @@ it.each([
 	},
 );
 
-it("finds that the vault adds up to the sum in the head", () => {
+it("finds that the vault adds up to both sums in the head, and makes the same ones", () => {
 	const checksum = createChecksum(p, () => keys);
-	const held = [row, deletion, head].map(
-		({ id, version }) => [id, { s: version }] as const,
+	const held = [row, deletion, head].map((wire) => {
+		const seal = { name: sealOf(wire), seen: [] };
+		return [wire.id, { s: wire.version, seal }] as const;
+	});
+	const told = head.payload as Payload;
+	expect(checksum.fits(told, held)).toBe(true);
+	expect(checksum.isAll(told, held)).toBe(true);
+	for (const some of [held.slice(1), []]) {
+		expect(checksum.fits(told, some)).toBe(false);
+		expect(checksum.isAll(told, some)).toBe(false);
+	}
+	const { seals, sum } = told;
+	expect(checksum.anew(new Map(held), [])).toEqual({ seals, sum });
+	// From an empty vault, as a turn-on writes it, but for the versions.
+	const writes = held.slice(0, 2).map(([id, h]) => ({
+		id,
+		seal: h.seal.name,
+	}));
+	expect(checksum.anew(new Map(), writes).seals).toBe(seals);
+	// A head that lacks one of them fits nothing, not even an empty vault.
+	const { seals: _seals, ...without } = told;
+	expect(checksum.fits(without, held)).toBe(false);
+	expect(checksum.fits({}, [])).toBe(false);
+	expect(checksum.fits({ seals: checksum.anew(new Map(), []).seals }, [])).toBe(
+		true,
 	);
-	expect(checksum.fits(head.payload as Payload, held)).toBe(true);
-	expect(checksum.fits(head.payload as Payload, held.slice(1))).toBe(false);
 });

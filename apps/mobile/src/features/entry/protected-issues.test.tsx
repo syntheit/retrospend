@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Discarded, Issue } from "@retrospend/device-server";
 import { useState } from "react";
+import { accountScope } from "@/data/scope";
 import { PartialNote } from "@/features/read/PartialNote";
+import { protectionRun } from "@/features/settings/protection/run";
 import { loadMessages, SUPPORTED_LOCALES } from "@/lib/i18n";
 import {
 	type ProtectionLifecycle,
@@ -62,9 +64,13 @@ jest.mock("@/lib/share", () => ({
 	},
 }));
 
+const mockPush = jest.fn();
+let mockPath = "/budget";
 jest.mock("expo-router", () => ({
 	useFocusEffect: (effect: () => void) =>
 		require("react").useEffect(effect, [effect]),
+	usePathname: () => mockPath,
+	router: { push: (path: string) => mockPush(path) },
 }));
 const mockSheet = jest.fn((_props: Record<string, unknown>) => null);
 jest.mock("@/features/wealth/AccountSheets", () => ({
@@ -81,6 +87,7 @@ const issues = [
 	{ id: "f", kind: "forked", discarding: "takes_servers" },
 	{ id: "g", kind: "missing", discarding: "takes_servers" },
 	{ id: "h", kind: "withheld", discarding: "refused" },
+	{ id: "n", kind: "unproven", discarding: "refused", mayLeave: true },
 	{ id: "i", kind: "dropped" },
 	{ id: "j", kind: "held", action },
 	{
@@ -176,7 +183,7 @@ const lifecycle = {
 it("says each kind in words, with Retry only where it can help", async () => {
 	const tree = await mount(
 		<ProtectionLifecycleContext.Provider value={lifecycle}>
-			<SyncIssues />
+			<SyncIssues padded />
 		</ProtectionLifecycleContext.Provider>,
 	);
 	await flush();
@@ -228,7 +235,7 @@ it("says that records may be missing, also with no issue to list", async () => {
 					isPartial: async () => isPartial,
 				}}
 			>
-				<SyncIssues />
+				<SyncIssues padded />
 				<PartialNote />
 			</ProtectionLifecycleContext.Provider>,
 		);
@@ -254,7 +261,9 @@ it("has words for every kind, in every language and none said twice", () => {
 			issues: Record<string, string>;
 		};
 		const said = [
-			...kinds.filter((k) => k !== "held" && k !== "set_aside"),
+			...kinds.filter(
+				(k) => k !== "held" && k !== "set_aside" && k !== "unproven",
+			),
 			"check_balance_budget",
 			"check_balance_first",
 			"balanceRight",
@@ -291,7 +300,7 @@ it("says a link nobody can vouch for was not confirmed, not that something refus
 	const only = { ...lifecycle, issues: async () => [lost] } as never;
 	const tree = await mount(
 		<ProtectionLifecycleContext.Provider value={only}>
-			<SyncIssues />
+			<SyncIssues padded />
 		</ProtectionLifecycleContext.Provider>,
 	);
 	await flush();
@@ -310,7 +319,7 @@ it("says of a held change that it waits for an earlier one", async () => {
 		<ProtectionLifecycleContext.Provider
 			value={{ ...lifecycle, issues: async () => [held] } as never}
 		>
-			<SyncIssues />
+			<SyncIssues padded />
 		</ProtectionLifecycleContext.Provider>,
 	);
 	await flush();
@@ -319,6 +328,22 @@ it("says of a held change that it waits for an earlier one", async () => {
 	);
 	expect(json).toContain("This change waits for an earlier one.");
 	expect(json).not.toContain("This change can't be saved as it is.");
+});
+
+it("says of a change that nothing holds any more that it is not synced yet, and Try again sends it", async () => {
+	const free = {
+		id: "w",
+		kind: "refused",
+		action,
+		error: { code: "not_sent" },
+	};
+	const again = jest.fn(async () => ({ ok: true }) as const);
+	const screen = await screenOf([free as unknown as Issue], { retry: again });
+	expect(screen.text()).toContain("Not synced yet");
+	expect(screen.text()).not.toContain("This change waits for an earlier one.");
+	expect(screen.text()).not.toContain("This change can't be saved as it is.");
+	await screen.press("Try again, Coffee");
+	expect(again).toHaveBeenCalledWith("w", "refused");
 });
 
 describe("a choice while protection is off", () => {
@@ -336,11 +361,12 @@ describe("a choice while protection is off", () => {
 		rows: [...choice.rows, LUNCH],
 		keeps: "export",
 	} as Issue;
-	const opened = async (issue: Issue) => {
+	/** On the page. Not `padded`: in the composer, whose sheet covers the app's toast. */
+	const opened = async (issue: Issue, padded = true) => {
 		const only = { ...lifecycle, issues: async () => [issue] } as never;
 		const tree = await mount(
 			<ProtectionLifecycleContext.Provider value={only}>
-				<SyncIssues />
+				<SyncIssues padded={padded} />
 			</ProtectionLifecycleContext.Provider>,
 		);
 		await flush();
@@ -470,6 +496,22 @@ describe("a choice while protection is off", () => {
 		},
 	);
 
+	it("in the composer the row says how the file ended, and no toast under the sheet", async () => {
+		const tree = await opened(whole, false);
+		const text = () =>
+			JSON.stringify((tree as never as { toJSON(): unknown }).toJSON());
+		mockSave = async () => {
+			throw new Error("no share sheet");
+		};
+		await exported(tree);
+		expect(text()).toContain("Couldn't export.");
+		mockSave = async () => true;
+		await exported(tree);
+		expect(text()).not.toContain("Couldn't export.");
+		expect(text()).toContain("Data exported");
+		expect(world.toast.show).not.toHaveBeenCalled();
+	});
+
 	it("two quick taps ask once, and the answer No lets it be asked again", async () => {
 		const tree = await opened(whole);
 		await act(async () => {
@@ -529,6 +571,66 @@ describe("a choice while protection is off", () => {
 		expect(named(tree, "Keep, Lunch")?.disabled).toBe(false);
 	});
 
+	/** The list says that the server takes it (device-sync, plain-expense.ts). */
+	const { keeps: _, ...plain } = {
+		...whole,
+		ended: true,
+		rows: choice.rows.filter(({ table }) => table === "Expense"),
+	} as Extract<Issue, { kind: "set_aside" }>;
+
+	it("a plain expense has Keep, with the file beside it, and can be let go of without one", async () => {
+		const tree = await opened(plain);
+		const labels = tree.root
+			.findAll((n) => typeof n.type === "string" && !!n.props.onClick)
+			.map((n) => n.props.accessibilityLabel as string);
+		expect(labels).toEqual(["Keep, Taxi", EXPORT, "Discard, Taxi"]);
+		expect(named(tree, "Keep, Taxi")?.disabled).toBe(false);
+		expect(named(tree, "Discard, Taxi")?.disabled).toBe(false);
+		// It is still the last copy, so it asks.
+		await act(async () => named(tree, "Discard, Taxi")?.onPress());
+		expect(mockAlert.mock.calls.at(-1)?.[0]).toBe("Discard it for good?");
+		expect(discard).not.toHaveBeenCalled();
+	});
+
+	it("Keep opens the sheet with what changes, and its toast takes it back", async () => {
+		const keep = jest.fn(async () => ({ ok: true, undo: "token" }) as const);
+		const undoKeep = jest.fn(async () => ({ ok: true }) as const);
+		const screen = await screenOf([plain], { retry: keep, undoKeep });
+		expect(screen.text()).toContain("The server doesn't have this.");
+		await screen.press("Keep, Taxi");
+		expect(screen.isOpen("Keep Taxi?")).toBe(true);
+		expect(screen.text()).toContain("ARS 500000");
+		expect(keep).not.toHaveBeenCalled();
+		await screen.press("Keep");
+		expect(keep).toHaveBeenCalledWith("k", "set_aside");
+		expect(screen.isOpen("Keep Taxi?")).toBe(false);
+		const { message, undo } = (world.toast.show.mock.calls.at(-1)?.[0] ??
+			{}) as {
+			message?: string;
+			undo?: { onUndo: () => Promise<unknown> };
+		};
+		expect(message).toBe("Kept Taxi");
+		await act(async () => void (await undo?.onUndo()));
+		expect(undoKeep).toHaveBeenCalledWith("token");
+	});
+
+	it.each([
+		["changed_since", "This was changed since, so it stays as it is now."],
+		["not_found", "Something this needs no longer exists."],
+		["cannot_keep", "This can't be kept."],
+	])(
+		"refused as %s it says why, opens no sheet, and the file is still there",
+		async (detail, words) => {
+			const screen = await screenOf([plain], {
+				previewKeep: async () => ({ ok: false, detail }) as never,
+			});
+			await screen.press("Keep, Taxi");
+			expect(world.toast.show).toHaveBeenCalledWith({ message: words });
+			expect(screen.isOpen("Keep Taxi?")).toBe(false);
+			expect(screen.has(EXPORT)).toBe(true);
+		},
+	);
+
 	it("one that can be kept here is as before", async () => {
 		mockProtected = true;
 		const tree = await opened(choice);
@@ -548,7 +650,7 @@ it.each([
 	const only = { ...lifecycle, issues: async () => [issue] } as never;
 	const tree = await mount(
 		<ProtectionLifecycleContext.Provider value={only}>
-			<SyncIssues />
+			<SyncIssues padded />
 		</ProtectionLifecycleContext.Provider>,
 	);
 	await flush();
@@ -574,7 +676,7 @@ async function screenOf(listed: Issue[], over: object = {}) {
 		<ProtectionLifecycleContext.Provider
 			value={{ ...lifecycle, issues: async () => listed, ...over } as never}
 		>
-			<SyncIssues />
+			<SyncIssues padded />
 		</ProtectionLifecycleContext.Provider>,
 	);
 	await flush();
@@ -850,7 +952,8 @@ let turnTo: (id: string) => void = () => undefined;
 function Turning() {
 	const [id, setId] = useState("one");
 	turnTo = setId;
-	return <KeepAction disabled={false} id={id} name={id} />;
+	const tell = () => undefined;
+	return <KeepAction disabled={false} id={id} name={id} tell={tell} />;
 }
 it("Keep writes nothing when another choice took its place while it looks again", async () => {
 	const keep = jest.fn(async () => ({ ok: true }) as const);
@@ -969,6 +1072,95 @@ it("says why a record cannot be read, and warns only where letting go loses it",
 	expect(copy.text()).not.toContain(lost);
 });
 
+describe("a vault that nothing proves", () => {
+	// The vault is no record: its row is called by its line (test/vault-row.test.tsx).
+	const HELD =
+		"The server is holding back a record, or sent an old copy of one.";
+	const LOST = "Some records may be lost. We can't tell how many.";
+	const exported = `Export your data, ${HELD}`;
+	const leave = `Turn off without the lost records, ${HELD}`;
+	const withheld = {
+		...{ id: "h", kind: "withheld", discarding: "refused" },
+		...{ isHead: true, mayLeave: true },
+	} as unknown as Issue;
+	const opened = async (issue: Issue, padded: boolean) => {
+		const all = {
+			...lifecycle,
+			issues: async () => [issue],
+			turnOffWithout: async () => ({ ok: true }),
+		} as unknown as ProtectionLifecycle;
+		const tree = await mount(
+			<ProtectionLifecycleContext.Provider value={all}>
+				<SyncIssues padded={padded} />
+			</ProtectionLifecycleContext.Provider>,
+		);
+		await flush();
+		const find = (label: string) =>
+			tree.root.findAll(
+				(n) => n.props.accessibilityLabel === label && "onPress" in n.props,
+			)[0]?.props as { onPress: () => void } | undefined;
+		const text = () =>
+			JSON.stringify((tree as never as { toJSON(): unknown }).toJSON());
+		return { find, text };
+	};
+	beforeEach(() => {
+		mockPush.mockClear();
+		mockAlert.mockClear();
+		protectionRun.keepOnly(accountScope("https://example.test", "me1"));
+	});
+	afterEach(() => {
+		mockPath = "/budget";
+		protectionRun.keepOnly(null);
+	});
+
+	it.each([
+		["held back", withheld, HELD],
+		["the mark", only("n")[0] as Issue, LOST],
+	])(
+		"has the two ways out beside it, the export first: %s",
+		async (_, issue, name) => {
+			const { find, text } = await opened(issue, true);
+			const exported = `Export your data, ${name}`;
+			const leave = `Turn off without the lost records, ${name}`;
+			expect(text().indexOf(exported)).toBeGreaterThan(0);
+			expect(text().indexOf(leave)).toBeGreaterThan(text().indexOf(exported));
+			await act(async () => find(exported)?.onPress());
+			expect(mockAlert.mock.calls.at(-1)?.[0]).toBe("Export a readable copy?");
+			await act(async () => find(leave)?.onPress());
+			expect(
+				protectionRun.get(accountScope("https://example.test", "me1")),
+			).toEqual({ phase: "confirm", direction: "without" });
+			expect(mockPush).toHaveBeenCalledWith("/settings/protection");
+		},
+	);
+
+	it("says the mark in the words of the turn-off, and offers neither to try again nor to discard", async () => {
+		const { text } = await opened(only("n")[0] as Issue, true);
+		expect(text()).toContain(LOST);
+		expect(text()).not.toContain("Try again");
+		expect(text()).not.toContain("Discard");
+	});
+
+	it("opens the sheet where the person is, on the page itself", async () => {
+		mockPath = "/settings/protection";
+		const { find } = await opened(withheld, true);
+		await act(async () => find(leave)?.onPress());
+		expect(mockPush).not.toHaveBeenCalled();
+	});
+
+	it("has only the export in a list that is in a sheet, and none where the store offers no way out", async () => {
+		const sheet = await opened(withheld, false);
+		expect(sheet.find(exported)).toBeDefined();
+		expect(sheet.find(leave)).toBeUndefined();
+		const none = await opened(
+			{ ...withheld, mayLeave: undefined } as Issue,
+			true,
+		);
+		expect(none.find(exported)).toBeUndefined();
+		expect(none.find(leave)).toBeUndefined();
+	});
+});
+
 it("a record a newer app may read, or that the server withholds, cannot be given up", async () => {
 	for (const id of ["c", "h"]) {
 		const screen = await screenOf(only(id));
@@ -982,6 +1174,55 @@ it("a change of another protection period can be dropped, not tried", async () =
 	expect(screen.has("Try again, Coffee")).toBe(false);
 	expect(screen.has("Discard, Coffee")).toBe(true);
 });
+
+it.each([
+	["in the composer", false],
+	["on a page", true],
+])(
+	"a Try again, a Discard and a Keep that fail say so where the person sees it: %s",
+	async (_, padded) => {
+		const own = [...only("a"), ...only("k")];
+		const value = {
+			...lifecycle,
+			issues: async () => own,
+			discard: async () => {
+				throw new Error("busy");
+			},
+			previewKeep: async () => ({ ok: false, detail: "month_closed" }),
+		} as never;
+		const tree = await mount(
+			<ProtectionLifecycleContext.Provider value={value}>
+				<SyncIssues padded={padded} />
+			</ProtectionLifecycleContext.Provider>,
+		);
+		await flush();
+		const press = async (label: string) => {
+			world.toast.show.mockClear();
+			const [button] = tree.root.findAll(
+				(n) => n.props.accessibilityLabel === label && "onPress" in n.props,
+			);
+			await act(async () =>
+				(button?.props.onPress as (() => void) | undefined)?.(),
+			);
+			await flush();
+		};
+		for (const [label, words] of [
+			["Try again, Coffee", null],
+			["Discard, Coffee", null],
+			["Keep, Taxi", "That month is closed, so this can't be kept."],
+		] as const) {
+			await press(label);
+			const text = words ?? loadMessages("en").mobile.composer.sync.retryFailed;
+			const shown = JSON.stringify(
+				(tree as never as { toJSON(): unknown }).toJSON(),
+			);
+			expect([label, shown.includes(text)]).toEqual([label, !padded]);
+			expect(world.toast.show.mock.calls).toEqual(
+				padded ? [[{ message: text }]] : [],
+			);
+		}
+	},
+);
 
 it("says nothing to two quick taps on Discard", async () => {
 	let listed = only("b");
@@ -1014,9 +1255,10 @@ it("says nothing to two quick taps on Discard", async () => {
 	expect(screen.has("Discard, Coffee")).toBe(false);
 });
 
-it("once protection is off, what was set aside can be read and discarded, not put back", async () => {
+it("once protection is off, an expense with its account can be read and discarded, not put back", async () => {
 	mockProtected = false;
-	const screen = await screenOf(only("k"));
+	const [choice] = only("k") as [Issue];
+	const screen = await screenOf([{ ...choice, keeps: "export" } as Issue]);
 	mockProtected = true;
 	expect(screen.text()).toContain("Taxi");
 	expect(screen.has("Keep, Taxi")).toBe(false);

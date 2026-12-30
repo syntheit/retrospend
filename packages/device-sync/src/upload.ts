@@ -8,9 +8,8 @@ import {
 	toWireRow,
 	type WireRecord,
 } from "@retrospend/api-contract/protection-rows";
-import type { VaultWriteDto } from "@retrospend/api-contract/vault";
-import { rowPrint, rowsDigest } from "@retrospend/crypto";
-import { createChecksum } from "./checksum";
+import { rowPrint, rowsDigest, sealedSize } from "@retrospend/crypto";
+import { createChecksum, type Sealed, unprovenIn } from "./checksum";
 import { type Held, isUnread, openHeld } from "./held";
 import { onlyRead } from "./lease";
 import { memoryStore } from "./memory";
@@ -22,7 +21,7 @@ import {
 	VaultFailure,
 	waitAfter,
 } from "./network";
-import { newPeriod } from "./period";
+import { labelOf, newPeriod } from "./period";
 import { EMPTY_PLAN, fits, type Plan, planned } from "./plan";
 import {
 	headId,
@@ -30,10 +29,12 @@ import {
 	type Payload,
 	recordId,
 	rowIdOf,
+	sealHead,
 	sealOf,
 	sealWrite,
 } from "./records";
-import { isGone } from "./still-there";
+import { NO_SEALING } from "./sealing";
+import { isGone, type Place } from "./still-there";
 import { openProtectedStore } from "./store";
 import type { CacheStore, Host, Keys, ProtectedStore } from "./types";
 
@@ -48,7 +49,6 @@ export class UploadError extends Error {
 	}
 }
 const locked = () => new UploadError("locked", "The keys are locked");
-const sizeOf = ({ ciphertext }: VaultWriteDto) => ciphertext?.length ?? 0;
 const notAlone = () =>
 	new UploadError("conflict", "Somebody else wrote to the vault");
 
@@ -91,8 +91,12 @@ const headOf = (
 ): Confirmed["head"] => ({
 	id,
 	version: held?.[at] ?? 0,
-	seal: held?.seal ?? "",
+	seal: held?.seal.name ?? "",
 });
+
+/** The row of a record as it leaves the vault: nothing of what the record says of itself goes with it. */
+const plainRow = ({ table, row }: Payload): WireRecord[] =>
+	row ? [completeRecord({ table, row } as unknown as WireRecord)] : [];
 
 /** Everything confirmed in a store's cache; pending actions are not in it. */
 export async function confirmedIn(
@@ -103,9 +107,7 @@ export async function confirmedIn(
 	const payloads = [...held.records.values()].flatMap((h) =>
 		h.p ? [h.p] : [],
 	);
-	const rows = (payloads.filter((x) => x.row) as unknown as WireRecord[]).map(
-		completeRecord,
-	);
+	const rows = payloads.flatMap(plainRow);
 	return {
 		rows,
 		digest: digestOf(p, rows),
@@ -122,6 +124,8 @@ export interface Remaining {
 	lost: number;
 	/** Rows among `rows` from an older copy, which lack what was changed since. */
 	older: number;
+	/** Nobody vouches for the contents (mend.ts, the mark of a head): records may be lost that nobody can count. */
+	isUnproven: boolean;
 }
 export async function remainingIn(
 	host: Pick<Host, "crypto" | "keys">,
@@ -134,7 +138,7 @@ export async function remainingIn(
 	for (const [record, one] of held.records) {
 		if (record === id) continue;
 		if (one.p?.row) {
-			rows.push(completeRecord(one.p as unknown as WireRecord));
+			rows.push(...plainRow(one.p));
 			if (gapIn(one.p) || isUnread(one)) older++;
 		} else if (!one.p || isGivenUp(one.p)) lost++;
 	}
@@ -143,6 +147,7 @@ export async function remainingIn(
 		head: headOf(id, held.records.get(id), "s"),
 		lost,
 		older,
+		isUnproven: unprovenIn(held.records.get(id)?.p) !== undefined,
 	};
 }
 
@@ -195,21 +200,17 @@ export async function uploadAll(
 
 	const checksum = createChecksum(p, keys);
 	const stored = new Map<string, Held>();
-	/** The name this phone sealed the head under. */
-	let seal = "";
-	/** The shortest write of each upload that was answered. */
-	const uploads: VaultWriteDto[] = [];
-	const headPayload = (writes: Plan["writes"]): Payload => ({
+	/** A record of each upload that was answered: of the last one the head, without which no vault is whole. */
+	const uploads: Place[] = [];
+	const headPayload = (writes: readonly Sealed[]): Payload => ({
 		period,
 		phones: {},
 		// The head goes last, over every record of this vault.
-		sum: checksum.after(
-			null,
-			stored,
-			[...writes.keys()].map((id) => ({ id, baseVersion: 0 })),
-		),
+		...checksum.anew(stored, writes),
 	});
-	const room = planned(headPayload(new Map())).bytes;
+	const room = sealedSize(headPayload([]));
+	// Nobody saw anything of these before.
+	const words = { era: labelOf(p, period), seen: [] };
 	await host.vault.empty();
 	await persist(host, async () => {
 		let plan: Plan = EMPTY_PLAN;
@@ -223,21 +224,23 @@ export async function uploadAll(
 		}
 		if (full && plan.writes.size === 0)
 			throw new UploadError("row_too_large", "A row is too large to seal");
-		const writes = new Map(plan.writes);
-		if (!full) writes.set(head, planned(headPayload(plan.writes)));
-		const sealed = [...writes].map(([id, { payload }]) =>
-			sealWrite(p, keys(), id, 0, payload),
+		const sealed = [...plan.writes].map(([id, { payload }]) =>
+			sealWrite(p, keys(), id, 0, payload, words),
 		);
+		if (!full) {
+			const names = sealed.map((w) => ({ id: w.id, seal: sealOf(w) }));
+			sealed.push(sealHead(p, keys(), 0, headPayload(names)));
+		}
 		await fromVault(() => host.vault.writes({ writes: sealed })).catch(
 			(error: VaultFailure) => {
 				throw error.conflict ? notAlone() : error;
 			},
 		);
 		for (const write of sealed) {
-			stored.set(write.id, { v: 1, s: 1, p: null });
-			if (write.id === head) seal = sealOf(write);
+			const seal = { ...NO_SEALING, name: sealOf(write) };
+			stored.set(write.id, { v: 1, s: 1, seal, own: null, p: null });
 		}
-		uploads.push(sealed.reduce((a, b) => (sizeOf(b) < sizeOf(a) ? b : a)));
+		uploads.push(...sealed.slice(-1));
 		return full;
 	});
 
@@ -252,6 +255,7 @@ export async function uploadAll(
 		const { status, issues } = await store.sync();
 		const found = await confirmedIn(host, cache);
 		// Another phone's vault of the same rows reads just like this one.
+		const { name: seal } = stored.get(head)?.seal ?? NO_SEALING;
 		if (found.head.version > 0 && found.head.seal !== seal) throw notAlone();
 		if (
 			status === "ok" &&

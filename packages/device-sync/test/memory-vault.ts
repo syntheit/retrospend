@@ -5,11 +5,17 @@
  * restore. The pg run uses the
  * real ones.
  */
-import type { VaultChangesDto } from "@retrospend/api-contract/vault";
+import {
+	VAULT_MAX_BATCH_BYTES,
+	VAULT_MAX_WRITES,
+	type VaultChangesDto,
+} from "@retrospend/api-contract/vault";
 import type { Backend } from "./backend";
 
 /** Where a sealed record names its key: after the format and the algorithm. */
 export const KEY_AT = 2;
+/** And its nonce, somewhere in it. */
+export const NONCE_AT = 20;
 
 type Stored = VaultChangesDto["records"][number] & { seq: number };
 
@@ -45,6 +51,14 @@ export async function memoryBackend(): Promise<Backend> {
 			},
 			async writes({ writes }) {
 				await wait();
+				// What the server takes in one upload (services/vault validate.ts).
+				const bytes = writes.reduce(
+					(sum, { ciphertext }) =>
+						sum + Math.floor(((ciphertext?.length ?? 0) * 3) / 4),
+					0,
+				);
+				if (writes.length > VAULT_MAX_WRITES || bytes > VAULT_MAX_BATCH_BYTES)
+					throw problem(400, "invalid_input");
 				const next = new Map(stored);
 				const conflictIds: string[] = [];
 				for (const { baseVersion, ...w } of writes) {
@@ -73,10 +87,10 @@ export async function memoryBackend(): Promise<Backend> {
 			epoch++;
 			stored = new Map(records.map((r) => [r.id, { ...r, seq: ++seq }]));
 		},
-		async damage(id, { key, raised, silent } = {}) {
+		async damage(id, { key, nonce, raised, silent } = {}) {
 			const old = stored.get(id) as Stored;
 			const bytes = Buffer.from(old.ciphertext as string, "base64url");
-			const at = key ? KEY_AT : bytes.length - 1;
+			const at = key ? KEY_AT : nonce ? NONCE_AT : bytes.length - 1;
 			bytes[at] = 255 - (bytes[at] as number);
 			stored.set(id, {
 				...old,

@@ -9,7 +9,7 @@ import { expect, it } from "vitest";
 import { LEASE_MS } from "../../src/lease";
 import { DiscardRefused } from "../../src/mend";
 import { pullPages } from "../../src/pull";
-import { headId, recordId, sealWrite } from "../../src/records";
+import { headId, openWire, recordId, withWords } from "../../src/records";
 import type { Issue } from "../../src/types";
 import { balanceOf, books, spend, titles } from "../ledger";
 import { Crash, type NewWorld, ok, type Phone, p, type World } from "../world";
@@ -41,7 +41,7 @@ const versionOf = async (w: World, id: string) =>
 const later = (w: World, version: number) => {
 	const place = { userId: w.userId, recordId: headId(p, w.keys), version };
 	return encodeSealed(
-		sealRecord(p, w.keys.sealWith, { ...place, ...VAULT_ENTITIES.head }, 2, {}),
+		sealRecord(p, w.keys.sealWith, { ...place, ...VAULT_ENTITIES.head }, 3, {}),
 	);
 };
 /** The issue of a record. */
@@ -58,14 +58,22 @@ async function agree(w: World, ...phones: Phone[]) {
 }
 /** The same, of a balance the person typed over legs that do not explain it. */
 async function settled(w: World, ...phones: Phone[]) {
+	return sameOn(w, phones, []);
+}
+/** Under a head that was mended from an older copy: the rows are the same, and nobody ever vouches for them again. */
+async function agreeUnproven(w: World, ...phones: Phone[]) {
+	return sameOn(w, phones, [headId(p, w.keys)]);
+}
+async function sameOn(w: World, phones: Phone[], owed: string[]) {
 	for (const phone of [...phones, ...phones])
 		expect(await phone.sync()).toMatchObject({ status: "ok", issues: 0 });
 	const fresh = await w.fresh();
 	expect(await fresh.issues()).toEqual([]);
 	for (const phone of [fresh, ...phones]) {
 		expect(await phone.rows()).toEqual(await fresh.rows());
-		expect(await phone.store.period.owed()).toEqual([]);
-		expect(await receipt(phone)).not.toBeNull();
+		expect(await phone.store.period.owed()).toEqual(owed);
+		expect((await receipt(phone)) !== null).toBe(owed.length === 0);
+		expect(await phone.store.isPartial()).toBe(owed.length > 0);
 	}
 	return fresh;
 }
@@ -209,13 +217,14 @@ export function givenUpSuite(newWorld: NewWorld) {
 		const place = { userId: w.userId, recordId: lunch, ...VAULT_ENTITIES.row };
 		const later = (version: number) =>
 			encodeSealed(
-				sealRecord(p, w.keys.sealWith, { ...place, version }, 2, {
+				sealRecord(p, w.keys.sealWith, { ...place, version }, 3, {
 					table: "Expense",
 					row,
 				}),
 			);
+		const words = await w.words();
 		const sealed = (payload: object) => (version: number) =>
-			sealWrite(p, w.keys, lunch, version - 1, payload as never)
+			w.sealAny(lunch, version - 1, withWords(payload as never, words))
 				.ciphertext as string;
 		const newer = {
 			"a later schema": later,
@@ -261,27 +270,102 @@ export function givenUpSuite(newWorld: NewWorld) {
 		});
 	});
 
-	it("a header of a form this app does not know may be a newer app's as well as damage, and is never given up", async () => {
-		const w = await newWorld();
-		await w.phones(1);
-		for (const at of [0, 1]) {
-			const phone = w.phone();
-			phone.faults.changes = async (q) => {
-				const page = await w.vault.changes(q);
-				const records = page.records.map((r) => {
-					if (r.id !== lunchIn(w)) return r;
-					const bytes = Buffer.from(r.ciphertext as string, "base64url");
-					bytes[at] = 9;
-					return { ...r, ciphertext: bytes.toString("base64url") };
-				});
+	/**
+	 * From here on the phones it is shown to get this record with bytes changed. The
+	 * store itself takes none with another header.
+	 */
+	const changedTo = async (
+		w: World,
+		id: string,
+		change: (bytes: Buffer) => void,
+	) => {
+		const stored = async () =>
+			(await w.pulled()).find((r) => r.id === id)?.ciphertext as string;
+		const bytes = Buffer.from(await stored(), "base64url");
+		change(bytes);
+		// The feed gives it once more.
+		await w.backend.damage(id);
+		const was = await stored();
+		const ciphertext = bytes.toString("base64url");
+		return (phone: Phone) => {
+			phone.faults.changes = async (query) => {
+				const page = await w.vault.changes(query);
+				const records = page.records.map((r) =>
+					r.ciphertext === was ? { ...r, ciphertext } : r,
+				);
 				return { ...page, records };
 			};
-			await phone.restart();
+		};
+	};
+	const spoil = (bytes: Buffer) => {
+		bytes[bytes.length - 1] = 255 - (bytes.at(-1) as number);
+	};
+
+	it("a header of a form this app does not know may be a newer app's as well as damage, and is never given up", async () => {
+		for (const at of [0, 1]) {
+			const w = await newWorld();
+			await w.phones(1);
+			const show = await changedTo(w, lunchIn(w), (bytes) => {
+				bytes[at] = 9;
+				spoil(bytes);
+			});
+			// No phone at hand has a copy, and it does not open as one of this form.
+			const phone = await w.fresh();
+			show(phone);
+			await phone.wipeCache();
 			await phone.sync();
 			expect(await about(phone, lunchIn(w))).toMatchObject({
 				why: "newer_app",
 				discarding: "refused",
 			});
+		}
+	});
+
+	it("a record or a head of which only those two bytes are damaged is read as it is, and nobody is told", async () => {
+		for (const at of [0, 1])
+			for (const which of ["record", "head"]) {
+				const w = await newWorld();
+				const [a] = await w.phones(1);
+				const id = which === "head" ? headId(p, w.keys) : lunchIn(w);
+				const show = await changedTo(w, id, (bytes) => {
+					bytes[at] = 9;
+				});
+				for (const phone of [a, await w.fresh()]) {
+					const name = `${which} ${at}`;
+					show(phone);
+					if (phone !== a) await phone.wipeCache();
+					for (let n = 0; n < 2; n++) await phone.sync();
+					expect(await phone.issues(), name).toEqual([]);
+					expect(await titleOf(phone, w.id.lunch), name).toBe("Lunch");
+					expect(await receipt(phone), name).not.toBeNull();
+				}
+				// The next version is sealed anew, header and all.
+				await rename(w, a, "Dinner");
+				expect(await a.sync()).toMatchObject({ status: "ok", sent: 1 });
+				await agree(w, a);
+			}
+	});
+
+	it("with its content damaged too it is damage to a phone that has that very sealing, which puts it back", async () => {
+		for (const which of ["record", "head"]) {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const id = which === "head" ? headId(p, w.keys) : lunchIn(w);
+			const show = await changedTo(w, id, (bytes) => {
+				bytes[0] = 9;
+				spoil(bytes);
+			});
+			show(a);
+			for (let n = 0; n < 2; n++) await a.sync();
+			if (which === "head") {
+				expect(await about(a, id)).toMatchObject({
+					...{ kind: "altered", discarding: "puts_back" },
+				});
+				await a.discard(id);
+			}
+			await a.sync();
+			expect(await versionOf(w, id), which).toBe(2);
+			await agree(w, a);
 		}
 	});
 
@@ -1161,10 +1245,10 @@ export function givenUpSuite(newWorld: NewWorld) {
 		// Its copy was of the head before, so it cannot say what the lost one did.
 		expect(await receipt(a)).toBeNull();
 		expect(await a.store.period.owed()).toEqual([head]);
-		// The phone that was in step with the lost one can.
+		// The phone that was in step with the lost one closes the gap, and the mark
+		// that the contents were taken as they were stays all the same.
 		await b.sync();
-		expect(await b.store.period.owed()).toEqual([]);
-		await agree(w, b, a);
+		await agreeUnproven(w, b, a);
 		expect(await titles(a)).toEqual(["Lunch", "Taxi", "Tea"]);
 	});
 
@@ -1180,7 +1264,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await a.sync();
 		expect(await a.store.period.owed()).toEqual([head]);
 		await b.sync();
-		await agree(w, b, a);
+		await agreeUnproven(w, b, a);
 	});
 
 	it("a phone that was not in step with a lost head does not say what it counted", async () => {
@@ -1225,17 +1309,22 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await w.backend.damage(head);
 		for (let n = 0; n < 2; n++) await a.sync();
 		await a.discard(head);
-		for (const phone of [a, b, a, b])
+		await a.sync();
+		// Its number says nothing, so whoever comes later may know of something more.
+		const wire = (await w.pulled()).find(({ id }) => id === head);
+		const now = wire && openWire(p, w.keys, wire);
+		expect(now).toMatchObject({
+			payload: { mended: { from: 0, at: 3, gap: [0, 2] } },
+		});
+		for (const phone of [b, a, b])
 			expect(await phone.sync()).toMatchObject({ status: "ok" });
 		for (const phone of [a, b, await w.fresh()])
 			expect(await kinds(phone)).not.toContain("withheld");
-		// What A had alone is listed. B was in step with the lost head, so it can
-		// vouch for its rows, but not to A, which knows of one more upload.
+		// What A had alone is listed. B was in step with the lost head, but the one
+		// there is now was made anew over what A held: nobody vouches for that.
 		expect(await kinds(a)).toEqual(["set_aside"]);
 		expect(await titles(b)).toEqual(["Lunch", "Tea"]);
-		const said = await receipt(b);
-		expect(said).not.toBeNull();
-		expect(await a.store.period.read(said ? [said] : [])).toBe("lacking");
+		expect(await receipt(b)).toBeNull();
 	});
 
 	it("an old try whose writes got there by a later upload says nothing of a damaged record: what this phone did since stays (seed 12801601)", async () => {

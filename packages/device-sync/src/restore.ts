@@ -11,6 +11,7 @@ import {
 	type Aside,
 	choicesOf,
 	lostOf,
+	mayBeOld,
 	parentsOf,
 	timesOf,
 	wholesOf,
@@ -32,6 +33,7 @@ import {
 import { rowsOwn } from "./holding";
 import { nameOf, placeIn } from "./namers";
 import { type Payload, placeOf, rowIdOf } from "./records";
+import { copyOf, hasSeen, knewOf, NO_SEALING, seenOnServer } from "./sealing";
 import type { FullRow, SetAsideRow } from "./types";
 
 type Row = FullRow["row"];
@@ -100,6 +102,17 @@ export function createRestore(core: Core) {
 		return all;
 	}
 
+	/** With what this phone's copy says of the versions before it, for the word on the choice. */
+	function withSeen(
+		row: SetAsideRow,
+		now: (record: string) => Held | null | undefined,
+		mine: Side["held"],
+	): SetAsideRow {
+		const seen = row.seen ?? copyOf(core.p, mine.get(row.record))?.seen ?? [];
+		const known = new Set(seenOnServer(core.p, now(row.record)));
+		return { ...row, seen: seen.filter((pair) => !known.has(pair)) };
+	}
+
 	const nowIn =
 		({ changed }: Merged) =>
 		(id: string) =>
@@ -155,7 +168,9 @@ export function createRestore(core: Core) {
 	): Promise<void> {
 		if (found.length === 0) return;
 		const { held: own, nameOf: named } = ended?.side ?? vaultOfNow;
-		const lost = withParts(found, now, own);
+		const lost = withParts(found, now, own).map((row) =>
+			withSeen(row, now, own),
+		);
 		const mineOf = (table: string, id: string) =>
 			own.get(named(table, id))?.p?.row as Row | undefined;
 		const mine = {
@@ -213,22 +228,35 @@ export function createRestore(core: Core) {
 		await dropListedTwice();
 	}
 
-	/** Changes that a newer version does not know of: written since the restore, by a phone that had the older copy, or by this one over a copy from before it. */
-	function lostUnder({ changed, replaced }: Merged): SetAsideRow[] {
+	/**
+	 * What whoever wrote a newer version had not seen: written by a phone that had
+	 * an older copy, or by this one over a copy from before a restore. The version
+	 * itself says it (sealing.ts, `hasSeen`), also of a copy somebody put back. Where
+	 * it can't tell, the times do.
+	 */
+	function lostUnder({ changed, replaced, own }: Merged): SetAsideRow[] {
+		const head = idOfHead();
 		return [...replaced].flatMap(([id, mine]) => {
 			const now = changed.get(id);
-			if (id === idOfHead() || !now || now.bad) return [];
-			const sure = isOfBefore(held.records.get(id));
-			return lostOf(id, mine, now.p, sure, now.v) ?? [];
+			if (id === head || !now || now.bad) return [];
+			// Or what the server has, that this phone's copy goes over.
+			const isTheirs = mine === now.theirs;
+			const before = own.get(id) ?? held.records.get(id);
+			const seen = isTheirs
+				? seenOnServer(core.p, now)
+				: (copyOf(core.p, before)?.seen ?? []);
+			const knew = isTheirs
+				? hasSeen(copyOf(core.p, now)?.seen ?? [], seen)
+				: knewOf(core.p, now, seen);
+			// A deletion of no known age is asked about by everybody who has the row.
+			if (knew && !mayBeOld(now.p, now.v)) return [];
+			// The versions of a new period begin at 1 again. Of a row with more than 32
+			// before, none is in both lists then, and the times would hide the loss.
+			const sure = knew === false || isOfBefore(held.records.get(id));
+			const row = lostOf(id, mine, now.p, sure, now.v);
+			return row ? { ...row, seen } : [];
 		});
 	}
-
-	/** What this phone had of the records that waited for a word on a restore, and that somebody wrote anew before there was one: nobody asked about them yet. */
-	const waitedUnder = ({ replaced }: Merged): [string, Payload][] =>
-		[...replaced].filter(([id]) => {
-			const was = held.records.get(id);
-			return !!was && isApart(was);
-		});
 
 	/**
 	 * Takes the server's copy of every record it went back on, into `merged`.
@@ -251,7 +279,8 @@ export function createRestore(core: Core) {
 			if (!record || !(isApart(record) || isMark)) continue;
 			const { s, p, theirs, seal } = record;
 			if (theirs && isForgottenBy(theirs, p)) {
-				taken.set(id, { v: 0, s, p, theirs, fix: "put_back" });
+				const own = copyOf(core.p, record);
+				taken.set(id, { v: 0, s, seal, own, p, theirs, fix: "put_back" });
 				continue;
 			}
 			// The row it waited for is there again since, by somebody's undo.
@@ -261,14 +290,12 @@ export function createRestore(core: Core) {
 					{ table: p?.table as string, mine: p?.row as Row },
 					now,
 				);
-			const row =
-				id !== head && p && !isOver && lostOf(id, p, theirs ?? null, true, s);
-			if (row) lost.push(row);
-			const given: Held | null = theirs
-				? { v: anyway ? 0 : s, s, p: theirs }
-				: null;
-			if (given && seal !== undefined) given.seal = seal;
-			taken.set(id, given);
+			const seen = copyOf(core.p, record)?.seen ?? [];
+			const isLost = id !== head && !isOver && !knewOf(core.p, record, seen);
+			const row = isLost && p && lostOf(id, p, theirs ?? null, true, s);
+			if (row) lost.push({ ...row, seen });
+			const v = anyway ? 0 : s;
+			taken.set(id, theirs ? { v, s, seal, own: null, p: theirs } : null);
 		}
 		await putAside(
 			lost,
@@ -311,10 +338,12 @@ export function createRestore(core: Core) {
 			if (!mine.row || !place || !has?.p?.deleted || has.bad) continue;
 			const part = { table: place.table, mine: mine.row as Row };
 			if (!isWithGoneWhole(part, now)) continue;
-			const v = held.records.get(id)?.v ?? 0;
-			const theirs = has.p;
-			const own = { v, s: has.s, p: mine, part: true } as const;
-			changed.set(id, { ...own, bad: "forked", theirs });
+			const before = merged.own.get(id) ?? held.records.get(id);
+			changed.set(id, {
+				...{ v: before?.v ?? 0, p: mine, own: copyOf(core.p, before) },
+				...{ s: has.s, seal: has.seal, theirs: has.p },
+				...{ part: true, bad: "forked" },
+			});
 		}
 	}
 
@@ -334,7 +363,9 @@ export function createRestore(core: Core) {
 			rows.map(({ table, row }): [string, Held] => {
 				const wire = toWireRow(table, row);
 				const p = { table, row: wire } as Payload;
-				return [nameOf(table, rowIdOf(table, wire)), { v: 0, s: 1, p }];
+				// In the clear a row has neither a sealing nor times.
+				const plain = { v: 0, s: 1, seal: NO_SEALING, own: null, p };
+				return [nameOf(table, rowIdOf(table, wire)), plain];
 			}),
 		);
 		const now = (name: string) => theirs.get(name) ?? null;
@@ -352,10 +383,18 @@ export function createRestore(core: Core) {
 		adopt,
 		keepBeside,
 		holdParts,
-		waitedUnder,
 		/** For a restored vault that does not add up, so nothing else of it is settled. */
 		async keepLostUnder(merged: Merged): Promise<void> {
 			await putAside(lostUnder(merged), nowIn(merged), merged.changed.keys());
+		},
+		/** In a vault that only went on. `over`: what this phone's own copies go on top of (mend.ts, `writtenOver`). */
+		async keepUnseen(
+			merged: Merged,
+			over: Iterable<readonly [string, Payload]>,
+		): Promise<void> {
+			const replaced = new Map([...merged.replaced, ...over]);
+			const lost = lostUnder({ ...merged, replaced });
+			await putAside(lost, nowIn(merged), merged.changed.keys());
 		},
 	};
 }

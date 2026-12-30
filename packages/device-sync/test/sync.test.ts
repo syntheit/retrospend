@@ -1,13 +1,17 @@
 /** The suites over the vault in memory; src/test/device-sync runs them on the real routes. */
 import { memoryBackend } from "./memory-vault";
+import { aboutSuite } from "./suites/about";
+import { decidedSuite } from "./suites/decided";
 import { doubtSuite } from "./suites/doubt";
 import { endPeriodSuite } from "./suites/end-period";
 import { faultsSuite } from "./suites/faults";
 import { givenUpSuite } from "./suites/given-up";
+import { headGoneSuite } from "./suites/head-gone";
 import { holdingSuite } from "./suites/holding";
 import { hostileSuite } from "./suites/hostile";
 import { openersSuite } from "./suites/openers";
 import { periodSuite } from "./suites/period";
+import { proofSuite } from "./suites/proof";
 import { pullSuite } from "./suites/pull";
 import { pushSuite } from "./suites/push";
 import { randomSuite } from "./suites/random";
@@ -34,6 +38,10 @@ faultsSuite(world);
 ratesSuite(world);
 restoreSuite(world);
 sealSuite(world);
+proofSuite(world);
+aboutSuite(world);
+decidedSuite(world);
+headGoneSuite(world);
 undoKeepSuite(world);
 uploadSuite(world);
 withheldSuite(world);

@@ -12,6 +12,7 @@
  */
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { canonicalJson } from "@retrospend/crypto";
+import type { Batch } from "../../src/action-log";
 import type { Aside } from "../../src/aside";
 import { newPeriod } from "../../src/period";
 import { openWire, type Payload, placeOf, recordId } from "../../src/records";
@@ -74,6 +75,8 @@ interface Ends {
 	ends: Facts[];
 	/** Listed, and in an upload of the phone's own that it did not see stored yet: looked at once it did. */
 	unseen: Map<Phone, Set<string>>;
+	/** The change that made an expense or a transfer, also of one that a restore took. */
+	madeBy: Map<string, string>;
 	/** The person took the server's word on this phone, and it forgot the account. */
 	isOut: Set<Phone>;
 	/** What was reached, so that a run that never gets anywhere is seen. */
@@ -242,6 +245,8 @@ async function check(
 	const side = await sideOf(e);
 	const listed = await listedOn(phone);
 	const mine = e.owed.get(phone) as Map<string, Owed>;
+	const unsent = new Set(await waitingOn(phone));
+	for (const { id, key } of r.saved.values()) e.madeBy.set(id, key);
 	for (const [name, one] of mine) {
 		const { place, had, isKnown, period } = one;
 		const now = held.get(place);
@@ -257,7 +262,11 @@ async function check(
 			(!!theirs && r.lineage.knew(id, had, theirs)) ||
 			// In the period it is of, the later change of a field stands.
 			(period === e.period && r.lineage.covers(id, had, theirs));
-		if (!isKnown && !isThere && !word.mayGo(one.half))
+		// Its app died before it noted that the change was stored, so it is sent again.
+		const { id: rowId, expenseId, transferId } = (had.row ?? {}) as Payload;
+		const madeBy = e.madeBy.get(String(expenseId ?? transferId ?? rowId));
+		const isSentAgain = !!one.half && !!madeBy && unsent.has(madeBy);
+		if (!isKnown && !isThere && !isSentAgain && !word.mayGo(one.half))
 			throw new Error(
 				`Phone ${r.phones.indexOf(phone)}: gone without a word: ${sayOf(one)}`,
 			);
@@ -302,6 +311,27 @@ async function waitingOn(phone: Phone): Promise<string[]> {
 	});
 }
 
+/** The changes in an upload that the phone's own head names, and whose rows it holds: sent, whether it noted that before the app died or not. */
+async function takenInOn(phone: Phone): Promise<Set<string>> {
+	const [feed] = await phone.cache().entries("feed");
+	const named = Object.values(
+		(feed && JSON.parse(feed[1]).head?.payload.phones) ?? {},
+	);
+	const records = new Map(await phone.cache().entries("record:"));
+	const versionOf = (id: string) =>
+		JSON.parse(records.get(`record:${id}`) ?? "{}").v ?? 0;
+	const uploads = (await phone.actions.entries("batch:"))
+		.map(([, text]) => JSON.parse(text) as Batch)
+		.filter(
+			({ id, wrote }) =>
+				named.includes(id) &&
+				Object.entries(wrote).every(
+					([x, { version }]) => versionOf(x) >= version,
+				),
+		);
+	return new Set(uploads.flatMap((x) => x.settles.map(({ key }) => key)));
+}
+
 /** One step of a phone, in which the app may stop; what it held is looked for after it. */
 async function step(
 	e: Ends,
@@ -313,7 +343,8 @@ async function step(
 ): Promise<boolean> {
 	const { r } = e;
 	const before = await listedOn(phone);
-	const waiting = await waitingOn(phone);
+	const taken = await takenInOn(phone);
+	const waiting = (await waitingOn(phone)).filter((key) => !taken.has(key));
 	const isArmed = !r.calm && r.dice.chance(0.3);
 	if (isArmed) phone.faults.crashIn = r.dice.below(24);
 	let said: unknown;
@@ -610,6 +641,7 @@ export async function endsRound(seed: number) {
 		facts: new Map(),
 		ends: [],
 		unseen: new Map(),
+		madeBy: new Map(),
 		isOut: new Set(),
 		reached: new Map(),
 	};

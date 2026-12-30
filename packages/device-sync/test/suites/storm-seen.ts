@@ -13,6 +13,7 @@
  */
 import { canonicalJson } from "@retrospend/crypto";
 import { lostOf } from "../../src/aside";
+import { LEG_MOVES } from "../../src/derived";
 import { type Held, openHeld } from "../../src/held";
 import { onlyRead } from "../../src/lease";
 import { MADE_AGAIN } from "../../src/namers";
@@ -42,12 +43,16 @@ export interface Strange {
 	lost?: { record: string; what: string };
 	/** It asks about rows that whoever wrote what is there now had seen, all of them. */
 	needless?: string;
+	/** Why that one is known to be asked (docs/security/threat-model.md, section 6). */
+	excuse?: string;
 }
 
 export function createSeen(keys: () => World["keys"]) {
 	/** What the vault has of each record; null when nobody can read it. */
 	let vault = new Map<string, { print: string } | null>();
 	const written = new Set<string>();
+	/** Records of which a content was written once more, over what a restore had left. */
+	const sentAgain = new Set<string>();
 	/** What a content is made from by a Keep alone, and the records whose Keep was taken back. */
 	const byKeep = new Map<string, Set<string>>();
 	const takenBack = new Set<string>();
@@ -87,8 +92,8 @@ export function createSeen(keys: () => World["keys"]) {
 		const exact = all.filter(([, { times }]) =>
 			madeAt.includes(String((times as Payload | undefined)?.row)),
 		);
-		// Of an account it says when that was opened.
-		const isExact = exact.length > 0 && table !== "AssetAccount";
+		// Of an account it says when that was opened, and of a balance when it was typed.
+		const isExact = exact.length > 0 && !Object.hasOwn(LEG_MOVES, table);
 		return (isExact ? exact : all).map(([print]) => print);
 	}
 	function has(id: string, now: string, was: string): boolean {
@@ -117,12 +122,19 @@ export function createSeen(keys: () => World["keys"]) {
 				if (!payload) continue;
 				const name = `${id} ${printOf(payload)}`;
 				const isKnown = written.has(name);
+				const isOver = vault.get(id)?.print !== printOf(payload);
+				// Not by a Keep, which says what it was made from.
+				const isKept = (decided.get(id) ?? []).some((x) => x.isKept);
+				if (isKnown && isOver && !isKept && !payload.mended) sentAgain.add(id);
 				written.add(name);
 				const now = learn(id, payload);
 				const below = vault.get(id);
 				// A copy that goes back, but not as it was: a leg goes with its entry.
 				const { from, at } = (payload.mended ?? {}) as Record<string, number>;
 				const isBack = at === wire.version;
+				// The same words again, by an action that a restore had taken: by now its
+				// phone had seen what it goes over.
+				if (below && isKnown && !isBack) add(id, now, below.print);
 				if (below && !isKnown && !isBack) {
 					// The undo of a Keep goes on from what was there before it.
 					const by = byKeep.get(`${id} ${below.print}`);
@@ -238,10 +250,38 @@ export function createSeen(keys: () => World["keys"]) {
 						from.length === 0 || from.some((was) => !has(row.record, to, was))
 					);
 				});
-				if (!isLost)
-					strange.needless ??= rows
-						.map((x) => `${x.change} ${x.table} ${x.record.slice(0, 4)}`)
-						.join(", ");
+				if (isLost || strange.needless) continue;
+				strange.needless = rows
+					.map((x) => `${x.change} ${x.table} ${x.record.slice(0, 4)}`)
+					.join(", ");
+				const isWord = rows.some(({ record }) =>
+					(decided.get(record) ?? []).some(({ isKept }) => !isKept),
+				);
+				// Put back after a restore, it may be older than somebody's word that the
+				// row stays, so everybody who has the row is asked.
+				const isOldDeletion = rows.some(({ record }) => {
+					const { p: now, v } = nowOf(record) ?? {};
+					const { from, at } = (now?.mended ?? {}) as Record<string, number>;
+					return now?.deleted === true && from === 0 && at === v;
+				});
+				// The choice names what was lost then. The row itself went with another
+				// restore, before the Keep was sent and wrote it anew.
+				const isAfterKeep = rows.some(({ record }) => {
+					const now = nowOf(record)?.p;
+					return (
+						absent.has(record) &&
+						!!now &&
+						byKeep.has(`${record} ${printOf(now)}`)
+					);
+				});
+				if (isAfterKeep)
+					strange.excuse = "a Keep that was sent after another restore";
+				else if (isOldDeletion)
+					strange.excuse = "a deletion of no known age went back";
+				else if (isWord)
+					strange.excuse = "a word that met a newer version before it was sent";
+				else if (rows.some(({ record }) => sentAgain.has(record)))
+					strange.excuse = "a write that ran again after a restore";
 			}
 			if (!held.feed().complete) return strange;
 			const next = new Map<string, Payload>();

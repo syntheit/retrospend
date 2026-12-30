@@ -2,6 +2,7 @@
 // behind, whether the records are the ones the server's head speaks of, whether
 // the server went back, and what there is to say of it.
 import type { Batch } from "./action-log";
+import { asGiven } from "./checksum";
 import type { Core } from "./core";
 import {
 	type Held,
@@ -13,16 +14,12 @@ import {
 	take,
 } from "./held";
 import { fromVault, VaultFailure } from "./network";
+import { labelOf } from "./period";
+import { provenBy, type Verdict } from "./proven";
 import type { Pulled } from "./pull";
-import { openWire } from "./records";
+import { opener } from "./records";
+import { copyOf, NO_SEALING, nameOfCopy } from "./sealing";
 import type { RecordProblem } from "./types";
-
-/**
- * `whole`: the records add up to the server's head; `wrong`: they do not.
- * `unknown`: its head could not be opened. Records nobody could open do not make
- * it wrong when they alone explain the difference (checksum.ts).
- */
-export type Verdict = "whole" | "wrong" | "unknown";
 
 export function createJudge(core: Core) {
 	const { p, log, held, checksum, keys, idOfHead } = core;
@@ -34,16 +31,32 @@ export function createJudge(core: Core) {
 	 */
 	function isBehind({ ids, whole }: Pulled): boolean {
 		const isStored =
-			!whole && !held.feed().complete && held.records.has(idOfHead());
+			!whole &&
+			!held.feed().complete &&
+			(held.records.get(idOfHead())?.s ?? 0) > 0;
 		return (whole || ids.size > 0) && !ids.has(idOfHead()) && !isStored;
 	}
 
+	/** Of the period this phone is in; none before it knows one. */
+	const labelNow = (): string | undefined => {
+		const { period } = log.vault() ?? {};
+		return period === undefined ? undefined : labelOf(p, period);
+	};
+	/** Of what this phone holds, read as each record is opened: before the pull changes any of it. */
+	const nameOfOwn = (id: string): string | undefined => {
+		const own = held.records.get(id);
+		return own?.p ? nameOfCopy(own) || undefined : undefined;
+	};
 	const merge = ({ wires, ids, whole }: Pulled, isLast: boolean): Merged =>
 		held.merge(
+			p,
 			wires,
-			(wire) => openWire(p, keys(), wire),
+			opener(p, keys(), { era: labelNow(), nameOfOwn }),
 			isLast && whole ? ids : null,
-			{ id: idOfHead(), mark: log.vault()?.mark ?? 0 },
+			{
+				id: idOfHead(),
+				mark: log.vault()?.mark ?? 0,
+			},
 		);
 
 	/**
@@ -53,37 +66,64 @@ export function createJudge(core: Core) {
 	 * once the pull is whole, as a head seen in an earlier one may be from before
 	 * a restore. When a later version is there already, what this phone wrote is
 	 * its copy, though it never pulled it: the record may have been damaged since,
-	 * and given up or written again by somebody who had an older one.
+	 * and given up or written again by somebody who had an older one. Nor is
+	 * anything lost when the server names the upload and holds a row of it back: the
+	 * upload is settled, and the row is this phone's copy as if it had pulled it.
 	 */
 	function compareOwn(
 		{ changed, replaced, own }: Merged,
 		{ wrote }: Batch,
 	): void {
-		for (const [id, { version, payload }] of Object.entries(wrote)) {
+		const head = idOfHead();
+		for (const [id, { version, payload, seal }] of Object.entries(wrote)) {
+			const isHead = id === head;
+			/** What this phone wrote, as if the feed had given it. */
+			const mine: Held = {
+				...{ v: version, s: version, p: payload },
+				...{ seal, own: null },
+			};
+			/** Its copy, under a version nobody can read. */
+			const asCopy = () => ({
+				...{ v: version, p: payload },
+				own: copyOf(p, mine, { isHead }),
+			});
 			// Of a first pull it may have come with an earlier page.
 			const now = changed.get(id) ?? held.records.get(id);
 			const { complete } = held.feed();
 			const seen = (complete && held.records.get(id)?.v) || 0;
-			if (now && now.s > version && seen < version && id !== idOfHead()) {
-				const mine: Held = { v: version, s: version, p: payload };
+			if (now && now.s > version && seen < version && !isHead) {
 				const later = onServer(now);
-				if (!later) changed.set(id, { ...now, v: version, p: payload });
-				else changed.set(id, take(mine, now.s, { payload: later }));
+				if (!later) changed.set(id, { ...now, ...asCopy() });
+				else {
+					const { name, seen } = now.seal;
+					const opened = { payload: later, seen: [...seen] };
+					changed.set(id, take(p, mine, now.s, opened, { name, isHead }));
+				}
 				own.set(id, mine);
 				replaced.set(id, payload);
 			}
+			if (!isHead && (now?.s ?? 0) < version && seen < version) {
+				// Of a row it has not at all, what is held is this phone's.
+				const theirs = now?.s ? onServer(now) : undefined;
+				const bad = theirs ? "older" : "missing";
+				const { s, seal } = now ?? { s: 0, seal: NO_SEALING };
+				const there: Pick<Held, "s" | "seal" | "bad" | "theirs"> = isUnread(now)
+					? (now as Held)
+					: { s, seal, bad, ...(theirs && { theirs }) };
+				changed.set(id, { ...there, ...asCopy() });
+				continue;
+			}
 			if (now?.s !== version) continue;
-			if (isUnread(now)) changed.set(id, { ...now, v: version, p: payload });
+			if (isUnread(now)) changed.set(id, { ...now, ...asCopy() });
 			// Not `p`: that may be what this phone writes next, its question on the
 			// account in it.
 			const given = onServer(now);
 			if (!given || now.bad || sameContent(given, payload)) continue;
 			const before = held.feed().complete ? held.records.get(id) : undefined;
-			const { v, p: had } = before ?? { v: 0, p: null };
-			const { s, seal } = now;
 			changed.set(id, {
-				...{ v, p: had, s, bad: "altered", theirs: given },
-				...(seal !== undefined && { seal }),
+				...{ v: before?.v ?? 0, p: before?.p ?? null },
+				own: copyOf(p, before, { isHead }),
+				...{ s: now.s, seal: now.seal, bad: "altered", theirs: given },
 			});
 			replaced.delete(id);
 		}
@@ -101,13 +141,14 @@ export function createJudge(core: Core) {
 		const head = merged.changed.get(id) ?? held.records.get(id);
 		const { given } = merged;
 		if (!head || given?.version !== head.s) return "unknown";
-		// After a restore the numbers are used again: the head this phone remembers
-		// is another one than the damaged one the server has under its number.
-		if (head.bad && head.v === 0) return "unknown";
-		const { payload } = given;
-		return checksum.counted(payload, new Map(after(merged)))
-			? "whole"
-			: "wrong";
+		// After a restore the numbers are used again: the head this phone opened may
+		// be another one than the damaged one the server has under its number. By
+		// that one nobody is accused.
+		const counting = asGiven(given, head);
+		return (
+			provenBy(checksum, counting, new Map(after(merged))) ??
+			(counting.isServers ? "wrong" : "unknown")
+		);
 	}
 
 	/**

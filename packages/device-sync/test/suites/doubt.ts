@@ -157,8 +157,9 @@ export function doubtSuite(newWorld: NewWorld) {
 			);
 			return { ...page, records };
 		};
-		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 1 });
-		expect(await kinds(a)).toEqual(["altered"]);
+		expect(await a.sync()).toMatchObject({ status: "ok", sent: 1, issues: 2 });
+		// Nothing is left of its sealing, so it may as well be held back.
+		expect(await kinds(a)).toEqual(["altered", "withheld"]);
 		const fresh = await w.fresh();
 		expect(await titles(fresh)).toEqual(["Lunch", "Taxi"]);
 		expect(await cash(w, fresh)).toBe("900");
@@ -481,7 +482,7 @@ export function doubtSuite(newWorld: NewWorld) {
 			...VAULT_ENTITIES.head,
 		};
 		// A newer app wrote the head in a form of its own.
-		const sealed = sealRecord(p, w.keys.sealWith, place, 2, { new: "form" });
+		const sealed = sealRecord(p, w.keys.sealWith, place, 3, { new: "form" });
 		const ciphertext = encodeSealed(sealed);
 		await w.vault.writes({
 			writes: [

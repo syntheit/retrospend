@@ -64,6 +64,9 @@ const printOf = ({ row, times, deleted, id }: Payload) =>
 const wentWithWhole = (payload: Payload) =>
 	payload.deleted === true && payload.check === true;
 
+/** What the server has of each record, and which write that was, of all there were. */
+type OnServer = Map<string, { name: string; n: number }>;
+
 /** Which contents each version of each record was made from. */
 export function createLineage() {
 	const versions = new Map<string, Set<string>>();
@@ -77,8 +80,12 @@ export function createLineage() {
 	 * and whoever deletes that has all it said before.
 	 */
 	const firsts = new Map<string, Set<string>>();
-	/** What the server has of each record, also of one nobody can read. */
-	let server = new Map<string, string>();
+	/** Records of which an older copy went back, by a phone that knew of a newer one. */
+	const gaps = new Set<string>();
+	/** Also of one nobody can read. */
+	let server: OnServer = new Map();
+	/** The writes so far, of every phone. A restore takes none back. */
+	let writes = 0;
 	const key = (id: string, payload: Payload) => `${id}:${printOf(payload)}`;
 
 	function put(id: string, payload: Payload, from: Iterable<string>): void {
@@ -87,7 +94,7 @@ export function createLineage() {
 		versions.set(name, new Set([...known, ...from, contentOf(payload)]));
 		const content = `${id}:${contentOf(payload)}`;
 		made.set(content, new Set([...(made.get(content) ?? []), ...from]));
-		server.set(id, name);
+		server.set(id, { name, n: ++writes });
 		contents.set(id, (contents.get(id) ?? new Set()).add(contentOf(payload)));
 	}
 	function sentBefore(id: string, payload: Payload): Iterable<string> {
@@ -100,22 +107,34 @@ export function createLineage() {
 	}
 	return {
 		wrote(id: string, payload: Payload, version: number): void {
-			const { at } = (payload.mended ?? {}) as { at?: number };
+			const { at, gap } = (payload.mended ?? {}) as {
+				at?: number;
+				gap?: unknown;
+			};
+			if (gap !== undefined) gaps.add(id);
 			const own = versions.get(key(id, payload));
 			const base =
-				versions.get(server.get(id) ?? "") ?? sentBefore(id, payload);
+				versions.get(server.get(id)?.name ?? "") ?? sentBefore(id, payload);
 			// A copy that was put back knows nothing of what it went over.
 			const copy = own ?? (wentWithWhole(payload) ? contents.get(id) : null);
 			put(id, payload, at === version ? (copy ?? []) : base);
 		},
 		/** What of `now` the server has when a backup is taken, to be given back with it. */
-		backup: () => new Map(server),
-		restored(before: Map<string, string>) {
+		backup: (): OnServer => new Map(server),
+		restored(before: OnServer) {
 			server = new Map(before);
 		},
 		/** Whether the server has a row there now, readable or not. */
 		isThere: (id: string) =>
-			!(server.get(id) ?? '"row":null').includes('"row":null'),
+			!(server.get(id)?.name ?? '"row":null').includes('"row":null'),
+		/** Whether an older copy of it ever went back while a newer one was missed. */
+		hadGap: (id: string) => gaps.has(id),
+		/** The writes there were by now. */
+		count: () => writes,
+		/** Whether the server has a row there that was written before that many writes: nobody who wrote since put it there. */
+		hadBefore(id: string, count: number): boolean {
+			return this.isThere(id) && (server.get(id)?.n ?? 0) <= count;
+		},
 		/** Whether a row with this content was made from `had`: who has it has all that `had` says. */
 		isFrom: (id: string, row: Payload, had: Payload): boolean =>
 			made.get(`${id}:${contentOf(row)}`)?.has(contentOf(had)) ?? false,
@@ -199,8 +218,28 @@ export function createWatch(w: World, lineage: Lineage) {
 		row.accountId === had.accountId &&
 		row.date === had.date &&
 		String(row.recordedAt) >= String(had.recordedAt);
+	/**
+	 * A leg of an entry that has another one by now, which moves the same money in
+	 * the same account: an expense that was deleted and taken back has a new leg, and
+	 * a Keep never puts the old one beside it (keep-money.ts, `isMovedAlready`).
+	 */
+	const hasOtherLeg = (had: Row, now: ReadonlyMap<string, Payload>) =>
+		[...now.values()].some(({ table, row }) => {
+			const leg = table === "AccountLeg" ? (row as Row | undefined) : undefined;
+			const whole = had.expenseId ?? had.transferId;
+			return (
+				!!leg &&
+				!!whole &&
+				leg.id !== had.id &&
+				(leg.expenseId ?? leg.transferId) === whole &&
+				leg.accountId === had.accountId &&
+				Number(leg.amount) === Number(had.amount)
+			);
+		});
 	const gaveWay = (lost: Lost, now: ReadonlyMap<string, Payload>) => {
 		const had = rowOf(lost.had);
+		if (had && lost.had.table === "AccountLeg" && hasOtherLeg(had, now))
+			return true;
 		if (!had || !keptDays.has(nameOf(lost))) return false;
 		return [...now.values()].some(
 			(x) => x.table === "AssetSnapshot" && isNewerDay(had, rowOf(x)),
@@ -312,11 +351,7 @@ export function createWatch(w: World, lineage: Lineage) {
 		 * where the times decide: they say so of a deletion that came later, and not
 		 * of one with the same time, which clocks that went back leave.
 		 */
-		async look(
-			phone: Phone,
-			isDeciding = false,
-			counted?: string,
-		): Promise<string | null> {
+		async look(phone: Phone, isDeciding = false): Promise<string | null> {
 			const held = await heldBy(phone);
 			if (!held) return null;
 			const owed = owedBy(phone);
@@ -351,9 +386,7 @@ export function createWatch(w: World, lineage: Lineage) {
 				const is = now.get(lost.id);
 				const isAsAsked = !rowOf(is) && isGoneAgain(rowOf(lost.had));
 				const isSaid = isAsAsked || isLetGo(phone, name, lost);
-				const isCounted = lost.id === counted;
-				if (isSaid || isCounted || isCovered(phone, lost, is))
-					owed.delete(name);
+				if (isSaid || isCovered(phone, lost, is)) owed.delete(name);
 				else if (isListed(listed, lost) || isCarried(choices, lost)) continue;
 				else if (isDeciding) {
 					decided.add(name);
@@ -389,6 +422,10 @@ export function createWatch(w: World, lineage: Lineage) {
 			if (change !== "added" || !mine) return false;
 			if (!now?.p?.deleted || now.p.givenUp || now.bad) return false;
 			const { at } = (now.p.mended ?? {}) as { at?: number };
+			// An older copy went back, and was deleted by somebody who may never have
+			// known the balance that this phone had. No line above tells two balances
+			// apart, as nobody types them.
+			if (table === "AssetAccount" && lineage.hadGap(record)) return false;
 			const had = { table, row: mine } as Payload;
 			return at !== now.v && lineage.knew(record, had, now.p);
 		},

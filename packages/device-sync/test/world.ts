@@ -8,7 +8,16 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import type { VaultWriteDto } from "@retrospend/api-contract/vault";
-import { rowIdKey, setSumKey } from "@retrospend/crypto";
+import {
+	encodeSealed,
+	NOT_CONTENT,
+	RECORD_SCHEMA_VERSION,
+	recordPrint,
+	rowIdKey,
+	sealRecord,
+	setSumKey,
+	VAULT_ENTITIES,
+} from "@retrospend/crypto";
 import { createWebPrimitives } from "@retrospend/crypto/web";
 import type { PrismaClient } from "~prisma";
 import {
@@ -27,14 +36,19 @@ import {
 import { createChecksum } from "../src/checksum";
 import { type Held, openHeld } from "../src/held";
 import { LEASE_MS, onlyRead } from "../src/lease";
+import { labelOf, newPeriod, periodIn } from "../src/period";
 import { pullPages } from "../src/pull";
 import {
 	headId,
 	openWire,
 	type Payload,
+	sealHead,
 	sealOf,
-	sealWrite,
+	type WireRecordDto,
+	type Words,
+	withWords,
 } from "../src/records";
+import { seenAfter } from "../src/sealing";
 import type { Backend, Vault } from "./backend";
 import { newDeviceDb, wholeRow } from "./fake-db";
 import { fakeHandlers } from "./fake-handlers";
@@ -48,6 +62,22 @@ const SEAL = {
 };
 
 export type { Backend, Vault };
+
+/**
+ * Every name a record or a head has at its top. Two apps print a content alike
+ * only when both know which names are none of it (crypto vault-record.ts), so a
+ * new one is either a part of the content for good, or needs a new schema. One
+ * that is not here fails the suite that sealed it (`learn`).
+ */
+const CONTENT = [
+	...["table", "row", "times", "id", "deleted", "accountId", "givenUp"],
+];
+const NAMES: Record<"row" | "head", ReadonlySet<string>> = {
+	row: new Set([...CONTENT, ...NOT_CONTENT]),
+	head: new Set([
+		...["period", "phones", "counts", "seals", "sum", "mended", "unproven"],
+	]),
+};
 
 /** The app stopped: everything after it fails too. */
 export class Crash extends Error {}
@@ -152,6 +182,22 @@ export async function newWorld(
 	const rows = await firstRows(shared, userId, id, randomUUID());
 
 	const everyPhone: { unlock(): void }[] = [];
+	/** What each sealing that anybody could open says, as its version and print, by its name. */
+	const said = new Map<string, string>();
+	/** Names a test puts in as a later app would. */
+	const strange = new Set<string>();
+	/** Notes what a record says. Answers what is wrong with it. */
+	const learn = (wire: WireRecordDto): Error | undefined => {
+		const opened = openWire(p, keys, wire);
+		if (!("payload" in opened)) return;
+		said.set(sealOf(wire), `${wire.version}:${recordPrint(p, opened.payload)}`);
+		const known = NAMES[wire.id === headId(p, keys) ? "head" : "row"];
+		const other = Object.keys(opened.payload).filter(
+			(name) => !known.has(name) && !strange.has(name),
+		);
+		if (other.length > 0)
+			return new Error(`A name nobody decided on: ${other.join()}`);
+	};
 	/** The movements the host was asked about, as they were given. */
 	const movesAsked: FullRow["row"][] = [];
 	/** One phone. `faults` can be changed while it runs. */
@@ -199,14 +245,55 @@ export async function newWorld(
 			});
 		let store: ProtectedStore | undefined;
 		let life = 0;
-		/** The heads the server gave this phone, each as its version and its seal. */
-		const heads = new Set<string>();
-		/** The head it holds is one of them: a commit names it. */
-		async function requireGivenHead(): Promise<void> {
+		/** What the server gave this phone, each as its record, version and the name of its sealing. */
+		const given = new Set<string>();
+		/** Every record it holds says of itself what is true (`Held.seal`, `own`). */
+		async function requireTrueSeals(): Promise<void> {
 			const { records } = await openHeld(onlyRead(cache));
-			const now = records.get(headId(p, keys));
-			if (now?.s && !heads.has(`${now.s} ${now.seal}`))
-				throw new Error(`Holds no seal the server gave for head ${now.s}`);
+			for (const [id, held] of records) {
+				const why = wrongSeal(id, held);
+				if (why) throw new Error(`${why}: ${id} ${JSON.stringify(held)}`);
+			}
+		}
+		/** How many marks are listed: one while the head it holds has the mark, and none otherwise. */
+		async function requireMark(isInStep: boolean): Promise<number> {
+			const listed = (await self.store.issues()).filter(
+				({ kind }) => kind === "unproven",
+			).length;
+			const { records } = await openHeld(onlyRead(cache));
+			const mark = records.get(headId(p, keys))?.p?.unproven;
+			const wanted = typeof mark === "string" ? 1 : 0;
+			if (isInStep && !faults.locked && listed !== wanted)
+				throw new Error(`Lists ${listed} marks, and the head has ${wanted}`);
+			return listed;
+		}
+		function wrongSeal(
+			id: string,
+			{ v, s, seal, own, p: mine, theirs, had, fix, bad }: Held,
+		): string | null {
+			if (s === 0 && seal.name) return "Names a sealing the server has not";
+			// The head is gone, and this phone, without its cache, knows only the period.
+			if (bad === "missing" && v === 0 && !mine?.seals && mine?.period)
+				return own?.name === "" ? null : "Names a sealing nobody gave";
+			if (s > 0 && !given.has(`${id} ${s} ${seal.name}`))
+				return "Names a sealing the server never gave";
+			const isOf = (of: typeof seal, content: Payload) => {
+				const now = said.get(of.name)?.split(":")[1];
+				return now === recordPrint(p, content);
+			};
+			// A leg may go back as the deletion its entry's one means for it.
+			const isLeft = fix === "put_back" && mine?.deleted === true;
+			if (own && mine && !isLeft && !isOf(own, mine))
+				return "Holds a copy that is of another sealing";
+			if (own && id !== headId(p, keys) && own.seen[0] !== said.get(own.name))
+				return "Does not name the version its copy is of";
+			if (had && !isOf(had.own, had.p))
+				return "Holds a leg that is of another sealing";
+			if (!own && mine && theirs && fix !== "rewrite")
+				return "Does not say which sealing its copy is of";
+			if (!own && mine && !isOf(seal, theirs ?? mine))
+				return "Holds something else than the server gave";
+			return null;
 		}
 		const warned: string[] = [];
 
@@ -271,14 +358,21 @@ export async function newWorld(
 						if (!extra) await faults.nap?.();
 						step();
 						const page = await noting((faults.changes ?? vault.changes)(q));
-						for (const wire of page.records)
-							if (wire.id === headId(p, keys))
-								heads.add(`${wire.version} ${sealOf(wire)}`);
+						for (const wire of page.records) {
+							given.add(`${wire.id} ${wire.version} ${sealOf(wire)}`);
+							failed ??= learn(wire);
+						}
 						return page;
 					},
 					writes: async (w) => {
 						if (!extra) await faults.nap?.();
 						step();
+						for (const { baseVersion, ...write } of w.writes)
+							failed ??= learn({
+								...write,
+								version: baseVersion + 1,
+								deletedAt: null,
+							});
 						return noting((faults.writes ?? vault.writes)(w));
 					},
 				},
@@ -378,17 +472,24 @@ export async function newWorld(
 			async sync() {
 				const result = await self.store.sync();
 				if (failed) throw failed;
-				await requireGivenHead();
-				return result;
+				await requireTrueSeals();
+				const marks = await requireMark(result.status === "ok");
+				return { ...result, issues: result.issues - marks };
 			},
-			issues: (): Promise<Issue[]> => self.store.issues(),
+			/**
+			 * What is listed beside the mark of a head that nobody vouches for: that one
+			 * stays for good, and is held to the head after every sync here, so no test
+			 * has to name it. `store.issues` has it.
+			 */
+			issues: async (): Promise<Issue[]> =>
+				(await self.store.issues()).filter(({ kind }) => kind !== "unproven"),
 			/** The person looks at the list and acts on what it says of this id. */
 			async kindOf(id: string): Promise<Issue["kind"]> {
-				const found = (await self.store.issues()).find((i) => i.id === id);
+				const found = (await self.issues()).find((i) => i.id === id);
 				return found?.kind ?? "refused";
 			},
 			discard: async (id: string) => {
-				const found = (await self.store.issues()).find((i) => i.id === id);
+				const found = (await self.issues()).find((i) => i.id === id);
 				const seen = found?.kind === "check_balance" ? found.seen : undefined;
 				return self.store.discard(id, found?.kind ?? "refused", seen);
 			},
@@ -447,38 +548,94 @@ export async function newWorld(
 			).slice(0, n),
 	};
 
+	/** A record as whoever has the keys could seal it, also in a way that no app of this schema would. */
+	function sealAny(
+		id: string,
+		base: number,
+		record: Payload,
+		by: { randomBytes(n: number): Uint8Array } = p,
+		sealWith = keys.sealWith,
+	): VaultWriteDto {
+		const place = { ...VAULT_ENTITIES.row, userId, recordId: id };
+		const context = { ...place, version: base + 1 };
+		const all = { ...p, ...by };
+		const bytes = sealRecord(
+			all,
+			sealWith,
+			context,
+			RECORD_SCHEMA_VERSION,
+			record,
+		);
+		return {
+			id,
+			...VAULT_ENTITIES.row,
+			baseVersion: base,
+			ciphertext: encodeSealed(bytes),
+		};
+	}
+
 	/** Records written past any phone, with a head that speaks of them as a phone's upload would. */
 	async function put(
 		records: Record<string, Payload | VaultWriteDto>,
 		more: Payload = {},
 	) {
 		const now = new Map<string, Held>();
+		for (const record of [...Object.values(records), more])
+			if (!("ciphertext" in record))
+				for (const name of Object.keys(record)) strange.add(name);
 		const head = headId(p, keys);
 		let last: Payload = {};
 		for (const wire of (await pullPages({ vault }, undefined)).wires) {
-			now.set(wire.id, { v: wire.version, s: wire.version, p: null });
-			const opened = wire.id === head ? openWire(p, keys, wire) : null;
-			if (opened && "payload" in opened) last = opened.payload;
+			const opened = openWire(p, keys, wire);
+			const { payload = null, seen = [] } =
+				"payload" in opened ? opened : { payload: null };
+			const seal = { name: sealOf(wire), seen };
+			const { version } = wire;
+			const held = { v: version, s: version, seal, own: null, p: payload };
+			now.set(wire.id, held);
+			if (wire.id === head && payload) last = payload;
 		}
+		const era = labelOf(p, periodIn(last) ?? newPeriod(own));
 		const writes = Object.entries(records).map(([id, record]) =>
 			"ciphertext" in record
 				? (record as VaultWriteDto)
-				: sealWrite(own, keys, id, now.get(id)?.s ?? 0, record as Payload),
+				: sealAny(
+						id,
+						now.get(id)?.s ?? 0,
+						withWords(record as Payload, {
+							era,
+							seen: seenAfter(p, now.get(id)),
+						}),
+						own,
+					),
 		);
 		const base = now.get(head)?.s ?? 0;
-		const sum = createChecksum(p, () => keys).after(
-			last.sum ? last : null,
+		const { sums } = createChecksum(p, () => keys).after(
+			last.seals ? { payload: last, isServers: true } : null,
 			now,
-			writes,
+			writes.map((write) => ({ id: write.id, seal: sealOf(write) })),
 		);
-		writes.push(sealWrite(own, keys, head, base, { ...last, sum, ...more }));
+		writes.push(sealHead(own, keys, base, { ...last, ...sums, ...more }));
 		await vault.writes({ writes });
+	}
+
+	/** What a new record of this vault says beside its payload. */
+	async function words(): Promise<Words> {
+		const id = headId(p, keys);
+		const { wires } = await pullPages({ vault }, undefined);
+		const head = wires.find((wire) => wire.id === id);
+		const opened = head && openWire(p, keys, head);
+		const now = opened && "payload" in opened ? periodIn(opened.payload) : "";
+		return { era: labelOf(p, now ?? ""), seen: [] };
 	}
 
 	return {
 		backend,
 		protection,
 		put,
+		words,
+		sealAny,
+		strange,
 		rate,
 		rates,
 		/** Every record of the vault as the feed gives it. */

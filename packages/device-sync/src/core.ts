@@ -8,7 +8,8 @@
 // The database holds the view, over a snapshot of the confirmed rows (rows.ts).
 import { rowPrint, toBase64Url } from "@retrospend/crypto";
 import { type Batch, type Entry, openActionLog } from "./action-log";
-import { createChecksum } from "./checksum";
+import { asGiven, type Counting, createChecksum, unprovenIn } from "./checksum";
+import { isHeldUp, type VaultState } from "./due";
 import type { Times } from "./edits";
 import {
 	type Held,
@@ -16,13 +17,16 @@ import {
 	isUnknown,
 	isUnread as isUnreadRecord,
 	openHeld,
+	writable,
 } from "./held";
 import { keepInputOf } from "./keep";
 import { createLease } from "./lease";
 import { type Plan, withChanges, wordOf } from "./plan";
+import { type Proven, provenBy } from "./proven";
 import { headId, isGivenUp, type Payload, recordId } from "./records";
 import { openRows } from "./rows";
 import { createRunner, newPass, type Pass } from "./runner";
+import { isOfServers, knewOf } from "./sealing";
 import type { DeviceTx, Host, Issue, Keys, RowChange } from "./types";
 
 /** The keys are gone: also in the middle of a step, which then changes nothing. */
@@ -75,6 +79,8 @@ export async function openCore(host: Host) {
 		isUnknown: (id) => isUnknown(held.records.get(id)),
 		isOpenLoss: (id) => isOpenLoss(held.records.get(id)),
 		isAsked,
+		hadSeen: (id, versions) =>
+			knewOf(p, held.records.get(id), versions) === true,
 		loss: () => (!isPartial() ? "none" : isUnread() ? "unread" : "gone"),
 	});
 	const checksum = createChecksum(p, keys);
@@ -147,11 +153,45 @@ export async function openCore(host: Host) {
 		return held.feed().complete && isIn ? batch : undefined;
 	}
 
-	/** Whether the held records add up to the newest head, but for ones nobody could open. */
-	function isSound(): boolean {
+	/**
+	 * What the server's head counts, also when nobody can read that any more: then
+	 * only from an exact copy, one of that very sealing or one the records fit.
+	 * Null when nobody here can say.
+	 */
+	function headAsCounted(): Counting | null {
 		const now = head();
-		if (!now?.p || now.bad || held.feed().head?.version !== now.s) return false;
-		return checksum.counted(now.p, held.records) !== null;
+		if (!now?.p) return null;
+		const counting = { payload: now.p, isServers: isOfServers(now) };
+		const isExact =
+			!now.bad ||
+			counting.isServers ||
+			checksum.proves(counting, held.records) !== null;
+		return isExact ? counting : null;
+	}
+
+	/** The sealing of each record that the server's head vouches for: what may be written into a record as known. Null when it vouches for none. */
+	function vouchedNames(): ReadonlyMap<string, string> | null {
+		const counting = headAsCounted();
+		return counting && checksum.vouched(counting, held.records);
+	}
+
+	/** That the held records are the ones the newest head speaks of, while this phone takes that head. */
+	function proof(now = head()): Proven | null {
+		const given = held.feed().head;
+		if (!now?.p || now.bad || given?.version !== now.s) return null;
+		return provenBy(checksum, asGiven(given, now), held.records);
+	}
+	/** What can be said of the held records by the head this phone holds (due.ts). `seen`: the proof, for who has it already. */
+	function vaultState(now = head(), seen = proof(now)): VaultState {
+		if (!now?.p || now.bad) return "headless";
+		if (seen) return "proven";
+		if (held.feed().head?.version !== now.s) return "some_missing";
+		return checksum.isAll(now.p, held.records) ? "all_there" : "some_missing";
+	}
+	/** Whether the records are the ones the newest head the server gave speaks of, whatever this phone makes of that head: it may be older than the one it remembers. */
+	function isGivenWhole(): boolean {
+		const given = held.feed().head;
+		return !!given && !!checksum.proves(asGiven(given, head()), held.records);
 	}
 
 	/** Reads what another opener added: actions, and other rates. */
@@ -195,15 +235,16 @@ export async function openCore(host: Host) {
 
 	const canShow = () => rows.hasShared() && log.rates() !== null;
 	/** The rows can be shown, and nobody can say how many are missing: the head cannot be read, or the vault holds a record back. */
-	function isUnsure(): boolean {
-		const withheld = held.problems.get(idOfHead())?.kind === "withheld";
-		const isHurt = held.feed().complete && (withheld || isUnreadRecord(head()));
+	function isUnsure(id = idOfHead()): boolean {
+		const withheld = held.problems.get(id)?.kind === "withheld";
+		const isLost = isUnreadRecord(held.records.get(id));
+		const isHurt = held.feed().complete && (withheld || isLost);
 		return (held.feed().partial || isHurt) && canShow();
 	}
-	/** Whether a row is known to be missing: nobody here can read its record, or it was given up. Not when this phone's good copy is shown and goes back by itself. */
-	function isSomeLost(): boolean {
+	/** Whether a row is known to be missing, or may be since nobody vouches for the contents: nobody here can read its record, it was given up, or the head has the mark of that (mend.ts). Not when this phone's good copy is shown and goes back by itself. */
+	function isSomeLost(id: string): boolean {
 		if (!held.feed().complete) return false;
-		const id = idOfHead();
+		if (unprovenIn(held.records.get(id)?.p) !== undefined) return true;
 		for (const [record, one] of held.records)
 			if (
 				record !== id &&
@@ -214,11 +255,15 @@ export async function openCore(host: Host) {
 	}
 
 	/** The rows can be shown, and a row may be missing among them, or be an older one than the vault has. */
-	const isPartial = () => isUnsure() || (canShow() && isSomeLost());
+	function isPartial(): boolean {
+		// Asked at every run of an action, and its name is a hash.
+		const id = idOfHead();
+		return isUnsure(id) || (canShow() && isSomeLost(id));
+	}
 	/** Whether what is missing may still be told: nobody gave it up. */
 	function isUnread(): boolean {
-		if (isUnsure()) return true;
 		const id = idOfHead();
+		if (isUnsure(id)) return true;
 		for (const [record, one] of held.records)
 			if (record !== id && isOpenLoss(one)) return true;
 		return false;
@@ -254,7 +299,11 @@ export async function openCore(host: Host) {
 			if (stale || (await lease.othersWrote())) await reload();
 			await catchUp();
 		},
-		isSound,
+		proof,
+		vaultState,
+		isGivenWhole,
+		headAsCounted,
+		vouchedNames,
 		ensureView,
 		keep,
 		/** What the pending actions came to on the view. */
@@ -264,7 +313,7 @@ export async function openCore(host: Host) {
 			viewed = Math.max(viewed, n);
 		},
 		issues: (told: (issue: Issue) => Issue): Issue[] => [
-			...(log.vault()?.isOther ? log.pending() : [])
+			...(log.vault()?.isOther ? log.unsent() : [])
 				.filter(({ action }) => !action.job)
 				.map(({ action }): Issue => ({ id: action.key, kind: "held", action })),
 			...[...held.problems.values()].map(told),
@@ -286,7 +335,7 @@ export async function openCore(host: Host) {
 		 * server hides it.
 		 */
 		ready: () => held.feed().complete && !!head()?.p && canShow(),
-		isUnsure,
+		isUnsure: () => isUnsure(),
 		isPartial,
 		isUnread,
 		added: (
@@ -300,6 +349,7 @@ export async function openCore(host: Host) {
 				changes,
 				idOf,
 				held.records,
+				(record) => writable(record) && !isHeldUp(record, () => vaultState()),
 				(id) => times.get(id) ?? {},
 				wordOf(
 					action.route,

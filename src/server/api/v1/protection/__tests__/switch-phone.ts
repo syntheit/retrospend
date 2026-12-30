@@ -15,6 +15,7 @@ import {
 	fromBase64Url,
 	openRecord,
 	type Primitives,
+	RECORD_SCHEMA_VERSION,
 	rowPrint,
 	rowsDigest,
 	sealName,
@@ -221,8 +222,15 @@ async function commit(
 export const turnOn = (
 	phone: Phone,
 	digestText: string,
-	options: CommitOptions = {},
-) => commit(phone, "/me/protection/on", digestText, options);
+	options: CommitOptions & {
+		/** The form of the records, as another app would say it; null says none. */
+		format?: number | null;
+	} = {},
+) => {
+	const { format = RECORD_SCHEMA_VERSION } = options;
+	const more = format === null ? {} : { format };
+	return commit(phone, "/me/protection/on", digestText, options, more);
+};
 
 /** Exports, seals, uploads, reads back and turns on. Returns the rows it opened from the vault. */
 export async function protect(phone: Phone): Promise<WireRecord[]> {

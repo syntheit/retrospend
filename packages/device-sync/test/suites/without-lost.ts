@@ -108,6 +108,7 @@ export function withoutLostSuite(newWorld: NewWorld) {
 			head: confirmed.head,
 			lost: 0,
 			older: 0,
+			isUnproven: false,
 		});
 		expect(digestOf(p, whole.rows)).toBe(confirmed.digest);
 
@@ -153,7 +154,7 @@ export function withoutLostSuite(newWorld: NewWorld) {
 				collectionId: record.collectionId,
 				entity: record.entity,
 				baseVersion: 1,
-				ciphertext: encodeSealed(sealRecord(p, w.keys.sealWith, record, 2, {})),
+				ciphertext: encodeSealed(sealRecord(p, w.keys.sealWith, record, 3, {})),
 			},
 		});
 		for (let n = 0; n < 2; n++) await a.sync();
@@ -208,7 +209,7 @@ export function withoutLostSuite(newWorld: NewWorld) {
 		await loseHead(w, lunchIn(w));
 		await a.wipeCache();
 		await settled(a);
-		// Once: the head is older than the one it remembers.
+		// Once: there is no head, and what it remembers of one says nothing by then.
 		expect(await a.discard(headId(p, w.keys))).toBe("done");
 		await settled(a);
 		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
@@ -245,6 +246,9 @@ export function withoutLostSuite(newWorld: NewWorld) {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		await loseHead(w, lunchIn(w));
+		await settled(a);
+		// The person says so first.
+		expect(await a.discard(headId(p, w.keys))).toBe("done");
 		await settled(a);
 		const late = await w.fresh();
 		expect(await late.store.period.owed()).toContain(headId(p, w.keys));
@@ -286,14 +290,17 @@ export function withoutLostSuite(newWorld: NewWorld) {
 		w.protection.receipts = [receipt];
 		await settled(b);
 		expect(await w.pulled()).toEqual(half);
+		expect(await b.issues()).toEqual([]);
 		// Nor for a server that says ON too early: the receipt tells.
 		w.protection.state = "ON";
 		await settled(b);
 		expect(await w.pulled()).toEqual(half);
+		expect(await b.issues()).toEqual([]);
 		// Nor on the word OFF alone.
 		Object.assign(w.protection, { state: "OFF", receipts: [] });
 		await settled(b);
 		expect(await w.pulled()).toEqual(half);
+		expect(await b.issues()).toEqual([]);
 
 		await w.restore(whole);
 		Object.assign(w.protection, { state: "ON", receipts: [receipt] });

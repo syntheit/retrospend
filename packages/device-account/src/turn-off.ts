@@ -40,13 +40,17 @@ const KEPT_ON_ORDER: readonly Reason[] = [
 /** Whether nobody can settle an issue on this phone. */
 const isForGood = (issue: Issue): boolean =>
 	"discarding" in issue && issue.discarding === "refused";
+/** Nothing proves the vault, and the person need not settle anything of it to leave. */
+export const mayLeave = (issue: Issue): boolean =>
+	"mayLeave" in issue && issue.mayLeave === true;
 const isNewer = (issue: Issue): boolean =>
 	"why" in issue && issue.why === "newer_app";
 
 /**
  * What of the store's issues keeps protection on, if any does. When nobody can
- * settle any of them, and no update of the app can either, going on without
- * those records is all that is left, and the stop says so (`without`).
+ * settle any of them, or nothing proves the vault, and no update of the app can
+ * help either, going on without those records is a way out, and the stop says so
+ * (`without`).
  */
 export async function keptOnBy({
 	store,
@@ -57,7 +61,8 @@ export async function keptOnBy({
 		const issue = open.find(({ kind }) => KEEPS_ON[kind] === reason);
 		if (!issue) continue;
 		const without =
-			open.every(isForGood) && (!open.some(isNewer) || (await isAppCurrent()));
+			(open.every(isForGood) || open.some(mayLeave)) &&
+			(!open.some(isNewer) || (await isAppCurrent()));
 		return new Stop(reason, { said: issue.kind }, without);
 	}
 	return null;

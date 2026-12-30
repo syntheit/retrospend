@@ -101,8 +101,8 @@
 		"id": "rec.place",
 		"what": "A record in another one's place is refused",
 		"file": "packages/device-sync/src/records.ts",
-		"find": "return recordId(p, keys, place.table, place.rowId) === wire.id",
-		"replace": "return true",
+		"find": "return isIts ? said : { bad: \"altered\" };",
+		"replace": "return said;",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: P11: an authentic row sealed under another row's record id is refused"
 		]
@@ -121,8 +121,8 @@
 		"id": "rec.newer-header",
 		"what": "A record of a newer app is never given up as damaged",
 		"file": "packages/device-sync/src/records.ts",
-		"find": "\t\tif (\n\t\t\theader.version !== FORMAT_VERSION ||\n\t\t\theader.algorithm !== ALGORITHM_XCHACHA20_POLY1305\n\t\t)\n\t\t\treturn NEWER;\n",
-		"replace": "",
+		"find": "return isOther && !isOwn() ? NEWER : { bad: \"altered\" };",
+		"replace": "return { bad: \"altered\" };",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: a header of a form this app does not know may be a newer app's as well as damage, and is never given up"
 		]
@@ -131,8 +131,8 @@
 		"id": "held.forked",
 		"what": "A fork is listed, and replaces nothing",
 		"file": "packages/device-sync/src/held.ts",
-		"find": ": { ...kept, bad: \"forked\", theirs: payload };",
-		"replace": ": { v: version, s: version, p: payload };",
+		"find": ": { ...mine(), bad: \"forked\", theirs: payload };",
+		"replace": ": { ...given, p: payload };",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: P52: a fork (same version, different content) is refused and listed"
 		]
@@ -141,7 +141,7 @@
 		"id": "held.older",
 		"what": "An older version replaces nothing",
 		"file": "packages/device-sync/src/held.ts",
-		"find": "\tif (version < kept.v) return { ...kept, bad: \"older\", theirs: payload };\n",
+		"find": "\tif (version < kept.v) return { ...mine(), bad: \"older\", theirs: payload };\n",
 		"replace": "",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: P12: an older version of a record never replaces a newer one"
@@ -151,10 +151,11 @@
 		"id": "cs.fits",
 		"what": "A vault that does not add up is noticed",
 		"file": "packages/device-sync/src/checksum.ts",
-		"find": "text(told(head)) === text(own(records));",
-		"replace": "true;",
+		"find": "if (isSame(wanted, sum)) return new Map(own);",
+		"replace": "return new Map(own);",
 		"tests": [
-			"packages/device-sync/test/sync.test.ts :: P12: an older version of a record never replaces a newer one"
+			"packages/device-sync/test/checksum.test.ts",
+			"packages/device-sync/test/sync.test.ts :: P57: a record the server holds back is noticed and listed once the phone is given a head that counts it, one that syncs and a new one"
 		]
 	},
 	{
@@ -515,8 +516,8 @@
 		"id": "up.gone-never",
 		"what": "The question whether a record is there can store nothing",
 		"file": "packages/device-sync/src/still-there.ts",
-		"find": "writes: [...asked, { ...some, id: never, baseVersion: NEVER }],",
-		"replace": "writes: asked,",
+		"find": "\t\t\t\task({ ...some, id: never }, NEVER),\n",
+		"replace": "",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: asks with nothing that opens, and with a write that no server can take"
 		]
@@ -525,7 +526,7 @@
 		"id": "up.gone-named",
 		"what": "A record the server names is there, however it reads",
 		"file": "packages/device-sync/src/still-there.ts",
-		"find": "return asked.some(({ id }) => !named.includes(id));",
+		"find": "return places.some(({ id }) => !named.includes(id));",
 		"replace": "return true;",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: because a row was damaged: it is there, so nobody emptied it",
@@ -544,10 +545,10 @@
 	},
 	{
 		"id": "seal.given",
-		"what": "The seal a commit names is of the head the server gave, also of one nobody can open",
+		"what": "The seal of a record is of the one the server gave, also of one nobody can open",
 		"file": "packages/device-sync/src/held.ts",
-		"find": "\t\ts: version,\n\t\t...head,\n",
-		"replace": "\t\ts: version,\n",
+		"find": "const kept = { v: 0, p: null, ...(held && bare(held)), s: version, seal };",
+		"replace": "const kept = {\n\t\t...{ v: 0, p: null, ...(held && bare(held)) },\n\t\t...{ s: version, seal: held?.seal ?? seal },\n\t};",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: of a head that is damaged it is still told"
 		]
@@ -556,8 +557,8 @@
 		"id": "seal.adopt",
 		"what": "And of the head of a restored server, once that is taken over",
 		"file": "packages/device-sync/src/restore.ts",
-		"find": "if (given && seal !== undefined) given.seal = seal;",
-		"replace": "",
+		"find": "taken.set(id, theirs ? { v, s, seal, own: null, p: theirs } : null);",
+		"replace": "taken.set(id, theirs ? { v, s, seal: record.own ?? seal, own: null, p: theirs } : null);",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: is the one of the head there is now, when a restored server uses its version again, or an older one is taken over"
 		]
@@ -932,10 +933,895 @@
 		"id": "pd.in-doubt",
 		"what": "And takes that question into the vault of the next period",
 		"file": "packages/device-sync/src/period.ts",
-		"find": "(isInDoubt(one) ? { ...one.p, check: true } : one.p) as Payload",
-		"replace": "one.p as Payload",
+		"find": "const asked = isInDoubt(one) && { check: true };",
+		"replace": "const asked = {};",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: an account whose entries went while nobody could read its record takes its question into the new vault"
 		]
+	},
+	{
+		"id": "cs.any-version",
+		"what": "A copy of another version counts only by the very head the server has",
+		"file": "packages/device-sync/src/checksum.ts",
+		"find": "isServers ? [false, true] : [false]",
+		"replace": "[false, true]",
+		"tests": ["packages/device-sync/test/checksum.test.ts"]
+	},
+	{
+		"id": "cs.anew",
+		"what": "Over a record whose sealing nobody knows the head says that nobody vouches for the contents",
+		"file": "packages/device-sync/src/checksum.ts",
+		"find": " || (isOverUnread && !was)",
+		"replace": "",
+		"tests": ["packages/device-sync/test/checksum.test.ts"]
+	},
+	{
+		"id": "du.table",
+		"what": "A copy goes back in a vault in doubt only after a tap, and with every record there",
+		"file": "packages/device-sync/src/due.ts",
+		"find": "return asked === true && (fix === \"rewrite\" || state === \"all_there\");",
+		"replace": "return true;",
+		"tests": ["packages/device-sync/test/due.test.ts"]
+	},
+	{
+		"id": "du.holds-up",
+		"what": "What waits holds up no other change",
+		"file": "packages/device-sync/src/prepare.ts",
+		"find": "].some(isDueNow);",
+		"replace": "].some((r) => r.fix);",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a rewrite this phone thinks of by itself waits, and holds up nothing: some_missing"
+		]
+	},
+	{
+		"id": "mk.owed",
+		"what": "No receipt under a head whose contents nobody vouches for",
+		"file": "packages/device-sync/src/period.ts",
+		"find": " || unprovenIn(p) !== undefined",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a copy the person lets go back: with the mark when every record is there, refused when one is missing"
+		]
+	},
+	{
+		"id": "mk.stays",
+		"what": "Nobody takes that mark off",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "const mark = unprovenIn(last) ?? over;",
+		"replace": "const mark = over;",
+		"tests": ["packages/device-sync/test/mended.test.ts"]
+	},
+	{
+		"id": "mk.exact",
+		"what": "Only an exact copy of a head goes back without it",
+		"file": "packages/device-sync/src/core.ts",
+		"find": "return isExact ? counting : null;",
+		"replace": "return counting;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a damaged head is written again only by a phone that has one, at the person's word"
+		]
+	},
+	{
+		"id": "st.keeps-choice",
+		"what": "One tap on a line of a vault that nothing proves loses nothing",
+		"file": "packages/device-sync/src/store.ts",
+		"find": "\t\t\t// had a name.\n\t\t\telse await takeServers();",
+		"replace": "else {\n\t\t\t\tawait takeServers();\n\t\t\t\tconst aside = asideWith(id);\n\t\t\t\tif (aside) await log.dropAside(aside.id);\n\t\t\t}",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: one tap on a line loses nothing: what the server lacks of that very record is listed by its name"
+		]
+	},
+	{
+		"id": "rec.form",
+		"what": "A record in a form this app does not know is a newer app's, never damage",
+		"file": "packages/device-sync/src/records.ts",
+		"find": "if (!isKnown) return NEWER;",
+		"replace": "",
+		"tests": ["packages/device-sync/test/words.test.ts"]
+	},
+	{
+		"id": "rec.schema",
+		"what": "A record of an earlier schema is not read",
+		"file": "packages/device-sync/src/records.ts",
+		"find": "if (schemaVersion !== RECORD_SCHEMA_VERSION) return { bad: \"altered\" };",
+		"replace": "",
+		"tests": ["packages/device-sync/test/words.test.ts"]
+	},
+	{
+		"id": "rec.writes-readable",
+		"what": "No record is sealed that no app could read again",
+		"file": "packages/device-sync/src/records.ts",
+		"find": " || \"bad\" in readRecord(p, keys, id, record)",
+		"replace": "",
+		"tests": ["packages/device-sync/test/words.test.ts"]
+	},
+	{
+		"id": "rec.era",
+		"what": "A record of an earlier period is not taken for one of this",
+		"file": "packages/device-sync/src/records.ts",
+		"find": "return wanted !== undefined && said.era !== wanted\n",
+		"replace": "return (false as boolean)\n",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: B: one of an earlier period, same id and version"
+		]
+	},
+	{
+		"id": "sg.line",
+		"what": "The versions of another history push out none of the vault's own",
+		"file": "packages/device-sync/src/sealing.ts",
+		"find": "const kept = newestOf(other, free);",
+		"replace": "const kept = newestOf(other, MOST_SEEN);",
+		"tests": ["packages/device-sync/test/words.test.ts"]
+	},
+	{
+		"id": "vr.names",
+		"what": "The print of a content leaves out six names and no other",
+		"file": "packages/crypto/src/vault-record.ts",
+		"find": "\t\"about\",\n] as const;",
+		"replace": "\t\"about\",\n\t\"later\",\n] as const;",
+		"tests": ["packages/crypto/test/vault-record.test.ts"]
+	},
+	{
+		"id": "ct.format",
+		"what": "An app that seals an older form can't turn protection on",
+		"file": "packages/api-contract/src/protection/switch.ts",
+		"find": "format: z.literal(RECORD_FORMAT).meta({",
+		"replace": "format: z.literal(RECORD_FORMAT).optional().meta({",
+		"tests": ["packages/api-contract/src/protection/switch.test.ts"]
+	},
+	{
+		"id": "sy.taken-in-leave",
+		"what": "A change that was taken in as the app died does not run again in the vault of the next period",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "\t\t\t\t\tawait finishTakenIn();\n\t\t\t\t\tawait period.leave(said, receipts);",
+		"replace": "\t\t\t\t\tawait period.leave(said, receipts);",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a change that was taken in as the app died is listed or runs again, never both: over to the new vault (seed 80)"
+		]
+	},
+	{
+		"id": "sy.taken-in-beside",
+		"what": "Nor is it listed and sent as an ordinary call, once protection is off",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "\t\t\t\t\tawait finishTakenIn();\n\t\t\t\t\tconst lacks",
+		"replace": "\t\t\t\t\tconst lacks",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a change that was taken in as the app died is listed or waits, never both: held against the server's rows (seed 80)"
+		]
+	},
+	{
+		"id": "sy.taken-in-whole",
+		"what": "A change is not taken for sent before all rows of its upload are here, also when a head names it",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "if (core.takenIn()) await settleStored();",
+		"replace": "await settleStored();",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a change whose upload a head names is not taken for sent before its rows are here too: half a pull, and the period ends"
+		]
+	},
+	{
+		"id": "md.vouched",
+		"what": "A gap names only a sealing that the head vouches for, never one the server gave",
+		"file": "packages/device-sync/src/prepare.ts",
+		"find": "mendedPayload(record, names?.get(id))",
+		"replace": "mendedPayload(record, record.seal.name)",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: nor does one on the newest version itself, that the person lets an older copy go over"
+		]
+	},
+	{
+		"id": "md.carried",
+		"what": "A gap that is carried on keeps the name it has",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "(counted !== undefined && missedIn(theirs)) || {",
+		"replace": "(false as boolean) || {",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an old nonce on a copy that went back does not close its gap: no tap, two repairs"
+		]
+	},
+	{
+		"id": "md.marked",
+		"what": "A head whose sums were made anew vouches for no name",
+		"file": "packages/device-sync/src/checksum.ts",
+		"find": "if (!isServers || unprovenIn(payload) !== undefined) return null;",
+		"replace": "if (!isServers) return null;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: nor one that a head counts only because the person let another record go"
+		]
+	},
+	{
+		"id": "md.old-head",
+		"what": "An old nonce does not make this phone's copy of a head the exact one",
+		"file": "packages/device-sync/src/sealing.ts",
+		"find": "own === null || (v === s && own.name",
+		"replace": "own === null || (own.name",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: nor under a head that has the nonce of the one this phone remembers"
+		]
+	},
+	{
+		"id": "md.low-number",
+		"what": "A number that is too low does not make an older copy the newest, so its balance is asked about",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "const newest = isIt ? v : Math.max(s, v + 1);",
+		"replace": "const newest = isIt ? v : s;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an account that goes back from an older copy asks for its balance, also when the number says that it is the newest one"
+		]
+	},
+	{
+		"id": "md.by-name",
+		"what": "A gap that names a sealing is closed by whoever has that one, not by a number",
+		"file": "packages/device-sync/src/mended.ts",
+		"find": "(over === undefined ? v >= upTo : name === over)",
+		"replace": "(name === over || v >= upTo)",
+		"tests": ["packages/device-sync/test/mended.test.ts"]
+	},
+	{
+		"id": "rec.own-damage",
+		"what": "A phone's own sealing under another header is damage, not a newer app's",
+		"file": "packages/device-sync/src/records.ts",
+		"find": "return isOther && !isOwn() ? NEWER",
+		"replace": "return isOther ? NEWER",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: with its content damaged too it is damage to a phone that has that very sealing, which puts it back"
+		]
+	},
+	{
+		"id": "sg.whole",
+		"what": "No version is named by half in what a writer had seen",
+		"file": "packages/device-sync/src/sealing.ts",
+		"find": ".filter((pair) => versionIn(pair) !== versionIn(next))",
+		"replace": "",
+		"tests": ["packages/device-sync/test/words.test.ts"]
+	},
+	{
+		"id": "ok.not-ours",
+		"what": "A row that the server had by itself is not taken out by the undo of a Keep",
+		"file": "packages/device-sync/src/other-keeps.ts",
+		"find": "if (!isOurs && !isLoose) continue;",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a row that a restore brought back before the Keep was sent is not the Keep's: its undo leaves all as if nothing had been kept (seed 22000902)"
+		]
+	},
+	{
+		"id": "sl.seen",
+		"what": "What its writer had seen is no loss",
+		"file": "packages/device-sync/src/sealing.ts",
+		"find": "if (isNamed(own)) return true;",
+		"replace": "",
+		"tests": ["packages/device-sync/test/words.test.ts"]
+	},
+	{
+		"id": "sl.older",
+		"what": "Whoever went on from an older copy never saw this phone's, whatever a repair says",
+		"file": "packages/device-sync/src/sealing.ts",
+		"find": "if (isWhole && isOlder) return false;",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: the whole of it with the record damaged, and two copies go back in turn"
+		]
+	},
+	{
+		"id": "sl.cut",
+		"what": "A list that was cut above a version says nothing of it",
+		"file": "packages/device-sync/src/sealing.ts",
+		"find": "if (isWhole && isOlder) return false;",
+		"replace": "if (isOlder) return false;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a repair and a Keep in it: a list that was cut just above a version doesn't say that it was never seen"
+		]
+	},
+	{
+		"id": "sl.apart",
+		"what": "Another content at the newest version both name means that they went apart before",
+		"file": "packages/device-sync/src/sealing.ts",
+		"find": "return met === undefined || theirs.includes(met) ? null : false;",
+		"replace": "return null;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: E: another phone wrote first (the same field): the lost edit is listed"
+		]
+	},
+	{
+		"id": "rs.of-before",
+		"what": "Rows of a period that ended are held against the next vault whatever the times say",
+		"file": "packages/device-sync/src/restore.ts",
+		"find": "const sure = knew === false || isOfBefore(held.records.get(id));",
+		"replace": "const sure = knew === false;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a row with 40 versions of before is held against the new vault, whatever its times say"
+		]
+	},
+	{
+		"id": "sy.decided",
+		"what": "A choice that was decided on another phone goes",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "isDecided(aside))",
+		"replace": "false)",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: T2: keep, then edited, on a phone that had listed it too"
+		]
+	},
+	{
+		"id": "pr.told",
+		"what": "A Keep says what it was made from",
+		"file": "packages/device-sync/src/prepare.ts",
+		"find": "if (isKeep(action.route) && !isUndone(key)) add(action, \"told\");",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: T2: keep, then edited, on a phone that had listed it too"
+		]
+	},
+	{
+		"id": "pr.untold",
+		"what": "The undo of a Keep takes that out again",
+		"file": "packages/device-sync/src/prepare.ts",
+		"find": "add(kept.action, \"untold\");",
+		"replace": "{}",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a loss that was kept and taken back is asked about on every phone that had it"
+		]
+	},
+	{
+		"id": "md.made-of",
+		"what": "A content made from the sealing a gap names closes the gap",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "if (!isHead && isMadeOf(before, now)) {",
+		"replace": "if (false as boolean) {",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: two honest damages one after the other leave no gap that nobody can close"
+		]
+	},
+	{
+		"id": "hg.waits",
+		"what": "Without a head that its copy fits, a phone makes none before the person says so",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "if (!isExact && !core.head()?.asked) return \"waits\";",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: that it does not fit waits for the tap, and all that leaves before it opens under no key"
+		]
+	},
+	{
+		"id": "hg.noise",
+		"what": "The question about the head is asked with bytes nobody sealed",
+		"file": "packages/device-sync/src/still-there.ts",
+		"find": "\t\tciphertext: noise(host),",
+		"replace": "\t\tciphertext: encodeSealed(new Uint8Array(0)),",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: that it does not fit waits for the tap, and all that leaves before it opens under no key"
+		]
+	},
+	{
+		"id": "hg.named",
+		"what": "A head the server names is not said to be gone",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "(await isGone(host, [head]))",
+		"replace": "(await isGone(host, [head]).then(() => true))",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: is not said of one whose feed only lags, nor without a word of the server on the head"
+		]
+	},
+	{
+		"id": "hg.lower",
+		"what": "A damaged head goes back at the tap whatever its number is",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "if (!(isHead || isAhead(record)) || !isOpen)",
+		"replace": "if (!isAhead(record) || !isOpen)",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a damaged head of an older vault goes back at the tap though its number is lower: changes arrive, and both phones list what is lost"
+		]
+	},
+	{
+		"id": "dc.word",
+		"what": "Letting go of a loss is written into the row",
+		"file": "packages/device-sync/src/store.ts",
+		"find": "await mend.sayDecided(lost);",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: T2: discard, then edited, on a phone that slept"
+		]
+	},
+	{
+		"id": "dc.gap",
+		"what": "But not over a copy whose gap is open",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "\t\t\tif (gapIn(now.p)) continue;\n",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: not over a copy whose gap is open: whoever has the newer one still puts it there"
+		]
+	},
+	{
+		"id": "dc.asked",
+		"what": "The word goes in a vault in doubt too",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "const isNew = { theirs, fix: \"rewrite\", asked: true } as const;",
+		"replace": "const isNew = { theirs, fix: \"rewrite\" } as const;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a Discard goes, and holds up no later change: held back (F2)"
+		]
+	},
+	{
+		"id": "rs.unseen",
+		"what": "A vault that only went on is asked what its writers had seen, too",
+		"file": "packages/device-sync/src/restore.ts",
+		"find": "new Map([...merged.replaced, ...over])",
+		"replace": "new Map([...over])",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: C1: one shown to a phone of the other (the same field)"
+		]
+	},
+	{
+		"id": "st.by-seal",
+		"what": "An upload no head names is known by the sealings of its rows",
+		"file": "packages/device-sync/src/settle.ts",
+		"find": "if (now.seal.name === seal.name) shown++;",
+		"replace": "if (now.p) shown++;",
+		"tests": ["packages/device-sync/test/settle.test.ts"]
+	},
+	{
+		"id": "pr.taken-back",
+		"what": "A choice that is kept and taken back at once is not said to be decided",
+		"file": "packages/device-sync/src/prepare.ts",
+		"find": "if (isKeep(action.route) && !isUndone(key))",
+		"replace": "if (isKeep(action.route))",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: one that is kept and taken back before it was sent is said by no other change of the row"
+		]
+	},
+	{
+		"id": "un.listed",
+		"what": "The mark of a head that nobody vouches for is listed",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "\t\t...unproven(),\n",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an older copy of a damaged head leaves the mark, without the name that only the server gave"
+		]
+	},
+	{
+		"id": "wo.beside",
+		"what": "The two ways out stand beside a record that is held back",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "(kind === \"withheld\" || kind === \"older\" || kind === \"forked\") &&",
+		"replace": "(kind === \"older\" || kind === \"forked\") &&",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: P57: a record the server holds back is noticed and listed once the phone is given a head that counts it, one that syncs and a new one"
+		]
+	},
+	{
+		"id": "hg.period",
+		"what": "A vault that is being filled by a turn-on is not said to have lost its head",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "if ((await isPeriodOn()) && (await isGone(host, [head]))) {",
+		"replace": "if (await isGone(host, [head])) {",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an old phone puts no head into the half-made vault of a second turn-on, and keeps its change"
+		]
+	},
+	{
+		"id": "hg.whole",
+		"what": "A vault without a head is looked at whole until there is one",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "await held.startOver(new Map([[id, gone]]), new Map([[id, \"withheld\"]]));",
+		"replace": "await held.commit(new Map([[id, gone]]), new Map([[id, \"withheld\"]]));",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: stays listed when the server says from then on that nothing changed"
+		]
+	},
+	{
+		"id": "up.gone-head",
+		"what": "Of the last upload the head is asked about, without which no vault is whole",
+		"file": "packages/device-sync/src/upload.ts",
+		"find": "uploads.push(...sealed.slice(-1));",
+		"replace": "uploads.push(...sealed.slice(0, 1));",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: because somebody emptied it and is still at it: their rows have the same ids, and there is no head"
+		]
+	},
+	{
+		"id": "un.refused",
+		"what": "The mark can't be discarded",
+		"file": "packages/device-sync/src/store.ts",
+		"find": "if (kind === \"unproven\" && isListed(id, kind))\n\t\t\tthrow new DiscardRefused(kind);",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an older copy of a damaged head leaves the mark, without the name that only the server gave"
+		]
+	},
+	{
+		"id": "md.made-only",
+		"what": "A gap closes for no content but one made from the sealing it names",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "return pair !== undefined && seal.seen.includes(pair);",
+		"replace": "return pair !== undefined;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a gap that names a sealing this phone had closes for no other content"
+		]
+	},
+	{
+		"id": "md.word-of-before",
+		"what": "A word on a balance does not outlive a restore of its entries",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "if (fix === \"rewrite\" && theirs?.check === true && !p.check)",
+		"replace": "if ((false as boolean) && theirs)",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: It's right, said of the entries before a restore, is taken back by it, and the person is asked again"
+		]
+	},
+	{
+		"id": "md.gone-of-none",
+		"what": "A head that is gone, of which a phone has no copy, does not name the version of one",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "v: head?.p ? head.v : 0",
+		"replace": "v: head?.v ?? 0",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: that comes back whole takes the question away on a phone without its cache too, which was shown an older one before"
+		]
+	},
+	{
+		"id": "pv.passed-on",
+		"what": "A phone tells nobody of the uploads it knows in a vault that nothing proves",
+		"file": "packages/device-sync/src/prepare.ts",
+		"find": "\t\t\t!proof ||\n",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a phone tells nobody there of an upload it knows from another one (seed 91000636)"
+		]
+	},
+	{
+		"id": "pv.knows-doubt",
+		"what": "The uploads a head counts are not known in a vault that nothing proves",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "isBlind ? null : vouched,",
+		"replace": "isBlind ? null : (({ isMarked: false } as unknown) as never),",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: the uploads that a head counts are not known by it"
+		]
+	},
+	{
+		"id": "pv.knows-mark",
+		"what": "Nor under a head whose sums were made anew",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "isBlind ? null : vouched,",
+		"replace": "isBlind ? null : (proof as never),",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: nor by a head whose sums somebody made anew, though its vault adds up"
+		]
+	},
+	{
+		"id": "pv.unsure-mark",
+		"what": "The rows of such a vault go by no receipt",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "...(!vouched &&",
+		"replace": "...(!proof &&",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: nor do the rows of such a vault go by a receipt that is not of them, wherever the app died"
+		]
+	},
+	{
+		"id": "pv.choice",
+		"what": "A choice goes as settled only in a vault that is proven",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "if (proof) await dropDecided(proof);",
+		"replace": "await dropDecided(proof as Proven);",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a choice stays when the lost version is given once more and the cache is cleared after it"
+		]
+	},
+	{
+		"id": "pv.refusal",
+		"what": "So does a write that was refused",
+		"file": "packages/device-sync/src/settle.ts",
+		"find": "if (proof) await dropDone(proof);",
+		"replace": "await dropDone(proof as Proven);",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a write that was refused stays listed when a row of it comes from another vault"
+		]
+	},
+	{
+		"id": "pv.past",
+		"what": "An upload counts as never stored only by a head that is proven",
+		"file": "packages/device-sync/src/settle.ts",
+		"find": "\t\t\tif (proof)\n\t\t\t\tfor (const batch of over)",
+		"replace": "\t\t\t\tfor (const batch of over)",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an upload that another head is past stays in the journal, and a receipt that knows it settles it"
+		]
+	},
+	{
+		"id": "pv.own-copy",
+		"what": "A row of a settled upload that the server holds back is this phone's own copy",
+		"file": "packages/device-sync/src/judge.ts",
+		"find": "if (!isHead && (now?.s ?? 0) < version && seen < version) {",
+		"replace": "if (false as boolean) {",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a change of an upload the server names and holds back is this phone's own, and is listed when another vault lacks it"
+		]
+	},
+	{
+		"id": "pv.done",
+		"what": "A change that is there already waits while the rows are of no proven vault",
+		"file": "packages/device-sync/src/prepare.ts",
+		"find": "const isOver = isDone(proof, one, plan);",
+		"replace": "const isOver = isDone(proof, one, plan) || true;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a change that is there already waits, and is sent when the truth lacks it"
+		]
+	},
+	{
+		"id": "pv.tap",
+		"what": "What a tap took goes by no receipt before a pull that is proven",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "await held.startOver(changed, new Map(found), true);",
+		"replace": "await held.startOver(changed, new Map(found));",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: what a tap took in a vault that nothing proves goes by no receipt of another phone"
+		]
+	},
+	{
+		"id": "pv.nothing",
+		"what": "What waits for a proven vault sends no head by itself",
+		"file": "packages/device-sync/src/prepare.ts",
+		"find": "if (isNothing && !isMending && !raise) return null;",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a change that is there already waits, and is sent when the truth lacks it"
+		]
+	},
+	{
+		"id": "as.clock",
+		"what": "Under a version made without mine a clock that was ahead hides no loss",
+		"file": "packages/device-sync/src/aside.ts",
+		"find": "return sure ? mineAt : mineAt > theirsAt;",
+		"replace": "return sure ? mineAt && mineAt !== theirsAt : mineAt > theirsAt;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: the clock of a phone was a month ahead once: a lost edit is listed all the same"
+		]
+	},
+	{
+		"id": "pv.gone-row",
+		"what": "Of a row the server has not at all, what a phone holds is its own",
+		"file": "packages/device-sync/src/judge.ts",
+		"find": "const theirs = now?.s ? onServer(now) : undefined;",
+		"replace": "const theirs = onServer(now);",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a head that went back from a phone's copy names an upload whose rows are gone: they are listed (seed 26000279)"
+		]
+	},
+	{
+		"id": "kp.other-version",
+		"what": "A Keep is not done because another phone kept an older version of the row",
+		"file": "packages/device-sync/src/keep.ts",
+		"find": "if (change === \"added\" && apart.length > 0 && !hadSeen(one))",
+		"replace": "if ((false as boolean) && hadSeen(one))",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: two phones keep a new row that was lost whole, of which one had an older version: the newer one is there in the end, and nobody asks (liar 26000986)"
+		]
+	},
+	{
+		"id": "kp.seen-version",
+		"what": "What was changed since by somebody who had seen the kept row stays",
+		"file": "packages/device-sync/src/core.ts",
+		"find": "knewOf(p, held.records.get(id), versions) === true,",
+		"replace": "false && knewOf(p, held.records.get(id), versions) === true,",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: two phones keep a new row that was lost whole, of which one had an older version: what was changed since by somebody who saw both stays"
+		]
+	},
+	{
+		"id": "pv.idle",
+		"what": "A change there is nothing to send of holds up neither the rates nor what is due",
+		"file": "packages/device-sync/src/prepare.ts",
+		"find": "await log.setIdle(entry.action.key, !isOver);",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: nor does such a change hold up new rates, or count as unsent, on an honest server with a record that nobody here has a copy of",
+			"src/test/device-server/unread-months.pg.test.ts :: what is due is posted in a vault that nobody can prove, also while a change there was nothing to send of waits for that"
+		]
+	},
+	{
+		"id": "pv.idle-asked",
+		"what": "It does not keep a phone from asking for new rates",
+		"file": "packages/device-sync/src/plain.ts",
+		"find": "log.unsent().length > 0",
+		"replace": "log.pending().length > 0",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: nor does such a change hold up new rates, or count as unsent, on an honest server with a record that nobody here has a copy of",
+			"src/test/device-server/unread-months.pg.test.ts :: what is due is posted in a vault that nobody can prove, also while a change there was nothing to send of waits for that"
+		]
+	},
+	{
+		"id": "pv.idle-used",
+		"what": "Nor from using them",
+		"file": "packages/device-sync/src/action-log.ts",
+		"find": "if (rates && unsent().length > 0) return \"wait\";",
+		"replace": "if (rates && pending().length > 0) return \"wait\";",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: nor does such a change hold up new rates, or count as unsent, on an honest server with a record that nobody here has a copy of",
+			"src/test/device-server/unread-months.pg.test.ts :: what is due is posted in a vault that nobody can prove, also while a change there was nothing to send of waits for that"
+		]
+	},
+	{
+		"id": "pv.idle-counted",
+		"what": "Nobody is told that it is unsent",
+		"file": "packages/device-sync/src/action-log.ts",
+		"find": "ReadonlySet<string> = idleIn,",
+		"replace": "ReadonlySet<string> = () => new Set(),",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: nor does such a change hold up new rates, or count as unsent, on an honest server with a record that nobody here has a copy of"
+		]
+	},
+	{
+		"id": "pv.idle-over",
+		"what": "It counts again once there is something to send",
+		"file": "packages/device-sync/src/action-log.ts",
+		"find": "const next: Entry = isIdle ? { ...rest, isIdle } : rest;",
+		"replace": "const next: Entry = { ...rest, isIdle: true };",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a change that is there already waits, and is sent when the truth lacks it"
+		]
+	},
+	{
+		"id": "ko.direction",
+		"what": "Money in is not kept as an expense while protection is off",
+		"file": "packages/device-sync/src/plain-expense.ts",
+		"find": "\tdirection: { is: \"OUT\", why: \"money_in\", always: true },",
+		"replace": "\tdirection: \"booked\",",
+		"tests": ["packages/device-sync/test/plain-expense.test.ts"]
+	},
+	{
+		"id": "ko.unknown-column",
+		"what": "An expense with a column nobody knows is not kept while protection is off",
+		"file": "packages/device-sync/src/plain-expense.ts",
+		"find": "if (Object.keys(row).length !== names.length) return \"unknown_column\";",
+		"replace": "",
+		"tests": ["packages/device-sync/test/plain-expense.test.ts"]
+	},
+	{
+		"id": "ko.one-row",
+		"what": "An expense with more than itself in the choice is not kept while protection is off",
+		"file": "packages/device-sync/src/plain-expense.ts",
+		"find": "if (!row || others.length > 0 || row.table !== \"Expense\")",
+		"replace": "if (!row || row.table !== \"Expense\")",
+		"tests": ["packages/device-sync/test/plain-expense.test.ts"]
+	},
+	{
+		"id": "ko.typed-rate",
+		"what": "An expense at a typed rate is not kept while protection is off",
+		"file": "packages/device-sync/src/plain-expense.ts",
+		"find": "if ([mine, was].some((r) => r?.rateType === CUSTOM_RATE_TYPE))\n\t\treturn not(\"typed_rate\");",
+		"replace": "",
+		"tests": ["packages/device-sync/test/plain-expense.test.ts"]
+	},
+	{
+		"id": "ko.apart",
+		"what": "A lost amount is not put on a row in another currency",
+		"file": "packages/device-sync/src/plain-expense.ts",
+		"find": "if (currency !== was.currency) return true;",
+		"replace": "",
+		"tests": ["packages/device-sync/test/plain-expense.test.ts"]
+	},
+	{
+		"id": "ko.stamp",
+		"what": "A kept change names the version of the expense that it goes over",
+		"file": "packages/device-sync/src/plain-expense.ts",
+		"find": "...bodyOf(row, account), expectedUpdatedAt: now.updatedAt",
+		"replace": "...bodyOf(row, account)",
+		"tests": ["packages/device-sync/test/plain-expense.test.ts"]
+	},
+	{
+		"id": "ko.amount-currency",
+		"what": "The same number in another currency is not the change that was lost",
+		"file": "packages/device-sync/src/plain-expense.ts",
+		"find": "\tamount.currency === row.currency &&\n",
+		"replace": "",
+		"tests": ["packages/device-sync/test/plain-expense.test.ts"]
+	},
+	{
+		"id": "ko.key",
+		"what": "A choice is kept under one key, however often it is tried",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "n === 1 ? keepKeyOf(id) : `${keepKeyOf(id)}:${n}`",
+		"replace": "newName()",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.old-answer",
+		"what": "The old answer to a key is not taken for a new expense",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "isNew ? await expenseNow(send, expense.id) : made",
+		"replace": "made",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.taken",
+		"what": "A taken id is only done when that row is the lost one",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "if (again.is !== \"there\") throw new Refused(answer);",
+		"replace": "if (again.is !== \"there\") return { ok: true, value: {} };",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.exact-amount",
+		"what": "An amount the server rounds in its answer is not sent back rounded",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "if (exact === null) throw new Refused(no(\"cannot_keep\"));",
+		"replace": "",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.undo-lists",
+		"what": "The undo of a Keep lists the choice before it takes the expense back",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "\t\t\tawait log.setAside({ ...taken.aside, id, undone: true });\n",
+		"replace": "",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.waited-stamp",
+		"what": "What waited for a choice does not go over a field somebody changed since",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "isExactly(expense, now, zone)\n",
+		"replace": "(true as boolean)\n",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.newer",
+		"what": "A lost value does not go over a newer one of the same field",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "expense.change === \"added\" || isNewerIn(expense, now, zone)",
+		"replace": "expense.change === \"added\"",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.finer",
+		"what": "An edit finer than a cent is not taken for done because it reads the same",
+		"file": "packages/device-sync/src/plain-expense.ts",
+		"find": "dec(exact).eq(dec(String(row.amount)))",
+		"replace": "toMinor(exact, amount.currency) === minorOf(row)",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.own-amount",
+		"what": "Another expense that looks alike does not vouch for an amount",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "if (expenseId === expense.id) return amount;",
+		"replace": "if (expenseId) return amount;",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.home-now",
+		"what": "An expense whose rate has no name is not kept once the home currency is another one",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "if (lacksRate(expense, home)) throw new Refused(no(\"cannot_keep\"));",
+		"replace": "",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.undo-stamp",
+		"what": "After an Undo what waited names the version this phone had, so the next Keep can go before it",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "if (stamp) await rename(new Map([[stamp[1], stamp[0]]]));",
+		"replace": "",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.waits",
+		"what": "A change that waits for a choice is not sent before that is kept",
+		"file": "packages/device-account/src/send-on.ts",
+		"find": "if (await isHeld(issue)) return { ok: false, error: HELD };",
+		"replace": "",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.own-stamp",
+		"what": "What waited does not take the version of an expense that somebody changed before this phone read it",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "const exact = isOwn ? (input as { amount: string }).amount : null;",
+		"replace": "const exact = (input as { amount: string }).amount;\n\t\t\t\t\tvoid isOwn;",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
 	}
 ]

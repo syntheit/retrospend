@@ -27,7 +27,8 @@ import { TextField } from "@/ui/TextField";
 import { useToast } from "@/ui/Toast";
 import { useChangeWords } from "./changeWords";
 import { announceEntryChange } from "./events";
-import { ProtectedIssue, useProtectionIssues } from "./ProtectedIssues";
+import { isOfVault } from "./issueKinds";
+import { ProtectedIssue, useIssueRows } from "./ProtectedIssues";
 import { type RebaseOffer, useParkedEntries } from "./parked";
 import { isBudgetKind, type ParkedEntry, rebases } from "./parked-entry";
 import { changeLines } from "./preview";
@@ -42,6 +43,7 @@ import {
 	RECURRING_ALREADY_POSTED,
 	RECURRING_CHANGED,
 } from "./send";
+import { useSaidHere } from "./useSaidHere";
 
 /** What the row says: another device changed or deleted it, an earlier change never synced, it may have been saved, it waits for its category, its month closed, or the server refused it. A cap is said with the amount (`capLine`). */
 function lineOf(
@@ -113,8 +115,14 @@ export function SyncIssues({
 	const [typed, setTyped] = useState<Record<string, string>>({});
 	// The entry being sent again: Android shows the loading indicator beside it.
 	const [retrying, setRetrying] = useState<string | null>(null);
-	const issues = useProtectionIssues();
-	const partial = usePartial() && noted;
+	const { said, tell, clear } = useSaidHere(!padded);
+	/** The entry that `said` is of. */
+	const [about, setAbout] = useState<string | null>(null);
+	const inSheet = !padded;
+	const issues = useIssueRows({ inSheet });
+	const isPartial = usePartial();
+	// The row of the vault says the same.
+	const partial = isPartial && noted && !issues.some(isOfVault);
 	const tp = useTranslations("protection.issues");
 	const hasRows = entries.length > 0 || issues.length > 0;
 	if (!hasRows && !partial) return null;
@@ -176,28 +184,33 @@ export function SyncIssues({
 		return categoryNameValid(text) && !sameCategoryName(text, entry.title);
 	};
 
+	/** What is said from here on is of this entry. */
+	const start = (entry: ParkedEntry) => {
+		clear();
+		setAbout(entry.clientId);
+	};
+
 	/** The way out of a name taken: the same write under the name typed, back in line. */
 	async function renameTo(entry: ParkedEntry, text: string) {
+		start(entry);
 		const result = await rename(entry.clientId, text);
 		announceEntryChange();
 		if (result.status === "renamed") return;
 		// Refused: the device holds that name too. Otherwise the entry is no longer waiting on a name.
-		toast.show({
-			message:
-				result.status === "refused" ? tg("taken") : t("sync.retryFailed"),
-		});
+		tell(result.status === "refused" ? tg("taken") : t("sync.retryFailed"));
 	}
 
 	async function tryAgain(entry: ParkedEntry) {
 		if (retrying !== null) return;
 		setRetrying(entry.clientId);
+		start(entry);
 		try {
 			const rebased = rebases(entry);
 			// A movement whose month closed is booked in the current month and asked about, never sent as it was.
 			if (rebased && isBudgetKind(entry.kind)) {
 				const ask = await movement();
 				if (!ask) {
-					toast.show({ message: t("sync.retryFailed") });
+					tell(t("sync.retryFailed"));
 					return;
 				}
 				// A stop had already queued the replacements: the old ones are gone, nothing to ask.
@@ -212,7 +225,7 @@ export function SyncIssues({
 						onPress: async () => {
 							const sent = await ask.save();
 							announceEntryChange();
-							if (!sent) toast.show({ message: t("sync.retryFailed") });
+							if (!sent) tell(t("sync.retryFailed"));
 						},
 					},
 				]);
@@ -221,7 +234,7 @@ export function SyncIssues({
 			// A write that met a newer row is shown against that row first.
 			const offer = rebased ? await rebase(entry.clientId) : null;
 			if (rebased && !offer) {
-				toast.show({ message: t("sync.retryFailed") });
+				tell(t("sync.retryFailed"));
 				return;
 			}
 			if (offer) {
@@ -249,7 +262,7 @@ export function SyncIssues({
 							onPress: async () => {
 								const sent = await offer.save();
 								announceEntryChange();
-								if (!sent) toast.show({ message: t("sync.retryFailed") });
+								if (!sent) tell(t("sync.retryFailed"));
 							},
 						},
 					],
@@ -258,7 +271,7 @@ export function SyncIssues({
 			}
 			const sent = await retry(entry.clientId);
 			announceEntryChange();
-			if (!sent) toast.show({ message: t("sync.retryFailed") });
+			if (!sent) tell(t("sync.retryFailed"));
 		} finally {
 			setRetrying(null);
 		}
@@ -279,7 +292,12 @@ export function SyncIssues({
 			) : null}
 			{issues.map((issue) => (
 				// An account and its own record are two issues with one id.
-				<ProtectedIssue issue={issue} key={`${issue.kind}:${issue.id}`} />
+				<ProtectedIssue
+					inSheet={inSheet}
+					isPartial={isPartial}
+					issue={issue}
+					key={isOfVault(issue) ? "vault" : `${issue.kind}:${issue.id}`}
+				/>
 			))}
 			{entries.map((entry) => (
 				<View key={entry.clientId} style={{ gap: space[1] }}>
@@ -353,6 +371,9 @@ export function SyncIssues({
 							tone="danger"
 						/>
 					</View>
+					{said && about === entry.clientId ? (
+						<Text variant="small">{said}</Text>
+					) : null}
 				</View>
 			))}
 		</View>
