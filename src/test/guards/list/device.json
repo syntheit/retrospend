@@ -1560,5 +1560,25 @@
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: what a tap took in a vault that nothing proves goes by no receipt of another phone"
 		]
+	},
+	{
+		"id": "pv.nothing",
+		"what": "What waits for a proven vault sends no head by itself",
+		"file": "packages/device-sync/src/prepare.ts",
+		"find": "if (isNothing && !isMending && !raise) return null;",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a change that is there already waits, and is sent when the truth lacks it"
+		]
+	},
+	{
+		"id": "as.clock",
+		"what": "Under a version made without mine a clock that was ahead hides no loss",
+		"file": "packages/device-sync/src/aside.ts",
+		"find": "return sure ? mineAt : mineAt > theirsAt;",
+		"replace": "return sure ? mineAt && mineAt !== theirsAt : mineAt > theirsAt;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: the clock of a phone was a month ahead once: a lost edit is listed all the same"
+		]
 	}
 ]

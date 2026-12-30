@@ -664,6 +664,53 @@ export function hostileSuite(newWorld: NewWorld) {
 					return async () => expect(await kinds(a)).toContain("set_aside");
 				},
 			);
+		// A time never goes back, so after one edit from a phone whose clock is ahead
+		// every later edit of that field has the same one.
+		for (const isEdited of [false, true])
+			holds(
+				`the clock of a phone was a month ahead once: a lost edit is listed all the same${isEdited ? ", also when that phone edits the field again" : ""}`,
+				async (w) => {
+					const [a, b] = await w.phones(2);
+					const ahead = { at: "2027-01-20T00:00:00.000Z" };
+					ok(await b.do("expenses.update", edit(w, "Lunch", "500"), ahead));
+					await syncs(b);
+					await syncs(a);
+					const backup = await w.pulled();
+					ok(await a.do("expenses.update", edit(w, "Lunch", "900000")));
+					await syncs(a);
+					await w.restore(backup);
+					if (isEdited) {
+						await syncs(b);
+						ok(await b.do("expenses.update", edit(w, "Lunch", "7")));
+						await syncs(b);
+					}
+					await syncs(a);
+					expect(await lunchOn(a, w)).toBe(isEdited ? "7" : "500");
+					return async () =>
+						expect(await lossesOn(a)).toEqual(["edited Expense amount"]);
+				},
+			);
+		for (const isAhead of [false, true])
+			holds(
+				`a later edit of the same field by somebody who had seen mine asks nothing${isAhead ? ", whatever the clocks say" : ""}`,
+				async (w) => {
+					const [a, b] = await w.phones(2);
+					const at = isAhead ? { at: "2027-01-20T00:00:00.000Z" } : {};
+					ok(await a.do("expenses.update", edit(w, "Lunch", "900000"), at));
+					await syncs(a);
+					await syncs(b);
+					ok(await b.do("expenses.update", edit(w, "Lunch", "7")));
+					await syncs(b);
+					// Also when the server goes back to it.
+					const backup = await w.pulled();
+					ok(await b.do("expenses.update", edit(w, "Lunch", "8")));
+					await syncs(b);
+					await w.restore(backup);
+					await syncs(a);
+					expect(await lunchOn(a, w)).toBe("7");
+					return async () => expect(await lossesOn(a)).toEqual([]);
+				},
+			);
 		holds(
 			"T3: the same after the newer edit was damaged and went back whole",
 			async (w) => {
@@ -1029,7 +1076,7 @@ export function hostileSuite(newWorld: NewWorld) {
 		holds(
 			"a change that is there already waits, and is sent when the truth lacks it",
 			async (w) => {
-				const [a] = await w.phones(1);
+				const [a, c] = await w.phones(2);
 				const other = await twoOf(w);
 				const name = "Rojo";
 				ok(await a.do("categories.update", { id: w.id.red, name }));
@@ -1040,6 +1087,8 @@ export function hostileSuite(newWorld: NewWorld) {
 				};
 				await a.sync();
 				const mine = await wireIn(other.vault, red(w));
+				// The head goes past what A sent on, so that stays in its journal too.
+				await amount(c, w, "7");
 				given(a, w.vault, isOf(red(w), mine));
 				await syncs(a);
 				expect(await kinds(a)).toContain("withheld");
