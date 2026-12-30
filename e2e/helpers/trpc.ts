@@ -46,3 +46,11 @@ export async function untilSaved(
 
 /** How long untilSaved waits for a streamed answer to end. */
 const STREAM_END_MS = 5_000;
+
+/**
+ * Every tRPC request that calls `procedure`, alone or in a batch. A glob that
+ * starts at the procedure's name misses the batch it is second in, which is up
+ * to what else the page asks in the same moment.
+ */
+export const callsOf = (procedure: string) =>
+	new RegExp(`/api/trpc/([^?]*,)?${procedure.replaceAll(".", "\\.")}(,|\\?|$)`);

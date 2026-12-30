@@ -1,13 +1,13 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures/sealed-guard";
 import { gotoReady } from "../helpers/navigation";
-import { untilSaved } from "../helpers/trpc";
+import { callsOf, untilSaved } from "../helpers/trpc";
 import { V2_VIEWER_SESSION } from "./viewer";
 
 // A row that another device changes while its edit is open, over the real
 // server: what the person did not touch stays as that device left it, what
 // both changed is said before anything is written. The other device is the API.
-// Each test makes its own rows and deletes them, so no figure of another flow
+// Each test makes its own rows, deleted after it, so no figure of another flow
 // moves.
 
 test.use({ storageState: V2_VIEWER_SESSION });
@@ -25,6 +25,22 @@ async function api(page: Page, method: string, path: string, data?: object) {
 	expect(res.ok(), `${method} ${path} answered ${res.status()}`).toBe(true);
 	return res.json();
 }
+
+/**
+ * The rows of these tests end in "stale" or "again". A try that failed leaves
+ * its own, and the retry would find them beside the new ones.
+ */
+test.afterEach(async ({ page }) => {
+	// Nothing was opened, so nothing was made.
+	if (page.url() === "about:blank") return;
+	const own = / (stale|again)$/;
+	const { items } = await api(page, "GET", "/expenses?limit=50");
+	for (const { id, title } of items)
+		if (own.test(title)) await api(page, "DELETE", `/expenses/${id}`);
+	const { accounts } = await api(page, "GET", "/accounts");
+	for (const { id, name } of accounts)
+		if (own.test(name)) await api(page, "POST", `/accounts/${id}/delete`, {});
+});
 
 /** Waits for the dry run of what `action` typed: the one Save was pressed on. */
 async function previewed(page: Page, action: () => Promise<void>) {
@@ -105,9 +121,11 @@ test("Expense: a title saved from an open edit leaves the amount another device 
 	const held = new Promise<void>((done) => {
 		answer = done;
 	});
-	const PREVIEW = "**/api/trpc/entry.expense.update.preview**";
+	const PREVIEW = callsOf("entry.expense.update.preview");
 	await page.route(PREVIEW, async (route) => {
-		await held;
+		// The read that brings the 25 may travel with a dry run over the old row,
+		// and has to get through.
+		if (!callsOf("entry.expense.get").test(route.request().url())) await held;
 		await route.continue();
 	});
 	await save.click();
@@ -124,8 +142,8 @@ test("Expense: a title saved from an open edit leaves the amount another device 
 
 	// The answer is lost and the network with it: nothing else is sent until the
 	// expense was read. 40 is typed meanwhile, over the 35 that was saved.
-	const SAVE = "**/api/trpc/entry.expense.update.save**";
-	const READ = "**/api/trpc/entry.expense.get**";
+	const SAVE = callsOf("entry.expense.update.save");
+	const READ = callsOf("entry.expense.get");
 	const lose = (isStored: boolean) =>
 		page.route(SAVE, async (route) => {
 			if (isStored) await route.fetch();
@@ -313,8 +331,8 @@ test("Account: a new name leaves the balance a transfer moved", async ({
 	await gotoReady(page, "/wealth");
 	await open("Purse stale");
 	await name.fill("Never stale");
-	const EDIT = "**/api/trpc/wealth.updateAsset**";
-	const ROW = "**/api/trpc/wealth.accounts.row**";
+	const EDIT = callsOf("wealth.updateAsset");
+	const ROW = callsOf("wealth.accounts.row");
 	await page.route(EDIT, (route) => route.abort());
 	let reads = 0;
 	await page.route(ROW, () => {
@@ -360,7 +378,7 @@ test("Account: a new name leaves the balance a transfer moved", async ({
 	const adding = page.getByRole("dialog", { name: "Add account" });
 	await adding.getByRole("textbox", { name: "Name" }).fill("Jar stale");
 	await adding.getByRole("textbox", { name: "Amount" }).fill("500");
-	await page.route("**/api/trpc/wealth.createAsset**", async (route) => {
+	await page.route(callsOf("wealth.createAsset"), async (route) => {
 		await route.fetch();
 		await page.route(ROW, (r) => r.abort());
 		await route.abort();
@@ -377,9 +395,6 @@ test("Account: a new name leaves the balance a transfer moved", async ({
 	const { accounts } = await api(page, "GET", "/accounts");
 	const jars = accounts.filter((a: { name: string }) => a.name === "Jar stale");
 	expect(jars).toMatchObject([{ balance: { minor: 500_000 } }]);
-
-	for (const id of [cash, bank, jars[0].id])
-		await api(page, "POST", `/accounts/${id}/delete`, {});
 });
 
 test("Expense: a new one nobody answered is looked for, and what was typed since is an edit of it", async ({
@@ -397,8 +412,8 @@ test("Expense: a new one nobody answered is looked for, and what was typed since
 		.getByRole("group", { name: "Category" })
 		.getByRole("button", { name: "Cafe" })
 		.click();
-	const CREATE = "**/api/trpc/entry.expense.create.save**";
-	const READ = "**/api/trpc/entry.expense.get**";
+	const CREATE = callsOf("entry.expense.create.save");
+	const READ = callsOf("entry.expense.get");
 	await page.route(CREATE, async (route) => {
 		await route.fetch();
 		await route.abort();
@@ -424,5 +439,4 @@ test("Expense: a new one nobody answered is looked for, and what was typed since
 		(e: { title: string }) => e.title === "Fern stale",
 	);
 	expect(ferns).toMatchObject([{ amount: { minor: 4000, currency: "ARS" } }]);
-	await api(page, "DELETE", `/expenses/${ferns[0].id}`);
 });
