@@ -262,8 +262,10 @@ async function scene(r: Round): Promise<string | null> {
 		return "took a leg out by itself, and never asked";
 	// Whatever waits for a word gets it: a damaged record goes back, or is given up,
 	// and what a restore took is kept or let go. The balance is asked about at last.
+	// A nonce that is gone may make the server's head an older one, which is taken.
+	const kinds = ["unreadable", "altered", "set_aside"] as const;
 	for (const keeps of [0.5, 0.5, 0])
-		for (const only of ["unreadable", "altered", "set_aside"] as const) {
+		for (const only of r.raised ? (["older", ...kinds] as const) : kinds) {
 			r.only = only;
 			for (const phone of r.phones) {
 				await sync(r, phone);
