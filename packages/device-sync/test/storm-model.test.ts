@@ -1079,6 +1079,51 @@ it("an edit a restore took, under a deletion by somebody who never saw it, is wr
 	}
 });
 
+it("a leg is no loss where its entry has another one that moves the same money, and is one where it has none (seed 24010637)", async () => {
+	for (const isMoved of [true, false]) {
+		const w = await newWorld(await memoryBackend());
+		const [a] = await w.phones(1);
+		const { expense } = ok<{ expense: { id: string } }>(
+			await a.do("expenses.create", spend(w, "Taxi", "38")),
+		);
+		await a.sync();
+		const backup = await w.pulled();
+		const { undo } = ok<{ undo: string }>(
+			await a.do("expenses.delete", { params: { id: expense.id } }),
+		);
+		// Taken back, it has a leg of its own.
+		ok(await a.do("expenses.undo", { token: undo }));
+		await a.sync();
+		const watch = createWatch(w, createLineage());
+		expect(await watch.look(a)).toBeNull();
+		const legs = async () =>
+			Object.entries(await a.rows()).filter(
+				([, { table }]) => table === "AccountLeg",
+			);
+		const [[mine] = [""]] = await legs();
+		await w.restore(backup);
+		await a.sync();
+		for (const [key] of await a.actions.entries("aside:"))
+			await a.actions.delete(key);
+		await a.restart();
+		const [[theirs] = [""]] = await legs();
+		expect(theirs).not.toBe(mine);
+		if (!isMoved) {
+			const all = await a.cache().entries("record:");
+			const gone = all.filter(([key]) => key === `record:${theirs}`);
+			await a.cache().commit(
+				gone.map(([key]) => [key, null]),
+				1000,
+			);
+			await a.restart();
+		}
+		const said = await watch.look(a);
+		// The deletion of the first leg is lost all the same, and is said before.
+		const isLost = !!said?.includes("a row, and it is gone");
+		expect(isLost, String(said)).toBe(!isMoved);
+	}
+});
+
 it("a row that a Keep only brought along is no loss while the choice has its copy, and is one without (seed 21000245)", async () => {
 	const w = await newWorld(await memoryBackend());
 	const [a] = await w.phones(1);

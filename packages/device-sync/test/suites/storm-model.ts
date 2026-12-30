@@ -210,8 +210,28 @@ export function createWatch(w: World, lineage: Lineage) {
 		row.accountId === had.accountId &&
 		row.date === had.date &&
 		String(row.recordedAt) >= String(had.recordedAt);
+	/**
+	 * A leg of an entry that has another one by now, which moves the same money in
+	 * the same account: an expense that was deleted and taken back has a new leg, and
+	 * a Keep never puts the old one beside it (keep-money.ts, `isMovedAlready`).
+	 */
+	const hasOtherLeg = (had: Row, now: ReadonlyMap<string, Payload>) =>
+		[...now.values()].some(({ table, row }) => {
+			const leg = table === "AccountLeg" ? (row as Row | undefined) : undefined;
+			const whole = had.expenseId ?? had.transferId;
+			return (
+				!!leg &&
+				!!whole &&
+				leg.id !== had.id &&
+				(leg.expenseId ?? leg.transferId) === whole &&
+				leg.accountId === had.accountId &&
+				Number(leg.amount) === Number(had.amount)
+			);
+		});
 	const gaveWay = (lost: Lost, now: ReadonlyMap<string, Payload>) => {
 		const had = rowOf(lost.had);
+		if (had && lost.had.table === "AccountLeg" && hasOtherLeg(had, now))
+			return true;
 		if (!had || !keptDays.has(nameOf(lost))) return false;
 		return [...now.values()].some(
 			(x) => x.table === "AssetSnapshot" && isNewerDay(had, rowOf(x)),
