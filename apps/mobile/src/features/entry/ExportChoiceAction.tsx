@@ -22,9 +22,9 @@ export const recordsOf = ({ rows }: Pick<SetAside, "rows">): string =>
 	);
 
 /**
- * A choice that can't be kept while protection is off, as a file: until it can,
- * that is the one way to it. `say` and `onOut`: as `sheet`
- * and `onOut` in useExportFlow.ts.
+ * A choice as a file, while protection is off: the one way to what can't be kept
+ * then, and beside Keep for what the server may refuse. `say` and `onOut`: as
+ * `sheet` and `onOut` in useExportFlow.ts.
  */
 export function ExportChoiceAction({
 	issue,

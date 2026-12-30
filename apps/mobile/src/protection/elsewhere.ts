@@ -94,11 +94,16 @@ export function createElsewhere(
 				? { unsent: waiting.unsent, way: waiting.way }
 				: null,
 		refusals: () => (refused && isMine(refused) ? refused.issues : 0),
-		/** The refused changes; the account's ordinary client sends them. */
+		/** What is left; the account's ordinary client sends it. Null with nothing left, which loads nothing. */
 		async list() {
 			const account = holder();
-			return account && isMine(refused)
-				? heavy().listOf(account, account.api)
+			return account && isMine(refused) ? heavy().listLeft(account) : null;
+		},
+		/** The same for the Undo of a Keep, after which nothing may be left. Null for an account that is not known to be ordinary. */
+		async listForUndo() {
+			const account = holder();
+			return account && protectionState.peek(scopeOf(account)) === "unprotected"
+				? heavy().listLeft(account)
 				: null;
 		},
 	};

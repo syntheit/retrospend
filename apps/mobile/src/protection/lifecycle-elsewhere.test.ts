@@ -265,7 +265,7 @@ describe("protection turned off on another phone", () => {
 	}
 	const unsentOf = (app: App) => heavy().waitingOf(app.account);
 
-	/** What the list says, and whether a choice can only be taken along as a file. */
+	/** What the list says, and whether a choice can only be taken along as a file. The tea is a plain expense, which can be kept (device-sync, plain-expense.ts). */
 	const setAside = async (app: App) =>
 		(await app.protectedAccount.lifecycle.issues()).flatMap((issue) =>
 			issue.kind === "set_aside"
@@ -304,7 +304,132 @@ describe("protection turned off on another phone", () => {
 		const again = await startApp(server);
 		await attached(again);
 		await until(() => again.protectedAccount.lifecycle.status().issues === 1);
-		expect(await setAside(again)).toEqual([[["Secret tea"], "export"]]);
+		expect(await setAside(again)).toEqual([[["Secret tea"], undefined]]);
+	});
+
+	describe("a plain expense that was set aside, on the account that is ordinary again", () => {
+		const DIFF = { changes: [], unchanged: [], unavailable: [] };
+		/** Such a phone after a start, and the server's ledger as far as these calls go. */
+		async function left() {
+			const first = await endedLacking();
+			server.protection = "OFF";
+			server.rows = plainRows;
+			await saysOff(first);
+			await until(() => waiting(first)?.way === "lacking");
+			expect(await confirm(first, true, WITHOUT)).toEqual({ ok: true });
+			detachAll();
+			const app = await startApp(server);
+			await attached(app);
+			const { lifecycle } = app.protectedAccount;
+			await until(() => lifecycle.status().issues === 1);
+			const [choice] = await lifecycle.issues();
+			if (choice?.kind !== "set_aside") throw new Error("Nothing listed");
+			const tea = choice.rows[0]?.rowId as string;
+			const row = {
+				...{ id: tea, kind: "expense", title: "Secret tea" },
+				...{ amount: { minor: 100, currency: "ARS" }, rateType: "blue" },
+				...{ date: "2026-10-06", categoryId: null, location: null },
+				...{ description: null, amortizeOver: null },
+				...{ excludeFromAnalytics: false, updatedAt: "2026-10-07T00:00:00Z" },
+			};
+			let isThere = false;
+			server.plain = {
+				"/settings": { homeCurrency: "ARS", timeZone: "UTC" },
+				"/expenses/preview": DIFF,
+				"/expenses": { expense: row, undo: "the server's" },
+				[`/expenses/${tea}`]: row,
+				"/expenses/undo": { id: tea, redo: "r" },
+			};
+			server.requests.length = 0;
+			server.before = async () => {};
+			server.after = async (path) => {
+				if (path === `/expenses/${tea}` && !isThere)
+					throw { status: 404, code: "not_found" };
+				if (path === "/expenses") isThere = true;
+				if (path === "/expenses/undo") isThere = false;
+			};
+			const real = global.fetch;
+			global.fetch = server.fetch as typeof fetch;
+			return {
+				...{ app, lifecycle, id: choice.id, tea },
+				end: () => {
+					global.fetch = real;
+				},
+			};
+		}
+		const personal = () =>
+			server.requests.filter((r) => r !== "GET /me" && !r.includes("Bo: "));
+
+		it("is shown by the server's dry run, kept by an ordinary call, and listed again by its undo", async () => {
+			const { lifecycle, id, tea, end } = await left();
+			try {
+				expect(await lifecycle.previewKeep(id)).toEqual({
+					ok: true,
+					diff: DIFF,
+				});
+				expect(posts()).toEqual([]);
+				const kept = await lifecycle.retry(id, "set_aside");
+				expect(kept).toMatchObject({ ok: true, undo: expect.any(String) });
+				expect(posts()).toHaveLength(1);
+				// The server says that the account is ordinary before anything of it goes.
+				expect(server.requests.indexOf("GET /me")).toBeLessThan(
+					server.requests.indexOf("POST /expenses"),
+				);
+				await until(() => lifecycle.status().issues === 0);
+				expect(await lifecycle.issues()).toEqual([]);
+				// Nothing is left, and the toast can still take it back.
+				expect(await lifecycle.undoKeep(kept.undo as string)).toEqual({
+					ok: true,
+				});
+				await until(() => lifecycle.status().issues === 1);
+				expect(await lifecycle.issues()).toMatchObject([
+					{ kind: "set_aside", rows: [{ rowId: tea }] },
+				]);
+			} finally {
+				end();
+			}
+		});
+
+		it("offline it stays, and says so without a reason of its own", async () => {
+			const { lifecycle, id, end } = await left();
+			try {
+				server.online = false;
+				await expect(lifecycle.previewKeep(id)).rejects.toThrow();
+				expect(await lifecycle.retry(id, "set_aside")).toMatchObject({
+					ok: false,
+					reason: "offline",
+				});
+				expect(await lifecycle.issues()).toMatchObject([{ id }]);
+			} finally {
+				server.online = true;
+				end();
+			}
+		});
+
+		it("turned on again meanwhile: nothing of it leaves the phone, and it stays listed", async () => {
+			const { app, lifecycle, id, tea, end } = await left();
+			try {
+				server.protection = "ON";
+				const sent = server.bytes.length;
+				expect(await lifecycle.retry(id, "set_aside")).toMatchObject({
+					ok: false,
+				});
+				expect(personal().filter((r) => /expenses|settings/.test(r))).toEqual(
+					[],
+				);
+				expect(server.bytes.slice(sent)).not.toContain("Secret tea");
+				expect(server.bytes.slice(sent)).not.toContain(tea);
+				expect(
+					await app.account.store.durable.keys(`protected:${SCOPE}:aside:`),
+				).toHaveLength(1);
+				// Nor is a token of before good for anything there.
+				expect(await lifecycle.undoKeep('{"undo":"x"}')).toMatchObject({
+					ok: false,
+				});
+			} finally {
+				end();
+			}
+		});
 	});
 
 	it("the same, and the server has no answer when its rows are asked for: everything stays", async () => {
@@ -391,7 +516,7 @@ describe("protection turned off on another phone", () => {
 		expect(await rowsOf(app)).toBe(0);
 		expect(posts()).toEqual([]);
 		await until(() => app.protectedAccount.lifecycle.status().issues === 1);
-		expect(await setAside(app)).toEqual([[["Secret tea"], "export"]]);
+		expect(await setAside(app)).toEqual([[["Secret tea"], undefined]]);
 	});
 
 	it("stopped while its copy goes, the next start finishes that", async () => {
@@ -417,7 +542,7 @@ describe("protection turned off on another phone", () => {
 		expect(await rowsOf(next)).toBeGreaterThan(0);
 		expect(await next.protectedAccount.lifecycle.resumable()).toBeNull();
 		expect(await rowsOf(next)).toBe(0);
-		expect(await setAside(next)).toEqual([[["Secret tea"], "export"]]);
+		expect(await setAside(next)).toEqual([[["Secret tea"], undefined]]);
 		const part = `protected:${SCOPE}:`;
 		const left = await next.account.store.durable.keys(part);
 		// The list gives the phone a name when it is read.

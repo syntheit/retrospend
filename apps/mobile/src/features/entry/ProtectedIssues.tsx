@@ -139,7 +139,6 @@ export function ProtectedIssue({
 	const [busy, setBusy] = useState(false);
 	const setAsideLine = useSetAsideLine();
 	const { said, say, tell, clear } = useSaidHere(inSheet);
-	// Only a protected account has the rows to put one back into.
 	const isProtected = useProtected();
 	const { kind } = issue;
 	const actions = actionsOf(issue);
@@ -170,13 +169,17 @@ export function ProtectedIssue({
 			: actions.away === "confirm"
 				? t("balanceRight")
 				: ts("sync.discard");
-	/** Rows only this phone has and nothing here can keep: a file goes before letting go of them. A deletion is no such row. */
+	/** An account that is not protected has no rows here to put it back into, so there only what the server takes is kept (device-sync, plain-expense.ts). */
+	const canKeep = issue.kind === "set_aside" && issue.keeps !== "export";
+	/** Rows only this phone has, of an account whose export no longer holds them. A deletion is no such row. */
 	const lastCopy =
 		issue.kind === "set_aside" &&
-		issue.keeps === "export" &&
+		(!canKeep || !isProtected) &&
 		issue.rows.some(({ change }) => change !== "removed")
 			? issue
 			: null;
+	/** Where nothing here can keep them a file goes before letting go of them. */
+	const needsFile = lastCopy !== null && !canKeep;
 	const [isExported, setExported] = useState(false);
 	const lines = [
 		setAsideLine(issue),
@@ -284,7 +287,7 @@ export function ProtectedIssue({
 				{kind === "check_balance" ? (
 					<UpdateBalanceAction account={issue.account} disabled={busy} />
 				) : null}
-				{isSetAside && isProtected ? (
+				{canKeep ? (
 					<KeepAction
 						disabled={busy}
 						id={issue.id}
@@ -324,7 +327,7 @@ export function ProtectedIssue({
 				{actions.away ? (
 					<TextAction
 						accessibilityLabel={`${put}, ${name}`}
-						disabled={busy || (lastCopy !== null && !isExported)}
+						disabled={busy || (needsFile && !isExported)}
 						label={put}
 						onPress={actions.away === "giveUp" ? askToGiveUp : discard}
 						tone={

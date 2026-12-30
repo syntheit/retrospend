@@ -119,7 +119,7 @@ export interface ProtectionLifecycle {
 		id: string,
 		kind: Issue["kind"],
 	): Promise<TurnResult & { undo?: string }>;
-	/** What keeping a set-aside choice changes, or the code of why it cannot be kept. Writes nothing. */
+	/** What keeping a set-aside choice changes, or the code of why it cannot be kept. Writes nothing. Of an account that is not protected any more, the server's own dry run. */
 	previewKeep(
 		id: string,
 	): Promise<
