@@ -345,11 +345,12 @@ describe("a choice while protection is off", () => {
 		rows: [...choice.rows, LUNCH],
 		keeps: "export",
 	} as Issue;
-	const opened = async (issue: Issue) => {
+	/** On the page. Not `padded`: in the composer, whose sheet covers the app's toast. */
+	const opened = async (issue: Issue, padded = true) => {
 		const only = { ...lifecycle, issues: async () => [issue] } as never;
 		const tree = await mount(
 			<ProtectionLifecycleContext.Provider value={only}>
-				<SyncIssues />
+				<SyncIssues padded={padded} />
 			</ProtectionLifecycleContext.Provider>,
 		);
 		await flush();
@@ -478,6 +479,22 @@ describe("a choice while protection is off", () => {
 			expect(named(tree, "Discard, Taxi")?.disabled).toBe(false);
 		},
 	);
+
+	it("in the composer the row says how the file ended, and no toast under the sheet", async () => {
+		const tree = await opened(whole, false);
+		const text = () =>
+			JSON.stringify((tree as never as { toJSON(): unknown }).toJSON());
+		mockSave = async () => {
+			throw new Error("no share sheet");
+		};
+		await exported(tree);
+		expect(text()).toContain("Couldn't export.");
+		mockSave = async () => true;
+		await exported(tree);
+		expect(text()).not.toContain("Couldn't export.");
+		expect(text()).toContain("Data exported");
+		expect(world.toast.show).not.toHaveBeenCalled();
+	});
 
 	it("two quick taps ask once, and the answer No lets it be asked again", async () => {
 		const tree = await opened(whole);
@@ -979,10 +996,15 @@ it("says why a record cannot be read, and warns only where letting go loses it",
 });
 
 describe("a vault that nothing proves", () => {
-	const exported = "Export your data, A record";
-	const leave = "Turn off without the lost records, A record";
+	// The vault is no record: its row is called by its line (test/vault-row.test.tsx).
+	const HELD =
+		"The server is holding back a record, or sent an old copy of one.";
+	const LOST = "Some records may be lost. We can't tell how many.";
+	const exported = `Export your data, ${HELD}`;
+	const leave = `Turn off without the lost records, ${HELD}`;
 	const withheld = {
-		...{ id: "h", kind: "withheld", discarding: "refused", mayLeave: true },
+		...{ id: "h", kind: "withheld", discarding: "refused" },
+		...{ isHead: true, mayLeave: true },
 	} as unknown as Issue;
 	const opened = async (issue: Issue, padded: boolean) => {
 		const all = {
@@ -1015,12 +1037,14 @@ describe("a vault that nothing proves", () => {
 	});
 
 	it.each([
-		["held back", withheld],
-		["the mark", only("n")[0] as Issue],
+		["held back", withheld, HELD],
+		["the mark", only("n")[0] as Issue, LOST],
 	])(
 		"has the two ways out beside it, the export first: %s",
-		async (_, issue) => {
+		async (_, issue, name) => {
 			const { find, text } = await opened(issue, true);
+			const exported = `Export your data, ${name}`;
+			const leave = `Turn off without the lost records, ${name}`;
 			expect(text().indexOf(exported)).toBeGreaterThan(0);
 			expect(text().indexOf(leave)).toBeGreaterThan(text().indexOf(exported));
 			await act(async () => find(exported)?.onPress());
@@ -1034,12 +1058,10 @@ describe("a vault that nothing proves", () => {
 	);
 
 	it("says the mark in the words of the turn-off, and offers neither to try again nor to discard", async () => {
-		const { find, text } = await opened(only("n")[0] as Issue, true);
-		expect(text()).toContain(
-			"Some records may be lost. We can't tell how many.",
-		);
-		expect(find("Try again, A record")).toBeUndefined();
-		expect(find("Discard, A record")).toBeUndefined();
+		const { text } = await opened(only("n")[0] as Issue, true);
+		expect(text()).toContain(LOST);
+		expect(text()).not.toContain("Try again");
+		expect(text()).not.toContain("Discard");
 	});
 
 	it("opens the sheet where the person is, on the page itself", async () => {

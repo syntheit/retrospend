@@ -1,5 +1,5 @@
 import type { Issue } from "@retrospend/device-server";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useDayText } from "@/features/currencies/parts";
@@ -15,9 +15,16 @@ import { TextAction } from "@/ui/TextAction";
 import { useToast } from "@/ui/Toast";
 import { ExportChoiceAction } from "./ExportChoiceAction";
 import { announceEntryChange } from "./events";
-import { actionsOf, refusalOf, UNREADABLE } from "./issueKinds";
+import {
+	actionsOf,
+	isOfVault,
+	refusalOf,
+	rowsOf,
+	UNREADABLE,
+} from "./issueKinds";
 import { KeepAction } from "./KeepAction";
 import { wordsOf } from "./setAside";
+import { useSaidHere } from "./useSaidHere";
 
 /** What the protected store could not take, read again whenever it changes. */
 export function useProtectionIssues(): Issue[] {
@@ -43,6 +50,12 @@ export function useProtectionIssues(): Issue[] {
 		};
 	}, [lifecycle]);
 	return issues;
+}
+
+/** The rows of the list. `inSheet`: in the composer, without what lasts and can't be settled there. */
+export function useIssueRows({ inSheet = false } = {}): Issue[] {
+	const issues = useProtectionIssues();
+	return useMemo(() => rowsOf(issues, !inSheet), [issues, inSheet]);
 }
 
 /** What the person typed, when the change has a name of its own. */
@@ -109,9 +122,12 @@ function useSetAsideLine() {
 export function ProtectedIssue({
 	issue,
 	inSheet = false,
+	isPartial = false,
 }: {
 	issue: Issue;
 	inSheet?: boolean;
+	/** Records may be missing: the row of the vault says it, and no note does. */
+	isPartial?: boolean;
 }) {
 	const t = useTranslations("protection.issues");
 	const tw = useTranslations("protection.without");
@@ -122,13 +138,20 @@ export function ProtectedIssue({
 	const { space } = useTheme();
 	const [busy, setBusy] = useState(false);
 	const setAsideLine = useSetAsideLine();
+	const { said, say } = useSaidHere(inSheet);
 	// Only a protected account has the rows to put one back into.
 	const isProtected = useProtected();
 	const { kind } = issue;
 	const actions = actionsOf(issue);
 	const isSetAside = kind === "set_aside";
 	const ownName = nameOf(issue);
+	const isVault = isOfVault(issue);
+	const mayLeave = "mayLeave" in issue && issue.mayLeave === true;
+	const reason = reasonOf(issue);
+	// The vault is no record: what is said of it is what its row is called.
+	const vaultLine = isVault ? (reason ? t(reason) : tw("unsureAny")) : null;
 	const name =
+		vaultLine ??
 		ownName ??
 		t(
 			"action" in issue || isSetAside
@@ -155,11 +178,12 @@ export function ProtectedIssue({
 			? issue
 			: null;
 	const [isExported, setExported] = useState(false);
-	const reason = reasonOf(issue);
 	const lines = [
 		setAsideLine(issue),
-		reason && t(reason),
-		kind === "unproven" ? tw("unsureAny") : null,
+		!isVault && reason ? t(reason) : null,
+		isVault && reason && kind !== "withheld" && (mayLeave || isPartial)
+			? tw("unsureAny")
+			: null,
 		kind === "check_balance" && issue.budget
 			? t("check_balance_budget", { budget: issue.budget.name })
 			: null,
@@ -238,7 +262,7 @@ export function ProtectedIssue({
 	return (
 		<View style={{ gap: space[1] }}>
 			<View accessible style={{ gap: space[1] }}>
-				<Text numberOfLines={1}>
+				<Text numberOfLines={isVault ? undefined : 1}>
 					{kind === "check_balance"
 						? t("check_balance", { account: name })
 						: name}
@@ -249,7 +273,13 @@ export function ProtectedIssue({
 					</Text>
 				))}
 			</View>
-			<View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+			<View
+				style={{
+					flexDirection: "row",
+					alignItems: "center",
+					flexWrap: "wrap",
+				}}
+			>
 				{kind === "check_balance" ? (
 					<UpdateBalanceAction account={issue.account} disabled={busy} />
 				) : null}
@@ -267,6 +297,7 @@ export function ProtectedIssue({
 						issue={lastCopy}
 						name={name}
 						onOut={() => setExported(true)}
+						say={say}
 					/>
 				) : null}
 				{actions.retry && !isSetAside ? (
@@ -285,8 +316,8 @@ export function ProtectedIssue({
 						}
 					/>
 				) : null}
-				{"mayLeave" in issue && issue.mayLeave ? (
-					<WaysOut disabled={busy} inSheet={inSheet} name={name} />
+				{mayLeave ? (
+					<WaysOut disabled={busy} inSheet={inSheet} name={name} say={say} />
 				) : null}
 				{actions.away ? (
 					<TextAction
@@ -304,6 +335,7 @@ export function ProtectedIssue({
 					/>
 				) : null}
 			</View>
+			{said ? <Text variant="small">{said}</Text> : null}
 		</View>
 	);
 }

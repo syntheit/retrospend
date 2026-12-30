@@ -27,7 +27,8 @@ import { TextField } from "@/ui/TextField";
 import { useToast } from "@/ui/Toast";
 import { useChangeWords } from "./changeWords";
 import { announceEntryChange } from "./events";
-import { ProtectedIssue, useProtectionIssues } from "./ProtectedIssues";
+import { isOfVault } from "./issueKinds";
+import { ProtectedIssue, useIssueRows } from "./ProtectedIssues";
 import { type RebaseOffer, useParkedEntries } from "./parked";
 import { isBudgetKind, type ParkedEntry, rebases } from "./parked-entry";
 import { changeLines } from "./preview";
@@ -113,8 +114,11 @@ export function SyncIssues({
 	const [typed, setTyped] = useState<Record<string, string>>({});
 	// The entry being sent again: Android shows the loading indicator beside it.
 	const [retrying, setRetrying] = useState<string | null>(null);
-	const issues = useProtectionIssues();
-	const partial = usePartial() && noted;
+	const inSheet = !padded;
+	const issues = useIssueRows({ inSheet });
+	const isPartial = usePartial();
+	// The row of the vault says the same.
+	const partial = isPartial && noted && !issues.some(isOfVault);
 	const tp = useTranslations("protection.issues");
 	const hasRows = entries.length > 0 || issues.length > 0;
 	if (!hasRows && !partial) return null;
@@ -280,9 +284,10 @@ export function SyncIssues({
 			{issues.map((issue) => (
 				// An account and its own record are two issues with one id.
 				<ProtectedIssue
-					inSheet={!padded}
+					inSheet={inSheet}
+					isPartial={isPartial}
 					issue={issue}
-					key={`${issue.kind}:${issue.id}`}
+					key={isOfVault(issue) ? "vault" : `${issue.kind}:${issue.id}`}
 				/>
 			))}
 			{entries.map((entry) => (
