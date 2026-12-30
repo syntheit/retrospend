@@ -52,6 +52,8 @@ export function sealSuite(newWorld: NewWorld) {
 		["damaged", undefined],
 		["damaged and raised", { raised: true }],
 		["under a key nobody has", { key: true }],
+		// Under another name than the head this phone holds.
+		["damaged in its nonce", { nonce: true }],
 	] as const)("of a head that is %s it is still told", async (_, how) => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);

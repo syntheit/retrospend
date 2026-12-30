@@ -85,7 +85,7 @@ describe("an entry whose saved value cannot be read", () => {
 		await store.set("outbox:s:0000000001:a", "{half");
 		categoryKit(mockWrites);
 		world().local = { ...world().local, outbox };
-		const tree = await mount(<SyncIssues />);
+		const tree = await mount(<SyncIssues padded />);
 		expect(words(tree)).toContain("Unreadable change");
 		expect(buttons(tree)).toEqual(["Discard, Unreadable change"]);
 		await pressAsync(tree, "Discard, Unreadable change");
@@ -128,7 +128,7 @@ describe("an entry whose row cannot be written", () => {
 		stuck = true;
 		await send({ ...kit, outbox });
 		expect(kit.categories.create).toHaveBeenCalledTimes(sent ? 1 : 0);
-		const tree = await mount(<SyncIssues />);
+		const tree = await mount(<SyncIssues padded />);
 		expect(words(tree)).toContain("Gifts");
 		const unsent = "Still can't send it. Try again later.";
 		if (sent) {
@@ -152,7 +152,7 @@ describe("a category the server refused for its name", () => {
 		});
 		kit.categories.create.mockRejectedValueOnce(problem(409, "conflict"));
 		await send(kit);
-		return { kit, tree: await mount(<SyncIssues />) };
+		return { kit, tree: await mount(<SyncIssues padded />) };
 	}
 
 	it("is named by the name, says it is taken, and offers a new name with Rename, Try again and Discard", async () => {
@@ -245,7 +245,7 @@ describe("other rows of a category", () => {
 			problem(409, "category_changed"),
 		);
 		await send(kit);
-		const tree = await mount(<SyncIssues />);
+		const tree = await mount(<SyncIssues padded />);
 		expect(words(tree)).toContain("Changed on another device");
 		expect(buttons(tree)).toEqual(["Try again, Gifts", "Discard, Gifts"]);
 		expect(
@@ -265,7 +265,7 @@ describe("other rows of a category", () => {
 			chainOn: [GIFTS],
 		});
 		await kit.outbox.markConflict(LUNCH, PARKED_CATEGORY);
-		const tree = await mount(<SyncIssues />);
+		const tree = await mount(<SyncIssues padded />);
 		expect(words(tree)).toContain(
 			"Waiting for its category, which didn't sync.",
 		);

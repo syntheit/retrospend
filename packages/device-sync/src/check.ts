@@ -13,8 +13,8 @@ type Row = FullRow["row"];
  * the vault does not add up: a restore may still take legs that are in it. Nor
  * without the keys, which it takes to tell.
  */
-const canConfirm = ({ host, held, isSound }: Core, id: string): boolean =>
-	!held.problems.has(id) && host.keys() !== null && isSound();
+const canConfirm = ({ host, held, proof }: Core, id: string): boolean =>
+	!held.problems.has(id) && host.keys() !== null && proof() !== null;
 
 /** What a word on a balance is about: what each of these accounts holds and counts, and every leg in it. */
 function printsOf(

@@ -131,7 +131,9 @@ export function lostOf(
 				timeOf(table, c, myTimes),
 				timeOf(table, c, theirTimes),
 			];
-			return sure ? mineAt && mineAt !== theirsAt : mineAt > theirsAt;
+			// The two values differ. Under `sure` the times say nothing more: after an
+			// edit by a clock that was ahead all later ones have the same time.
+			return sure ? mineAt : mineAt > theirsAt;
 		});
 		const at = new Set(columns.map((c) => timeOf(table, c, myTimes)));
 		return columns.length > 0

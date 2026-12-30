@@ -26,18 +26,30 @@ function set(next: Request | null) {
 	for (const listener of listeners) listener();
 }
 
+const cancel = (request: Request | null) =>
+	request?.buttons.find(({ style }) => style === "cancel")?.onPress?.();
+
 /**
  * The Material 3 dialog for a short confirmation: the title, at most one line,
  * a text button to cancel at the end and the confirm button after it, in
  * danger for a destructive one. One dialog at a time; a second ask replaces
  * the first. Mounted once by `AlertHost` at the root.
+ *
+ * A dialog that goes unanswered (Back, a tap beside it, another ask) answers with
+ * its cancel button, as whoever asked may wait for one.
  */
 export function showAlert(
 	title: string,
 	message?: string,
 	buttons?: AlertButton[],
 ): void {
-	set({ title, message, buttons: buttons?.length ? buttons : [{ text: "OK" }] });
+	const unanswered = current;
+	set({
+		title,
+		message,
+		buttons: buttons?.length ? buttons : [{ text: "OK" }],
+	});
+	cancel(unanswered);
 }
 
 export function AlertHost() {
@@ -50,7 +62,8 @@ export function AlertHost() {
 	);
 	const { color } = useTheme();
 	if (!request) return null;
-	const { cancel, confirm, choices } = dialogSlots(request.buttons);
+	const slots = dialogSlots(request.buttons);
+	const { confirm, choices } = slots;
 	const answer = (button: AlertButton) => {
 		set(null);
 		button.onPress?.();
@@ -58,7 +71,8 @@ export function AlertHost() {
 	const label = (button: AlertButton) => (
 		<TextButton
 			colors={{
-				contentColor: button.style === "destructive" ? color.danger : color.brand,
+				contentColor:
+					button.style === "destructive" ? color.danger : color.brand,
 			}}
 			onClick={() => answer(button)}
 		>
@@ -73,7 +87,10 @@ export function AlertHost() {
 					titleContentColor: color.fg,
 					textContentColor: color.fg2,
 				}}
-				onDismissRequest={() => set(null)}
+				onDismissRequest={() => {
+					set(null);
+					cancel(request);
+				}}
 			>
 				<AlertDialog.Title>
 					<ComposeText style={{ typography: "headlineSmall" }}>
@@ -101,10 +118,14 @@ export function AlertHost() {
 					</AlertDialog.Text>
 				) : null}
 				{confirm ? (
-					<AlertDialog.ConfirmButton>{label(confirm)}</AlertDialog.ConfirmButton>
+					<AlertDialog.ConfirmButton>
+						{label(confirm)}
+					</AlertDialog.ConfirmButton>
 				) : null}
-				{cancel ? (
-					<AlertDialog.DismissButton>{label(cancel)}</AlertDialog.DismissButton>
+				{slots.cancel ? (
+					<AlertDialog.DismissButton>
+						{label(slots.cancel)}
+					</AlertDialog.DismissButton>
 				) : null}
 			</AlertDialog>
 		</NativeHost>

@@ -8,6 +8,7 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./action-log": "./src/action-log.ts",
+		"./plain-expense": "./src/plain-expense.ts",
 		"./types": "./src/types.ts"
 	},
 	"scripts": {

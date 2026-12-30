@@ -69,6 +69,7 @@ const lifecycle = {
 	// As the app answers: none that the phone knows to have happened.
 	unsettled: async () => (mayLand === "on" && isKnownOn() ? null : mayLand),
 	settle: () => settle(),
+	issues: async () => [],
 	status: () => ({
 		sync: "offline",
 		issues: 3,

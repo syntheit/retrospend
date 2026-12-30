@@ -10,6 +10,8 @@ import { mergePending } from "@/features/activity/pending";
 import { useHomeRowOps } from "@/features/activity/useHomeRowOps";
 import { usePendingRows } from "@/features/activity/usePending";
 import { ConverterSheet } from "@/features/currencies/ConverterSheet";
+import { isOfVault } from "@/features/entry/issueKinds";
+import { useIssueRows } from "@/features/entry/ProtectedIssues";
 import { SyncIssues } from "@/features/entry/SyncIssues";
 import { useHomeDates } from "@/features/home/dates";
 import { Glance } from "@/features/home/Glance";
@@ -68,6 +70,8 @@ export default function HomeScreen() {
 				: [],
 		[state, pending],
 	);
+	// The list below the figures says it, in the row of the vault.
+	const isSaidBelow = useIssueRows().some(isOfVault);
 	const [refreshing, setRefreshing] = useState(false);
 	// An entry added, undone or sent from the outbox changes what Home shows.
 	useReloadOnEntryChange(reload);
@@ -101,7 +105,7 @@ export default function HomeScreen() {
 							</Text>
 							<StaleNote since={state.staleSince} />
 							{/* Above the figures it warns about. */}
-							<PartialNote />
+							{isSaidBelow ? null : <PartialNote />}
 							<Glance
 								approx={state.data.approx}
 								glance={state.data.glance}

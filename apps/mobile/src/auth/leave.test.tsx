@@ -158,6 +158,21 @@ describe("a sign-out", () => {
 		expect(await signOut(2)).toBe("done");
 	});
 
+	it("asks about a change there was nothing to send of, as the only copy of it goes", async () => {
+		await signedIn();
+		await live.local?.outbox.discard("mine");
+		// By rows of a vault that nothing proved. Nothing runs it again while the phone
+		// is offline, nor once protection ended elsewhere.
+		await live.local?.store.durable.set(
+			`protected:${MINE}:action:2`,
+			JSON.stringify({ n: 2, action: { key: "k" }, isIdle: true }),
+		);
+		expect(await live.unsyncedCount()).toBe(1);
+		expect(await signOut()).toBe("unsent");
+		expect(live.state.status).toBe("signedIn");
+		expect(await signOut(1)).toBe("done");
+	});
+
 	it("destroys the key in the step that counts last: with a server that never answers, no save that was taken is lost", async () => {
 		await signedIn();
 		await live.local?.outbox.discard("mine");

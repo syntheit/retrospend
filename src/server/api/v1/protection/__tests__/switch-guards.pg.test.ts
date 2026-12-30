@@ -113,17 +113,20 @@ async function empty() {
 	return { userId: user.id, phone, sealed: await digest(rows) };
 }
 
-/** Resolves once a backend of this database waits for a lock. */
-const lockWaited = () =>
-	vi.waitFor(
+/** Resolves once somebody waits for what this transaction holds. Not for any lock of the database: other test files run beside this one. */
+async function lockWaited(holder: Client): Promise<void> {
+	const { rows } = await holder.query("SELECT pg_backend_pid() AS pid");
+	const pid = Number(rows[0]?.pid);
+	await vi.waitFor(
 		async () => {
 			const [row] = await adminDb.$queryRaw<{ n: number }[]>`
 				SELECT count(*)::int AS n FROM pg_stat_activity
-				WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+				WHERE datname = current_database() AND ${pid} = ANY(pg_blocking_pids(pid))`;
 			expect(row?.n).toBeGreaterThan(0);
 		},
 		{ timeout: 10_000 },
 	);
+}
 
 const reasonOf = async (res: Response) =>
 	((await res.json()) as { reason?: string }).reason;
@@ -547,7 +550,7 @@ describe("what moves between the check of the staged rows and the commit", () =>
 				s.userId,
 			]);
 			const answer = turnOff(s.phone, rows);
-			await lockWaited();
+			await lockWaited(holder);
 			await change();
 			await holder.query("COMMIT");
 			return await answer;
@@ -656,7 +659,7 @@ describe("the shared history", () => {
 				s.userId,
 			]);
 			const answer = turnOn(s.phone, s.sealed);
-			await lockWaited();
+			await lockWaited(writer);
 			await writer.query("COMMIT");
 			expect((await answer).status).toBe(200);
 		} finally {

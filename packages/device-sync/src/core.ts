@@ -23,10 +23,11 @@ import {
 import { keepInputOf } from "./keep";
 import { createLease } from "./lease";
 import { asking, EMPTY_PLAN, type Plan, withChanges, wordOf } from "./plan";
+import { type Proven, provenBy } from "./proven";
 import { headId, isGivenUp, type Payload, recordId } from "./records";
 import { openRows } from "./rows";
 import { createRunner, newPass, type Pass } from "./runner";
-import { isOfServers } from "./sealing";
+import { isOfServers, knewOf } from "./sealing";
 import type { DeviceTx, Host, Issue, Keys, RowChange } from "./types";
 
 /** The keys are gone: also in the middle of a step, which then changes nothing. */
@@ -79,6 +80,8 @@ export async function openCore(host: Host) {
 		isUnknown: (id) => isUnknown(held.records.get(id)),
 		isOpenLoss: (id) => isOpenLoss(held.records.get(id)),
 		isAsked,
+		hadSeen: (id, versions) =>
+			knewOf(p, held.records.get(id), versions) === true,
 		loss: () => (!isPartial() ? "none" : isUnread() ? "unread" : "gone"),
 	});
 	const checksum = createChecksum(p, keys);
@@ -173,13 +176,17 @@ export async function openCore(host: Host) {
 		return counting && checksum.vouched(counting, held.records);
 	}
 
-	/** What can be said of the held records by the head this phone holds (due.ts). */
-	function vaultState(): VaultState {
-		const now = head();
-		if (!now?.p || now.bad) return "headless";
+	/** That the held records are the ones the newest head speaks of, while this phone takes that head. */
+	function proof(now = head()): Proven | null {
 		const given = held.feed().head;
-		if (given?.version !== now.s) return "some_missing";
-		if (checksum.proves(asGiven(given, now), held.records)) return "proven";
+		if (!now?.p || now.bad || given?.version !== now.s) return null;
+		return provenBy(checksum, asGiven(given, now), held.records);
+	}
+	/** What can be said of the held records by the head this phone holds (due.ts). `seen`: the proof, for who has it already. */
+	function vaultState(now = head(), seen = proof(now)): VaultState {
+		if (!now?.p || now.bad) return "headless";
+		if (seen) return "proven";
+		if (held.feed().head?.version !== now.s) return "some_missing";
 		return checksum.isAll(now.p, held.records) ? "all_there" : "some_missing";
 	}
 	/** Whether the records are the ones the newest head the server gave speaks of, whatever this phone makes of that head: it may be older than the one it remembers. */
@@ -187,8 +194,6 @@ export async function openCore(host: Host) {
 		const given = held.feed().head;
 		return !!given && !!checksum.proves(asGiven(given, head()), held.records);
 	}
-	/** Whether the held records are the ones the newest head speaks of. */
-	const isSound = () => vaultState() === "proven";
 
 	/** Reads what another opener added: actions, and other rates. */
 	async function catchUp() {
@@ -198,7 +203,7 @@ export async function openCore(host: Host) {
 
 	/** Whether a change may go on top of this record now. */
 	const mayWrite = (record: Held | undefined) =>
-		writable(record) && !isHeldUp(record, vaultState);
+		writable(record) && !isHeldUp(record, () => vaultState());
 	/** The plan with what an action changed, or why that cannot be sent. */
 	const added = (
 		plan: Plan,
@@ -220,15 +225,13 @@ export async function openCore(host: Host) {
 	/**
 	 * Puts the legs where their entries are (entry-legs.ts), each with a question on
 	 * its account; one that can't go or come leaves the question alone. In no journal,
-	 * as it follows from the confirmed rows. Answers what there is to send of it. Not
-	 * while the vault is not proven: more of it may be there.
+	 * as it follows from the confirmed rows. Answers what there is to send of it. Only
+	 * in a vault that is proven: of another one more may be there.
 	 */
-	async function mendLegs(pass: Pass): Promise<Plan> {
-		const amiss = legsAmiss(held.records);
-		if (amiss.length === 0 || vaultState() !== "proven") return EMPTY_PLAN;
+	async function mendLegs(_proof: Proven, pass: Pass): Promise<Plan> {
 		const at = new Date(host.now()).toISOString();
 		let plan = EMPTY_PLAN;
-		for (const leg of amiss) {
+		for (const leg of legsAmiss(held.records)) {
 			const id = idOf("AssetAccount", String(leg.row.accountId));
 			const account = held.records.get(id);
 			if (account && !mayWrite(account)) continue;
@@ -267,7 +270,9 @@ export async function openCore(host: Host) {
 			rows.confirmed();
 			viewed = 0;
 			onView = newPass();
-			await mendLegs(onView);
+			const isAmiss = legsAmiss(held.records).length > 0;
+			const proven = isAmiss ? proof() : null;
+			if (proven) await mendLegs(proven, onView);
 		}
 		for (const entry of log.pending()) {
 			if (entry.n <= viewed) continue;
@@ -361,7 +366,7 @@ export async function openCore(host: Host) {
 			if (stale || (await lease.othersWrote())) await reload();
 			await catchUp();
 		},
-		isSound,
+		proof,
 		vaultState,
 		isGivenWhole,
 		headAsCounted,
@@ -376,7 +381,7 @@ export async function openCore(host: Host) {
 			viewed = Math.max(viewed, n);
 		},
 		issues: (told: (issue: Issue) => Issue): Issue[] => [
-			...(log.vault()?.isOther ? log.pending() : [])
+			...(log.vault()?.isOther ? log.unsent() : [])
 				.filter(({ action }) => !action.job)
 				.map(({ action }): Issue => ({ id: action.key, kind: "held", action })),
 			...[...held.problems.values()].map(told),

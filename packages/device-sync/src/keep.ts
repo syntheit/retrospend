@@ -263,19 +263,24 @@ function takesMore(
 /**
  * Whether the rows are as this choice would have them. Rows it put in may be
  * there by somebody else, who knew nothing of the rest of it: what it changes in
- * another row, or one it had found there.
+ * another row, or one it had found there. And a row that was lost whole may be
+ * there by the Keep of another phone, which had an older one: it is only done with
+ * when it says the same, or whoever wrote it had seen this one (`hadSeen`).
  */
 export async function isAsWanted(
 	db: DeviceDb,
 	{ rows }: KeepInput,
+	hadSeen: (row: SetAsideRow) => boolean,
 ): Promise<boolean> {
 	const tables = tablesOf(db);
-	for (const { table, change, mine, was, columns, brought } of rows) {
+	for (const one of rows) {
+		const { table, change, mine, was, columns, brought } = one;
 		if (brought || MADE_AGAIN.includes(table)) continue;
 		const now = await tables.find(table, (mine ?? was) as Row);
 		if (!now !== (change === "removed")) return false;
 		const apart = now && mine ? columnsApart(table, mine, now) : [];
 		if (columns?.some((column) => apart.includes(column))) return false;
+		if (change === "added" && apart.length > 0 && !hadSeen(one)) return false;
 	}
 	return true;
 }

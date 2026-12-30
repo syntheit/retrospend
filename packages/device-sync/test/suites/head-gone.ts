@@ -29,7 +29,7 @@ const kinds = async (phone: Phone) =>
 	(await phone.issues()).map(({ kind }) => kind);
 const listed = async (w: World, phone: Phone) =>
 	(await phone.issues()).find(({ id }) => id === headIn(w));
-const WAITS = { kind: "withheld", discarding: "puts_back" };
+const WAITS = { kind: "withheld", isHead: true, discarding: "puts_back" };
 const headNow = async (w: World): Promise<Payload | undefined> => {
 	const wire = (await w.pulled()).find(({ id }) => id === headIn(w));
 	const opened = wire && openWire(p, w.keys, wire);
@@ -244,6 +244,24 @@ export function headGoneSuite(newWorld: NewWorld) {
 			expect(await a.issues()).toEqual([]);
 			expect(await titleOn(a, w)).toBe("Dinner");
 			expect(await a.store.period.receiptFor()).not.toBeNull();
+		});
+
+		it("is told from a record: what is listed of the head says so, whatever is wrong with it, and nothing else does", async () => {
+			const w = await newWorld();
+			await w.phones(1);
+			for (const id of [headIn(w), lunchIn(w)])
+				await w.backend.damage(id, { nonce: true });
+			const late = await w.fresh();
+			await syncs(late);
+			const all = await late.issues();
+			expect(all.length).toBeGreaterThan(0);
+			for (const issue of all)
+				expect([issue.id === headIn(w), "isHead" in issue]).toEqual(
+					issue.id === headIn(w) ? [true, true] : [false, false],
+				);
+			expect(all.map(({ id }) => id).sort()).toEqual(
+				[headIn(w), lunchIn(w)].sort(),
+			);
 		});
 
 		it("two phones that both tapped make one", async () => {

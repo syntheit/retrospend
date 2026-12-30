@@ -32,7 +32,7 @@ import { follows } from "../../../packages/device-sync/src/derived";
 import { timeNameOf } from "../../../packages/device-sync/src/edits";
 import { MADE_AGAIN } from "../../../packages/device-sync/src/namers";
 import { adminDb, openTransactionsEnded } from "../pg-harness";
-import { openPhone, stamps, timed } from "./phone-kit";
+import { backupOf, openPhone, stamps, timed } from "./phone-kit";
 import { on, stateOf, switchSuite } from "./protection-switch-support";
 
 switchSuite();
@@ -57,23 +57,6 @@ const YES = { without: true } as const;
 type World = Awaited<ReturnType<typeof on>>;
 type Phone = Awaited<ReturnType<typeof openPhone>>;
 
-/** The vault as it is; the answer puts it back. `isTold`: the feed says that the server was restored. */
-async function backup(userId: string) {
-	const records = await adminDb.vaultRecord.findMany({ where: { userId } });
-	return async ({ isTold }: { isTold: boolean }) => {
-		await adminDb.vaultRecord.deleteMany({ where: { userId } });
-		// Through the insert's own defaults: each gets its place in the feed anew.
-		for (const { id, collectionId, entity, version, ciphertext } of records)
-			await adminDb.$executeRaw`
-				INSERT INTO "vault_record" ("userId", "id", "collectionId", "entity", "version", "ciphertext")
-				VALUES (${userId}, ${id}, ${collectionId}, ${entity}, ${version}, ${Buffer.from(ciphertext ?? [])}::bytea)`;
-		if (isTold)
-			await adminDb.$executeRaw`
-				UPDATE "protection_key_set" SET "createdAt" = "createdAt" + interval '1 second'
-				WHERE "userId" = ${userId}`;
-		await openTransactionsEnded();
-	};
-}
 const clientOf = (w: World, phone: Phone) =>
 	protectedClient(w.input.api, phone.store, {
 		...stamps,
@@ -154,7 +137,7 @@ async function endedWithoutA(w: World) {
 	await synced(a);
 	const b = await openPhone(w.input);
 	await synced(b);
-	const restore = await backup(w.userId);
+	const restore = await backupOf(w.userId);
 	await editAs(w, a, dinner, "Rent");
 	await newExpense(w, a, "Taxi");
 	await clientOf(w, a).transfers.create(
@@ -243,7 +226,7 @@ it("D: an upload the phone was told failed is stored in another history, which i
 	const a = w.phone;
 	const dinner = await newExpense(w, a, "Dinner");
 	await synced(a);
-	const before = await backup(w.userId);
+	const before = await backupOf(w.userId);
 	await editAs(w, a, dinner, "Breakfast");
 	w.net.after = (request) => {
 		if (request.url.endsWith("/vault/writes")) throw new TypeError("lost");
@@ -251,7 +234,7 @@ it("D: an upload the phone was told failed is stored in another history, which i
 	expect(await a.store.sync()).toMatchObject({ status: "offline" });
 	w.net.after = undefined;
 	await openTransactionsEnded();
-	const other = await backup(w.userId);
+	const other = await backupOf(w.userId);
 	// The history of A never had it, and takes what it says next.
 	await before({ isTold: false });
 	await editAs(w, a, dinner, "Rent");

@@ -17,7 +17,7 @@ import { shownOf } from "./preview";
 const failed = { ok: false, reason: "failed", detail: undefined } as const;
 
 /**
- * Keep, for a choice a restored server lost: what it changes is shown before it
+ * Keep, for a choice a restored server lost, or a period that ended: what it changes is shown before it
  * is written, by a dry run of the same write, and the toast after it takes it
  * out again. The rows may change while the sheet is open, so Keep asks once
  * more, and what is not on the sheet is shown there first. A choice that cannot
@@ -29,12 +29,15 @@ export function KeepAction({
 	name,
 	removal = false,
 	disabled,
+	tell,
 }: {
 	id: string;
 	/** What the person called it; null when it has no name of its own. */
 	name: string | null;
 	removal?: boolean;
 	disabled: boolean;
+	/** Says why it was not kept, where the person sees it. The toast after a Keep has its Undo, and the row is gone by then. */
+	tell: (message: string) => void;
 }) {
 	const t = useTranslations("protection.issues");
 	const tc = useTranslations("mobile.common");
@@ -89,14 +92,14 @@ export function KeepAction({
 		setBusy(false);
 		return answer;
 	}
-	const sayWhy = (detail: string | undefined, otherwise: string) => {
+	const why = (detail: string | undefined, otherwise: string) => {
 		const refusal = refusalOf(detail, removal);
-		toast.show({ message: refusal ? t(refusal) : otherwise });
+		return refusal ? t(refusal) : otherwise;
 	};
 
 	const refused = (detail: string | undefined) => {
 		close();
-		sayWhy(detail, ts("sync.retryFailed"));
+		tell(why(detail, ts("sync.retryFailed")));
 	};
 
 	async function open() {
@@ -138,7 +141,7 @@ export function KeepAction({
 		const answer = await lifecycle?.undoKeep(token).catch(() => failed);
 		announceEntryChange();
 		if (answer?.ok) toast.show({ message: tw("undone") });
-		else sayWhy(answer?.detail, tw("undoError"));
+		else toast.show({ message: why(answer?.detail, tw("undoError")) });
 		// The store's refusals have words of their own; none of them is busy.
 		return false as const;
 	}

@@ -233,6 +233,40 @@ export function decidedSuite(newWorld: NewWorld) {
 			expect(await lossesOn(c)).toContain("added Expense");
 		});
 
+		for (const isSeen of [false, true])
+			it(`two phones keep a new row that was lost whole, of which one had an older version: ${isSeen ? "what was changed since by somebody who saw both stays" : "the newer one is there in the end, and nobody asks (liar 26000986)"}`, async () => {
+				const w = await newWorld();
+				const [a, b] = await w.phones(2);
+				const backup = await w.pulled();
+				const { expense } = ok<{ expense: { id: string } }>(
+					await a.do("expenses.create", later(w, "Taxi")),
+				);
+				await syncs(a);
+				await syncs(b);
+				const paid = (amount: string) => ({
+					...{ ...later(w, "Taxi"), id: expense.id, amount },
+				});
+				ok(await a.do("expenses.update", paid("900000")));
+				await syncs(a);
+				if (isSeen) await syncs(b);
+				await w.restore(backup);
+				await syncs(b);
+				await syncs(a);
+				ok(await a.retry((await choiceOn(a)).id));
+				// B is first, and A says it over the rows of before.
+				ok(await b.retry((await choiceOn(b)).id));
+				await syncs(b);
+				if (isSeen) {
+					ok(await b.do("expenses.update", paid("950000")));
+					await syncs(b);
+				}
+				await syncs(a);
+				await syncs(b);
+				const id = recordId(p, w.keys, "Expense", expense.id);
+				const now = (await (await w.fresh()).rows())[id]?.row.amount;
+				expect(now).toBe(isSeen ? "950000" : "900000");
+				for (const phone of [a, b]) expect(await choicesOn(phone)).toEqual([]);
+			});
 		it("not over a copy whose gap is open: whoever has the newer one still puts it there", async () => {
 			const w = await newWorld();
 			const [a, b] = await w.phones(2);

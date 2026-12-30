@@ -423,7 +423,7 @@ export type Issue =
 			rows: SetAsideRow[];
 			/** The server was not restored: a period ended without this. */
 			ended?: true;
-			/** It can't be kept while the account is not protected: a file is all there is until then. */
+			/** It can't be kept while the account is not protected, as it is more than one plain expense (plain-expense.ts): a file is all there is until then. */
 			keeps?: "export";
 	  }
 	| {
@@ -454,6 +454,8 @@ export type Issue =
 			why?: UnreadableWhy;
 			/** Of every kind but `dropped`. */
 			discarding?: Discarding;
+			/** It is the head's: about the vault, and no record of the person. */
+			isHead?: true;
 			/**
 			 * Of the head: nothing proves the records of this vault, or some are held
 			 * back, so the person may

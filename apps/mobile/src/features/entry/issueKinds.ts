@@ -64,6 +64,29 @@ export function actionsOf(issue: Issue): { retry: boolean; away: Away } {
 	return { retry, away: DISCARDS[discarding] };
 }
 
+/** Whether it is about the vault itself, and no record or change of the person. */
+export const isOfVault = (issue: Issue): boolean =>
+	issue.kind === "unproven" || ("isHead" in issue && issue.isHead === true);
+
+/**
+ * The rows of the list: all that is listed of the vault is one, with the ways out
+ * where any of it has them. The store lists one thing that is wrong with it at
+ * most, and beside that the mark, which says the least. `hasMark` false: a list
+ * without the mark, as that stays for as long as the period does.
+ */
+export function rowsOf(issues: readonly Issue[], hasMark = true): Issue[] {
+	const vault = issues.filter(isOfVault);
+	const told =
+		vault.find(({ kind }) => kind !== "unproven") ??
+		(hasMark ? vault[0] : undefined);
+	const mayLeave = vault.some((i) => "mayLeave" in i && i.mayLeave);
+	return issues.flatMap((issue) => {
+		if (!isOfVault(issue)) return [issue];
+		if (issue !== told) return [];
+		return [{ ...issue, ...(mayLeave && { mayLeave }) } as Issue];
+	});
+}
+
 /** The words for why a record cannot be read. */
 export const UNREADABLE: Record<UnreadableWhy, "newer_app" | "missing_key"> = {
 	newer_app: "newer_app",

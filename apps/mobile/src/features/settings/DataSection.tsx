@@ -47,7 +47,7 @@ export function DataSection() {
 							exporter.busy === kind || (kind === "data" && own?.busy);
 						return (
 							<ListRow
-								disabled={Boolean(exporter.busy) || own?.busy}
+								disabled={Boolean(exporter.busy) || own?.blocked}
 								end={
 									isBusy ? (
 										<View

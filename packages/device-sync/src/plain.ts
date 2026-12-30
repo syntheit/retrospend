@@ -19,7 +19,7 @@ export function createPlain(
 	async function pullPlain(): Promise<"in step" | "wait" | "failed"> {
 		const shared = await fromVault(() => host.rows.shared());
 		await core.step(core.catchUp);
-		const isPriced = log.rates() !== null && log.pending().length > 0;
+		const isPriced = log.rates() !== null && log.unsent().length > 0;
 		const rates = isPriced ? "wait" : await askedRates();
 		return hold(async () => {
 			const isShared = await rows.keepShared(shared);

@@ -54,6 +54,7 @@ export function withheldSuite(newWorld: NewWorld) {
 				{
 					id: headId(p, w.keys),
 					kind: "withheld",
+					isHead: true,
 					discarding: "refused",
 					mayLeave: true,
 				},

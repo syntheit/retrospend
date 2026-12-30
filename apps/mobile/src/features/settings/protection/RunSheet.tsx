@@ -229,7 +229,7 @@ export function RunSheet({
 					{cancel}
 					<Button
 						busy={exporter?.busy}
-						disabled={!preview || !exporter || exporter.busy}
+						disabled={!preview || !exporter || exporter.blocked}
 						label={t("page.export")}
 						onPress={() => exporter?.run()}
 						variant="filled"
@@ -318,7 +318,7 @@ export function RunSheet({
 				<>
 					<Button
 						busy={exporter.busy}
-						disabled={exporter.busy}
+						disabled={exporter.blocked}
 						label={t("page.export")}
 						onPress={exporter.run}
 						variant="outlined"

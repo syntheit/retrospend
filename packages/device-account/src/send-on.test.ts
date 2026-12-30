@@ -106,6 +106,16 @@ it("a Keep is never sent: the choice is the person's again, and outlives the pro
 	expect(await w.actions.keys("")).not.toContain("aside:a1");
 });
 
+it("a change there was nothing to send of, in a vault nobody proves any more, is counted and sent like the others", async () => {
+	const [key, tea] = entry(1, "expenses.create", { input: { title: "Tea" } });
+	const w = await world([[key, { ...(tea as object), isIdle: true }]]);
+	expect(await countToSend(w.actions)).toBe(1);
+	expect(await countSendable(w.actions)).toBe(1);
+	await (await w.open()).sendAll();
+	expect(w.sent).toEqual(["expenses.create"]);
+	expect(await countToSend(w.actions)).toBe(0);
+});
+
 it("a Keep that was taken out again before either was sent leaves the one choice, and nothing else", async () => {
 	const again = { ...ASIDE, id: "u1", undone: true };
 	const undo = entry(2, "sync.undo", { key: "u1", input: { token: "t" } });

@@ -157,13 +157,15 @@ const localOf = (store: AccountStore, scope: string): Local => ({
 const profileOf = (store: AccountStore, scope: string) =>
 	createReadCache(store.cache, scope);
 
+/** Leaves out no change: also one there was nothing to send of, as the server may lack it after all, and signing out deletes the only copy. */
+const everyOne = () => new Set<string>();
 /** What of the account the server does not have, in its durable store: what waits in the outbox, and a protected account's own changes and what a restore set aside. */
 const countUnsent = async (
 	durable: KeyValueStore,
 	scope: string,
 ): Promise<number> =>
 	(await createOutbox(durable, scope).all()).length +
-	(await countActions(durablePart(durable, scope)));
+	(await countActions(durablePart(durable, scope), everyOne));
 
 export function SessionProvider({ children }: { children: ReactNode }) {
 	const { connection } = useServerConnection();

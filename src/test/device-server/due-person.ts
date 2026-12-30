@@ -18,10 +18,13 @@ import {
 	secretOf,
 } from "~/server/services/protection/switch-test-support";
 import { startDrive } from "../../../packages/device-account/src/drive";
+import { stagedMarkOf } from "../../../packages/device-account/src/durable-part";
 import { turnOn } from "../../../packages/device-account/src/switch";
+import { turnOff } from "../../../packages/device-account/src/turn-off";
 import { bundle } from "../../../packages/device-server/build";
+import { protectedClient } from "../../../packages/device-server/src";
 import { loadHere } from "../../../packages/device-server/test/phone";
-import { memoryStore } from "../../../packages/device-sync/src";
+import { confirmedIn, memoryStore } from "../../../packages/device-sync/src";
 import { adminDb, fixtureDb } from "../pg-harness";
 import {
 	accountKeys,
@@ -240,3 +243,31 @@ export async function protectedPerson() {
 export type Phone = Awaited<
 	ReturnType<Awaited<ReturnType<typeof protectedPerson>>["phone"]>
 >;
+export type World = Awaited<ReturnType<typeof protectedPerson>>;
+
+/** The app's client on a protected phone; nothing it does starts a sync. */
+export const clientOf = (w: World, phone: Phone) =>
+	protectedClient(w.api, phone.store, { ...stamps, now: () => new Date() });
+
+/** Phone A turns it off, as its app does. */
+export async function turnItOff(w: World, a: Phone) {
+	expect((await a.store.sync()).status).toBe("ok");
+	expect(
+		await turnOff({
+			api: clientOf(w, a),
+			timed: { short: timed, long: timed },
+			host: a.host as never,
+			authKey: secretOf(w.userId),
+			unsent: async () => 0,
+			marker: { get: async () => null, set: async () => {} },
+			newKey: () => randomUUID(),
+			onProgress: () => {},
+			signal: new AbortController().signal,
+			store: a.store,
+			scope: w.userId,
+			staged: stagedMarkOf(a.actions),
+			isAppCurrent: async () => true,
+			confirmed: () => confirmedIn(a.host, a.cache),
+		}),
+	).toEqual({ ok: true });
+}

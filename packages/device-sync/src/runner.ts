@@ -110,6 +110,8 @@ export function createRunner(
 		isOpenLoss(recordId: string): boolean;
 		/** The person is asked about the balance of this account (mend.ts). */
 		isAsked(recordId: string): boolean;
+		/** Whether whoever wrote what is there had seen the first of these versions (sealing.ts). */
+		hadSeen(recordId: string, versions: readonly string[]): boolean;
 		/** Of the whole account: records nobody here can read, or none but ones that were given up. */
 		loss(): "none" | "unread" | "gone";
 	},
@@ -332,7 +334,15 @@ export function createRunner(
 		if (!made || !(await areThere(rows.db(), made))) return false;
 		const { route, input } = action;
 		const isOwn = isKeep(route) || isUndoKeep(route);
-		return !isOwn || isAsWanted(rows.db(), keepInputOf(route, input));
+		return (
+			!isOwn ||
+			isAsWanted(
+				rows.db(),
+				keepInputOf(route, input),
+				({ table, rowId, seen }) =>
+					records.hadSeen(records.idOf(table, rowId), seen ?? []),
+			)
+		);
 	};
 	const isTakenBack = async ({ undoes }: Pick<Entry, "undoes">) => {
 		const made = undoes && log.entries.get(undoes.key)?.made;

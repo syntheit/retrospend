@@ -20,7 +20,7 @@ export function useProtectedExport({
 } = {}) {
 	const lifecycle = useLifecycle();
 	const protectedNow = useProtected();
-	const { busy, run } = useExportFlow({ sheet, onOut });
+	const { busy, blocked, run } = useExportFlow({ sheet, onOut });
 	if (!lifecycle || !protectedNow) return null;
 	const make = async () => {
 		const { uri } = await lifecycle.exportData(records && { records });
@@ -34,5 +34,5 @@ export function useProtectedExport({
 			},
 		};
 	};
-	return { busy, run: () => run(make) };
+	return { busy, blocked, run: () => run(make) };
 }

@@ -15,17 +15,11 @@ import {
 } from "./held";
 import { fromVault, VaultFailure } from "./network";
 import { labelOf } from "./period";
+import { provenBy, type Verdict } from "./proven";
 import type { Pulled } from "./pull";
 import { opener } from "./records";
-import { copyOf, nameOfCopy } from "./sealing";
+import { copyOf, NO_SEALING, nameOfCopy } from "./sealing";
 import type { RecordProblem } from "./types";
-
-/**
- * `whole`: the records are the ones the server's head speaks of (checksum.ts,
- * `proves`); `wrong`: they are not. `unknown`: its head could not be opened, and
- * the one this phone opened last proves nothing of them.
- */
-export type Verdict = "whole" | "wrong" | "unknown";
 
 export function createJudge(core: Core) {
 	const { p, log, held, checksum, keys, idOfHead } = core;
@@ -72,7 +66,9 @@ export function createJudge(core: Core) {
 	 * once the pull is whole, as a head seen in an earlier one may be from before
 	 * a restore. When a later version is there already, what this phone wrote is
 	 * its copy, though it never pulled it: the record may have been damaged since,
-	 * and given up or written again by somebody who had an older one.
+	 * and given up or written again by somebody who had an older one. Nor is
+	 * anything lost when the server names the upload and holds a row of it back: the
+	 * upload is settled, and the row is this phone's copy as if it had pulled it.
 	 */
 	function compareOwn(
 		{ changed, replaced, own }: Merged,
@@ -106,6 +102,17 @@ export function createJudge(core: Core) {
 				own.set(id, mine);
 				replaced.set(id, payload);
 			}
+			if (!isHead && (now?.s ?? 0) < version && seen < version) {
+				// Of a row it has not at all, what is held is this phone's.
+				const theirs = now?.s ? onServer(now) : undefined;
+				const bad = theirs ? "older" : "missing";
+				const { s, seal } = now ?? { s: 0, seal: NO_SEALING };
+				const there: Pick<Held, "s" | "seal" | "bad" | "theirs"> = isUnread(now)
+					? (now as Held)
+					: { s, seal, bad, ...(theirs && { theirs }) };
+				changed.set(id, { ...there, ...asCopy() });
+				continue;
+			}
 			if (now?.s !== version) continue;
 			if (isUnread(now)) changed.set(id, { ...now, ...asCopy() });
 			// Not `p`: that may be what this phone writes next, its question on the
@@ -138,8 +145,10 @@ export function createJudge(core: Core) {
 		// be another one than the damaged one the server has under its number. By
 		// that one nobody is accused.
 		const counting = asGiven(given, head);
-		if (checksum.proves(counting, new Map(after(merged)))) return "whole";
-		return counting.isServers ? "wrong" : "unknown";
+		return (
+			provenBy(checksum, counting, new Map(after(merged))) ??
+			(counting.isServers ? "wrong" : "unknown")
+		);
 	}
 
 	/**
