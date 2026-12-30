@@ -223,6 +223,29 @@ export function headGoneSuite(newWorld: NewWorld) {
 			expect(await late.rows()).toEqual(await a.rows());
 		});
 
+		it("that comes back whole takes the question away on a phone without its cache too, which was shown an older one before", async () => {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const old = await w.pulled();
+			ok(await b.do("expenses.update", edit(w, "Dinner")));
+			await syncs(b);
+			await syncs(a);
+			const newest = await w.pulled();
+			await a.wipeCache();
+			await a.restart();
+			await w.restore(old);
+			await syncs(a);
+			expect(await listed(w, a)).toMatchObject({ kind: "older" });
+			await w.restore(newest.filter(({ id }) => id !== headIn(w)));
+			await syncs(a);
+			expect(await listed(w, a)).toMatchObject(WAITS);
+			await w.restore(newest);
+			await syncs(a);
+			expect(await a.issues()).toEqual([]);
+			expect(await titleOn(a, w)).toBe("Dinner");
+			expect(await a.store.period.receiptFor()).not.toBeNull();
+		});
+
 		it("two phones that both tapped make one", async () => {
 			const w = await newWorld();
 			const { a, b } = await goneWithARow(w);

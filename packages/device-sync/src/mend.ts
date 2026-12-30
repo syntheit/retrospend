@@ -535,7 +535,8 @@ export function createMend(core: Core) {
 		const p = head?.p ?? { phones: {}, period };
 		const own = copyOf(core.p, head, { isHead: true }) ?? NO_SEALING;
 		const gone: Held = {
-			...{ v: head?.v ?? 0, s: 0, p },
+			// Without a copy the number is only the highest one seen, and none of this.
+			...{ v: head?.p ? head.v : 0, s: 0, p },
 			...{ seal: NO_SEALING, own, bad: "missing" },
 		};
 		// Each look goes over the whole vault from here on: one of a few records can't

@@ -1470,5 +1470,15 @@
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: It's right, said of the entries before a restore, is taken back by it, and the person is asked again"
 		]
+	},
+	{
+		"id": "md.gone-of-none",
+		"what": "A head that is gone, of which a phone has no copy, does not name the version of one",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "v: head?.p ? head.v : 0",
+		"replace": "v: head?.v ?? 0",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: that comes back whole takes the question away on a phone without its cache too, which was shown an older one before"
+		]
 	}
 ]
