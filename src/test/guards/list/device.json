@@ -1545,8 +1545,8 @@
 		"id": "pv.done",
 		"what": "A change that is there already waits while the rows are of no proven vault",
 		"file": "packages/device-sync/src/prepare.ts",
-		"find": ".filter((one) => isDone(proof, one, plan))",
-		"replace": "",
+		"find": "const isOver = isDone(proof, one, plan);",
+		"replace": "const isOver = isDone(proof, one, plan) || true;",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: a change that is there already waits, and is sent when the truth lacks it"
 		]
@@ -1609,6 +1609,59 @@
 		"replace": "false && knewOf(p, held.records.get(id), versions) === true,",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: two phones keep a new row that was lost whole, of which one had an older version: what was changed since by somebody who saw both stays"
+		]
+	},
+	{
+		"id": "pv.idle",
+		"what": "A change there is nothing to send of holds up neither the rates nor what is due",
+		"file": "packages/device-sync/src/prepare.ts",
+		"find": "await log.setIdle(entry.action.key, !isOver);",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: nor does such a change hold up new rates, or count as unsent, on an honest server with a record that nobody here has a copy of",
+			"src/test/device-server/unread-months.pg.test.ts :: what is due is posted in a vault that nobody can prove, also while a change there was nothing to send of waits for that"
+		]
+	},
+	{
+		"id": "pv.idle-asked",
+		"what": "It does not keep a phone from asking for new rates",
+		"file": "packages/device-sync/src/plain.ts",
+		"find": "log.unsent().length > 0",
+		"replace": "log.pending().length > 0",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: nor does such a change hold up new rates, or count as unsent, on an honest server with a record that nobody here has a copy of",
+			"src/test/device-server/unread-months.pg.test.ts :: what is due is posted in a vault that nobody can prove, also while a change there was nothing to send of waits for that"
+		]
+	},
+	{
+		"id": "pv.idle-used",
+		"what": "Nor from using them",
+		"file": "packages/device-sync/src/action-log.ts",
+		"find": "if (rates && unsent().length > 0) return \"wait\";",
+		"replace": "if (rates && pending().length > 0) return \"wait\";",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: nor does such a change hold up new rates, or count as unsent, on an honest server with a record that nobody here has a copy of",
+			"src/test/device-server/unread-months.pg.test.ts :: what is due is posted in a vault that nobody can prove, also while a change there was nothing to send of waits for that"
+		]
+	},
+	{
+		"id": "pv.idle-counted",
+		"what": "Nobody is told that it is unsent",
+		"file": "packages/device-sync/src/action-log.ts",
+		"find": "ReadonlySet<string> = idleIn,",
+		"replace": "ReadonlySet<string> = () => new Set(),",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: nor does such a change hold up new rates, or count as unsent, on an honest server with a record that nobody here has a copy of"
+		]
+	},
+	{
+		"id": "pv.idle-over",
+		"what": "It counts again once there is something to send",
+		"file": "packages/device-sync/src/action-log.ts",
+		"find": "const next: Entry = isIdle ? { ...rest, isIdle } : rest;",
+		"replace": "const next: Entry = { ...rest, isIdle: true };",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a change that is there already waits, and is sent when the truth lacks it"
 		]
 	}
 ]

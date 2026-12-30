@@ -178,6 +178,72 @@ it("one phone leaves November open until the record is given up", async () => {
 	await hurt.drive.close();
 });
 
+it("what is due is posted in a vault that nobody can prove, also while a change there was nothing to send of waits for that", async () => {
+	const w = await protectedPerson();
+	const [one, two] = [await w.phone(), await w.phone()];
+	await one.drive.kick();
+	await two.drive.kick();
+	const write = async ({ drive }: Phone, route: string, input: object) => {
+		const outcome = await drive.forClient.write({
+			key: randomUUID(),
+			route: route.split("."),
+			input,
+			at: new Date().toISOString(),
+			seed: await stamps.seed(),
+		});
+		expect(outcome, JSON.stringify(outcome)).toMatchObject({ ok: true });
+		await drive.kick();
+	};
+	const vault = () =>
+		adminDb.vaultRecord.findMany({ where: { userId: w.userId } });
+	const before = new Set((await vault()).map(({ id }) => id));
+	const [lunch] = (await rowsOf(two.cache, "Expense")).filter(
+		({ title }) => title === "Lunch",
+	);
+	const other = (await rowsOf(two.cache, "Category")).find(
+		(row) => row.id !== lunch?.categoryId,
+	);
+	const filed = { ids: [lunch?.id], categoryId: other?.id };
+	await write(two, "expenses.bulkCategory", filed);
+	await write(two, "categories.create", { name: "Lost", color: "amber" });
+	// The disk damages the nonce of the new one, so its sealing is anybody's guess.
+	const lost = (await rowsOf(two.cache, "Category")).find(
+		({ name }) => name === "Lost",
+	);
+	const held = (await two.cache.entries("record:")).find(([, value]) =>
+		value.includes(String(lost?.id)),
+	);
+	const id = String(held?.[0]).slice("record:".length);
+	expect(before.has(id)).toBe(false);
+	const wire = (await vault()).find((r) => r.id === id);
+	const bytes = Buffer.from(wire?.ciphertext ?? []);
+	bytes[20] = 255 - (bytes[20] as number);
+	await adminDb.vaultRecord.update({
+		where: { userId_id: { userId: w.userId, id } },
+		data: { ciphertext: bytes },
+	});
+	await one.drive.kick();
+	expect((await one.store.issues()).map(({ kind }) => kind)).toContain(
+		"withheld",
+	);
+	await write(one, "expenses.bulkCategory", filed);
+	const waits = (await one.actions.entries("action:")).filter(
+		([, value]) => JSON.parse(value).isIdle,
+	);
+	expect(waits).toHaveLength(1);
+	const synced = one.drive.status().lastSyncedAt;
+	// Rent is due on November 28.
+	const DUE = Date.parse("2026-11-28T15:00:00.000Z");
+	vi.setSystemTime(DUE);
+	await rate("1500");
+	await one.drive.kick();
+	const titles = (await rowsOf(one.cache, "Expense")).map((r) => r.title);
+	expect(titles).toContain("Rent");
+	expect(one.drive.status().sync).toBe("ok");
+	expect(one.drive.status().lastSyncedAt).not.toBe(synced);
+	for (const { drive } of [one, two]) await drive.close();
+});
+
 it("a change of the budget that waited when the record was lost is refused and listed, and closes nothing for the next one", async () => {
 	const w = await protectedPerson();
 	const phone = await w.phone();

@@ -148,8 +148,8 @@ export function createPrepare(core: Core) {
 	 * Whether an action that ran and sends nothing is done. By the rows it ran on it
 	 * is: another phone did the same, or the server has it already. While this phone
 	 * holds rows that no head accounts for, those may be of another vault, and an
-	 * action that is settled never runs again. So it waits, and holds up nothing but
-	 * new rates: it runs with each upload until the vault is proven. One that this
+	 * action that is settled never runs again. So it is idle (action-log.ts): it runs
+	 * with each upload until the vault is proven, and holds up nothing. One that this
 	 * phone took back itself never was.
 	 */
 	const isDone = (
@@ -194,9 +194,13 @@ export function createPrepare(core: Core) {
 		}
 		// The screens run them all again, on what is confirmed by then.
 		rows.confirmed();
-		const settles = runs
-			.filter((one) => isDone(proof, one, plan))
-			.map(({ entry, ran, undone }) => settledAs(entry, ran, undone));
+		const settles: Settled[] = [];
+		for (const one of runs) {
+			const { entry, ran, undone } = one;
+			const isOver = isDone(proof, one, plan);
+			await log.setIdle(entry.action.key, !isOver);
+			if (isOver) settles.push(settledAs(entry, ran, undone));
+		}
 		return { plan, settles };
 	}
 

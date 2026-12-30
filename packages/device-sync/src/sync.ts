@@ -480,10 +480,10 @@ export function createSync(core: Core) {
 			rates === "wait" && !doubts.behind && n < MORE_ROUNDS;
 			n++
 		) {
-			const waiting = log.pending().length;
+			const waiting = log.unsent().length;
 			if (waiting > 0) {
 				await exchange(doubts, count);
-				if (log.pending().length >= waiting) break;
+				if (log.unsent().length >= waiting) break;
 			}
 			rates = await askRates();
 		}

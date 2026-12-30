@@ -313,7 +313,7 @@ export async function openCore(host: Host) {
 			viewed = Math.max(viewed, n);
 		},
 		issues: (told: (issue: Issue) => Issue): Issue[] => [
-			...(log.vault()?.isOther ? log.pending() : [])
+			...(log.vault()?.isOther ? log.unsent() : [])
 				.filter(({ action }) => !action.job)
 				.map(({ action }): Issue => ({ id: action.key, kind: "held", action })),
 			...[...held.problems.values()].map(told),

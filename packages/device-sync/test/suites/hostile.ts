@@ -4,6 +4,7 @@
  * what is right. All of it was once a loss without a word.
  */
 import { describe, expect, it } from "vitest";
+import { countUnsent, countWaiting } from "../../src/action-log";
 import { newPeriod } from "../../src/period";
 import {
 	headId,
@@ -1200,8 +1201,16 @@ export function hostileSuite(newWorld: NewWorld) {
 				given(a, w.vault, isOf(red(w), mine));
 				await syncs(a);
 				expect(await kinds(a)).toContain("withheld");
-				a.faults.changes = a.faults.writes = undefined;
+				expect(await countUnsent(a.actions)).toBe(0);
+				a.faults.changes = undefined;
+				a.faults.writes = async () => {
+					throw Object.assign(new Error("down"), { status: 503 });
+				};
 				await a.wipeCache();
+				await syncs(a);
+				// The truth lacks it, so there is something to send again.
+				expect(await countUnsent(a.actions)).toBe(1);
+				a.faults.writes = undefined;
 				await syncs(a);
 				const nameOn = async (phone: Phone) =>
 					(await phone.rows())[red(w)]?.row.name;
@@ -1212,6 +1221,48 @@ export function hostileSuite(newWorld: NewWorld) {
 					]);
 			},
 		);
+		it("nor does such a change hold up new rates, or count as unsent, on an honest server with a record that nobody here has a copy of", async () => {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			const c = await w.fresh();
+			await rename(b, w, "Rojo");
+			await w.backend.damage(red(w), { nonce: true, raised: true });
+			await syncs(a);
+			expect(await kinds(a)).toContain("withheld");
+			const same = { id: w.id.blue, name: "Mar" };
+			ok(await c.do("categories.update", same));
+			await syncs(c);
+			ok(await a.do("categories.update", same));
+			// Until it ran on what is there, it is a change like any other.
+			expect(await countUnsent(a.actions)).toBe(1);
+			for (const value of ["1500", "1600"]) {
+				w.rate(value);
+				const said = await a.sync();
+				expect(said.status).toBe("ok");
+				expect(said.ratesWait).toBeUndefined();
+				expect(await countUnsent(a.actions)).toBe(0);
+			}
+			// It runs still, and would be sent on if protection ended elsewhere.
+			expect(await countWaiting(a.actions)).toBe(1);
+			ok(await a.do("expenses.update", edit(w, "Lunch", "77")));
+			a.faults.writes = async () => {
+				throw Object.assign(new Error("down"), { status: 503 });
+			};
+			await a.sync();
+			w.rate("1700");
+			expect((await a.sync()).ratesWait).toBe(true);
+			expect(await countUnsent(a.actions)).toBe(1);
+			a.faults.writes = undefined;
+			await syncs(a);
+			expect((await a.sync()).ratesWait).toBeUndefined();
+			expect(await countUnsent(a.actions)).toBe(0);
+			// Nor is it listed as waiting when protection was turned off and on again.
+			await w.restore([]);
+			await w.upload(w.rows, newPeriod(p));
+			expect((await a.sync()).otherPeriod).toBe(true);
+			expect(await countWaiting(a.actions)).toBe(1);
+			expect(await kinds(a)).not.toContain("held");
+		});
 		const waitingOn = async (phone: Phone) =>
 			(await phone.actions.entries("action:")).flatMap(([, text]) => {
 				const { action, sentAt } = JSON.parse(text);
