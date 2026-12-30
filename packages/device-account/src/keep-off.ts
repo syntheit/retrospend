@@ -10,8 +10,10 @@
 //   3  send it, under the key of the choice          2, whatever became of it
 //   4  of a new one, see that it is there            2
 //   5  what waited for it learns the server's stamp  done again, the same
-//   6  the choice goes from the list                 what waited has Try again
-//   7  what waited for it is sent                    the same
+//   6  the choice goes from the list
+//
+// What waited is not sent with it: the sheet did not show that. It stays listed,
+// and its own Try again works from here on.
 //
 // So no answer that is lost books anything twice: a new expense has the id of the
 // lost one and an edit names the version it goes over, and before either is sent
@@ -23,10 +25,13 @@ import {
 	amountsOf,
 	comesApart,
 	createOf,
+	type ExactNow,
 	type ExpenseNow,
 	isExactly,
 	isKeptIn,
+	isNewerIn,
 	isPlainNow,
+	lacksRate,
 	type PlainExpense,
 	plainExpenseOf,
 	updateOf,
@@ -44,8 +49,8 @@ export interface KeepOffParts {
 	newName(): string;
 	/** Reaches the server alone, once it said just now that the account is not protected. */
 	server(): Promise<Send>;
-	/** The server has all of it: takes it off the list, and sends what waited for it. `words`: how the server calls what this phone called something else. */
-	settle(aside: Aside, words: ReadonlyMap<string, string>): Promise<void>;
+	/** Puts other words for these in the changes that wait. */
+	rename(words: ReadonlyMap<string, string>): Promise<void>;
 }
 
 type No = { ok: false; error: Refusal };
@@ -95,7 +100,7 @@ const NOTHING_MOVES = { changes: [], unchanged: [], unavailable: [] };
 /** What there is to do about a choice, by the server's row now. */
 type Step =
 	/** `input`: that row as it is, for a dry run that says that nothing changes; null for one an update can't say. */
-	| { is: "there"; now: ExpenseNow; zone: string; input: object | null }
+	| { is: "there"; now: ExactNow; zone: string; input: object | null }
 	| { is: "missing"; zone: string; input: object }
 	| { is: "changed"; zone: string; input: object };
 
@@ -109,12 +114,15 @@ class Refused extends Error {
 interface Taken {
 	undo: string;
 	aside: Aside;
+	/** What the changes that wait call this phone's version of the row, and the server's. */
+	stamp?: Stamp;
 }
+type Stamp = [mine: string, theirs: string];
 function takenIn(token: string): Taken | null {
 	try {
-		const { undo, aside } = JSON.parse(token) as Partial<Taken>;
+		const { undo, aside, stamp } = JSON.parse(token) as Partial<Taken>;
 		return typeof undo === "string" && Array.isArray(aside?.rows)
-			? { undo, aside }
+			? { undo, aside, ...(stamp && { stamp }) }
 			: null;
 	} catch {
 		// Of a Keep in a protected account, or of nothing.
@@ -122,7 +130,7 @@ function takenIn(token: string): Taken | null {
 	}
 }
 
-export function createKeepOff({ log, newName, server, settle }: KeepOffParts) {
+export function createKeepOff({ log, newName, server, rename }: KeepOffParts) {
 	/** What a read answers; a refusal ends the whole. */
 	async function read<T>(
 		send: Send,
@@ -147,7 +155,8 @@ export function createKeepOff({ log, newName, server, settle }: KeepOffParts) {
 	/**
 	 * The amount of the server's row, to its last digit, or null when nobody can
 	 * say it: the answer is rounded to the currency's smallest unit, and an update
-	 * would store it like that. The search for the same expense compares exactly.
+	 * would store it like that. The search for the same expense compares exactly,
+	 * and names the one it found: another one that looks alike says nothing here.
 	 */
 	async function amountNow(
 		send: Send,
@@ -159,12 +168,12 @@ export function createKeepOff({ log, newName, server, settle }: KeepOffParts) {
 		const { title, date } = now;
 		const { currency } = now.amount;
 		for (const amount of amounts.maybe) {
-			const { duplicate } = await read<{ duplicate: boolean }>(
+			const { expenseId } = await read<{ expenseId: string | null }>(
 				send,
 				"expenses.duplicates",
 				{ title, amount, currency, date },
 			);
-			if (duplicate) return amount;
+			if (expenseId === expense.id) return amount;
 		}
 		return null;
 	}
@@ -177,37 +186,33 @@ export function createKeepOff({ log, newName, server, settle }: KeepOffParts) {
 		// An account that was protected has one: without it nobody here can say on
 		// which day the server puts it.
 		if (!zone) throw new Refused(no("cannot_keep"));
+		if (lacksRate(expense, home)) throw new Refused(no("cannot_keep"));
 		const account = { zone, home };
-		const now = await expenseNow(send, expense.id);
-		if (!now) {
+		const answered = await expenseNow(send, expense.id);
+		if (!answered) {
 			if (expense.change === "edited") throw new Refused(no("not_found"));
 			return { is: "missing", zone, input: createOf(expense, account) };
 		}
+		const exact = await amountNow(send, expense, answered);
+		const now: ExactNow = { ...answered, exact };
 		if (isKeptIn(expense, now, zone)) {
-			if (!isPlainNow(now)) return { is: "there", now, zone, input: null };
 			const same = { ...expense, columns: [] };
-			const amounts = amountsOf(expense, now);
-			const amount =
-				"sure" in amounts ? amounts.sure : (amounts.maybe[0] as string);
-			return {
-				is: "there",
-				now,
-				zone,
-				input: updateOf(same, now, amount, account),
-			};
+			const input =
+				exact !== null && isPlainNow(now)
+					? updateOf(same, now, exact, account)
+					: null;
+			return { is: "there", now, zone, input };
 		}
 		// Kept elsewhere and changed since, or never this one: it is not put over it.
-		if (expense.change === "added") throw new Refused(no("changed_since"));
+		if (expense.change === "added" || isNewerIn(expense, now, zone))
+			throw new Refused(no("changed_since"));
 		if (!isPlainNow(now)) throw new Refused(no("cannot_keep"));
 		if (comesApart(expense, now)) throw new Refused(no("changed_since"));
-		const amount = expense.columns.includes("amount")
-			? String(expense.mine.amount)
-			: await amountNow(send, expense, now);
-		if (amount === null) throw new Refused(no("cannot_keep"));
+		if (exact === null) throw new Refused(no("cannot_keep"));
 		return {
 			is: "changed",
 			zone,
-			input: updateOf(expense, now, amount, account),
+			input: updateOf(expense, now, exact, account),
 		};
 	}
 
@@ -228,21 +233,25 @@ export function createKeepOff({ log, newName, server, settle }: KeepOffParts) {
 		}
 	}
 
-	/** A change that waited was made over the row as this phone had it: over the server's only where that says the same. */
-	const settled = (
+	/**
+	 * The server has all of it: the choice goes. A change that waited was made over
+	 * the row as this phone had it, so it names the server's version only where that
+	 * says the same. Answers what it called them.
+	 */
+	async function settled(
 		aside: Aside,
 		expense: PlainExpense,
-		now: ExpenseNow,
+		now: ExactNow,
 		zone: string,
-	) =>
-		settle(
-			aside,
-			new Map(
-				isExactly(expense, now, zone)
-					? [[String(expense.mine.updatedAt), now.updatedAt]]
-					: [],
-			),
-		);
+	): Promise<Stamp | undefined> {
+		const stamp: Stamp | undefined = isExactly(expense, now, zone)
+			? [String(expense.mine.updatedAt), now.updatedAt]
+			: undefined;
+		// First: an app that stops in between does this again.
+		if (stamp) await rename(new Map([stamp]));
+		await log.dropAside(aside.id);
+		return stamp;
+	}
 
 	return {
 		preview: (id: string): Promise<Outcome> =>
@@ -284,8 +293,11 @@ export function createKeepOff({ log, newName, server, settle }: KeepOffParts) {
 					// expense was deleted since: then nothing was made now.
 					const now = isNew ? await expenseNow(send, expense.id) : made;
 					if (!now) continue;
-					await settled(aside, expense, now, zone);
-					const taken: Taken = { undo, aside };
+					// It is the row this call wrote, unless somebody changed it since.
+					const isOwn = now.updatedAt === made.updatedAt;
+					const exact = isOwn ? (input as { amount: string }).amount : null;
+					const stamp = await settled(aside, expense, { ...now, exact }, zone);
+					const taken: Taken = { undo, aside, ...(stamp && { stamp }) };
 					return { ok: true, value: { undo: JSON.stringify(taken) } };
 				}
 				return no("changed_since");
@@ -294,19 +306,23 @@ export function createKeepOff({ log, newName, server, settle }: KeepOffParts) {
 		/**
 		 * Listed again first: an app that stops, or an answer that is lost, must not
 		 * leave neither. Under a name of its own, as the key of the Keep before still
-		 * answers as it did.
+		 * answers as it did. What waits calls the row as this phone did again, for the
+		 * next Keep to rename.
 		 */
 		async undo(token: string): Promise<Outcome> {
 			const taken = takenIn(token);
 			if (!taken) return no("undo_not_valid");
 			const send = await server();
 			const id = newName();
+			const { stamp } = taken;
 			await log.setAside({ ...taken.aside, id, undone: true });
+			if (stamp) await rename(new Map([[stamp[1], stamp[0]]]));
 			const answer = await send(
 				{ route: ["expenses", "undo"], key: id },
 				{ token: taken.undo },
 			);
 			if (answer.ok) return { ok: true, value: null };
+			if (stamp) await rename(new Map([stamp]));
 			await log.dropAside(id);
 			return inWords(answer, UNDO_WORDS);
 		},

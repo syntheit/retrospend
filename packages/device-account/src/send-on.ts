@@ -20,7 +20,6 @@ import { contract } from "@retrospend/api-contract";
 import { canonicalJson } from "@retrospend/crypto";
 import {
 	type ActionLog,
-	type Aside,
 	countUnsent,
 	type Entry,
 	keepKeyOf,
@@ -166,31 +165,23 @@ interface Asides {
 	rows: ReadonlySet<string>;
 	added: ReadonlySet<string>;
 }
-type Choice = Extract<Issue, { kind: "set_aside" }>;
-/** What these choices say, by id; null for one that cannot be read. */
-function asidesOf(
-	choices: Iterable<readonly [id: string, Partial<Choice> | null]>,
-): Asides {
+/** Every choice that is stored, whatever becomes of it. */
+async function asidesIn(actions: DurableStore): Promise<Asides> {
 	const keeps = new Set<string>();
 	const rows = new Set<string>();
 	const added = new Set<string>();
-	for (const [id, choice] of choices) {
-		keeps.add(keepKeyOf(id));
-		for (const { rowId, change } of choice?.rows ?? []) {
+	for (const key of await actions.keys(ASIDE)) {
+		keeps.add(keepKeyOf(key.slice(ASIDE.length)));
+		const value = await actions.get(key);
+		const { rows: lost = [] } = (value ? JSON.parse(value) : {}) as Partial<
+			Extract<Issue, { kind: "set_aside" }>
+		>;
+		for (const { rowId, change } of lost) {
 			rows.add(rowId);
 			if (change === "added") added.add(rowId);
 		}
 	}
 	return { keeps, rows, added };
-}
-/** Every choice that is stored, whatever becomes of it. */
-async function asidesIn(actions: DurableStore): Promise<Asides> {
-	const choices: [string, Partial<Choice> | null][] = [];
-	for (const key of await actions.keys(ASIDE)) {
-		const value = await actions.get(key);
-		choices.push([key.slice(ASIDE.length), value ? JSON.parse(value) : null]);
-	}
-	return asidesOf(choices);
 }
 /** Whether an action takes a choice out again that was never sent: the choice is the person's to make once more, and this is none any more. */
 const takesOutKept = (
@@ -439,7 +430,7 @@ export async function openSendOn(parts: SendOnParts) {
 		return sort.of(entry, false) === "held";
 	};
 
-	/** What was held names a row as this phone did: from here on as the server does. */
+	/** What was held names a row as this phone did: from here on as the server does, or the other way round. */
 	async function rename(words: ReadonlyMap<string, string>, but?: string) {
 		for (const other of refused())
 			if (other.id !== but)
@@ -477,38 +468,6 @@ export async function openSendOn(parts: SendOnParts) {
 		return { ok: true, value: null };
 	}
 
-	/** The changes that wait for this very choice, and those that build on them, in their order. */
-	function heldBy(aside: Aside): string[] {
-		const sort = sorting([], asidesOf([[aside.id, aside]]));
-		return refused()
-			.filter(({ entry, error }) => entry && error.code === HELD.code)
-			.sort((a, b) => (a.entry as Entry).n - (b.entry as Entry).n)
-			.flatMap(({ id, entry }) => {
-				if (sort.of(entry as Entry, false) !== "held") return [];
-				sort.hold(entry as Entry);
-				return [id];
-			});
-	}
-
-	/**
-	 * The server has all of the choice: it goes, and what waited for it is sent.
-	 * One that is refused, or gets no answer, stays in the list.
-	 */
-	async function settleKept(
-		aside: Aside,
-		words: ReadonlyMap<string, string>,
-	): Promise<void> {
-		const waited = heldBy(aside);
-		// First: an app that stops in between still sends them for the right row.
-		await rename(words);
-		await log.dropAside(aside.id);
-		try {
-			for (const id of waited) await sendAgain(id);
-		} catch {
-			// The choice is kept all the same.
-		}
-	}
-
 	const { ordinary } = parts;
 	const keepOff =
 		ordinary &&
@@ -519,7 +478,7 @@ export async function openSendOn(parts: SendOnParts) {
 				const to = await ordinary();
 				return (call, input) => send(call, input, to);
 			},
-			settle: settleKept,
+			rename,
 		});
 
 	return {

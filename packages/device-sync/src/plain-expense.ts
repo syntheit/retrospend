@@ -180,16 +180,25 @@ export function plainExpenseOf({
 
 	if ([mine, was].some((r) => r?.rateType === CUSTOM_RATE_TYPE))
 		return not("typed_rate");
-	// Without a name for its rate the server would take the person's usual one.
-	const hasNewCurrency = isNew || columns.includes("currency");
-	const isAtHome = hasNewCurrency && mine.currency === mine.homeCurrency;
+	const expense = { id: rowId, change, mine, was: isNew ? null : was, columns };
+	return lacksRate(expense, mine.homeCurrency)
+		? not("unnamed_rate")
+		: { ok: true, expense };
+}
+
+/**
+ * Whether it needs a rate into `home` and has no name for one: the server would
+ * take the person's usual one. Asked again with the home of now, as that may be
+ * another one than the expense was booked in.
+ */
+export function lacksRate(
+	{ change, mine, columns }: PlainExpense,
+	home: unknown,
+): boolean {
+	const hasNewCurrency = change === "added" || columns.includes("currency");
 	const needsRate = hasNewCurrency || columns.includes("rateType");
-	if (needsRate && !isAtHome && mine.rateType === null)
-		return not("unnamed_rate");
-	return {
-		ok: true,
-		expense: { id: rowId, change, mine, was: isNew ? null : was, columns },
-	};
+	const isAtHome = hasNewCurrency && mine.currency === home;
+	return needsRate && !isAtHome && mine.rateType === null;
 }
 
 /** The expense as `GET /expenses/{id}` answers it, as far as this reads it. */
@@ -207,6 +216,8 @@ export interface ExpenseNow {
 	excludeFromAnalytics: boolean;
 	updatedAt: string;
 }
+/** With its amount to the last digit; null when nobody can say it. */
+export type ExactNow = ExpenseNow & { exact: string | null };
 
 const textOf = (value: unknown) => (typeof value === "string" ? value : null);
 const minorOf = (row: Row) => toMinor(String(row.amount), String(row.currency));
@@ -214,20 +225,23 @@ const minorOf = (row: Row) => toMinor(String(row.amount), String(row.currency));
 /** How the server's answer reads each column a person says, from the row as it is stored. `zone`: the one the server reads days in. */
 const asAnswered = (row: Row, column: string, zone: string): unknown => {
 	if (column === "date") return dayKey(new Date(String(row.date)), zone);
-	if (column === "amount") return minorOf(row);
 	// Left out when it is empty, so it comes back as nothing.
 	return typeof row[column] === "boolean" ? row[column] : row[column] || null;
 };
 const answered = (now: ExpenseNow, column: string): unknown => {
-	if (column === "amount") return now.amount.minor;
 	if (column === "currency") return now.amount.currency;
 	const value = now[column as keyof ExpenseNow];
 	return typeof value === "boolean" ? value : value || null;
 };
-/** 150 pesos are not the 150 dollars that were lost. */
-const isSame = (now: ExpenseNow, row: Row, column: string, zone: string) =>
-	answered(now, column) === asAnswered(row, column, zone) &&
-	(column !== "amount" || now.amount.currency === row.currency);
+/** 150 pesos are not the 150 dollars that were lost, nor is 10.12 the 10.125 that the server answers as 10.12 too. */
+const isSameAmount = ({ amount, exact }: ExactNow, row: Row): boolean =>
+	exact !== null &&
+	amount.currency === row.currency &&
+	dec(exact).eq(dec(String(row.amount)));
+const isSame = (now: ExactNow, row: Row, column: string, zone: string) =>
+	column === "amount"
+		? isSameAmount(now, row)
+		: answered(now, column) === asAnswered(row, column, zone);
 
 const SAID = (Object.keys(COLUMNS) as Column[]).filter(
 	(c) => COLUMNS[c] === "said",
@@ -236,14 +250,14 @@ const SAID = (Object.keys(COLUMNS) as Column[]).filter(
 /** Whether the server's row says all that this phone's did. Not the name of its rate: the server names the one it booked. */
 const isAllOf = (
 	{ mine }: PlainExpense,
-	now: ExpenseNow,
+	now: ExactNow,
 	zone: string,
 ): boolean => SAID.every((c) => c === "rateType" || isSame(now, mine, c, zone));
 
 /** With that too: a change that was made over this phone's row says nothing else of the server's. */
 export const isExactly = (
 	expense: PlainExpense,
-	now: ExpenseNow,
+	now: ExactNow,
 	zone: string,
 ): boolean =>
 	isAllOf(expense, now, zone) && isSame(now, expense.mine, "rateType", zone);
@@ -255,12 +269,26 @@ export const isExactly = (
  */
 export const isKeptIn = (
 	expense: PlainExpense,
-	now: ExpenseNow,
+	now: ExactNow,
 	zone: string,
 ): boolean =>
 	expense.change === "added"
 		? now.kind === "expense" && isAllOf(expense, now, zone)
 		: expense.columns.every((c) => isSame(now, expense.mine, c, zone));
+
+/**
+ * Whether somebody gave a field of the lost change another value since: the
+ * server's row says neither what it said when the loss was found nor what was
+ * lost. A lost value never goes over a newer one.
+ */
+export const isNewerIn = (
+	{ mine, was, columns }: PlainExpense,
+	now: ExactNow,
+	zone: string,
+): boolean =>
+	columns.some(
+		(c) => !isSame(now, mine, c, zone) && !(was && isSame(now, was, c, zone)),
+	);
 
 /** Whether an update can say this row without losing any of it: not a spread one, nor one with a typed rate. */
 export const isPlainNow = (now: ExpenseNow): boolean =>
@@ -291,17 +319,29 @@ export function comesApart(
 	);
 }
 
-/** The amounts the server's row can have, the likeliest first: its answer is rounded to the currency's smallest unit, and the row need not be. */
+/**
+ * The amounts the server's row can have, as its answer is rounded to the
+ * currency's smallest unit and the row need not be: a sure one, or some to ask
+ * about. Sure is the one this phone was given while the row is the same version.
+ * The lost one is too, where the answer says it, it has no finer digits, the row
+ * of before reads as another, and it is all that was lost: whatever finer amount
+ * the row has then, nothing is written over it.
+ */
 export function amountsOf(
-	{ was }: PlainExpense,
+	{ change, mine, was, columns }: PlainExpense,
 	{ amount: { minor, currency }, updatedAt }: ExpenseNow,
 ): { sure: string } | { maybe: string[] } {
-	if (was?.updatedAt === updatedAt)
-		return { sure: dec(String(was.amount)).toFixed() };
+	const textIn = (row: Row) => dec(String(row.amount)).toFixed();
+	if (was?.updatedAt === updatedAt) return { sure: textIn(was) };
+	const reads = (row: Row) =>
+		row.currency === currency && minorOf(row) === minor;
 	const plain = fromMinor(minor, currency).toFixed();
-	const isAsWas = was?.currency === currency && minorOf(was) === minor;
-	const old = isAsWas ? [dec(String(was.amount)).toFixed()] : [];
-	return { maybe: [...new Set([...old, plain])] };
+	const old = was && reads(was) ? [textIn(was)] : [];
+	const isLost = change === "added" || columns.includes("amount");
+	const lost = isLost && reads(mine) ? [textIn(mine)] : [];
+	const isAll = change === "added" || columns.length === 1;
+	if (isAll && old.length === 0 && lost[0] === plain) return { sure: plain };
+	return { maybe: [...new Set([...old, ...lost, plain])] };
 }
 
 interface Account {
@@ -340,11 +380,12 @@ export const createOf = ({ id, mine }: PlainExpense, account: Account) => ({
 /**
  * `expenses.update` for one it has: every field as the server has it now, with
  * the changed ones of the choice in their place. A field left out is cleared, so
- * all of them are said. `amount`: the one of the row now, exactly.
+ * all of them are said.
  */
 export function updateOf(
 	{ id, mine, columns }: PlainExpense,
 	now: ExpenseNow,
+	/** The one of the row now, exactly; the choice's own goes in its place. */
 	amount: string,
 	account: Account,
 ) {

@@ -9,10 +9,12 @@ import {
 	amountsOf,
 	comesApart,
 	createOf,
-	type ExpenseNow,
+	type ExactNow,
 	isExactly,
 	isKeptIn,
+	isNewerIn,
 	isPlainNow,
+	lacksRate,
 	type NotPlain,
 	type PlainExpense,
 	plainExpenseOf,
@@ -87,11 +89,12 @@ const plain = (row: SetAsideRow): PlainExpense => {
 	return said.expense;
 };
 /** The server's row, as its route answers it. */
-const now = (over: Partial<ExpenseNow> = {}): ExpenseNow => ({
+const now = (over: Partial<ExactNow> = {}): ExactNow => ({
 	id: "e1",
 	kind: "expense",
 	title: "Dinner",
 	amount: { minor: 10_000, currency: "USD" },
+	exact: "100",
 	rateType: "blue",
 	date: "2026-12-02",
 	categoryId: "c1",
@@ -372,9 +375,11 @@ describe("whether the server has it already", () => {
 		expect(isKeptIn(lost, now(), ZONE)).toBe(true);
 		expect(isKeptIn(lost, now({ rateType: "official" }), ZONE)).toBe(true);
 	});
-	it.each<[string, Partial<ExpenseNow>]>([
+	it.each<[string, Partial<ExactNow>]>([
 		["title", { title: "Dinner for two" }],
-		["amount", { amount: { minor: 10_001, currency: "USD" } }],
+		["amount", { exact: "100.01" }],
+		["amount, finer than its answer says", { exact: "100.001" }],
+		["amount nobody can say", { exact: null }],
 		["currency", { amount: { minor: 10_000, currency: "EUR" } }],
 		["day", { date: "2026-12-01" }],
 		["category", { categoryId: null }],
@@ -388,9 +393,10 @@ describe("whether the server has it already", () => {
 	it("150 pesos are not the 150 dollars that were lost", () => {
 		const edit = plain(edited({ amount: "150" }));
 		const amount = { minor: 15_000, currency: "USD" };
-		expect(isKeptIn(edit, now({ amount }), ZONE)).toBe(true);
+		const exact = "150";
+		expect(isKeptIn(edit, now({ amount, exact }), ZONE)).toBe(true);
 		const pesos = { ...amount, currency: "ARS" };
-		expect(isKeptIn(edit, now({ amount: pesos }), ZONE)).toBe(false);
+		expect(isKeptIn(edit, now({ amount: pesos, exact }), ZONE)).toBe(false);
 	});
 	it("a change made over this phone's row fits only one that is just that, its rate too", () => {
 		expect(isExactly(lost, now(), ZONE)).toBe(true);
@@ -405,6 +411,50 @@ describe("whether the server has it already", () => {
 	});
 });
 
+describe("a newer value of a field that was lost", () => {
+	const row = { title: "Supper", amount: "150" };
+	it.each<[string, Row, Partial<ExactNow>, boolean]>([
+		["none: as it was", row, {}, false],
+		["none: another field", row, { location: "Boedo" }, false],
+		["none: one of them is as it was lost", row, { title: "Supper" }, false],
+		["another title", row, { title: "Dinner, paid back" }, true],
+		["another amount", row, { exact: "175" }, true],
+		["an amount nobody can say", row, { exact: null }, true],
+		[
+			"the same number of another currency",
+			row,
+			{ amount: { minor: 10_000, currency: "ARS" } },
+			true,
+		],
+		[
+			"another day",
+			{ date: "2026-12-03T03:00:00.000Z" },
+			{ date: "2026-12-05" },
+			true,
+		],
+		["another category", { categoryId: "c3" }, { categoryId: null }, true],
+		["another place", { location: null }, { location: "Boedo" }, true],
+		["another note", { description: "x" }, { description: "y" }, true],
+		["another rate type", { rateType: "mep" }, { rateType: "official" }, true],
+	])("%s", (_, to, over, isNewer) => {
+		expect(isNewerIn(plain(edited(to)), now(over), ZONE)).toBe(isNewer);
+	});
+	it("whether it counts in the figures has two values, so never", () => {
+		const edit = plain(edited({ excludeFromAnalytics: false }));
+		for (const excludeFromAnalytics of [true, false])
+			expect(isNewerIn(edit, now({ excludeFromAnalytics }), ZONE)).toBe(false);
+	});
+});
+
+it("a rate without a name is asked about with the home currency of now", () => {
+	const lost = plain(added({ rateType: null, homeCurrency: "USD" }));
+	expect(lacksRate(lost, "USD")).toBe(false);
+	expect(lacksRate(lost, "ARS")).toBe(true);
+	expect(lacksRate(plain(added()), "EUR")).toBe(false);
+	const title = plain(edited({ title: "Supper" }, { rateType: null }));
+	expect(lacksRate(title, "ARS")).toBe(false);
+});
+
 it("an update can't say a spread expense, a typed rate or money in", () => {
 	expect(isPlainNow(now())).toBe(true);
 	expect(isPlainNow(now({ amortizeOver: 3 }))).toBe(false);
@@ -415,7 +465,7 @@ it("an update can't say a spread expense, a typed rate or money in", () => {
 describe("an amount and its currency stay together", () => {
 	const usd = (minor: number) => ({ amount: { minor, currency: "USD" } });
 	const ars = { amount: { minor: 10_000, currency: "ARS" } };
-	it.each<[string, Row, Partial<ExpenseNow>, boolean]>([
+	it.each<[string, Row, Partial<ExactNow>, boolean]>([
 		["150 dollars over 120 dollars", { amount: "150" }, usd(12_000), false],
 		["150 dollars over pesos", { amount: "150" }, ars, true],
 		[
@@ -438,21 +488,33 @@ describe("an amount and its currency stay together", () => {
 	});
 });
 
-describe("the amount of a row that is not changed, to its last digit", () => {
-	const edit = plain(edited({ title: "Supper" }, { amount: "10.125" }));
-	const server = (over: Partial<ExpenseNow>) =>
-		now({ amount: { minor: 1012, currency: "USD" }, ...over });
+describe("the amount of the server's row, to its last digit", () => {
+	const updatedAt = "2026-12-06T00:00:00.000Z";
+	const at = (minor: number, over: Partial<ExactNow> = {}) =>
+		now({ amount: { minor, currency: "USD" }, updatedAt, ...over });
 	it("is the one this phone was given while the row is the same version", () => {
-		expect(amountsOf(edit, server({}))).toEqual({ sure: "10.125" });
+		const edit = plain(edited({ title: "Supper" }, { amount: "10.125" }));
+		const same = { updatedAt: String(DINNER.updatedAt) };
+		expect(amountsOf(edit, at(1012, same))).toEqual({ sure: "10.125" });
+		// Also of an edit finer than a cent: it is not there because it reads so.
+		const fine = plain(edited({ amount: "10.125" }, { amount: "10.12" }));
+		expect(amountsOf(fine, at(1012, same))).toEqual({ sure: "10.12" });
 	});
 	it("is asked about once it is another version", () => {
-		const updatedAt = "2026-12-06T00:00:00.000Z";
-		expect(amountsOf(edit, server({ updatedAt }))).toEqual({
-			maybe: ["10.125", "10.12"],
-		});
-		const amount = { minor: 2000, currency: "USD" };
-		expect(amountsOf(edit, server({ updatedAt, amount }))).toEqual({
-			maybe: ["20"],
-		});
+		const edit = plain(edited({ title: "Supper" }, { amount: "10.125" }));
+		expect(amountsOf(edit, at(1012))).toEqual({ maybe: ["10.125", "10.12"] });
+		expect(amountsOf(edit, at(2000))).toEqual({ maybe: ["20"] });
+		const fine = plain(edited({ amount: "10.125" }, { amount: "10.12" }));
+		expect(amountsOf(fine, at(1012))).toEqual({ maybe: ["10.12", "10.125"] });
+	});
+	it("a lost one in whole cents is not asked about when it is all that was lost", () => {
+		const edit = plain(edited({ amount: "150" }));
+		expect(amountsOf(edit, at(15_000))).toEqual({ sure: "150" });
+		expect(amountsOf(plain(added()), at(10_000))).toEqual({ sure: "100" });
+		const fine = plain(added({ amount: "10.125" }));
+		expect(amountsOf(fine, at(1012))).toEqual({ maybe: ["10.125", "10.12"] });
+		// With another field to write, a finer amount there would be written over.
+		const both = plain(edited({ amount: "150", title: "Supper" }));
+		expect(amountsOf(both, at(15_000))).toEqual({ maybe: ["150"] });
 	});
 });

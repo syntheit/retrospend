@@ -31,6 +31,9 @@ function server(rows: Row[] = []) {
 	const self = {
 		calls,
 		zone: "America/Argentina/Buenos_Aires" as string | null,
+		home: "ARS",
+		/** A day later: no key is known any more. */
+		forgetKeys: () => kept.clear(),
 		/** Runs before a call is done, and once it is: what it throws is what the phone hears. */
 		before: (_call: Call) => {},
 		after: (_call: Call) => {},
@@ -63,15 +66,22 @@ function server(rows: Row[] = []) {
 		amount: { minor: Math.round(Number(amount) * 100), currency },
 	});
 	const routes: Record<string, (input: Row) => unknown> = {
-		"settings.get": () => ({ homeCurrency: "ARS", timeZone: self.zone }),
+		"settings.get": () => ({ homeCurrency: self.home, timeZone: self.zone }),
 		"expenses.get": ({ id }) => {
 			const row = self.row(String(id));
 			if (!row) throw refusal(404, "not_found");
 			return row;
 		},
-		"expenses.duplicates": ({ amount }) => ({
-			duplicate: rows.some((r) => exactOf(r) === amount),
-		}),
+		// The newest of them, as the server does.
+		"expenses.duplicates": ({ amount }) => {
+			const alike = rows.filter((r) => exactOf(r) === amount);
+			const expenseId =
+				alike
+					.map((r) => String(r.id))
+					.sort()
+					.at(-1) ?? null;
+			return { duplicate: expenseId !== null, expenseId };
+		},
 		"expenses.previewCreate": () => ({ changes: ["new"] }),
 		"expenses.previewUpdate": () => ({ changes: ["edit"] }),
 		"expenses.create": (input) => {
@@ -391,6 +401,17 @@ describe("a lost expense", () => {
 		expect(to.writes()).toEqual([]);
 	});
 
+	it("a rate without a name, and another home currency since: the server would take its usual one, so nothing is sent", async () => {
+		const to = server();
+		const booked = { homeCurrency: "USD", homeRate: "1", homeAmount: "50" };
+		const mine = { ...MINE, ...booked, rateType: null };
+		const p = await phone(to, [choice({ mine })]);
+		expect(await p.keep()).toMatchObject(refusedAs("cannot_keep"));
+		expect(to.writes()).toEqual([]);
+		to.home = "USD";
+		expect(await p.keep()).toMatchObject({ ok: true });
+	});
+
 	it("protection is on again: nothing of it leaves, and it stays listed", async () => {
 		const to = server();
 		const p = await phone(to, [choice()]);
@@ -454,8 +475,51 @@ describe("a lost edit", () => {
 		to.after = () => {};
 		to.write({ ...to.row("e1"), title: "Bus" });
 		expect(await p.keep()).toMatchObject(refusedAs("changed_since"));
+		// And also once the server forgot the key.
+		to.forgetKeys();
+		expect(await p.look()).toMatchObject(refusedAs("changed_since"));
+		expect(await p.keep()).toMatchObject(refusedAs("changed_since"));
 		expect(to.row("e1")).toMatchObject({ title: "Bus" });
 		expect(await p.listed()).toEqual(["a1"]);
+	});
+
+	it("never goes over a newer value of the same field: neither a title nor money", async () => {
+		for (const [lost, newer] of [
+			[{ title: "Taxi home" }, { title: "Cab to the airport" }],
+			[{ amount: "80" }, { amount: { minor: 9000, currency: "USD" } }],
+			[
+				{ title: "Taxi home", amount: "80" },
+				{ amount: { minor: 9000, currency: "USD" } },
+			],
+		] as [Row, Row][]) {
+			const to = server([asWas()]);
+			to.write({ ...to.row("e1"), ...newer });
+			const p = await phone(to, [edit(lost)]);
+			expect(await p.look()).toMatchObject(refusedAs("changed_since"));
+			expect(await p.keep()).toMatchObject(refusedAs("changed_since"));
+			expect(to.writes()).toEqual([]);
+			expect(to.row("e1")).toMatchObject(newer);
+			expect(await p.listed()).toEqual(["a1"]);
+		}
+	});
+
+	it("finer than a cent it is not there because it reads the same: it is sent", async () => {
+		const amount = { minor: 1012, currency: "USD" };
+		for (const updatedAt of [WAS.updatedAt, "later"]) {
+			const to = server([asWas({ amount, exact: "10.12", updatedAt })]);
+			const p = await phone(to, [
+				edit({ amount: "10.125" }, { amount: "10.12" }),
+			]);
+			expect(await p.keep()).toMatchObject({ ok: true });
+			expect(to.writes()).toMatchObject([{ input: { amount: "10.125" } }]);
+		}
+		// And once the server has it, it is.
+		const to = server([asWas({ amount, exact: "10.125", updatedAt: "later" })]);
+		const p = await phone(to, [
+			edit({ amount: "10.125" }, { amount: "10.12" }),
+		]);
+		expect(await p.keep()).toEqual({ ok: true, value: {} });
+		expect(to.writes()).toEqual([]);
 	});
 
 	it("done elsewhere, and spread there since: there is nothing to send, nor to try", async () => {
@@ -526,6 +590,19 @@ describe("a lost edit", () => {
 		expect(await sent("10.12")).toEqual([true, "10.12"]);
 		expect(await sent("10.1249")).toEqual([false, undefined]);
 	});
+
+	it("another expense that looks alike does not vouch for the amount of this one", async () => {
+		const amount = { minor: 1012, currency: "USD" };
+		const to = server([
+			asWas({ amount, exact: "10.1249", updatedAt: "later" }),
+			{ ...asWas({ amount, exact: "10.12" }), id: "e2" },
+		]);
+		const p = await phone(to, [
+			edit({ title: "Taxi home" }, { amount: "10.125" }),
+		]);
+		expect(await p.keep()).toMatchObject(refusedAs("cannot_keep"));
+		expect(to.writes()).toEqual([]);
+	});
 });
 
 describe("the undo of a Keep", () => {
@@ -592,70 +669,83 @@ describe("the undo of a Keep", () => {
 
 describe("what waited for the choice", () => {
 	const BASED = {
-		id: "e1",
-		title: "Taxi home",
+		...{ id: "e1", title: "Taxi home", amount: "60", currency: "USD" },
 		expectedUpdatedAt: MINE.updatedAt,
 	};
+	/** An edit, and a deletion made over it: each names the version this phone had then. */
+	const EDITED = "2026-12-02T17:00:00.000Z";
 	const waiting = [
-		held(1, "expenses.update", BASED),
-		// It builds on the one before.
-		held(
-			2,
-			"expenses.undo",
-			{ token: "phone's" },
-			{
-				undoes: { key: "k1", token: "undo" },
+		held(1, "expenses.update", BASED, {
+			outcome: {
+				ok: true,
+				value: { expense: { id: "e1", updatedAt: EDITED }, undo: "u" },
 			},
-		),
-		// It waits for something else.
-		held(3, "expenses.delete", { params: { id: "e9" } }),
+		}),
+		held(2, "expenses.delete", {
+			params: { id: "e1" },
+			query: { expectedUpdatedAt: EDITED },
+		}),
 	];
-
-	it("is sent after it, in order, over the version the server made", async () => {
+	/** Such a server also deletes, and takes a new expense back. */
+	const takesBack = () => {
 		const to = server();
-		const p = await phone(to, [choice()], waiting);
-		expect(await p.keep()).toMatchObject({ ok: true });
-		const [made, edited, undone, ...rest] = to.writes();
-		expect(made?.name).toBe("expenses.create");
-		expect(edited).toMatchObject({
-			name: "expenses.update",
-			key: "k1",
-			input: { expectedUpdatedAt: "2026-12-29T10:00:01.000Z" },
-		});
-		expect(undone?.name).toBe("expenses.undo");
-		expect(rest).toEqual([]);
-		expect(await p.listed()).toEqual(["k3"]);
-	});
-
-	it("one that is refused stays, and what builds on it waits on", async () => {
-		const to = server();
-		const p = await phone(to, [choice()], waiting);
-		to.before = ({ name }) => {
-			if (name === "expenses.update") throw refusal(404, "not_found");
+		to.after = ({ name, input }) => {
+			if (name === "expenses.undo") to.remove("e1");
+			if (name === "expenses.delete")
+				to.remove(String((input.params as Row).id));
 		};
-		expect(await p.keep()).toMatchObject({ ok: true });
-		expect(to.writes().map(({ name }) => name)).toEqual([
-			"expenses.create",
-			"expenses.update",
-		]);
-		expect(await p.listed()).toEqual(["k1", "k2", "k3"]);
-	});
+		return to;
+	};
+	const again = async (p: Awaited<ReturnType<typeof phone>>, id: string) =>
+		(await p.open()).retry(id, "refused");
 
-	it("without an answer it stays, and the choice is kept all the same", async () => {
-		const to = server();
+	it("is not sent with it, as the sheet did not show it: it stays, and its own Try again works then", async () => {
+		const to = takesBack();
 		const p = await phone(to, [choice()], waiting);
-		to.before = ({ name }) => {
-			if (name === "expenses.update") throw LOST();
-		};
+		expect(await again(p, "k1")).toMatchObject(refusedAs("held"));
 		expect(await p.keep()).toMatchObject({ ok: true });
-		expect(await p.listed()).toEqual(["k1", "k2", "k3"]);
-		to.before = () => {};
-		const list = await p.open();
-		expect(await list.retry("k1", "refused")).toMatchObject({ ok: true });
+		expect(to.writes().map(({ name }) => name)).toEqual(["expenses.create"]);
+		expect(await p.listed()).toEqual(["k1", "k2"]);
+		// The deletion was made after the edit.
+		expect(await again(p, "k2")).toMatchObject(refusedAs("held"));
+		expect(await again(p, "k1")).toMatchObject({ ok: true });
 		expect(to.row("e1")).toMatchObject({ title: "Taxi home" });
+		const stamp = to.row("e1")?.updatedAt;
+		expect(await again(p, "k2")).toMatchObject({ ok: true });
+		expect(to.writes().at(-1)?.input).toMatchObject({
+			query: { expectedUpdatedAt: stamp },
+		});
+		expect(await p.listed()).toEqual([]);
 	});
 
-	it("is not put over a field that somebody changed since", async () => {
+	it("Keep, Undo, Keep: it waits again in between, and goes over the version of the second", async () => {
+		const to = takesBack();
+		const p = await phone(to, [choice()], waiting);
+		expect(await p.undo(await p.keep())).toMatchObject({ ok: true });
+		expect(to.row("e1")).toBeUndefined();
+		const listed = await p.listed();
+		expect(listed).toEqual(["k1", "k2", expect.stringMatching(/^new/)]);
+		expect(await again(p, "k1")).toMatchObject(refusedAs("held"));
+		expect(await p.keep(listed[2])).toMatchObject({ ok: true });
+		expect(await again(p, "k1")).toMatchObject({ ok: true });
+		expect(to.row("e1")).toMatchObject({ amount: { minor: 6000 } });
+		expect(await again(p, "k2")).toMatchObject({ ok: true });
+		expect(to.row("e1")).toBeUndefined();
+		expect(await p.listed()).toEqual([]);
+	});
+
+	it("an Undo that is refused leaves it as the Keep made it", async () => {
+		const to = server();
+		const p = await phone(to, [choice()], waiting);
+		const kept = await p.keep();
+		to.before = ({ name }) => {
+			if (name === "expenses.undo") throw refusal(409, "conflict");
+		};
+		expect(await p.undo(kept)).toMatchObject(refusedAs("changed_since"));
+		expect(await again(p, "k1")).toMatchObject({ ok: true });
+	});
+
+	it("does not go over a field that somebody changed since", async () => {
 		const to = server([asWas({ location: "Boedo" })]);
 		const p = await phone(
 			to,
@@ -663,37 +753,20 @@ describe("what waited for the choice", () => {
 			[held(1, "expenses.update", BASED)],
 		);
 		expect(await p.keep()).toMatchObject({ ok: true });
+		expect(await again(p, "k1")).toMatchObject(refusedAs("expense_changed"));
 		expect(to.row("e1")).toMatchObject({ title: "Taxi", location: "Boedo" });
-		const [issue] = (await p.open()).issues();
-		expect(issue).toMatchObject({ error: { code: "expense_changed" } });
-	});
-
-	it("nothing is sent before the choice is kept", async () => {
-		const to = server();
-		const p = await phone(to, [choice()], waiting);
-		to.before = ({ name }) => {
-			if (name === "expenses.create") throw refusal(404, "not_found");
-		};
-		expect(await p.keep()).toMatchObject({ ok: false });
-		expect(to.writes()).toHaveLength(1);
-		expect(await p.listed()).toEqual(["k1", "k2", "k3", "a1"]);
 	});
 });
 
-it("stopped at any call or any stored value, it is made once and the choice is not lost", async () => {
-	const isStep = (name: string) => /create|undo/.test(name);
+it("stopped at any call or any stored value of a Keep and its Undo, nothing is made twice, and the choice and what waited go on", async () => {
+	const EDIT = {
+		...{ id: "e1", title: "Taxi home", amount: "60", currency: "USD" },
+		expectedUpdatedAt: MINE.updatedAt,
+	};
+	let stops = 0;
 	for (let stop = 1; ; stop++) {
 		const to = server();
-		const p = await phone(
-			to,
-			[choice()],
-			[
-				held(1, "expenses.update", {
-					...{ id: "e1", title: "Taxi home" },
-					expectedUpdatedAt: MINE.updatedAt,
-				}),
-			],
-		);
+		const p = await phone(to, [choice()], [held(1, "expenses.update", EDIT)]);
 		let steps = 0;
 		let isDead = false;
 		const step = () => {
@@ -703,7 +776,10 @@ it("stopped at any call or any stored value, it is made once and the choice is n
 			}
 		};
 		to.before = step;
-		to.after = step;
+		to.after = ({ name }) => {
+			if (name === "expenses.undo") to.remove("e1");
+			step();
+		};
 		const { set, delete: remove, swap } = p.actions;
 		Object.assign(p.actions, {
 			set: async (...given: Parameters<typeof set>) => {
@@ -719,24 +795,34 @@ it("stopped at any call or any stored value, it is made once and the choice is n
 				return swap(...given);
 			},
 		});
-		await p.keep().catch(() => undefined);
-		const wasStopped = isDead;
+		try {
+			await p.undo(await p.keep());
+		} catch {
+			stops++;
+		}
 		// The app starts again, and the person goes on with what is listed.
 		Object.assign(p.actions, { set, delete: remove, swap });
 		to.before = () => {};
 		to.after = () => {};
+		const isKept = to.row("e1") !== undefined;
 		for (;;) {
-			// The choice first: what waits for it goes with it.
+			// The choice first: the edit waits for it.
 			const issue = (await p.open()).issues().at(-1);
 			if (!issue) break;
-			expect(await (await p.open()).retry(issue.id, issue.kind)).toMatchObject({
-				ok: true,
-			});
+			expect(
+				await (await p.open()).retry(issue.id, issue.kind),
+				`stopped at ${stop}`,
+			).toMatchObject({ ok: true });
 		}
-		expect(await p.listed(), `stopped at ${stop}`).toEqual([]);
-		expect(to.row("e1")).toMatchObject({ title: "Taxi home" });
-		const made = to.writes().filter(({ name }) => isStep(name));
-		expect(new Set(made.map(({ key }) => key)).size).toBe(1);
-		if (!wasStopped) break;
+		expect(to.row("e1")).toMatchObject({
+			title: "Taxi home",
+			amount: { minor: 6000 },
+		});
+		// One that was there is not made again.
+		const made = to.writes().filter(({ name }) => name === "expenses.create");
+		const isAnew = made.at(-1)?.key !== made[0]?.key;
+		expect(isAnew && isKept).toBe(false);
+		if (!isDead) break;
 	}
+	expect(stops).toBeGreaterThan(10);
 });
