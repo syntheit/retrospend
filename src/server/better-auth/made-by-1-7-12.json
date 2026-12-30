@@ -1,0 +1,82 @@
+{
+	"web": {
+		"cookie": "__Secure-better-auth.session_token=onnW6JJrLQOnuwIfoRbBQPaLlzn7MiU7.oO5j2VIzLbBOBcxnNyqEZz4ajkcN59pgwBCOAUMrVjo%3D",
+		"row": {
+			"token": "onnW6JJrLQOnuwIfoRbBQPaLlzn7MiU7",
+			"ipAddress": "127.0.0.1",
+			"userAgent": "",
+			"scopes": null,
+			"clientId": null
+		}
+	},
+	"phone": {
+		"token": "Pd7L4n5tNS79PxWfSRF1eHZHBOAKEFEz.cWSg2mG3W9nyeH00Trw7SYHOiw32Jrh8SpYWbLVyvu0=",
+		"row": {
+			"token": "Pd7L4n5tNS79PxWfSRF1eHZHBOAKEFEz",
+			"ipAddress": "127.0.0.1",
+			"userAgent": "Retrospend/0.5.0 (iPhone; iOS 18)",
+			"scopes": "read write:expenses write:money write:settings admin",
+			"clientId": "retrospend-mobile"
+		}
+	},
+	"device": {
+		"token": "vini9VlTmc51Pzpn7oNoo1s4EIOH57eX.PokH297uk33vu/4uGMniNYOm3pPbETXeQ+J+ReswlOY=",
+		"row": {
+			"token": "vini9VlTmc51Pzpn7oNoo1s4EIOH57eX",
+			"ipAddress": "127.0.0.1",
+			"userAgent": "",
+			"scopes": "read",
+			"clientId": "retrospend-cli"
+		}
+	},
+	"apiKey": {
+		"key": "rsk_qcABgKBZgeylYkXKUWIIyKKSAoOsRaGXmlYQwSCTcmZOWjRszXrbIJVbPaGwnTfw",
+		"row": {
+			"configId": "default",
+			"name": "old key",
+			"start": "rsk_qc",
+			"prefix": "rsk_",
+			"key": "7dJbD-_BfmrnBW8_ya_p-GINYcOLcdpfppCFP8PfhPQ",
+			"refillInterval": null,
+			"refillAmount": null,
+			"lastRefillAt": null,
+			"enabled": true,
+			"rateLimitEnabled": false,
+			"rateLimitTimeWindow": 86400000,
+			"rateLimitMax": 10,
+			"requestCount": 0,
+			"remaining": null,
+			"lastRequest": null,
+			"permissions": "{\"scopes\":[\"read\"]}",
+			"metadata": "null"
+		}
+	},
+	"password": {
+		"typed": "correct horse battery",
+		"stored": "788696a87748d49658b9d17b1aed1321:f6b53519968093bb26790e41c63d284fc217a1316744dccab73bb23a09f191fc33aa64a6f5f965b663b73f1bc23eccc3e9a7360c68fdaf1fd18c5686362dc94e"
+	},
+	"derived": {
+		"secret": "8Qqk0lfZebIxQ1da-QOmJjHlALcmKZ91mo8GB9KX6J0",
+		"stored": "rs2:argon2id:65536:3:RLPE--_I38NypKl12lwndA:d4ce146c3fa05a0e3686be49f001e2d93de0e6fefc77ccf9882d1ab558f59f2a"
+	},
+	"twoFactor": {
+		"totpURI": "otpauth://totp/Retrospend:old%40example.test?secret=K5FG4RTJJUYEY4DDNJBDQ4SQOVATIVJXOZXE46LCGBMHURTLMFSQ&issuer=Retrospend&digits=6&period=30",
+		"backupCodes": ["7ZKji-6U4CV", "LO05L-ryNdn"],
+		"row": {
+			"secret": "baca8319a73af63d5a9e32d391155ea85c755663f9aa9ee84f7092c0b94a509b06931242c11f9805f7aabd2b468a5b6e43236cea35e59143e84d929d4939f10bdee5538288042bf5",
+			"backupCodes": "0aef10118402937d6cb48a816fdedd4a7664d5d84d6fd33598239c082ccb9125ec3173999539305ed2854f30805c1ecfb9ddc7b48da5097b497b40d89a4da63a2587784fff057522f55b30885d68da84b77e4a2ea088fb2cd9781262f9cb54a9fbada9614dd3f7ba2acae6e2d665d601445b37cb5e76082434f37d39057b0301fa5df6de90b7138dd884cdb4cdf991e9de47a91a329f6ff98c624b76965ca8b0b05330ee7a30369adca4d4090a3102c059144235b7"
+		}
+	},
+	"halfSignIn": {
+		"cookie": "__Secure-better-auth.two_factor=2fa-qlRsffdgXyxzRMYEuyEW.V7RzKmbW6M804PW6Tve%2FPDLjUip7NAinsc6PcmisUgI%3D",
+		"identifiers": [
+			"2fa-qlRsffdgXyxzRMYEuyEW",
+			"2fa-attempts-2fa-qlRsffdgXyxzRMYEuyEW"
+		]
+	},
+	"phoneHeaders": {
+		"content-type": "application/json",
+		"expo-origin": "retrospend://",
+		"x-skip-oauth-proxy": "true"
+	}
+}

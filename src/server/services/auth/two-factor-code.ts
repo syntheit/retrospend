@@ -4,6 +4,10 @@
  * secret the plugin keeps (encrypted under the auth secret). The tests check it
  * against the plugin's own code generator.
  *
+ * The plugin also reads secrets brought in from elsewhere, stored as
+ * `base32:<secret>`. This server makes every secret itself and none like that,
+ * so one is refused: its codes would open a sign-in here without being spent.
+ *
  * A code opens one sign-in. The plugin takes the same one for as long as it is
  * right, up to a minute and a half, so whoever saw it typed (and has the
  * password) could sign in with it too. `refuseSpentCode` runs before the
@@ -54,6 +58,8 @@ export async function stepOfCode(
 	// Not set counts as verified, as in the plugin.
 	if (!row || row.verified === false) return null;
 	const secret = await symmetricDecrypt({ key, data: row.secret });
+	if (secret.startsWith("base32:"))
+		throw new Error("A two-factor secret this server did not make");
 	const counter = Math.floor(now / PERIOD_MS);
 	const given = Buffer.from(code, "utf8");
 	let matched: number | null = null;

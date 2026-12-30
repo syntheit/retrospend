@@ -306,7 +306,8 @@ describe("a two-factor code", () => {
 			},
 		});
 		const { cookie } = await webCookieFor(user.id);
-		await authPost("/two-factor/enable", { password }, { cookie });
+		const on = await authPost("/two-factor/enable", { password }, { cookie });
+		const { totpURI } = (await on.json()) as { totpURI: string };
 		const row = await adminDb.twoFactor.findFirstOrThrow({
 			where: { userId: user.id },
 		});
@@ -334,19 +335,20 @@ describe("a two-factor code", () => {
 				.filter((c) => !c.endsWith("="))
 				.join("; ");
 		const signIn = async (code: string) => verify(code, await challenge());
-		/** Off and on again in the same moment: another secret. */
-		const renew = async () => {
+		/** Off and on again in the same moment: another secret, or another form of it. */
+		const renew = async (data = secret) => {
 			await adminDb.twoFactor.update({
 				where: { id: row.id },
 				data: {
 					secret: await symmetricEncrypt({
 						key: (await auth.$context).secretConfig,
-						data: secret,
+						data,
 					}),
 				},
 			});
 		};
-		return { id: user.id, codeNow, verify, challenge, signIn, renew };
+		const scanned = new URL(totpURI).searchParams.get("secret");
+		return { id: user.id, codeNow, verify, challenge, signIn, renew, scanned };
 	}
 	const pass = (ms: number) => vi.setSystemTime(Date.now() + ms);
 
@@ -369,6 +371,13 @@ describe("a two-factor code", () => {
 		await a.renew();
 		expect(await a.signIn(code)).toBe(200);
 		expect(await a.signIn(code)).toBe(401);
+	});
+
+	it("of a secret in the form brought in from elsewhere opens nothing: it would not be spent", async () => {
+		const a = await guarded();
+		// The plugin takes this form too, and the same code for it.
+		await a.renew(`base32:${a.scanned}`);
+		expect(await a.signIn(await a.codeNow())).toBe(500);
 	});
 
 	it("opens one of two sign-ins at once", async () => {

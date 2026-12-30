@@ -1,3 +1,4 @@
+import { serverKey } from "@/lib/origin-key";
 import { createAuthApi } from "./auth-api";
 import { createTokenStore } from "./token-store";
 
@@ -24,12 +25,15 @@ jest.mock("expo-network", () => ({
 
 const COOKIE = "session-cookie-value";
 let online = true;
+let asked: Request[] = [];
 const real = global.fetch;
 beforeEach(() => {
 	online = true;
+	asked = [];
 	mockItems.clear();
-	global.fetch = (async () => {
+	global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 		if (!online) throw new TypeError("Network request failed");
+		asked.push(new Request(input, init));
 		return new Response(
 			JSON.stringify({ token: "t", user: { id: "u1", email: "a@b.co" } }),
 			{
@@ -74,3 +78,27 @@ it.each([
 		expect(kept()).not.toContain("a@b.co");
 	},
 );
+
+// Written out as @better-auth/expo 1.7.10 left it in the keystore, so an app
+// that is updated goes on where it was.
+it("reads the cookies an app with the older client kept", async () => {
+	const kept = {
+		"__Secure-better-auth.two_factor": {
+			value: "2fa-qlRsffdgXyxzRMYEuyEW.V7RzKmbW6M804PW6Tve/PDLjUip7NAins=",
+			expires: "2099-12-30T19:09:41.179Z",
+		},
+		"retrospend.known_device": {
+			value: "b1dd7fe618beef7bba16dd9e27c913d1.8cc522fdf1d4f98a",
+			expires: "2099-12-30T19:09:41.181Z",
+		},
+	};
+	mockItems.set(`retrospend_${serverKey(BASE)}_cookie`, JSON.stringify(kept));
+	const api = createAuthApi(BASE, createTokenStore(BASE));
+	expect(await api.verifyCode("123 456")).toEqual({ status: "signedIn" });
+	expect(asked.map((r) => new URL(r.url).pathname)).toEqual([
+		"/api/auth/two-factor/verify-totp",
+	]);
+	const cookie = asked[0]?.headers.get("cookie") ?? "";
+	for (const [name, { value }] of Object.entries(kept))
+		expect(cookie).toContain(`${name}=${value}`);
+});
