@@ -287,7 +287,7 @@ export function createPrepare(core: Core) {
 		const now = last?.p;
 		const isTelling = !!now && isNews(told, now);
 		const raise = isWanted || isTelling;
-		const isAmiss = proof !== null && legsAmiss(held.records).length > 0;
+		const isAmiss = legsAmiss(held.records).length > 0;
 		const isIdle = log.pending().length === 0 && !isAmiss;
 		if (isIdle && !raise && !isMending) return null;
 		if (!writable(last)) return null;

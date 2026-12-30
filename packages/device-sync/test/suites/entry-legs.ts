@@ -503,9 +503,15 @@ export function entryLegsSuite(newWorld: NewWorld) {
 		await syncs(a);
 		expect((await a.issues()).map((i) => i.kind)).toContain("withheld");
 		expect(await balanceOf(a, w.id.cash)).toBe("962");
+		// Nor does it go along with a change of the person, which leaves all the same.
+		const day = { currency: "ARS", date: "2026-12-24" };
+		ok(await a.do("expenses.create", { ...day, title: "Tea", amount: "2" }));
+		await syncs(a);
+		expect(await titles(await w.fresh())).toEqual(["Lunch", "Tea"]);
+		expect(await legsOf(a, id)).toEqual(["-38"]);
 		a.faults.changes = undefined;
 		for (const { id: issue } of await a.issues()) await a.retry(issue);
-		await agree(w, "1000", ["Lunch"], a);
+		await agree(w, "1000", ["Lunch", "Tea"], a);
 	});
 
 	it("a leg stays while nobody can say what became of its entry, and when somebody gives that up", async () => {
