@@ -285,7 +285,10 @@ export function createSync(core: Core) {
 			await keepLostUnder({ ...merged, replaced });
 			// Told of the restore just now or, under a head nobody could read, before.
 			await (verdict === "whole" ? adopt(merged) : keepLostUnder(merged));
-		} else await keepUnseen(merged, mend.closeGaps(merged));
+		} else {
+			mend.closeGaps(merged);
+			await keepUnseen(merged, mend.writtenOver(merged.changed));
+		}
 		if (verdict !== "whole") holdParts(merged);
 		const after = new Map(judging.after(merged));
 		if (verdict === "wrong") mend.waitForWord(merged, after);

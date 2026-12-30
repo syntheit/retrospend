@@ -365,6 +365,13 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 		});
 	};
 
+	/** A choice that goes is the person's word on it, for the other phones as well. */
+	async function letGoOfChoice({ id, rows: lost }: Aside): Promise<void> {
+		// First: a crash in between lists it once more, and says it once.
+		await mend.sayDecided(lost);
+		await log.dropAside(id);
+	}
+
 	/** Lets go of the problem of a record, as its `discarding` says. */
 	async function discardRecord(id: string, kind: Kind): Promise<boolean> {
 		let refused = false;
@@ -379,7 +386,7 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 				const isProven = core.isSound();
 				await takeServers();
 				const aside = isProven && asideWith(id);
-				if (aside) await log.dropAside(aside.id);
+				if (aside) await letGoOfChoice(aside);
 			}
 			rows.forget();
 		});
@@ -420,7 +427,11 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 	async function letGoOf(id: string, kind: Kind): Promise<boolean> {
 		if (held.problems.get(id)?.kind === kind) return discardRecord(id, kind);
 		if (kind === "held") return drop(id, kind, () => core.dropPending(id));
-		if (kind === "set_aside") return drop(id, kind, () => log.dropAside(id));
+		if (kind === "set_aside")
+			return drop(id, kind, async () => {
+				const aside = log.asides().find((a) => a.id === id);
+				if (aside) await letGoOfChoice(aside);
+			});
 		return drop(id, kind, () => log.dropIssue(id));
 	}
 	const discard: ProtectedStore["discard"] = async (id, kind, seen) => {

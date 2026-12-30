@@ -757,8 +757,7 @@ export function hostileSuite(newWorld: NewWorld) {
 					expect(await lunchOn(c, w)).toBe("950000");
 					return async () => expect(await lossesOn(c)).toEqual([]);
 				};
-				if (word === "discard") endsWith("C", name, day);
-				else holds(name, day);
+				holds(name, day);
 			}
 	});
 
@@ -789,7 +788,7 @@ export function hostileSuite(newWorld: NewWorld) {
 						expect(await lossesOn(a)).toEqual(["edited Expense amount"]);
 				},
 			);
-		for (const word of ["keep"] as const)
+		for (const word of ["keep", "discard"] as const)
 			holds(
 				`F1: a loss is decided on (${word}) in a row of 40 versions, and a phone that slept since the first asks about nothing`,
 				async (w) => {
@@ -804,9 +803,11 @@ export function hostileSuite(newWorld: NewWorld) {
 					ok(await b.do("expenses.update", edit(w, "Lunch 2", "38")));
 					await syncs(b);
 					await syncs(a);
-					ok(await a.retry((await choiceOn(a)).id));
+					const { id } = await choiceOn(a);
+					if (word === "keep") ok(await a.retry(id));
+					else await a.discard(id);
 					await syncs(a);
-					expect(await lunchOn(a, w)).toBe("900000");
+					expect(await lunchOn(a, w)).toBe(word === "keep" ? "900000" : "38");
 					await syncs(c);
 					await syncs(b);
 					return async () =>

@@ -213,7 +213,8 @@ export function aloneColumns(table: string): string[] {
  * the first field's name, and by any other column, under its own. `deleted`:
  * when the row was deleted, if it came back since. `filled`: when a save
  * changed what the person had left alone, as a rate the row did not have yet:
- * that is nobody's edit, until somebody changes the money themselves. Sealed
+ * that is nobody's edit, until somebody changes the money themselves. `said`:
+ * when somebody let go of a loss of this row (mend.ts, `sayDecided`). Sealed
  * beside the row: the row's own stamp says only that something changed.
  */
 export type Times = Record<string, string>;
@@ -221,6 +222,11 @@ export const ROW = "row";
 const DELETED = "deleted";
 /** When something changed that the person had left alone. */
 const FILLED = "filled";
+/** The word on a loss is a version of its own, though the row is as it was. */
+export const saidAt = (times: Times | undefined, at: string): Times => ({
+	...times,
+	said: at,
+});
 
 /** The name a column's time goes by. */
 export function timeNameOf(table: string, column: string): string {

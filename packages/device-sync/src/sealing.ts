@@ -188,7 +188,7 @@ export function seenAfter(
 	now: Held | undefined,
 	{ told = [], untold = [] }: Decided = {},
 ): readonly string[] {
-	const seen = [...(copyOf(p, now)?.seen ?? []), ...told];
+	const seen = [...(copyOf(p, now)?.seen ?? []), ...(now?.told ?? []), ...told];
 	const isOut = new Set(untold);
 	return mergedSeen(
 		seen.filter((pair) => !isOut.has(pair)),

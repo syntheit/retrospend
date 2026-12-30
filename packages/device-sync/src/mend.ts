@@ -11,9 +11,10 @@
 // older one goes back that a balance hangs on, its account asks to be checked
 // (`check` in the sealed record), and is listed on every phone until the person
 // types the balance or says that it is right.
-import { wholesOf } from "./aside";
+import { timesOf, wholesOf } from "./aside";
 import { asGiven, unprovenIn } from "./checksum";
 import type { Core } from "./core";
+import { saidAt } from "./edits";
 import {
 	type Held,
 	isForgottenBy,
@@ -32,7 +33,7 @@ import {
 import { placeIn } from "./namers";
 import { aboutIn, isGivenUp, type Payload, sealHead } from "./records";
 import { copyOf, NO_SEALING, nameOfCopy } from "./sealing";
-import type { Discarding, FullRow, Issue } from "./types";
+import type { Discarding, FullRow, Issue, SetAsideRow } from "./types";
 
 type Row = FullRow["row"];
 
@@ -307,6 +308,40 @@ export function createMend(core: Core) {
 		for (const [id, record] of after) {
 			if (id === head || !isUnread(record)) continue;
 			const { counted: _was, ...rest } = record;
+	/**
+	 * The person let go of these: each row is written again as it is, and says that
+	 * its writer had seen them, so no other phone asks. No money moves by it. Where
+	 * the server has no such row there is nothing to say it in, and each phone that
+	 * had it asks. Nor over a record that was given up or whose gap is open: another
+	 * phone still puts a newer copy there by itself, and a version on top of it would
+	 * stop that. Nor over the very copy that was lost: the app died before it took
+	 * the server's in, and the same loss would be found again.
+	 */
+	async function sayDecided(rows: readonly SetAsideRow[]): Promise<void> {
+		const changed: Merged["changed"] = new Map();
+		const at = new Date(core.host.now()).toISOString();
+		for (const { table, rowId, seen = [] } of rows) {
+			const id = idOf(table, rowId);
+			const now = held.records.get(id);
+			const isBack = now?.fix === "put_back";
+			if (!now?.p || (now.bad && !isBack)) continue;
+			if (isGivenUp(now.p) || gapIn(now.p)) continue;
+			const { told = [] } = now;
+			const known = [...(copyOf(core.p, now)?.seen ?? []), ...told];
+			const [lost] = seen;
+			if (!lost || known.includes(lost)) continue;
+			const word = {
+				p: { ...now.p, times: saidAt(timesOf(now.p), at) },
+				told: [...told, ...seen],
+			};
+			// A copy that is on its way back says it with that, and waits as it did.
+			const theirs = now.theirs ?? now.p;
+			const isNew = { theirs, fix: "rewrite", asked: true } as const;
+			changed.set(id, { ...now, ...word, ...(!isBack && isNew) });
+		}
+		if (changed.size > 0) await held.commit(changed);
+	}
+
 			const now: Held = { ...rest };
 			// The head says by the name whether this phone's copy is the one that nobody
 			// can read. The number the server gives says nothing: it may be damaged,
@@ -367,20 +402,15 @@ export function createMend(core: Core) {
 	/**
 	 * Somebody changed a record that had been written again without this phone's
 	 * newer copy. The change stays, and the gap closes with what this phone knew.
-	 * Answers what it had of each, and what this phone writes over. Not after a
-	 * restore: the numbers were used again since, and restore.ts sets aside
-	 * whatever was lost.
+	 * What is lost by it the lists say (restore.ts, `lostUnder`). Not after a
+	 * restore: the numbers were used again since.
 	 */
-	function closeGaps({ changed, replaced, own }: Merged): Map<string, Payload> {
-		const covered = new Map<string, Payload>();
+	function closeGaps({ changed, replaced, own }: Merged): void {
 		const head = idOfHead();
 		for (const [id, mine] of replaced) {
 			const before = own.get(id) ?? held.records.get(id);
 			const now = changed.get(id);
 			if (!before || !now?.p || now.bad || now.fix) continue;
-			// A copy of no known age gives way, and what it had more is not lost.
-			const isAged = originOf(before) > 0 || isGivenUp(mine);
-			if (!isAged) covered.set(id, mine);
 			const isHead = id === head;
 			const copy = { ...before, name: nameOfCopy(before) };
 			if (!isHead && isMadeOf(before, now)) {
@@ -396,7 +426,6 @@ export function createMend(core: Core) {
 			// A lost head is only known to have said nothing more to a phone that
 			// was in step with it.
 			if (isHead && !checksum.fits(mine, held.records)) continue;
-			if (!isHead) covered.set(id, mine);
 			const missed = missedIn(now.p) ?? { upTo: 0 };
 			const closed = withGap(now.p, gapAfter(copy, missed));
 			// The balance this phone had is lost under one made without it.
@@ -404,8 +433,6 @@ export function createMend(core: Core) {
 			const p = isAccount ? { ...closed, check: true } : closed;
 			changed.set(id, { ...now, p, theirs: now.p, fix: "rewrite" });
 		}
-		for (const [id, theirs] of writtenOver(changed)) covered.set(id, theirs);
-		return covered;
 	}
 
 	/**
@@ -497,3 +524,5 @@ export function createMend(core: Core) {
 		},
 	};
 }
+		sayDecided,
+		writtenOver,
