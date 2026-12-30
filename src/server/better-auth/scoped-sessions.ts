@@ -8,7 +8,7 @@ import { db } from "~/server/db";
  * - cookies through better-call's parseCookies, the parser getSession's
  *   getSignedCookie uses (trims, strips quotes, keeps the first of a name);
  * - the bearer through the bearer plugin's own checks
- *   (src/plugins/bearer in better-auth 1.7.12).
+ *   (src/plugins/bearer in better-auth 1.7.31).
  */
 
 const SESSION_TOKEN_COOKIES = [
