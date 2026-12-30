@@ -121,6 +121,19 @@ describe("a server with one person, words and amounts in every column that takes
 						[value],
 					)
 				).rows.map((r) => r.name);
+			// Three letters also stand by chance in a sampled random key, so the
+			// currency counts only as a whole value.
+			const columnsWith = async (value: string) =>
+				(
+					await client.query<{ name: string }>(
+						`SELECT tablename || '.' || attname AS "name" FROM pg_stats
+						 WHERE $1 = ANY(most_common_vals::text::text[])
+						    OR $1 = ANY(histogram_bounds::text::text[])
+						    OR $1 = ANY(most_common_elems::text::text[])
+						 ORDER BY 1`,
+						[value],
+					)
+				).rows.map((r) => r.name);
 			const search = async () => [
 				...(await found(WORD)),
 				...(await found(AMOUNT)),
@@ -160,13 +173,13 @@ describe("a server with one person, words and amounts in every column that takes
 				);
 			}
 			await client.query(`ANALYZE ${names}`);
-			expect(await found(CURRENCY)).toEqual(["expense.currency"]);
+			expect(await columnsWith(CURRENCY)).toEqual(["expense.currency"]);
 			expect(await search()).toEqual([]);
 
 			// Her rows go, and nobody else has one: Postgres keeps what it had.
 			await client.query(`TRUNCATE ${names} CASCADE`);
 			await client.query(`ANALYZE ${names}`);
-			expect(await found(CURRENCY)).toEqual(["expense.currency"]);
+			expect(await columnsWith(CURRENCY)).toEqual(["expense.currency"]);
 			expect(await search()).toEqual([]);
 		}, superUrl());
 		expect(filled).toEqual(
