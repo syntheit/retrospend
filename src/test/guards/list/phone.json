@@ -808,5 +808,15 @@
 		"find": "disabled={busy || (lastCopy !== null && !isExported)}",
 		"replace": "disabled={busy}",
 		"tests": ["apps/mobile/src/features/entry/protected-issues.test.tsx"]
+	},
+	{
+		"id": "so.idle",
+		"what": "The sign-out asks about a change there was nothing to send of",
+		"file": "apps/mobile/src/auth/session.tsx",
+		"find": "countActions(durablePart(durable, scope), everyOne)",
+		"replace": "countActions(durablePart(durable, scope))",
+		"tests": [
+			"apps/mobile/src/auth/leave.test.tsx :: asks about a change there was nothing to send of, as the only copy of it goes"
+		]
 	}
 ]
