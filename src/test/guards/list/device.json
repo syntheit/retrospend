@@ -1580,5 +1580,15 @@
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: the clock of a phone was a month ahead once: a lost edit is listed all the same"
 		]
+	},
+	{
+		"id": "pv.gone-row",
+		"what": "Of a row the server has not at all, what a phone holds is its own",
+		"file": "packages/device-sync/src/judge.ts",
+		"find": "const theirs = now?.s ? onServer(now) : undefined;",
+		"replace": "const theirs = onServer(now);",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a head that went back from a phone's copy names an upload whose rows are gone: they are listed (seed 26000279)"
+		]
 	}
 ]

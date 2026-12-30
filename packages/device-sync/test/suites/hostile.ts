@@ -664,6 +664,95 @@ export function hostileSuite(newWorld: NewWorld) {
 					return async () => expect(await kinds(a)).toContain("set_aside");
 				},
 			);
+		holds(
+			"a head that went back from a phone's copy names an upload whose rows are gone: they are listed (seed 26000279)",
+			async (w) => {
+				const [a, c] = await w.phones(2);
+				const backup = await w.pulled();
+				const taxi = {
+					...{ title: "Taxi", amount: "4", currency: "ARS" },
+					...{ date: "2026-12-24", accountId: w.id.cash },
+				};
+				const { expense } = ok<{ expense: { id: string } }>(
+					await a.do("expenses.create", taxi),
+				);
+				await syncs(a);
+				const more = { ...taxi, id: expense.id, amount: "900000" };
+				ok(await a.do("expenses.update", more));
+				// Stored, and A does not hear of it.
+				a.faults.writes = async (batch) => {
+					a.faults.writes = undefined;
+					await w.vault.writes(batch);
+					throw Object.assign(new Error("down"), { status: 503 });
+				};
+				await a.sync();
+				await syncs(c);
+				await w.restore(backup);
+				const head = headId(p, w.keys);
+				await w.backend.damage(head);
+				await syncs(c);
+				await c.discard(head);
+				await syncs(c);
+				await syncs(a);
+				return async () =>
+					expect((await lossesOn(a)).map((x) => x.trim()).sort()).toEqual([
+						"added AccountLeg",
+						"added Expense",
+					]);
+			},
+		);
+		// Seldom met by the random rounds: an entry that is listed without its leg would
+		// come back, or go, and move no money.
+		for (const [how, change] of [
+			["new and taken by the restore", "added"],
+			["deleted, and there again", "removed"],
+			["edited, and deleted by somebody who had not seen that", "added"],
+		] as const)
+			it(`an entry that is ${how} is listed with its leg, and a Keep moves its money`, async () => {
+				const w = await newWorld();
+				const [a, b] = await w.phones(2);
+				const paid = (amount: string) => ({
+					...{ title: "Taxi", amount, currency: "ARS" },
+					...{ date: "2026-12-24", accountId: w.id.cash },
+				});
+				const cash = recordId(p, w.keys, "AssetAccount", w.id.cash);
+				const cashOn = async (phone: Phone) =>
+					Number((await phone.rows())[cash]?.row.balance);
+				const start = await cashOn(a);
+				const isNew = how.startsWith("new");
+				const empty = await w.pulled();
+				const { expense } = ok<{ expense: { id: string } }>(
+					await a.do("expenses.create", paid("900")),
+				);
+				const { id } = expense;
+				await syncs(a);
+				await syncs(b);
+				const backup = isNew ? empty : await w.pulled();
+				if (change === "removed")
+					ok(await a.do("expenses.delete", { params: { id } }));
+				else if (!isNew)
+					ok(await a.do("expenses.update", { id, ...paid("950") }));
+				await syncs(a);
+				await w.restore(backup);
+				if (how.startsWith("edited")) {
+					await syncs(b);
+					ok(await b.do("expenses.delete", { params: { id } }));
+					await syncs(b);
+				}
+				await syncs(a);
+				const choice = await choiceOn(a);
+				expect((await lossesOn(a)).map((x) => x.trim()).sort()).toEqual([
+					`${change} AccountLeg`,
+					`${change} Expense`,
+				]);
+				ok(await a.retry(choice.id));
+				await syncs(a);
+				const left = change === "removed" ? start : start - 900;
+				expect([await cashOn(a), await cashOn(await w.fresh())]).toEqual([
+					left,
+					left,
+				]);
+			});
 		// A time never goes back, so after one edit from a phone whose clock is ahead
 		// every later edit of that field has the same one.
 		for (const isEdited of [false, true])
@@ -1037,26 +1126,43 @@ export function hostileSuite(newWorld: NewWorld) {
 					expect(await lossesOn(a)).toEqual(["edited Expense amount"]);
 			},
 		);
-		for (const isNew of [false, true])
+		for (const what of [
+			"a change",
+			"a new row",
+			"a change of a row it doesn't give at all",
+		] as const)
 			holds(
-				`${isNew ? "a new row" : "a change"} of an upload the server names and holds back is this phone's own, and is listed when another vault lacks it`,
+				`${what} of an upload the server names and holds back is this phone's own, and is listed when another vault lacks it`,
 				async (w) => {
 					const [a, b] = await w.phones(2);
 					const other = await twoOf(w);
 					given(b, other.vault);
-					const id = isNew ? "" : lunchOf(w);
-					const old = isNew ? undefined : await wireIn(w.vault, id);
-					let taxi = id;
-					given(a, w.vault, (r) => (r.id === taxi ? (old ?? null) : r));
-					if (isNew) {
-						const { expense } = ok<{ expense: { id: string } }>(
-							await a.do("expenses.create", {
-								...{ title: "Taxi", amount: "900000", currency: "ARS" },
-								...{ date: "2026-12-24", accountId: w.id.cash },
-							}),
-						);
-						taxi = recordId(p, w.keys, "Expense", expense.id);
+					const isTaxi = what !== "a change";
+					const old = await wireIn(w.vault, lunchOf(w));
+					const wanted = what.startsWith("a change") ? 2 : 1;
+					let id = lunchOf(w);
+					// The version A wrote is never given.
+					given(a, w.vault, (r) =>
+						r.id === id && r.version >= wanted
+							? isTaxi
+								? null
+								: (old as WireRecordDto)
+							: r,
+					);
+					if (isTaxi) {
+						const taxi = {
+							...{ title: "Taxi", amount: "4", currency: "ARS" },
+							...{ date: "2026-12-24", accountId: w.id.cash },
+						};
+						const made = await a.do("expenses.create", taxi);
+						const { expense } = ok<{ expense: { id: string } }>(made);
+						id = recordId(p, w.keys, "Expense", expense.id);
 						await syncs(a);
+						if (wanted === 2) {
+							const more = { ...taxi, id: expense.id, amount: "900000" };
+							ok(await a.do("expenses.update", more));
+							await syncs(a);
+						}
 					} else await amount(a, w, "900000");
 					expect(await kinds(a)).toContain("withheld");
 					await rename(b, w, "Rojo");
@@ -1068,8 +1174,10 @@ export function hostileSuite(newWorld: NewWorld) {
 							await a.discard(issue.id);
 					await syncs(a);
 					return async () =>
-						expect((await lossesOn(a)).join()).toContain(
-							isNew ? "added Expense" : "edited Expense amount",
+						expect((await lossesOn(a)).map((x) => x.trim()).sort()).toEqual(
+							isTaxi
+								? ["added AccountLeg", "added Expense"]
+								: ["edited Expense amount"],
 						);
 				},
 			);

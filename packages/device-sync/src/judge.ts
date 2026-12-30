@@ -103,7 +103,8 @@ export function createJudge(core: Core) {
 				replaced.set(id, payload);
 			}
 			if (!isHead && (now?.s ?? 0) < version && seen < version) {
-				const theirs = onServer(now);
+				// Of a row it has not at all, what is held is this phone's.
+				const theirs = now?.s ? onServer(now) : undefined;
 				const bad = theirs ? "older" : "missing";
 				const { s, seal } = now ?? { s: 0, seal: NO_SEALING };
 				const there: Pick<Held, "s" | "seal" | "bad" | "theirs"> = isUnread(now)
