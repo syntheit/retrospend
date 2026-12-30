@@ -13,7 +13,7 @@ import {
 	type WireRecordDto,
 } from "../../src/records";
 import { balanceOf, spend } from "../ledger";
-import { type NewWorld, ok, type Phone, p, type World } from "../world";
+import { Crash, type NewWorld, ok, type Phone, p, type World } from "../world";
 
 const lunchOf = (w: World) => recordId(p, w.keys, "Expense", w.id.lunch);
 const edit = (w: World, title: string, amount: string) => ({
@@ -70,6 +70,11 @@ async function lost(w: World) {
 	await syncs(a);
 	return { a, b, c };
 }
+/** Records that wait to be written again. */
+const waiting = async (phone: Phone) =>
+	(await phone.cache().entries("record:")).flatMap(([key, text]) =>
+		JSON.parse(text).fix ? [key] : [],
+	);
 const later = (w: World, title: string) => spend(w, title, "5");
 
 export function decidedSuite(newWorld: NewWorld) {
@@ -254,6 +259,68 @@ export function decidedSuite(newWorld: NewWorld) {
 				await syncs(phone);
 				expect(await amountOn(phone, w)).toBe("7");
 			}
+		});
+
+		it("a copy that is on its way back over a damaged one says it with that", async () => {
+			const w = await newWorld();
+			const { a, c } = await lost(w);
+			await w.backend.damage(lunchOf(w));
+			a.faults.writes = async () => {
+				throw new Error("offline");
+			};
+			await syncs(a);
+			await a.discard((await choiceOn(a)).id);
+			a.faults.writes = undefined;
+			await syncs(a);
+			const now = await stored(w, lunchOf(w));
+			expect(now.payload.mended).toBeDefined();
+			expect(now.said).toBeTruthy();
+			await syncs(c);
+			expect(await c.issues()).toEqual([]);
+			expect(await amountOn(c, w)).toBe("1");
+		});
+
+		it("nor over a record nobody can read, in a vault in doubt: that waits for a word of its own", async () => {
+			const w = await newWorld();
+			const { a } = await lost(w);
+			hide(w, a, recordId(p, w.keys, "Category", w.id.red));
+			await a.wipeCache();
+			await syncs(a);
+			const { id } = await choiceOn(a);
+			await w.backend.damage(lunchOf(w));
+			await syncs(a);
+			expect(await lossesOn(a)).toContain("altered");
+			await a.discard(id);
+			expect(await waiting(a)).toEqual([]);
+			await syncs(a);
+			expect(await lossesOn(a)).toContain("altered");
+		});
+
+		it("nor over the very copy that was lost, when the app died before it took the server's in", async () => {
+			const w = await newWorld();
+			const [a] = await w.phones(1);
+			const backup = await w.pulled();
+			ok(await a.do("expenses.update", edit(w, "Lunch", "900000")));
+			await syncs(a);
+			await w.restore(backup);
+			a.faults.nap = async () => {
+				if ((await a.actions.entries("aside:")).length === 0) return;
+				a.faults.nap = undefined;
+				a.faults.crashIn = 0;
+			};
+			await expect(a.sync()).rejects.toThrow(Crash);
+			await a.restart();
+			expect(await amountOn(a, w)).toBe("900000");
+			await a.discard((await choiceOn(a)).id);
+			expect(await waiting(a)).toEqual([]);
+			// It finds the same loss once it takes the server's in, and asks again.
+			await syncs(a);
+			expect((await stored(w, lunchOf(w))).version).toBe(1);
+			await a.discard((await choiceOn(a)).id);
+			await syncs(a);
+			expect(await a.issues()).toEqual([]);
+			expect(await amountOn(a, w)).toBe("12.5");
+			expect((await stored(w, lunchOf(w))).version).toBe(2);
 		});
 
 		it("nor over a record that was given up", async () => {

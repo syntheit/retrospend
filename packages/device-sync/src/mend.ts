@@ -322,7 +322,8 @@ export function createMend(core: Core) {
 			const now = held.records.get(id);
 			const isBack = now?.fix === "put_back";
 			if (!now?.p || (now.bad && !isBack)) continue;
-			if (isGivenUp(now.p) || gapIn(now.p)) continue;
+			// One that was given up has a gap as well, up to what nobody could read.
+			if (gapIn(now.p)) continue;
 			const { told = [] } = now;
 			const known = [...(copyOf(core.p, now)?.seen ?? []), ...told];
 			const [lost] = seen;

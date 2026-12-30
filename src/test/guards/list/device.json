@@ -1327,20 +1327,10 @@
 		"id": "dc.gap",
 		"what": "But not over a copy whose gap is open",
 		"file": "packages/device-sync/src/mend.ts",
-		"find": "if (isGivenUp(now.p) || gapIn(now.p)) continue;",
-		"replace": "if (isGivenUp(now.p)) continue;",
+		"find": "\t\t\tif (gapIn(now.p)) continue;\n",
+		"replace": "",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: not over a copy whose gap is open: whoever has the newer one still puts it there"
-		]
-	},
-	{
-		"id": "dc.given-up",
-		"what": "Nor over a record that was given up",
-		"file": "packages/device-sync/src/mend.ts",
-		"find": "if (isGivenUp(now.p) || gapIn(now.p)) continue;",
-		"replace": "if (gapIn(now.p)) continue;",
-		"tests": [
-			"packages/device-sync/test/sync.test.ts :: nor over a record that was given up"
 		]
 	},
 	{

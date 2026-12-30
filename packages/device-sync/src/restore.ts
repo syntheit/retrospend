@@ -126,9 +126,7 @@ export function createRestore(core: Core) {
 	 * its way back (action-log.ts), so nobody would be told.
 	 */
 	function choiceName(before: Payload, rows: readonly SetAsideRow[]): string {
-		const sorted = rows
-			.map(({ seen: _seen, ...row }) => row)
-			.sort((a, b) => (a.record < b.record ? -1 : 1));
+		const sorted = [...rows].sort((a, b) => (a.record < b.record ? -1 : 1));
 		let id = core.print({ before, rows: sorted as unknown as Payload[] });
 		while (log.entries.get(keepKeyOf(id))?.sentAt) id = core.print({ id });
 		return id;
