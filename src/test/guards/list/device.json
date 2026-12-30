@@ -1663,5 +1663,165 @@
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: a change that is there already waits, and is sent when the truth lacks it"
 		]
+	},
+	{
+		"id": "ko.direction",
+		"what": "Money in is not kept as an expense while protection is off",
+		"file": "packages/device-sync/src/plain-expense.ts",
+		"find": "\tdirection: { is: \"OUT\", why: \"money_in\", always: true },",
+		"replace": "\tdirection: \"booked\",",
+		"tests": ["packages/device-sync/test/plain-expense.test.ts"]
+	},
+	{
+		"id": "ko.unknown-column",
+		"what": "An expense with a column nobody knows is not kept while protection is off",
+		"file": "packages/device-sync/src/plain-expense.ts",
+		"find": "if (Object.keys(row).length !== names.length) return \"unknown_column\";",
+		"replace": "",
+		"tests": ["packages/device-sync/test/plain-expense.test.ts"]
+	},
+	{
+		"id": "ko.one-row",
+		"what": "An expense with more than itself in the choice is not kept while protection is off",
+		"file": "packages/device-sync/src/plain-expense.ts",
+		"find": "if (!row || others.length > 0 || row.table !== \"Expense\")",
+		"replace": "if (!row || row.table !== \"Expense\")",
+		"tests": ["packages/device-sync/test/plain-expense.test.ts"]
+	},
+	{
+		"id": "ko.typed-rate",
+		"what": "An expense at a typed rate is not kept while protection is off",
+		"file": "packages/device-sync/src/plain-expense.ts",
+		"find": "if ([mine, was].some((r) => r?.rateType === CUSTOM_RATE_TYPE))\n\t\treturn not(\"typed_rate\");",
+		"replace": "",
+		"tests": ["packages/device-sync/test/plain-expense.test.ts"]
+	},
+	{
+		"id": "ko.apart",
+		"what": "A lost amount is not put on a row in another currency",
+		"file": "packages/device-sync/src/plain-expense.ts",
+		"find": "if (currency !== was.currency) return true;",
+		"replace": "",
+		"tests": ["packages/device-sync/test/plain-expense.test.ts"]
+	},
+	{
+		"id": "ko.stamp",
+		"what": "A kept change names the version of the expense that it goes over",
+		"file": "packages/device-sync/src/plain-expense.ts",
+		"find": "...bodyOf(row, account), expectedUpdatedAt: now.updatedAt",
+		"replace": "...bodyOf(row, account)",
+		"tests": ["packages/device-sync/test/plain-expense.test.ts"]
+	},
+	{
+		"id": "ko.amount-currency",
+		"what": "The same number in another currency is not the change that was lost",
+		"file": "packages/device-sync/src/plain-expense.ts",
+		"find": "\tamount.currency === row.currency &&\n",
+		"replace": "",
+		"tests": ["packages/device-sync/test/plain-expense.test.ts"]
+	},
+	{
+		"id": "ko.key",
+		"what": "A choice is kept under one key, however often it is tried",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "n === 1 ? keepKeyOf(id) : `${keepKeyOf(id)}:${n}`",
+		"replace": "newName()",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.old-answer",
+		"what": "The old answer to a key is not taken for a new expense",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "isNew ? await expenseNow(send, expense.id) : made",
+		"replace": "made",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.taken",
+		"what": "A taken id is only done when that row is the lost one",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "if (again.is !== \"there\") throw new Refused(answer);",
+		"replace": "if (again.is !== \"there\") return { ok: true, value: {} };",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.exact-amount",
+		"what": "An amount the server rounds in its answer is not sent back rounded",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "if (exact === null) throw new Refused(no(\"cannot_keep\"));",
+		"replace": "",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.undo-lists",
+		"what": "The undo of a Keep lists the choice before it takes the expense back",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "\t\t\tawait log.setAside({ ...taken.aside, id, undone: true });\n",
+		"replace": "",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.waited-stamp",
+		"what": "What waited for a choice does not go over a field somebody changed since",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "isExactly(expense, now, zone)\n",
+		"replace": "(true as boolean)\n",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.newer",
+		"what": "A lost value does not go over a newer one of the same field",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "expense.change === \"added\" || isNewerIn(expense, now, zone)",
+		"replace": "expense.change === \"added\"",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.finer",
+		"what": "An edit finer than a cent is not taken for done because it reads the same",
+		"file": "packages/device-sync/src/plain-expense.ts",
+		"find": "dec(exact).eq(dec(String(row.amount)))",
+		"replace": "toMinor(exact, amount.currency) === minorOf(row)",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.own-amount",
+		"what": "Another expense that looks alike does not vouch for an amount",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "if (expenseId === expense.id) return amount;",
+		"replace": "if (expenseId) return amount;",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.home-now",
+		"what": "An expense whose rate has no name is not kept once the home currency is another one",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "if (lacksRate(expense, home)) throw new Refused(no(\"cannot_keep\"));",
+		"replace": "",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.undo-stamp",
+		"what": "After an Undo what waited names the version this phone had, so the next Keep can go before it",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "if (stamp) await rename(new Map([[stamp[1], stamp[0]]]));",
+		"replace": "",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.waits",
+		"what": "A change that waits for a choice is not sent before that is kept",
+		"file": "packages/device-account/src/send-on.ts",
+		"find": "if (await isHeld(issue)) return { ok: false, error: HELD };",
+		"replace": "",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.own-stamp",
+		"what": "What waited does not take the version of an expense that somebody changed before this phone read it",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "const exact = isOwn ? (input as { amount: string }).amount : null;",
+		"replace": "const exact = (input as { amount: string }).amount;\n\t\t\t\t\tvoid isOwn;",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
 	}
 ]

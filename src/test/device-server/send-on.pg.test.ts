@@ -20,30 +20,26 @@ import {
 	it,
 	vi,
 } from "vitest";
-import {
-	cleanUpKeys,
-	secretOf,
-} from "~/server/services/protection/switch-test-support";
+import { cleanUpKeys } from "~/server/services/protection/switch-test-support";
 import { sweepRecurringAutoPost } from "~/server/services/recurring-auto-post";
-import { stagedMarkOf } from "../../../packages/device-account/src/durable-part";
 import {
 	countToSend,
 	openSendOn,
 } from "../../../packages/device-account/src/send-on";
-import { turnOff } from "../../../packages/device-account/src/turn-off";
-import { protectedClient } from "../../../packages/device-server/src";
-import { confirmedIn } from "../../../packages/device-sync/src";
 import { adminDb, openTransactionsEnded } from "../pg-harness";
 import { endsWithProtectionOff } from "../protected-accounts";
 import {
+	clientOf,
 	DEC_2,
 	NOV_10,
 	type Phone,
 	protectedPerson,
 	rate,
 	signedIn,
+	turnItOff,
+	type World,
 } from "./due-person";
-import { type Net, remote, stamps, timed } from "./phone-kit";
+import { type Net, remote, timed } from "./phone-kit";
 
 endsWithProtectionOff();
 
@@ -76,36 +72,8 @@ beforeEach(async () => {
 	await rate("1400");
 });
 
-type World = Awaited<ReturnType<typeof protectedPerson>>;
-
-/** The app's client on a protected phone; nothing it does starts a sync. */
-const clientOf = (w: World, phone: Phone) =>
-	protectedClient(w.api, phone.store, { ...stamps, now: () => new Date() });
 const all = { limit: 50, filter: "range=all" } as const;
 const day = (date: string) => ({ currency: "ARS", date });
-
-/** Phone A turns it off, as its app does. */
-async function turnItOff(w: World, a: Phone) {
-	expect((await a.store.sync()).status).toBe("ok");
-	expect(
-		await turnOff({
-			api: clientOf(w, a),
-			timed: { short: timed, long: timed },
-			host: a.host as never,
-			authKey: secretOf(w.userId),
-			unsent: async () => 0,
-			marker: { get: async () => null, set: async () => {} },
-			newKey: () => randomUUID(),
-			onProgress: () => {},
-			signal: new AbortController().signal,
-			store: a.store,
-			scope: w.userId,
-			staged: stagedMarkOf(a.actions),
-			isAppCurrent: async () => true,
-			confirmed: () => confirmedIn(a.host, a.cache),
-		}),
-	).toEqual({ ok: true });
-}
 
 /** B signed in again, and what it asks of the server. */
 async function ordinary(w: World, b: Phone) {

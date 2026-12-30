@@ -36,6 +36,8 @@ import {
 import type { Action, DurableStore, FullRow, Issue, Outcome } from "./types";
 import type { Named } from "./unread";
 
+export type { Aside };
+
 /** Sent actions answer a retry of their key and an undo for this long. */
 export const KEEP_SENT_MS = 30 * 24 * 60 * 60 * 1000;
 

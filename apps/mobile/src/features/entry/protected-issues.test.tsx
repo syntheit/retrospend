@@ -330,6 +330,22 @@ it("says of a held change that it waits for an earlier one", async () => {
 	expect(json).not.toContain("This change can't be saved as it is.");
 });
 
+it("says of a change that nothing holds any more that it is not synced yet, and Try again sends it", async () => {
+	const free = {
+		id: "w",
+		kind: "refused",
+		action,
+		error: { code: "not_sent" },
+	};
+	const again = jest.fn(async () => ({ ok: true }) as const);
+	const screen = await screenOf([free as unknown as Issue], { retry: again });
+	expect(screen.text()).toContain("Not synced yet");
+	expect(screen.text()).not.toContain("This change waits for an earlier one.");
+	expect(screen.text()).not.toContain("This change can't be saved as it is.");
+	await screen.press("Try again, Coffee");
+	expect(again).toHaveBeenCalledWith("w", "refused");
+});
+
 describe("a choice while protection is off", () => {
 	const choice = issues.find((i) => i.kind === "set_aside") as Extract<
 		Issue,
@@ -554,6 +570,66 @@ describe("a choice while protection is off", () => {
 		expect(named(tree, "Export this record, Lunch")).toBeUndefined();
 		expect(named(tree, "Keep, Lunch")?.disabled).toBe(false);
 	});
+
+	/** The list says that the server takes it (device-sync, plain-expense.ts). */
+	const { keeps: _, ...plain } = {
+		...whole,
+		ended: true,
+		rows: choice.rows.filter(({ table }) => table === "Expense"),
+	} as Extract<Issue, { kind: "set_aside" }>;
+
+	it("a plain expense has Keep, with the file beside it, and can be let go of without one", async () => {
+		const tree = await opened(plain);
+		const labels = tree.root
+			.findAll((n) => typeof n.type === "string" && !!n.props.onClick)
+			.map((n) => n.props.accessibilityLabel as string);
+		expect(labels).toEqual(["Keep, Taxi", EXPORT, "Discard, Taxi"]);
+		expect(named(tree, "Keep, Taxi")?.disabled).toBe(false);
+		expect(named(tree, "Discard, Taxi")?.disabled).toBe(false);
+		// It is still the last copy, so it asks.
+		await act(async () => named(tree, "Discard, Taxi")?.onPress());
+		expect(mockAlert.mock.calls.at(-1)?.[0]).toBe("Discard it for good?");
+		expect(discard).not.toHaveBeenCalled();
+	});
+
+	it("Keep opens the sheet with what changes, and its toast takes it back", async () => {
+		const keep = jest.fn(async () => ({ ok: true, undo: "token" }) as const);
+		const undoKeep = jest.fn(async () => ({ ok: true }) as const);
+		const screen = await screenOf([plain], { retry: keep, undoKeep });
+		expect(screen.text()).toContain("The server doesn't have this.");
+		await screen.press("Keep, Taxi");
+		expect(screen.isOpen("Keep Taxi?")).toBe(true);
+		expect(screen.text()).toContain("ARS 500000");
+		expect(keep).not.toHaveBeenCalled();
+		await screen.press("Keep");
+		expect(keep).toHaveBeenCalledWith("k", "set_aside");
+		expect(screen.isOpen("Keep Taxi?")).toBe(false);
+		const { message, undo } = (world.toast.show.mock.calls.at(-1)?.[0] ??
+			{}) as {
+			message?: string;
+			undo?: { onUndo: () => Promise<unknown> };
+		};
+		expect(message).toBe("Kept Taxi");
+		await act(async () => void (await undo?.onUndo()));
+		expect(undoKeep).toHaveBeenCalledWith("token");
+	});
+
+	it.each([
+		["changed_since", "This was changed since, so it stays as it is now."],
+		["not_found", "Something this needs no longer exists."],
+		["cannot_keep", "This can't be kept."],
+	])(
+		"refused as %s it says why, opens no sheet, and the file is still there",
+		async (detail, words) => {
+			const screen = await screenOf([plain], {
+				previewKeep: async () => ({ ok: false, detail }) as never,
+			});
+			await screen.press("Keep, Taxi");
+			expect(world.toast.show).toHaveBeenCalledWith({ message: words });
+			expect(screen.isOpen("Keep Taxi?")).toBe(false);
+			expect(screen.has(EXPORT)).toBe(true);
+		},
+	);
 
 	it("one that can be kept here is as before", async () => {
 		mockProtected = true;
@@ -1179,9 +1255,10 @@ it("says nothing to two quick taps on Discard", async () => {
 	expect(screen.has("Discard, Coffee")).toBe(false);
 });
 
-it("once protection is off, what was set aside can be read and discarded, not put back", async () => {
+it("once protection is off, an expense with its account can be read and discarded, not put back", async () => {
 	mockProtected = false;
-	const screen = await screenOf(only("k"));
+	const [choice] = only("k") as [Issue];
+	const screen = await screenOf([{ ...choice, keeps: "export" } as Issue]);
 	mockProtected = true;
 	expect(screen.text()).toContain("Taxi");
 	expect(screen.has("Keep, Taxi")).toBe(false);

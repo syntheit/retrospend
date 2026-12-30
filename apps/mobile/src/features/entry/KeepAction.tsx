@@ -17,7 +17,7 @@ import { shownOf } from "./preview";
 const failed = { ok: false, reason: "failed", detail: undefined } as const;
 
 /**
- * Keep, for a choice a restored server lost: what it changes is shown before it
+ * Keep, for a choice a restored server lost, or a period that ended: what it changes is shown before it
  * is written, by a dry run of the same write, and the toast after it takes it
  * out again. The rows may change while the sheet is open, so Keep asks once
  * more, and what is not on the sheet is shown there first. A choice that cannot

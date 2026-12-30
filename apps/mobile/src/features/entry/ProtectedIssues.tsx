@@ -96,6 +96,8 @@ function reasonOf(issue: Issue) {
 	if (issue.kind === "check_balance" || issue.kind === "unproven") return null;
 	if (issue.kind === "refused") {
 		if (issue.error.code === "held") return "held";
+		// What it waited for is settled: nothing is wrong with it; the row says that it is not synced yet.
+		if (issue.error.code === "not_sent") return null;
 		if (issue.error.code === "answer_expired") return "unconfirmed";
 	}
 	return issue.kind;
@@ -133,13 +135,13 @@ export function ProtectedIssue({
 	const tw = useTranslations("protection.without");
 	const tc = useTranslations("mobile.common");
 	const ts = useTranslations("mobile.composer");
+	const ta = useTranslations("mobile.activity");
 	const lifecycle = useLifecycle();
 	const toast = useToast();
 	const { space } = useTheme();
 	const [busy, setBusy] = useState(false);
 	const setAsideLine = useSetAsideLine();
 	const { said, say, tell, clear } = useSaidHere(inSheet);
-	// Only a protected account has the rows to put one back into.
 	const isProtected = useProtected();
 	const { kind } = issue;
 	const actions = actionsOf(issue);
@@ -170,16 +172,23 @@ export function ProtectedIssue({
 			: actions.away === "confirm"
 				? t("balanceRight")
 				: ts("sync.discard");
-	/** Rows only this phone has and nothing here can keep: a file goes before letting go of them. A deletion is no such row. */
+	/** An account that is not protected has no rows here to put it back into, so there only what the server takes is kept (device-sync, plain-expense.ts). */
+	const canKeep = issue.kind === "set_aside" && issue.keeps !== "export";
+	/** Rows only this phone has, of an account whose export no longer holds them. A deletion is no such row. */
 	const lastCopy =
 		issue.kind === "set_aside" &&
-		issue.keeps === "export" &&
+		(!canKeep || !isProtected) &&
 		issue.rows.some(({ change }) => change !== "removed")
 			? issue
 			: null;
+	/** Where nothing here can keep them a file goes before letting go of them. */
+	const needsFile = lastCopy !== null && !canKeep;
 	const [isExported, setExported] = useState(false);
 	const lines = [
 		setAsideLine(issue),
+		issue.kind === "refused" && issue.error.code === "not_sent"
+			? ta("row.unsynced")
+			: null,
 		!isVault && reason ? t(reason) : null,
 		isVault && reason && kind !== "withheld" && (mayLeave || isPartial)
 			? tw("unsureAny")
@@ -284,7 +293,7 @@ export function ProtectedIssue({
 				{kind === "check_balance" ? (
 					<UpdateBalanceAction account={issue.account} disabled={busy} />
 				) : null}
-				{isSetAside && isProtected ? (
+				{canKeep ? (
 					<KeepAction
 						disabled={busy}
 						id={issue.id}
@@ -324,7 +333,7 @@ export function ProtectedIssue({
 				{actions.away ? (
 					<TextAction
 						accessibilityLabel={`${put}, ${name}`}
-						disabled={busy || (lastCopy !== null && !isExported)}
+						disabled={busy || (needsFile && !isExported)}
 						label={put}
 						onPress={actions.away === "giveUp" ? askToGiveUp : discard}
 						tone={
