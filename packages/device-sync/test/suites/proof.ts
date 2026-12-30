@@ -581,6 +581,14 @@ export function proofSuite(newWorld: NewWorld) {
 			await a.discard(headIn(w));
 			await syncs(a);
 			expect((await headNow(w)).unproven).toBe("");
+			// It is listed for good: nobody can take it off.
+			const mark = { id: headIn(w), kind: "unproven" } as const;
+			expect(await a.store.issues()).toContainEqual({
+				...{ ...mark, discarding: "refused", mayLeave: true },
+			});
+			await expect(a.store.discard(mark.id, mark.kind)).rejects.toMatchObject({
+				name: "DiscardRefused",
+			});
 			// It closes nothing: the records are all there, and nobody vouches for them.
 			await syncs(b);
 			expect((await headNow(w)).unproven).toBe("");

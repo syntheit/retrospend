@@ -1420,5 +1420,25 @@
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: because somebody emptied it and is still at it: their rows have the same ids, and there is no head"
 		]
+	},
+	{
+		"id": "un.refused",
+		"what": "The mark can't be discarded",
+		"file": "packages/device-sync/src/store.ts",
+		"find": "if (kind === \"unproven\" && isListed(id, kind))\n\t\t\tthrow new DiscardRefused(kind);",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an older copy of a damaged head leaves the mark, without the name that only the server gave"
+		]
+	},
+	{
+		"id": "md.made-only",
+		"what": "A gap closes for no content but one made from the sealing it names",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "return pair !== undefined && seal.seen.includes(pair);",
+		"replace": "return pair !== undefined;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a gap that names a sealing this phone had closes for no other content"
+		]
 	}
 ]

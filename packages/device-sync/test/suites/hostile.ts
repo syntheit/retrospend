@@ -8,9 +8,13 @@ import { newPeriod } from "../../src/period";
 import {
 	headId,
 	openWire,
+	type Payload,
 	recordId,
+	sealOf,
 	type WireRecordDto,
+	withWords,
 } from "../../src/records";
+import { pairOf } from "../../src/sealing";
 import { memoryBackend } from "../memory-vault";
 import {
 	type NewWorld,
@@ -748,6 +752,57 @@ export function hostileSuite(newWorld: NewWorld) {
 				holds(name, day);
 			}
 	});
+
+	// As a phone never writes them: what is true of one it did is no reason to
+	// believe the rest.
+	for (const isMade of [true, false])
+		holds(
+			`a gap that names a sealing this phone had closes ${isMade ? "for a content made of it, and what this phone's own copy missed stays" : "for no other content"}`,
+			async (w) => {
+				const [a, b] = await w.phones(2);
+				const c = await w.fresh();
+				ok(await b.do("expenses.update", edit(w, "Lunch", "500")));
+				await b.sync();
+				await c.sync();
+				ok(await c.do("expenses.update", edit(w, "Lunch", "900000")));
+				await syncs(c, 2);
+				const now = async () => {
+					const all = await w.pulled();
+					const wire = all.find((r) => r.id === lunchOf(w)) as WireRecordDto;
+					const opened = openWire(p, w.keys, wire);
+					if (!("payload" in opened)) throw new Error("Nobody can read it");
+					return { ...opened, wire };
+				};
+				const third = await now();
+				const mine = pairOf(p, 3, third.payload);
+				for (const phone of [a, b, c]) {
+					if (phone !== c) await w.backend.damage(lunchOf(w));
+					await syncs(phone);
+				}
+				const { payload, wire } = await now();
+				const { gap, over } = payload.mended as Payload;
+				expect(gap).toEqual([3, 4]);
+				const words = await w.words();
+				const seen = [isMade ? mine : "3:AAAAAAAA"];
+				const mended = {
+					from: 3,
+					at: 6,
+					gap: [1, 3],
+					over: sealOf(third.wire),
+				};
+				await w.put({
+					[lunchOf(w)]: w.sealAny(
+						lunchOf(w),
+						wire.version,
+						withWords({ ...payload, mended }, { ...words, seen }),
+					),
+				});
+				await syncs(c);
+				const after = (await now()).payload.mended;
+				return () =>
+					expect(after).toEqual(isMade ? { ...mended, gap, over } : mended);
+			},
+		);
 
 	// Only 32 versions fit in a record. Whoever slept through more of them has to be
 	// asked about what is lost, and about nothing else.

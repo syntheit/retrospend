@@ -225,8 +225,11 @@ export function uploadSuite(newWorld: NewWorld) {
 					await vault.writes(batch);
 					if (batches.push(batch) !== 2) return {};
 					await vault.empty();
-					// The rows of the last upload, and not its head, which goes last.
-					await vault.writes({ writes: batch.writes.slice(0, -1) });
+					// Every row, and not the head, which goes last.
+					for (const { writes } of batches)
+						await vault.writes({
+							writes: writes.filter(({ id }) => id !== headId(p, w.keys)),
+						});
 					return {};
 				},
 			};
