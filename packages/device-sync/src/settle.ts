@@ -15,6 +15,7 @@ import {
 	sameContent,
 } from "./held";
 import { mendedIn } from "./mended";
+import type { Proven } from "./proven";
 import { isGivenUp, type Payload, placeOf, rowIdOf } from "./records";
 
 /** Whether a row's id was drawn by the action that made it, so nobody else can have made it. */
@@ -104,9 +105,10 @@ export function createSettling(core: Core) {
 
 	/**
 	 * A write that was refused, though its rows are there: its first upload was
-	 * lost in a restore, and another phone that had seen it has put it back.
+	 * lost in a restore, and another phone that had seen it has put it back. Only in a
+	 * vault that is proven: until then it stays listed, and is looked for at each pull.
 	 */
-	async function dropDone(): Promise<void> {
+	async function dropDone(_proof: Proven): Promise<void> {
 		const isThere = ({ table, key }: NonNullable<Entry["made"]>[number]) =>
 			!!onServer(
 				held.records.get(
@@ -118,7 +120,15 @@ export function createSettling(core: Core) {
 				await log.dropIssue(id);
 	}
 
-	/** Settles the uploads the newest head names. Needs no key. */
+	/** The upload can never be stored any more, as the head is past it and does not name it: only a head that is proven says that. The actions in it run again either way. */
+	const forgetPast = (_proof: Proven, { id }: Batch) => log.forget(id);
+
+	/**
+	 * Settles the uploads the newest head names. Needs no key, and no proof: only
+	 * this phone makes up their names, so the server has it. Which of its rows the
+	 * server gives does not matter, as this phone holds them all as its own copies by
+	 * then (judge.ts, `compareOwn`), and lists what another vault lacks of them.
+	 */
 	async function settleStored(): Promise<void> {
 		for (;;) {
 			const stored = core.storedBatch();
@@ -152,18 +162,19 @@ export function createSettling(core: Core) {
 			return unnamed(under(given).filter(isOpen), given.payload, get);
 		},
 		settleStored,
-		/** Settles every upload a head speaks about: stored, or never to be. */
-		async settleKnown(): Promise<void> {
+		/** Settles every upload a head speaks about: stored, or never to be. The second only with a proof, and until then it stays in the journal. */
+		async settleKnown(proof: Proven | null): Promise<void> {
 			await settleStored();
 			const given = held.feed().head;
 			if (!given) return;
 			const over = under(given);
 			const stored = unnamed(over, given.payload, (id) => held.records.get(id));
 			// The others first: once the stored one is gone, one of them would fit.
-			for (const batch of over)
-				if (!stored.includes(batch)) await log.forget(batch.id);
+			if (proof)
+				for (const batch of over)
+					if (!stored.includes(batch)) await forgetPast(proof, batch);
 			for (const batch of stored) await core.settle(batch);
-			await dropDone();
+			if (proof) await dropDone(proof);
 		},
 	};
 }

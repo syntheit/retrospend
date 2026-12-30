@@ -3,6 +3,8 @@
 // the version the server has, so an upload made over old rows is refused as a
 // whole. The head names the last upload each phone got in, and carries a
 // checksum of every record.
+import { isRecordModel } from "@retrospend/api-contract/protection-inventory";
+import type { WireRow } from "@retrospend/api-contract/protection-rows";
 import { type KnownUploads, sealedSize } from "@retrospend/crypto";
 import type { Batch, Entry, Settled } from "./action-log";
 import type { Sealed } from "./checksum";
@@ -15,7 +17,8 @@ import { markOf, mendedPayload } from "./mend";
 import { createNaming } from "./naming";
 import { labelOf, periodIn } from "./period";
 import { EMPTY_PLAN, fits, type Plan, planned } from "./plan";
-import { type Payload, sealHead, sealOf, sealWrite } from "./records";
+import { type Proven, type Vouched, vouchedIn } from "./proven";
+import { type Payload, rowIdOf, sealHead, sealOf, sealWrite } from "./records";
 import { newPass, type Pass, type Ran } from "./runner";
 import { type Decided, seenAfter } from "./sealing";
 import type { Refusal } from "./types";
@@ -43,10 +46,13 @@ export function createPrepare(core: Core) {
 	/**
 	 * What this phone may say it knew. After a restore that includes uploads the
 	 * server lost: another phone would vouch for their rows, so it is said once
-	 * the person has decided about each of them, and nothing is on its way back.
+	 * the person has decided about each of them, and nothing is on its way back. And
+	 * only in a vault that is proven: of another one this phone may be told that it
+	 * has them, and not that it lacks their rows.
 	 */
-	function passedOn(): KnownUploads {
+	function passedOn(proof: Vouched | null): KnownUploads {
 		const isOpen =
+			!proof ||
 			log.asides().length > 0 ||
 			log.pending().some(({ action }) => isKeep(action.route)) ||
 			[...held.records.values()].some(isApart);
@@ -66,6 +72,7 @@ export function createPrepare(core: Core) {
 		batch: string,
 		writes: readonly Sealed[],
 		own: { writer: string; count: number },
+		told: KnownUploads,
 	): Payload {
 		const head = core.head();
 		const { sums, isAnew } = checksum.after(
@@ -83,7 +90,7 @@ export function createPrepare(core: Core) {
 			phones: { ...phones, [log.phone()]: batch },
 			// A copy of a damaged one may be from before a restore: what it counts is
 			// this phone's own knowledge, and passed on like that.
-			counts: countsAfter(head?.bad ? null : head?.p, passedOn(), {
+			counts: countsAfter(head?.bad ? null : head?.p, told, {
 				...own,
 				at: (head?.s ?? 0) + 1,
 			}),
@@ -124,18 +131,50 @@ export function createPrepare(core: Core) {
 		(undoes !== undefined && runner.targetOf(undoes, pass)?.ok === false);
 
 	/** What a head takes up at most: it may get a mark it does not have yet. */
-	const roomForHead = () =>
+	const roomForHead = (told: KnownUploads) =>
 		sealedSize({
-			...headPayload(core.newName(), [], SOME),
+			...headPayload(core.newName(), [], SOME, told),
 			unproven: "x".repeat(32),
 		});
 
+	/** The records of these changes, by their ids. */
+	const touchedBy = (changes: Ran["changes"]): string[] =>
+		changes.flatMap(({ table, before, after }) =>
+			isRecordModel(table)
+				? [core.idOf(table, rowIdOf(table, (after ?? before) as WireRow))]
+				: [],
+		);
+	/**
+	 * Whether an action that ran and sends nothing is done. By the rows it ran on it
+	 * is: another phone did the same, or the server has it already. While this phone
+	 * holds rows that no head accounts for, those may be of another vault, and an
+	 * action that is settled never runs again. So it waits, and holds up nothing but
+	 * new rates: it runs with each upload until the vault is proven. One that this
+	 * phone took back itself never was.
+	 */
+	const isDone = (
+		proof: Proven | null,
+		{ entry, ran, undone }: { entry: Entry; ran: Ran; undone: boolean },
+		{ writes }: Plan,
+	): boolean =>
+		proof !== null ||
+		!held.feed().unsure ||
+		!ran.outcome.ok ||
+		undone ||
+		// The undo of one that was never sent goes with it.
+		(!!entry.undoes && !log.entries.get(entry.undoes.key)?.sentAt) ||
+		!!entry.action.job ||
+		touchedBy(ran.changes).some((id) => writes.has(id));
+
 	/** Runs the pending actions until an upload is full. */
-	async function gather(): Promise<Gathered> {
+	async function gather(
+		proof: Proven | null,
+		told: KnownUploads,
+	): Promise<Gathered> {
 		rows.confirmed();
-		const room = roomForHead();
+		const room = roomForHead(told);
 		const pass = newPass();
-		const settles: Settled[] = [];
+		const runs: { entry: Entry; ran: Ran; undone: boolean }[] = [];
 		let plan = EMPTY_PLAN;
 		for (const entry of log.pending()) {
 			const tx = rows.begin();
@@ -151,10 +190,13 @@ export function createPrepare(core: Core) {
 				} else ran.outcome = { ok: false, error: TOO_LARGE };
 			}
 			core.keep(pass, entry.action.key, ran, tx);
-			settles.push(settledAs(entry, ran, wasUndone(entry, pass)));
+			runs.push({ entry, ran, undone: wasUndone(entry, pass) });
 		}
 		// The screens run them all again, on what is confirmed by then.
 		rows.confirmed();
+		const settles = runs
+			.filter((one) => isDone(proof, one, plan))
+			.map(({ entry, ran, undone }) => settledAs(entry, ran, undone));
 		return { plan, settles };
 	}
 
@@ -201,10 +243,13 @@ export function createPrepare(core: Core) {
 	}
 
 	/** The records to be written again now, as many as fit; the head goes with every upload. */
-	function mends(isDueNow: (record: Held) => boolean): Plan["writes"] {
+	function mends(
+		isDueNow: (record: Held) => boolean,
+		told: KnownUploads,
+	): Plan["writes"] {
 		const at = idOfHead();
 		let writes: Plan["writes"] = new Map();
-		const room = roomForHead();
+		const room = roomForHead(told);
 		const names = core.vouchedNames();
 		for (const [id, record] of held.records) {
 			if (id === at || !isDueNow(record)) continue;
@@ -225,22 +270,28 @@ export function createPrepare(core: Core) {
 	 */
 	async function prepare(isWanted: boolean): Promise<Upload | null> {
 		await core.catchUp();
-		const state = core.vaultState();
+		const last = core.head();
+		const proof = core.proof(last);
+		const state = core.vaultState(last, proof);
+		const told = passedOn(vouchedIn(proof));
 		const isDueNow = (record: Held) => isDue(record, state);
 		// Only what may go now: the rest waits, and holds up nothing (due.ts).
 		const isMending = [...held.records.values()].some(isDueNow);
 		// All a restore lost is decided by now, and only this phone knows: one head
 		// tells the others.
-		const now = core.head()?.p;
-		const isTelling = !!now && isNews(passedOn(), now);
+		const now = last?.p;
+		const isTelling = !!now && isNews(told, now);
 		const raise = isWanted || isTelling;
 		if (log.pending().length === 0 && !raise && !isMending) return null;
-		if (!writable(core.head())) return null;
+		if (!writable(last)) return null;
 		// Alone, so what the actions do then goes on top of what every phone has.
 		const { plan, settles } = isMending
-			? { plan: { ...EMPTY_PLAN, writes: mends(isDueNow) }, settles: [] }
-			: await gather();
+			? { plan: { ...EMPTY_PLAN, writes: mends(isDueNow, told) }, settles: [] }
+			: await gather(proof, told);
 		const undo = [...plan.undo];
+		// All that is left waits for a vault that is proven.
+		const isNothing = plan.writes.size === 0 && settles.length === 0;
+		if (isNothing && !isMending && !raise) return null;
 		// While an earlier upload may be stored, "nothing to send" and "refused"
 		// are only true of the rows without it. The head goes alone then: the
 		// server takes it only when that upload never came.
@@ -282,7 +333,7 @@ export function createPrepare(core: Core) {
 			return add(write, payload, seen);
 		});
 		// The head last: it counts what the others are sealed under.
-		const head = headPayload(id, names, as);
+		const head = headPayload(id, names, as, told);
 		add(sealHead(p, keys(), baseOf(at), head), head, []);
 		await log.sending({ id, base: baseOf(at), as, wrote, settles, undo });
 		return { id, writes: sealed };

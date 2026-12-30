@@ -1442,26 +1442,6 @@
 		]
 	},
 	{
-		"id": "sy.decided-whole",
-		"what": "A choice goes by what is there only in a vault that is proven",
-		"file": "packages/device-sync/src/sync.ts",
-		"find": "verdict === \"whole\" &&\n",
-		"replace": "",
-		"tests": [
-			"packages/device-sync/test/sync.test.ts :: a choice stays when the server gives the lost version once more, in a vault that nothing proves"
-		]
-	},
-	{
-		"id": "hd.unsure-tap",
-		"what": "Rows a tap took in without a proof are nobody's to vouch for",
-		"file": "packages/device-sync/src/sync.ts",
-		"find": "const isUnsure = !core.isGivenWhole();",
-		"replace": "const isUnsure = false;",
-		"tests": [
-			"packages/device-sync/test/sync.test.ts :: what a tap took in a vault that nothing proves goes by no receipt of another phone"
-		]
-	},
-	{
 		"id": "md.word-of-before",
 		"what": "A word on a balance does not outlive a restore of its entries",
 		"file": "packages/device-sync/src/mend.ts",
@@ -1479,6 +1459,106 @@
 		"replace": "v: head?.v ?? 0",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: that comes back whole takes the question away on a phone without its cache too, which was shown an older one before"
+		]
+	},
+	{
+		"id": "pv.passed-on",
+		"what": "A phone tells nobody of the uploads it knows in a vault that nothing proves",
+		"file": "packages/device-sync/src/prepare.ts",
+		"find": "\t\t\t!proof ||\n",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a phone tells nobody there of an upload it knows from another one (seed 91000636)"
+		]
+	},
+	{
+		"id": "pv.knows-doubt",
+		"what": "The uploads a head counts are not known in a vault that nothing proves",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "isBlind ? null : vouched,",
+		"replace": "isBlind ? null : (({ isMarked: false } as unknown) as never),",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: the uploads that a head counts are not known by it"
+		]
+	},
+	{
+		"id": "pv.knows-mark",
+		"what": "Nor under a head whose sums were made anew",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "isBlind ? null : vouched,",
+		"replace": "isBlind ? null : (proof as never),",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: nor by a head whose sums somebody made anew, though its vault adds up"
+		]
+	},
+	{
+		"id": "pv.unsure-mark",
+		"what": "The rows of such a vault go by no receipt",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "...(!vouched &&",
+		"replace": "...(!proof &&",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: nor do the rows of such a vault go by a receipt that is not of them, wherever the app died"
+		]
+	},
+	{
+		"id": "pv.choice",
+		"what": "A choice goes as settled only in a vault that is proven",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "if (proof) await dropDecided(proof);",
+		"replace": "await dropDecided(proof as Proven);",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a choice stays when the lost version is given once more and the cache is cleared after it"
+		]
+	},
+	{
+		"id": "pv.refusal",
+		"what": "So does a write that was refused",
+		"file": "packages/device-sync/src/settle.ts",
+		"find": "if (proof) await dropDone(proof);",
+		"replace": "await dropDone(proof as Proven);",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a write that was refused stays listed when a row of it comes from another vault"
+		]
+	},
+	{
+		"id": "pv.past",
+		"what": "An upload counts as never stored only by a head that is proven",
+		"file": "packages/device-sync/src/settle.ts",
+		"find": "\t\t\tif (proof)\n\t\t\t\tfor (const batch of over)",
+		"replace": "\t\t\t\tfor (const batch of over)",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an upload that another head is past stays in the journal, and a receipt that knows it settles it"
+		]
+	},
+	{
+		"id": "pv.own-copy",
+		"what": "A row of a settled upload that the server holds back is this phone's own copy",
+		"file": "packages/device-sync/src/judge.ts",
+		"find": "if (!isHead && (now?.s ?? 0) < version && seen < version) {",
+		"replace": "if (false as boolean) {",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a change of an upload the server names and holds back is this phone's own, and is listed when another vault lacks it"
+		]
+	},
+	{
+		"id": "pv.done",
+		"what": "A change that is there already waits while the rows are of no proven vault",
+		"file": "packages/device-sync/src/prepare.ts",
+		"find": ".filter((one) => isDone(proof, one, plan))",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a change that is there already waits, and is sent when the truth lacks it"
+		]
+	},
+	{
+		"id": "pv.tap",
+		"what": "What a tap took goes by no receipt before a pull that is proven",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "await held.startOver(changed, new Map(found), true);",
+		"replace": "await held.startOver(changed, new Map(found));",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: what a tap took in a vault that nothing proves goes by no receipt of another phone"
 		]
 	}
 ]

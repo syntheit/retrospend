@@ -26,6 +26,7 @@ import { holdingOf, holdsUnread, rowsOwn } from "./holding";
 import { toCheck } from "./mend";
 import { gapIn } from "./mended";
 import { placeIn } from "./namers";
+import { vouchedIn } from "./proven";
 import type { Payload } from "./records";
 import type { LookedAt } from "./restore";
 import { copyOf, NO_SEALING } from "./sealing";
@@ -79,7 +80,7 @@ export async function beginPeriod(
 }
 
 export function createPeriod(core: Core) {
-	const { host, p, log, held, rows, checksum, idOfHead } = core;
+	const { host, p, log, held, rows, idOfHead } = core;
 
 	function known(): { secret: string; head: number } | null {
 		const vault = log.vault();
@@ -240,7 +241,7 @@ export function createPeriod(core: Core) {
 		const isWaiting =
 			log.pending().length + log.batches.size + log.asides().length > 0;
 		if (isOpen || isWaiting || owed().length > 0) return false;
-		return checksum.fits(head.p, held.records);
+		return vouchedIn(core.proof()) !== null;
 	}
 
 	return {

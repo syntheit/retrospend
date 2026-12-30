@@ -22,6 +22,7 @@ import {
 import { keepInputOf } from "./keep";
 import { createLease } from "./lease";
 import { type Plan, withChanges, wordOf } from "./plan";
+import { type Proven, provenBy } from "./proven";
 import { headId, isGivenUp, type Payload, recordId } from "./records";
 import { openRows } from "./rows";
 import { createRunner, newPass, type Pass } from "./runner";
@@ -172,13 +173,17 @@ export async function openCore(host: Host) {
 		return counting && checksum.vouched(counting, held.records);
 	}
 
-	/** What can be said of the held records by the head this phone holds (due.ts). */
-	function vaultState(): VaultState {
-		const now = head();
-		if (!now?.p || now.bad) return "headless";
+	/** That the held records are the ones the newest head speaks of, while this phone takes that head. */
+	function proof(now = head()): Proven | null {
 		const given = held.feed().head;
-		if (given?.version !== now.s) return "some_missing";
-		if (checksum.proves(asGiven(given, now), held.records)) return "proven";
+		if (!now?.p || now.bad || given?.version !== now.s) return null;
+		return provenBy(checksum, asGiven(given, now), held.records);
+	}
+	/** What can be said of the held records by the head this phone holds (due.ts). `seen`: the proof, for who has it already. */
+	function vaultState(now = head(), seen = proof(now)): VaultState {
+		if (!now?.p || now.bad) return "headless";
+		if (seen) return "proven";
+		if (held.feed().head?.version !== now.s) return "some_missing";
 		return checksum.isAll(now.p, held.records) ? "all_there" : "some_missing";
 	}
 	/** Whether the records are the ones the newest head the server gave speaks of, whatever this phone makes of that head: it may be older than the one it remembers. */
@@ -186,8 +191,6 @@ export async function openCore(host: Host) {
 		const given = held.feed().head;
 		return !!given && !!checksum.proves(asGiven(given, head()), held.records);
 	}
-	/** Whether the held records are the ones the newest head speaks of. */
-	const isSound = () => vaultState() === "proven";
 
 	/** Reads what another opener added: actions, and other rates. */
 	async function catchUp() {
@@ -294,7 +297,7 @@ export async function openCore(host: Host) {
 			if (stale || (await lease.othersWrote())) await reload();
 			await catchUp();
 		},
-		isSound,
+		proof,
 		vaultState,
 		isGivenWhole,
 		headAsCounted,
@@ -344,7 +347,7 @@ export async function openCore(host: Host) {
 				changes,
 				idOf,
 				held.records,
-				(record) => writable(record) && !isHeldUp(record, vaultState),
+				(record) => writable(record) && !isHeldUp(record, () => vaultState()),
 				(id) => times.get(id) ?? {},
 				wordOf(
 					action.route,
