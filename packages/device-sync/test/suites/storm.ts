@@ -2093,9 +2093,13 @@ function wrongEdits(
 		u.key,
 		...(u.back ? [u.back] : []),
 	]);
+	// A category that is deleted takes itself out of all that is filed under it by the
+	// time that is sent, and somebody may have filed this there since it was told.
+	const isUnfiled = !!one.categoryId && !!row && !row.categoryId;
 	if (
 		one.touched.size === 1 &&
 		!isCut &&
+		!isUnfiled &&
 		undone.some((key) => refused.has(key))
 	)
 		return "an undo of what one phone alone touched was refused";
