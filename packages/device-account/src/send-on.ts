@@ -20,12 +20,14 @@ import { contract } from "@retrospend/api-contract";
 import { canonicalJson } from "@retrospend/crypto";
 import {
 	type ActionLog,
+	type Aside,
 	countUnsent,
 	type Entry,
 	keepKeyOf,
 	openActionLog,
 	type Settled,
 } from "@retrospend/device-sync/action-log";
+import { plainExpenseOf } from "@retrospend/device-sync/plain-expense";
 import type {
 	DurableStore,
 	Issue,
@@ -34,10 +36,17 @@ import type {
 } from "@retrospend/device-sync/types";
 import { MARKER } from "./durable-part";
 import type { Timed } from "./host";
+import { createKeepOff } from "./keep-off";
 
 export interface SendOnParts {
 	/** The app's client, for an account the person said is not protected. */
 	api: RetrospendClient;
+	/**
+	 * A client that reaches the server and nothing else, given only once the server
+	 * said, just now, that the account is not protected; rejects otherwise. Without
+	 * it no choice is kept here.
+	 */
+	ordinary?(): Promise<RetrospendClient>;
 	timed: Timed;
 	actions: DurableStore;
 	now(): number;
@@ -157,23 +166,31 @@ interface Asides {
 	rows: ReadonlySet<string>;
 	added: ReadonlySet<string>;
 }
-/** Every choice that is stored, whatever becomes of it. */
-async function asidesIn(actions: DurableStore): Promise<Asides> {
+type Choice = Extract<Issue, { kind: "set_aside" }>;
+/** What these choices say, by id; null for one that cannot be read. */
+function asidesOf(
+	choices: Iterable<readonly [id: string, Partial<Choice> | null]>,
+): Asides {
 	const keeps = new Set<string>();
 	const rows = new Set<string>();
 	const added = new Set<string>();
-	for (const key of await actions.keys(ASIDE)) {
-		keeps.add(keepKeyOf(key.slice(ASIDE.length)));
-		const value = await actions.get(key);
-		const { rows: lost = [] } = (value ? JSON.parse(value) : {}) as Partial<
-			Extract<Issue, { kind: "set_aside" }>
-		>;
-		for (const { rowId, change } of lost) {
+	for (const [id, choice] of choices) {
+		keeps.add(keepKeyOf(id));
+		for (const { rowId, change } of choice?.rows ?? []) {
 			rows.add(rowId);
 			if (change === "added") added.add(rowId);
 		}
 	}
 	return { keeps, rows, added };
+}
+/** Every choice that is stored, whatever becomes of it. */
+async function asidesIn(actions: DurableStore): Promise<Asides> {
+	const choices: [string, Partial<Choice> | null][] = [];
+	for (const key of await actions.keys(ASIDE)) {
+		const value = await actions.get(key);
+		choices.push([key.slice(ASIDE.length), value ? JSON.parse(value) : null]);
+	}
+	return asidesOf(choices);
 }
 /** Whether an action takes a choice out again that was never sent: the choice is the person's to make once more, and this is none any more. */
 const takesOutKept = (
@@ -281,25 +298,28 @@ export async function openSendOn(parts: SendOnParts) {
 	const log = await openActionLog(actions, now, parts.newName);
 	const refused = () =>
 		[...log.issues.values()].flatMap((i) => (i.kind === "refused" ? [i] : []));
-	/** What was set aside and nobody decided about. There are no rows here to keep it in. */
+	/** What was set aside and nobody decided about. There are no rows here to keep it in: what an ordinary call can't say is a file and no more. */
 	const setAside = (): Issue[] =>
-		log.asides().map(({ id, at, rows, ended }) => ({
-			id,
+		log.asides().map((aside) => ({
+			id: aside.id,
 			kind: "set_aside",
-			at,
-			rows,
-			...(ended && { ended }),
-			keeps: "export",
+			at: aside.at,
+			rows: aside.rows,
+			...(aside.ended && { ended: true }),
+			...(!(parts.ordinary && plainExpenseOf(aside).ok) && {
+				keeps: "export",
+			}),
 		}));
 
 	/** Makes the call. A refusal is answered; no answer rejects. */
 	async function send(
 		{ route, key }: Pick<Entry["action"], "route"> & { key?: string },
 		input: unknown,
+		to = api,
 	): Promise<Outcome> {
 		try {
 			const value = await timed((o) =>
-				callOn(api)(route, input, {
+				callOn(to)(route, input, {
 					...o,
 					...(parts.signal && { signal: parts.signal }),
 					context: key ? { idempotencyKey: key } : {},
@@ -419,42 +439,104 @@ export async function openSendOn(parts: SendOnParts) {
 		return sort.of(entry, false) === "held";
 	};
 
+	/** What was held names a row as this phone did: from here on as the server does. */
+	async function rename(words: ReadonlyMap<string, string>, but?: string) {
+		for (const other of refused())
+			if (other.id !== but)
+				await log.list({
+					...other,
+					action: {
+						...other.action,
+						input: inTheirWords(words, other.action.input),
+					},
+				});
+	}
+
+	/** Sends a refused action once more. One that builds on another waits for that one. */
+	async function sendAgain(id: string): Promise<Outcome> {
+		const issue = refused().find((i) => i.id === id);
+		if (!issue) return { ok: false, error: NOT_LISTED };
+		if (await isHeld(issue)) return { ok: false, error: HELD };
+		if (!routeOf(issue.action.route)) return { ok: false, error: NO_ROUTE };
+		const { action, entry } = issue as KeptIssue & {
+			action: Entry["action"];
+		};
+		const outcome = await send(action, action.input);
+		if (!outcome.ok && !ALREADY.has(outcome.error.code)) {
+			await log.list({
+				...issue,
+				action: { ...action, key: parts.newName() },
+				error: outcome.error,
+			});
+			return outcome;
+		}
+		const words = new Map<string, string>();
+		if (outcome.ok) learn(words, answerOf(entry?.outcome), outcome.value);
+		await rename(words, id);
+		await log.dropIssue(id);
+		return { ok: true, value: null };
+	}
+
+	/** The changes that wait for this very choice, and those that build on them, in their order. */
+	function heldBy(aside: Aside): string[] {
+		const sort = sorting([], asidesOf([[aside.id, aside]]));
+		return refused()
+			.filter(({ entry, error }) => entry && error.code === HELD.code)
+			.sort((a, b) => (a.entry as Entry).n - (b.entry as Entry).n)
+			.flatMap(({ id, entry }) => {
+				if (sort.of(entry as Entry, false) !== "held") return [];
+				sort.hold(entry as Entry);
+				return [id];
+			});
+	}
+
+	/**
+	 * The server has all of the choice: it goes, and what waited for it is sent.
+	 * One that is refused, or gets no answer, stays in the list.
+	 */
+	async function settleKept(
+		aside: Aside,
+		words: ReadonlyMap<string, string>,
+	): Promise<void> {
+		const waited = heldBy(aside);
+		// First: an app that stops in between still sends them for the right row.
+		await rename(words);
+		await log.dropAside(aside.id);
+		try {
+			for (const id of waited) await sendAgain(id);
+		} catch {
+			// The choice is kept all the same.
+		}
+	}
+
+	const { ordinary } = parts;
+	const keepOff =
+		ordinary &&
+		createKeepOff({
+			log,
+			newName: parts.newName,
+			async server() {
+				const to = await ordinary();
+				return (call, input) => send(call, input, to);
+			},
+			settle: settleKept,
+		});
+
 	return {
 		sendAll,
 		issues: (): Issue[] => [...refused(), ...setAside()],
-		/** Sends a refused action once more. One that builds on another waits for that one. */
+		/** Sends a refused action once more, or keeps a choice; the value of a Keep may have an `undo`. */
 		async retry(id: string, kind: Issue["kind"]): Promise<Outcome> {
-			const issue = refused().find((i) => i.id === id && i.kind === kind);
-			if (!issue) return { ok: false, error: NOT_LISTED };
-			if (await isHeld(issue)) return { ok: false, error: HELD };
-			if (!routeOf(issue.action.route)) return { ok: false, error: NO_ROUTE };
-			const { action, entry } = issue as KeptIssue & {
-				action: Entry["action"];
-			};
-			const outcome = await send(action, action.input);
-			if (!outcome.ok && !ALREADY.has(outcome.error.code)) {
-				await log.list({
-					...issue,
-					action: { ...action, key: parts.newName() },
-					error: outcome.error,
-				});
-				return outcome;
-			}
-			// What was held with it names it as this phone did.
-			const words = new Map<string, string>();
-			if (outcome.ok) learn(words, answerOf(entry?.outcome), outcome.value);
-			for (const other of refused())
-				if (other.id !== id)
-					await log.list({
-						...other,
-						action: {
-							...other.action,
-							input: inTheirWords(words, other.action.input),
-						},
-					});
-			await log.dropIssue(id);
-			return { ok: true, value: null };
+			if (kind === "refused") return sendAgain(id);
+			if (kind === "set_aside" && keepOff) return keepOff.keep(id);
+			return { ok: false, error: NOT_LISTED };
 		},
+		/** What keeping a choice changes, by the server's own dry run, or why it can't be kept. Writes nothing. */
+		preview: async (id: string): Promise<Outcome> =>
+			keepOff?.preview(id) ?? { ok: false, error: NOT_LISTED },
+		/** Takes a kept choice out again and lists it once more. `token`: the `undo` of that Keep. */
+		undoKeep: async (token: string): Promise<Outcome> =>
+			keepOff?.undo(token) ?? { ok: false, error: NOT_LISTED },
 		async discard(
 			id: string,
 			kind: Issue["kind"],

@@ -34,6 +34,7 @@ export {
 	dropAllButRefused,
 	openSendOn,
 	type SendOn,
+	type SendOnParts,
 } from "./send-on";
 export { serverClock } from "./server-clock";
 export {
