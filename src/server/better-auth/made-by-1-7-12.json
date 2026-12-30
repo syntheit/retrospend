@@ -61,10 +61,7 @@
 	},
 	"twoFactor": {
 		"totpURI": "otpauth://totp/Retrospend:old%40example.test?secret=K5FG4RTJJUYEY4DDNJBDQ4SQOVATIVJXOZXE46LCGBMHURTLMFSQ&issuer=Retrospend&digits=6&period=30",
-		"backupCodes": [
-			"7ZKji-6U4CV",
-			"LO05L-ryNdn"
-		],
+		"backupCodes": ["7ZKji-6U4CV", "LO05L-ryNdn"],
 		"row": {
 			"secret": "baca8319a73af63d5a9e32d391155ea85c755663f9aa9ee84f7092c0b94a509b06931242c11f9805f7aabd2b468a5b6e43236cea35e59143e84d929d4939f10bdee5538288042bf5",
 			"backupCodes": "0aef10118402937d6cb48a816fdedd4a7664d5d84d6fd33598239c082ccb9125ec3173999539305ed2854f30805c1ecfb9ddc7b48da5097b497b40d89a4da63a2587784fff057522f55b30885d68da84b77e4a2ea088fb2cd9781262f9cb54a9fbada9614dd3f7ba2acae6e2d665d601445b37cb5e76082434f37d39057b0301fa5df6de90b7138dd884cdb4cdf991e9de47a91a329f6ff98c624b76965ca8b0b05330ee7a30369adca4d4090a3102c059144235b7"
