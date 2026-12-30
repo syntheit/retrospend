@@ -9,6 +9,7 @@ import type { Sealed } from "./checksum";
 import type { Core } from "./core";
 import { countsAfter, isNews } from "./counts";
 import { isDue } from "./due";
+import { legsAmiss } from "./entry-legs";
 import { type Held, isApart, writable } from "./held";
 import { isKeep, isUndoKeep, type KeepInput } from "./keep";
 import { markOf, mendedPayload } from "./mend";
@@ -136,7 +137,7 @@ export function createPrepare(core: Core) {
 		const room = roomForHead();
 		const pass = newPass();
 		const settles: Settled[] = [];
-		let plan = EMPTY_PLAN;
+		let plan = await core.mendLegs(pass);
 		for (const entry of log.pending()) {
 			const tx = rows.begin();
 			const ran = await runner.run(entry, pass);
@@ -234,7 +235,9 @@ export function createPrepare(core: Core) {
 		const now = core.head()?.p;
 		const isTelling = !!now && isNews(passedOn(), now);
 		const raise = isWanted || isTelling;
-		if (log.pending().length === 0 && !raise && !isMending) return null;
+		const isAmiss = legsAmiss(held.records, core.idOf).length > 0;
+		const isIdle = log.pending().length === 0 && !isAmiss;
+		if (isIdle && !raise && !isMending) return null;
 		if (!writable(core.head())) return null;
 		// Alone, so what the actions do then goes on top of what every phone has.
 		const { plan, settles } = isMending

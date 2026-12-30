@@ -661,11 +661,13 @@ export function restoreSuite(newWorld: NewWorld) {
 			await c.sync();
 			for (const phone of [a, b, a]) await phone.sync();
 			expect(await titles(b), how).toContain("Taxi");
+			// The leg is part of it: it came back with its money, and goes with it.
 			const removed = (await choices(a)).flatMap(({ rows }) => rows);
-			expect(removed.map((r) => `${r.change} ${r.table}`).sort(), how).toEqual([
-				"removed AccountLeg",
-				"removed Expense",
-			]);
+			expect(
+				removed.map((r) => `${r.change} ${r.table}`),
+				how,
+			).toEqual(["removed Expense"]);
+			expect(await balanceOf(a, w.id.cash), how).toBe("900");
 			// The person still wants it gone.
 			for (const { id } of await choices(a)) ok(await a.retry(id));
 			const fresh = await agree(w, {}, a, b);
@@ -717,7 +719,7 @@ export function restoreSuite(newWorld: NewWorld) {
 			expect(
 				lost?.rows.map((r) => `${r.change} ${r.table}`),
 				String(isGivenUp),
-			).toEqual(["added Expense"]);
+			).toEqual(["added Expense", "added AccountLeg"]);
 			ok(await b.retry(lost?.id as string));
 			await b.sync();
 			await a.sync();

@@ -8,7 +8,6 @@ import {
 import type { WireRow } from "@retrospend/api-contract/protection-rows";
 import { canonicalJson, rowPrint } from "@retrospend/crypto";
 import type { ActionLog, Entry } from "./action-log";
-
 import { LEG_MOVES } from "./derived";
 import {
 	editOf,
@@ -19,6 +18,7 @@ import {
 	type Times,
 	timesAfter,
 } from "./edits";
+import { legsBefore } from "./entry-legs";
 import {
 	isAsWanted,
 	isKeep,
@@ -27,7 +27,7 @@ import {
 	keepRows,
 	turnedAround,
 } from "./keep";
-import { areThere, isAnyThere } from "./keep-tables";
+import { areThere, isAnyThere, removeRow } from "./keep-tables";
 import { runOnWhatIsLeft } from "./left";
 import { MADE_AGAIN, nameOf as nameOfRow } from "./namers";
 import { chosenIn, rowsOfToken, standingKeeps } from "./other-keeps";
@@ -236,6 +236,30 @@ export function createRunner(
 			: outcome;
 	}
 
+	/**
+	 * The same of a write that makes an entry again whose leg is still there without
+	 * it: the undo of a deletion. It brings a leg of its own, and beside the old one
+	 * the entry would move its money twice. So the old one goes, and the write runs
+	 * on the rows without it: to take it out afterwards would hold what the budget
+	 * counts to a balance that nobody had.
+	 */
+	async function onEntries(
+		input: unknown,
+		run: () => Promise<Outcome>,
+	): Promise<Outcome> {
+		const db = rows.db();
+		const start = rows.begin();
+		const outcome = await onRows(input, run);
+		const old = outcome.ok ? await legsBefore(db, db.changesSince(start)) : [];
+		if (old.length === 0) {
+			rows.commit(start);
+			return outcome;
+		}
+		rows.rollback(start);
+		for (const leg of old) await removeRow(db, leg);
+		return onRows(input, run);
+	}
+
 	/** The input of an edit over what the rows are now, for one made on older rows. */
 	async function fitted(
 		{ action, zone, base }: Pick<Entry, "action" | "zone" | "base">,
@@ -384,7 +408,7 @@ export function createRunner(
 					},
 				})
 			: {
-					outcome: await onRows(input, () =>
+					outcome: await onEntries(input, () =>
 						handle({ ...action, input }, zone, action.key),
 					),
 					clashes: fit.clashes,

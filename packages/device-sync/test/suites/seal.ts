@@ -209,7 +209,7 @@ export function sealSuite(newWorld: NewWorld) {
 		}
 	});
 
-	it("of a leg of this phone's own upload that it never pulled, when that goes back with its entry", async () => {
+	it("of a leg of this phone's own upload that it never pulled, while that waits for its entry to go back", async () => {
 		const w = await newWorld();
 		const [a, b] = await w.phones(2);
 		const { expense } = ok<{ expense: { id: string } }>(
@@ -238,8 +238,8 @@ export function sealSuite(newWorld: NewWorld) {
 		for (let n = 0; n < 2; n++) await a.sync();
 		const { records } = await openHeld(onlyRead(a.cache()));
 		expect(sent.get(leg)).toBeTruthy();
-		expect(records.get(leg)).toMatchObject({
-			...{ v: 1, s: 2, fix: "put_back" },
+		expect(records.get(leg)?.had).toMatchObject({
+			v: 1,
 			own: { name: sent.get(leg), seen: [expect.stringMatching(/^1:/)] },
 		});
 	});

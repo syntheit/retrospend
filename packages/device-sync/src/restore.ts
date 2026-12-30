@@ -19,6 +19,7 @@ import {
 import type { Core } from "./core";
 import { copiesOf, entriesOf } from "./counted";
 import { ROW } from "./edits";
+import { waitsWithEntry } from "./entry-legs";
 import {
 	type Held,
 	isApart,
@@ -166,9 +167,11 @@ export function createRestore(core: Core) {
 		others: Iterable<string>,
 		ended?: { end: string; side: Side },
 	): Promise<void> {
-		if (found.length === 0) return;
 		const { held: own, nameOf: named } = ended?.side ?? vaultOfNow;
-		const lost = withParts(found, now, own).map((row) =>
+		const entryNow = (table: string, id: string) => now(named(table, id));
+		const asked = found.filter((row) => !waitsWithEntry(row, entryNow));
+		if (asked.length === 0) return;
+		const lost = withParts(asked, now, own).map((row) =>
 			withSeen(row, now, own),
 		);
 		const mineOf = (table: string, id: string) =>

@@ -8,6 +8,7 @@
 import { randomUUID } from "node:crypto";
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { beforeAll, expect, it, vi } from "vitest";
+import { memoryStore } from "../../../packages/device-sync/src";
 import { budget } from "../device-db/scenario/budget";
 import { plans, rules } from "../device-db/scenario/plans";
 import { worldOf } from "../device-db/scenario/world";
@@ -232,4 +233,50 @@ it("once the envelope everything else goes to is given up, a write stores its ow
 	const other = await fresh.phone.store.sync();
 	expect(other.status).toBe("ok");
 	expect(await fresh.phone.store.isUnread()).toBe(false);
+}, 240_000);
+
+it("the undo of a deleted income brings it back with one entry in its account, when that was there without the income", async () => {
+	const fresh = await on();
+	const { store, actions, cache } = fresh.phone;
+	const rows = fresh.before.rows as WireRecord[];
+	const account = rows.find(
+		({ table, row }) =>
+			table === "AssetAccount" &&
+			!String(row.type).startsWith("LIABILITY") &&
+			!row.closedAt,
+	)?.row;
+	const start = Number(account?.balance);
+	const id = randomUUID();
+	const pay = {
+		...{ id, title: "Pay", amount: "19", currency: account?.currency },
+		...{ date: new Date().toISOString().slice(0, 10), into: account?.id },
+	};
+	const made = await askOver(fresh, store, "income.create", pay);
+	expect(made.code).toBeUndefined();
+	await sendAll(fresh.phone);
+	// What a restore brings back later: the income, its entry, and the money.
+	const there = await cache.entries("");
+	const gone = await askOver(fresh, store, "income.delete", { id });
+	expect(gone.code).toBeUndefined();
+	await sendAll(fresh.phone);
+	const restored = memoryStore();
+	await restored.commit(there, 1);
+	// Its record could not be read by then, and the person gave it up.
+	const lost = new Set([`Expense:${id}`]);
+	const phone = await without(fresh, lost, { cache: restored, actions }, true);
+	const legs = () =>
+		phone.all("AccountLeg").filter((leg) => leg.expenseId === id);
+	const holds = () => {
+		const now = phone.stored("AssetAccount", String(account?.id));
+		return [now?.balance, now?.countedUnits].map(Number);
+	};
+	const [balance, counted] = holds();
+	expect([legs().length, balance]).toEqual([1, start + 19]);
+	const token = gone.value.undo;
+	const back = await askOver(fresh, phone.store, "income.undo", { token });
+	expect(back.code).toBeUndefined();
+	// By hand: one income of 19.
+	expect(phone.stored("Expense", id)).toBeTruthy();
+	expect(legs()).toHaveLength(1);
+	expect(holds()).toEqual([start + 19, counted]);
 }, 240_000);

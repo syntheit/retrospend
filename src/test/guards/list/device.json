@@ -1480,5 +1480,85 @@
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: that comes back whole takes the question away on a phone without its cache too, which was shown an older one before"
 		]
+	},
+	{
+		"id": "el.goes",
+		"what": "A leg that is there without its entry goes, with its money",
+		"file": "packages/device-sync/src/entry-legs.ts",
+		"find": "\t\tif (isDeletion(p)) gone.add(nameOf(table, id));\n",
+		"replace": "\t\tif (false) gone.add(nameOf(table, id));\n",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a leg whose entry is gone in the vault goes on whichever phone sees it, of a transfer both, and with them their money"
+		]
+	},
+	{
+		"id": "el.comes",
+		"what": "A leg comes back with its entry, and its money with it",
+		"file": "packages/device-sync/src/entry-legs.ts",
+		"find": "if (isMoved && (goesBack || isIn) && !isApart()) continue;",
+		"replace": "if (isMoved && (goesBack || isIn) && !isApart()) {\n\t\t\t\tchanged.set(id, leg);\n\t\t\t\tcontinue;\n\t\t\t}",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an entry that goes back over its damaged deletion brings its leg and its money, and goes whole with whoever deleted it (seed 13300904)"
+		]
+	},
+	{
+		"id": "el.account",
+		"what": "A leg whose account waits holds up no other",
+		"file": "packages/device-sync/src/entry-legs.ts",
+		"find": "\t\tif (account?.bad) continue;\n",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a leg stays while the record of its account can't be read, and holds up no other; then it goes with its money"
+		]
+	},
+	{
+		"id": "el.units",
+		"what": "A transfer's leg that is mended asks about the units the budget counts",
+		"file": "packages/device-sync/src/entry-legs.ts",
+		"find": "return !!transferId && units.some(",
+		"replace": "return false && units.some(",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: where the budget counts some of it, the accounts of such a transfer are asked about, and the balances are right"
+		]
+	},
+	{
+		"id": "el.waits",
+		"what": "The lost deletion of a leg is not asked about apart from its entry",
+		"file": "packages/device-sync/src/restore.ts",
+		"find": "const asked = found.filter((row) => !waitsWithEntry(row, entryNow));",
+		"replace": "const asked = found;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: while such a deletion waits for the person the leg waits with it, and goes when they say so"
+		]
+	},
+	{
+		"id": "el.proven",
+		"what": "Legs are mended only in a vault that is proven",
+		"file": "packages/device-sync/src/core.ts",
+		"find": "if (amiss.length === 0 || vaultState() !== \"proven\") return EMPTY_PLAN;",
+		"replace": "if (amiss.length === 0) return EMPTY_PLAN;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a leg stays in a vault that does not add up: its entry may be held back"
+		]
+	},
+	{
+		"id": "el.once",
+		"what": "An entry that is made again has one leg, also where the old one was left",
+		"file": "packages/device-sync/src/runner.ts",
+		"find": "if (old.length === 0) {",
+		"replace": "if (old.length >= 0) {",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: the undo of a deletion brings an expense back with one leg, also when the old one was there without it (seed 24010628)"
+		]
+	},
+	{
+		"id": "el.idle",
+		"what": "And that alone is reason enough for an upload",
+		"file": "packages/device-sync/src/prepare.ts",
+		"find": "const isIdle = log.pending().length === 0 && !isAmiss;",
+		"replace": "const isIdle = log.pending().length === 0;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a deletion that goes back over a damaged expense takes the leg along, which is not asked about by itself, and its money (seed 24060517)"
+		]
 	}
 ]

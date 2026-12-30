@@ -11,6 +11,7 @@ import { type Batch, type Entry, openActionLog } from "./action-log";
 import { asGiven, type Counting, createChecksum, unprovenIn } from "./checksum";
 import { isHeldUp, type VaultState } from "./due";
 import type { Times } from "./edits";
+import { isMiscounted, legsAmiss } from "./entry-legs";
 import {
 	type Held,
 	isOpenLoss,
@@ -19,14 +20,22 @@ import {
 	openHeld,
 	writable,
 } from "./held";
-import { keepInputOf } from "./keep";
+import { KEEP_ROUTE, keepInputOf } from "./keep";
 import { createLease } from "./lease";
-import { type Plan, withChanges, wordOf } from "./plan";
+import { EMPTY_PLAN, type Plan, planned, withChanges, wordOf } from "./plan";
 import { headId, isGivenUp, type Payload, recordId } from "./records";
 import { openRows } from "./rows";
 import { createRunner, newPass, type Pass } from "./runner";
 import { isOfServers } from "./sealing";
-import type { DeviceTx, Host, Issue, Keys, RowChange } from "./types";
+import type {
+	Action,
+	DeviceTx,
+	FullRow,
+	Host,
+	Issue,
+	Keys,
+	RowChange,
+} from "./types";
 
 /** The keys are gone: also in the middle of a step, which then changes nothing. */
 export class Locked extends Error {
@@ -195,12 +204,64 @@ export async function openCore(host: Host) {
 		if (rows.isPricedOld()) rows.forget();
 	}
 
+	/** The plan with what an action changed, or why that cannot be sent. */
+	const added = (
+		plan: Plan,
+		changes: readonly RowChange[],
+		times: ReadonlyMap<string, Times>,
+		{ action, undoes }: Pick<Entry, "action" | "undoes">,
+	) =>
+		withChanges(
+			plan,
+			changes,
+			idOf,
+			held.records,
+			(record) => writable(record) && !isHeldUp(record, vaultState),
+			(id) => times.get(id) ?? {},
+			wordOf(action.route, undoes && log.entries.get(undoes.key)?.action.route),
+			keepInputOf(action.route, action.input).asks,
+		);
+
+	/**
+	 * Puts the legs where their entries are (entry-legs.ts), as the Keep of what a
+	 * restore took would: the database moves the money, and what follows from it. In no
+	 * journal, as it follows from the confirmed rows alone. Answers what there is to
+	 * send of it. Not while the vault is not proven: more of it may be there. Where the
+	 * budget may count other units by now, the person is asked about the account.
+	 */
+	async function mendLegs(pass: Pass): Promise<Plan> {
+		const amiss = legsAmiss(held.records, idOf);
+		if (amiss.length === 0 || vaultState() !== "proven") return EMPTY_PLAN;
+		const action: Action = {
+			...{ key: "legs amiss", route: [...KEEP_ROUTE], seed: "" },
+			input: { rows: amiss, parents: [] },
+			at: new Date(host.now()).toISOString(),
+		};
+		const tx = rows.begin();
+		const ran = await runner.run({ action, zone: host.timeZone() }, pass);
+		const plan = added(EMPTY_PLAN, ran.changes, ran.times, { action });
+		const isSent = !("code" in plan);
+		if (!isSent && ran.outcome.ok) ran.outcome = { ok: false, error: plan };
+		if (!keep(pass, action.key, ran, tx) || !isSent) return EMPTY_PLAN;
+		const writes = new Map(plan.writes);
+		for (const row of amiss) {
+			const { accountId, transferId } = (row.mine ?? row.was) as FullRow["row"];
+			const id = idOf("AssetAccount", String(accountId));
+			const [now, write] = [held.records.get(id), writes.get(id)];
+			const transfer = held.records.get(idOf("Transfer", String(transferId)));
+			if (write?.payload.row && isMiscounted(row, now, transfer))
+				writes.set(id, planned({ ...write.payload, check: true }));
+		}
+		return { ...plan, writes };
+	}
+
 	/** Runs the pending actions on top of the confirmed rows: all, or the ones the view lacks. */
 	async function ensureView() {
 		if (!rows.isView()) {
 			rows.confirmed();
 			viewed = 0;
 			onView = newPass();
+			await mendLegs(onView);
 		}
 		for (const entry of log.pending()) {
 			if (entry.n <= viewed) continue;
@@ -299,6 +360,7 @@ export async function openCore(host: Host) {
 		isGivenWhole,
 		headAsCounted,
 		vouchedNames,
+		mendLegs,
 		ensureView,
 		keep,
 		/** What the pending actions came to on the view. */
@@ -333,25 +395,7 @@ export async function openCore(host: Host) {
 		isUnsure: () => isUnsure(),
 		isPartial,
 		isUnread,
-		added: (
-			plan: Plan,
-			changes: readonly RowChange[],
-			times: ReadonlyMap<string, Times>,
-			{ action, undoes }: Pick<Entry, "action" | "undoes">,
-		) =>
-			withChanges(
-				plan,
-				changes,
-				idOf,
-				held.records,
-				(record) => writable(record) && !isHeldUp(record, vaultState),
-				(id) => times.get(id) ?? {},
-				wordOf(
-					action.route,
-					undoes && log.entries.get(undoes.key)?.action.route,
-				),
-				keepInputOf(action.route, action.input).asks,
-			),
+		added,
 		changed,
 		settle,
 		dropPending,
