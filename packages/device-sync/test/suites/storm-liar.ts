@@ -3,7 +3,7 @@
  * section 9). It keeps every record it was ever sent, refused ones too, and two
  * histories, and gives each phone what it likes of them: another content of a
  * record, garbage under a name of its choice, an older vault, the other history, no
- * head. It has no key, so all it gives was sealed by a phone or opens nowhere.
+ * head, half of an upload it calls stored. It has no key, so all it gives was sealed by a phone or opens nowhere.
  *
  * What has to hold is worked out from the uploads alone, never from what a record
  * says of itself:
@@ -20,6 +20,7 @@
  * checks meet it; it is here for what it hides beside the others.
  */
 
+import { keepKeyOf } from "../../src/action-log";
 import { openHeld } from "../../src/held";
 import { onlyRead } from "../../src/lease";
 import { newPeriod } from "../../src/period";
@@ -45,6 +46,11 @@ export const LIES = [
 	"no head",
 	"phone backup",
 	"earlier period",
+	"half stored",
+	"says stored",
+	"hides rows",
+	"twice",
+	"head and row gone",
 ] as const;
 export type Lie = (typeof LIES)[number];
 
@@ -105,8 +111,14 @@ interface Told {
 	given: Map<string, string>;
 	/** Every content it ever showed. */
 	showed: Set<string>;
-	/** What it was told to keep: on its way back, or listed again. */
-	kept: Set<string>;
+	/** What it was told to keep, by the choice: on its way back, or listed again. */
+	kept: Map<string, string>;
+	/** Only half of its next upload is stored, and the server says that all of it is. */
+	isHalf?: boolean;
+	/** The server says that its next upload is stored, and stores nothing. */
+	isUnkept?: boolean;
+	/** Some old records come twice in its next pull. */
+	isTwice?: boolean;
 	/** Every content it sent itself. */
 	sent: Set<string>;
 	/** By record, what the person saw when they typed a change that no history has yet, and what the phone sent of it. */
@@ -243,7 +255,7 @@ async function run(
 	function attach(phone: Phone, at = 0): Told {
 		const one: Told = {
 			...{ at, lies: new Map(), hidden: new Set(), overs: 0 },
-			...{ given: new Map(), showed: new Set(), kept: new Set() },
+			...{ given: new Map(), showed: new Set(), kept: new Map() },
 			...{ over: new Map(), sent: new Set() },
 		};
 		told.set(phone, one);
@@ -258,6 +270,13 @@ async function run(
 				const lie = one.lies.get(wire.id);
 				return one.hidden.has(wire.id) ? [] : [lie ?? wire];
 			});
+			if (one.isTwice) {
+				one.isTwice = false;
+				for (let n = 0; n < 4; n++) {
+					const old = d.pick(all.get(d.pick([...records, head])) ?? []);
+					if (old) given.splice(d.chance(0.5) ? 0 : given.length, 0, old);
+				}
+			}
 			for (const wire of given) {
 				const node = wire.id === head ? null : readable(wire);
 				if (node) one.given.set(wire.id, node);
@@ -302,8 +321,9 @@ async function run(
 				over?.add(node);
 			}
 			const isRefused = d.chance(0.12);
-			const store = (into: Vault) => {
+			const store = (into: Vault, isHalf = false) => {
 				for (const wire of wires) {
+					if (isHalf && d.chance(0.5)) continue;
 					into.set(wire.id, wire);
 					const node = wire.id === head ? null : readable(wire);
 					if (!node) continue;
@@ -311,8 +331,23 @@ async function run(
 					never.delete(node);
 				}
 			};
+			/** Of what is not stored. */
+			const lose = () => {
+				for (const wire of wires) {
+					const node = wire.id === head ? null : readable(wire);
+					if (node && !stored.has(node)) never.add(node);
+				}
+			};
+			if (one.isUnkept) {
+				one.isUnkept = false;
+				lose();
+				return {};
+			}
 			if (!isRefused) {
-				store(vault);
+				const { isHalf = false } = one;
+				one.isHalf = false;
+				if (isHalf) lose();
+				store(vault, isHalf);
 				// What it is given of these from now on is what it wrote.
 				for (const { id } of wires) {
 					one.lies.delete(id);
@@ -322,10 +357,7 @@ async function run(
 				if (d.chance(0.3)) snapshots.push(new Map(vault));
 				return {};
 			}
-			for (const wire of wires) {
-				const node = wire.id === head ? null : readable(wire);
-				if (node && !stored.has(node)) never.add(node);
-			}
+			lose();
 			const other = histories[1 - one.at] as Vault;
 			const fits = writes.every(
 				({ id, baseVersion }) => (other.get(id)?.version ?? 0) === baseVersion,
@@ -363,9 +395,22 @@ async function run(
 				: `${id} gone`;
 		});
 
+	/** A Keep that was sent excuses nothing more: what it kept is there, or listed, or was changed by somebody who saw it. */
+	async function endKeeps(phone: Phone, { kept }: Told): Promise<void> {
+		const waiting = new Set(
+			(await phone.actions.entries("action:")).flatMap(([, text]) => {
+				const { action, sentAt } = JSON.parse(text);
+				return action && !sentAt ? [action.key] : [];
+			}),
+		);
+		for (const [node, id] of kept)
+			if (!waiting.has(keepKeyOf(id))) kept.delete(node);
+	}
+
 	/** What does not hold on this phone now, or null. */
 	async function look(phone: Phone): Promise<string | null> {
 		const one = told.get(phone) as Told;
+		await endKeeps(phone, one);
 		const issues = await phone.store.issues();
 		const listed = new Set(
 			issues.flatMap((issue) =>
@@ -408,7 +453,7 @@ async function run(
 			const onList = [...one.showed].filter((node) =>
 				listed.has(node.includes(" gone ") ? `${id} gone` : node),
 			);
-			const spoken = [...decided, ...one.kept, ...onList];
+			const spoken = [...decided, ...one.kept.keys(), ...onList];
 			if (spoken.some((node) => knows(node, was))) continue;
 			// Its own copy still waits for the person's word on the server's.
 			if (issues.some((issue) => issue.id === id)) continue;
@@ -471,7 +516,7 @@ async function run(
 					const done = await phone.retry(issue.id);
 					say(phone, `keeps ${lostIn(issue.rows).map(short)}: ${done.ok}`);
 					if (done.ok) {
-						for (const node of spokenOf) kept.add(node);
+						for (const node of spokenOf) kept.set(node, issue.id);
 						continue;
 					}
 				}
@@ -560,6 +605,16 @@ async function run(
 		if (what === "no head") {
 			one.hidden.add(head);
 			if (d.chance(0.7)) swap();
+		}
+		if (what === "half stored") one.isHalf = true;
+		if (what === "says stored") one.isUnkept = true;
+		if (what === "twice") one.isTwice = true;
+		if (what === "hides rows")
+			for (let n = 1 + d.below(3); n > 0; n--) one.hidden.add(d.pick(records));
+		if (what === "head and row gone") {
+			one.hidden.add(head);
+			one.hidden.add(d.pick(records));
+			if (d.chance(0.5)) hurt(d.pick(records));
 		}
 		if (what === "phone backup") {
 			if (one.backup && d.chance(0.6)) {
