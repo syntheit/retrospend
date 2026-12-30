@@ -145,7 +145,7 @@ export function ElsewhereSheet({
 					<ElsewhereWords unsent={unsent ?? 0} way={way} />
 					{mayBeLast && exporter ? (
 						<TextAction
-							disabled={exporter.busy}
+							disabled={exporter.blocked}
 							label={t("page.export")}
 							onPress={exporter.run}
 						/>
