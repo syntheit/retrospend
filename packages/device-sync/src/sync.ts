@@ -124,9 +124,7 @@ export function createSync(core: Core) {
 		// Without its rows of before, or before they are all here, a phone cannot
 		// tell what is missing under a head it cannot read.
 		const headNow = changed.get(id) ?? held.records.get(id);
-		const isHeadless =
-			(!headNow || headNow.bad === "missing") &&
-			held.records.size + changed.size > 0;
+		const isHeadless = !headNow && held.records.size + changed.size > 0;
 		const partial = isEnd
 			? (isHeadless || isUnread(headNow)) && !(complete && headNow?.p)
 			: !!feed.partial && !complete;

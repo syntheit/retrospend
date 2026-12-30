@@ -1410,5 +1410,15 @@
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: stays listed when the server says from then on that nothing changed"
 		]
+	},
+	{
+		"id": "up.gone-head",
+		"what": "Of the last upload the head is asked about, without which no vault is whole",
+		"file": "packages/device-sync/src/upload.ts",
+		"find": "uploads.push(...sealed.slice(-1));",
+		"replace": "uploads.push(...sealed.slice(0, 1));",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: because somebody emptied it and is still at it: their rows have the same ids, and there is no head"
+		]
 	}
 ]
