@@ -2091,8 +2091,9 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await a.sync();
 		// Its leg is still there and shows that it was stored: it is not booked again.
 		for (const phone of [b, a, b]) await phone.sync();
-		expect(await b.issues()).toEqual([]);
+		// The question is of when A gave it up; nothing says that it is settled.
 		for (const phone of [a, b, await w.fresh()]) {
+			expect(await kinds(phone)).toEqual(["check_balance"]);
 			expect(await titles(phone)).toEqual(["Lunch", "Tea"]);
 			expect(await balanceOf(phone, w.id.cash)).toBe("950");
 		}

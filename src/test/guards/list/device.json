@@ -1495,8 +1495,8 @@
 		"id": "el.comes",
 		"what": "A leg follows its entry back, also when somebody changed that since",
 		"file": "packages/device-sync/src/entry-legs.ts",
-		"find": "(goesBack || (had.back && isThere)) &&",
-		"replace": "goesBack &&",
+		"find": "const follows = goesBack || (had.back && isThere && !isAnswered);",
+		"replace": "const follows = goesBack;",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: its leg follows also when somebody changed the entry since, and not when they answered"
 		]
@@ -1505,8 +1505,8 @@
 		"id": "el.answered",
 		"what": "And not once the person answered",
 		"file": "packages/device-sync/src/entry-legs.ts",
-		"find": "had.back === \"asked\" && !account?.bad && !account?.p?.check",
-		"replace": "false",
+		"find": "const isAnswered = had.back && !account?.p?.check;",
+		"replace": "const isAnswered = false;",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: its leg follows also when somebody changed the entry since, and not when they answered"
 		]
@@ -1609,6 +1609,66 @@
 		"replace": "const isIdle = log.pending().length === 0;",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: a deletion that goes back over a damaged expense takes the leg along, which is not asked about by itself, and its money (seed 24060517)"
+		]
+	},
+	{
+		"id": "el.up",
+		"what": "An entry the person gives up asks about the account that still counts it",
+		"file": "packages/device-sync/src/entry-legs.ts",
+		"find": "if (wholesIn(is.p).some((e) => now(e)?.fix === \"give_up\"))",
+		"replace": "if (false)",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an entry the person gives up asks about the account that still counts it"
+		]
+	},
+	{
+		"id": "el.moves",
+		"what": "The deletion of a leg that goes back over its copy asks as well",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "const isAsked = isOld || isMoved || p.check === true;",
+		"replace": "const isAsked = isOld || p.check === true;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: the deletion of a leg that goes back over its copy asks as well, though the entry is still there"
+		]
+	},
+	{
+		"id": "el.word",
+		"what": "A tap takes the question along whatever can be said of the vault",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "...(asked && { asked }),",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an entry the person puts back takes the question along also in a vault that nothing proves"
+		]
+	},
+	{
+		"id": "el.right",
+		"what": "A balance somebody called right stays when a leg goes",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "const p = { ...right, times: saidAt(timesOf(right), at) };",
+		"replace": "const p = { ...right, times: timesOf(right) };",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a balance they said is right stays under a leg that goes, too"
+		]
+	},
+	{
+		"id": "el.unread",
+		"what": "An account that can't be read takes the question along with its copy",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "account.fix === \"put_back\" || isUnread(account)",
+		"replace": "account.fix === \"put_back\"",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an account that can't be read when the entry goes back takes the question along, and holds what its copy says"
+		]
+	},
+	{
+		"id": "el.unsure",
+		"what": "The balance of a copy nobody vouched for stays under a leg that follows",
+		"file": "packages/device-sync/src/entry-legs.ts",
+		"find": "mendedIn(p) !== null || unsure.has(row.accountId)",
+		"replace": "mendedIn(p) !== null",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: so it does when that copy is the newest there was"
 		]
 	},
 	{

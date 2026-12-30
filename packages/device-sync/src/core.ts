@@ -20,7 +20,7 @@ import {
 	openHeld,
 	writable,
 } from "./held";
-import { KEEP_ROUTE, keepInputOf } from "./keep";
+import { keepInputOf } from "./keep";
 import { createLease } from "./lease";
 import { asking, EMPTY_PLAN, type Plan, withChanges, wordOf } from "./plan";
 import { headId, isGivenUp, type Payload, recordId } from "./records";
@@ -227,7 +227,6 @@ export async function openCore(host: Host) {
 		const amiss = legsAmiss(held.records);
 		if (amiss.length === 0 || vaultState() !== "proven") return EMPTY_PLAN;
 		const at = new Date(host.now()).toISOString();
-		const action = { key: "", route: KEEP_ROUTE, input: { rows: [] }, at };
 		let plan = EMPTY_PLAN;
 		for (const leg of amiss) {
 			const id = idOf("AssetAccount", String(leg.row.accountId));
@@ -242,7 +241,15 @@ export async function openCore(host: Host) {
 				const known = times.get(record) ?? knownTimes(record);
 				times.set(record, timesAfter(change, known, at));
 			}
-			const next = added(plan, changes, times, { action } as never);
+			const next = withChanges(
+				plan,
+				changes,
+				idOf,
+				held.records,
+				mayWrite,
+				(record) => times.get(record) ?? {},
+				"kept",
+			);
 			if ("code" in next) rows.rollback(tx);
 			else {
 				plan = next;

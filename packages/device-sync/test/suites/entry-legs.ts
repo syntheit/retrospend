@@ -394,6 +394,27 @@ export function entryLegsSuite(newWorld: NewWorld) {
 		await agree(w, "1000", ["Lunch", "Taxi"], b);
 	});
 
+	it("an entry the person gives up asks about the account that still counts it", async () => {
+		// A deleted the taxi. A restore takes that, the taxi is damaged by then, and
+		// the cache is cleared: nobody knows of the deletion any more.
+		const { w, a, id, taxi } = await deletedAndBack({ key: true });
+		await a.sync();
+		await a.wipeCache();
+		await syncs(a);
+		await a.discard(taxi);
+		await a.sync();
+		// By hand: 1000 less the 38 of a taxi that is on no screen.
+		for (const phone of [a, await w.fresh()]) {
+			expect(await titles(phone)).toEqual(["Lunch"]);
+			expect(await balanceOf(phone, w.id.cash)).toBe("962");
+			expect(await legsOf(phone, id)).toEqual(["-38"]);
+			expect(await listed(w, phone)).toContain("cash?");
+		}
+		await type(w, a, "1000");
+		await syncs(a);
+		expect(await balanceOf(await w.fresh(), w.id.cash)).toBe("1000");
+	});
+
 	it("a leg that can't go leaves the question: what it moves can't be written", async () => {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
@@ -465,7 +486,7 @@ export function entryLegsSuite(newWorld: NewWorld) {
 		await agree(w, "1000", ["Lunch"], a);
 	});
 
-	it("a leg stays while nobody can say what became of its entry, or when that was given up", async () => {
+	it("a leg stays while nobody can say what became of its entry, and when somebody gives that up", async () => {
 		for (const how of ["damaged", "given up"] as const) {
 			const w = await newWorld();
 			const [a] = await w.phones(1);
@@ -481,7 +502,10 @@ export function entryLegsSuite(newWorld: NewWorld) {
 			// A wakes with its copy, and all is as it was.
 			await syncs(a, c);
 			for (const phone of [a, c, await w.fresh()]) {
-				expect(await phone.issues()).toEqual([]);
+				// Given up, it was on no screen for a while, and that was asked about.
+				expect(await listed(w, phone)).toEqual(
+					how === "given up" ? ["cash?"] : [],
+				);
 				expect(await titles(phone)).toEqual(["Lunch", "Taxi"]);
 				expect(await balanceOf(phone, w.id.cash)).toBe("962");
 			}

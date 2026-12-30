@@ -16,8 +16,8 @@
 // A phone never moves a balance by itself without the question: whatever takes a leg
 // out or brings one back puts it on the account in the same upload (`check`), and an
 // entry that goes back does that before its leg follows. The undo is the person's own
-// word, and exact. A leg whose entry was given up, or can't be read, stays: another
-// phone may still put the entry back.
+// word, and exact. A leg whose entry can't be read stays, and so does one whose entry
+// the person gives up, as another phone may still put that back: that asks as well.
 import { timesOf, wholesOf } from "./aside";
 import type { Core } from "./core";
 import { ROW } from "./edits";
@@ -181,6 +181,10 @@ export function createEntryLegs(core: Core) {
 		}
 		for (const id of new Set([...held.records.keys(), ...changed.keys()])) {
 			const is = now(id);
+			// The person gives its entry up: it is on no screen then, and still counts.
+			if (is?.p?.row && is.p.table === "AccountLeg")
+				if (wholesIn(is.p).some((e) => now(e)?.fix === "give_up"))
+					asks.add(idOf("AssetAccount", String((is.p.row as Row).accountId)));
 			if (!is?.had || !is.p?.deleted) continue;
 			const { had, ...leg } = is;
 			const entries = wholesIn(had.p).map(now);

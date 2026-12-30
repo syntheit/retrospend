@@ -1055,6 +1055,10 @@ describe("who saw what", () => {
 		for (let n = 0; n < 2; n++) await b.sync();
 		await b.discard(record);
 		await b.sync();
+		// The entry goes back with the question. Its leg waits for a word of its own,
+		// as it is under another key id too, and follows then.
+		await b.discard(name);
+		for (let n = 0; n < 2; n++) await b.sync();
 		const legs = Object.values(await b.rows()).filter(
 			({ table }) => table === "AccountLeg",
 		);
