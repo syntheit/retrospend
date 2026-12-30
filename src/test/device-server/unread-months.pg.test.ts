@@ -200,8 +200,9 @@ it("what is due is posted in a vault that nobody can prove, also while a change 
 	const [lunch] = (await rowsOf(two.cache, "Expense")).filter(
 		({ title }) => title === "Lunch",
 	);
+	// Not one of the income categories: an expense takes none of those.
 	const other = (await rowsOf(two.cache, "Category")).find(
-		(row) => row.id !== lunch?.categoryId,
+		({ name }) => name === "Rent",
 	);
 	const filed = { ids: [lunch?.id], categoryId: other?.id };
 	await write(two, "expenses.bulkCategory", filed);
@@ -210,8 +211,8 @@ it("what is due is posted in a vault that nobody can prove, also while a change 
 	const lost = (await rowsOf(two.cache, "Category")).find(
 		({ name }) => name === "Lost",
 	);
-	const held = (await two.cache.entries("record:")).find(([, value]) =>
-		value.includes(String(lost?.id)),
+	const held = (await two.cache.entries("record:")).find(
+		([, value]) => JSON.parse(value).p?.row?.id === lost?.id,
 	);
 	const id = String(held?.[0]).slice("record:".length);
 	expect(before.has(id)).toBe(false);
