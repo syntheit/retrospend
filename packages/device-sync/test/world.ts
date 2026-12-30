@@ -281,8 +281,9 @@ export async function newWorld(
 				const now = said.get(of.name)?.split(":")[1];
 				return now === recordPrint(p, content);
 			};
-			// A leg may go back as the deletion its entry's one means for it.
-			const isLeft = fix === "put_back" && mine?.deleted === true;
+			// A leg may go back as the deletion its entry's one means for it, and wait
+			// for a word again when its record is damaged once more before that.
+			const isLeft = (fix === "put_back" || bad) && mine?.deleted === true;
 			if (own && mine && !isLeft && !isOf(own, mine))
 				return "Holds a copy that is of another sealing";
 			if (own && id !== headId(p, keys) && own.seen[0] !== said.get(own.name))

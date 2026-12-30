@@ -192,11 +192,81 @@ const asidesOf = async (phone: Phone) =>
 	(await choicesOf(phone)).flatMap(({ rows }) => rows);
 
 type Rows = readonly Aside["rows"][number][];
+
+/**
+ * Whether each leg is where its entry is, once: a balance says nothing of that, as
+ * it agrees with a leg that nobody can explain, and with two. `isLost`: nobody can
+ * read the entry, or it was given up.
+ */
+export function legsAstray(
+	rows: readonly { table: unknown; row: object }[],
+	isLost: (table: string, id: string) => boolean,
+): string | null {
+	const there = new Set(rows.map((x) => `${x.table}:${(x.row as Row).id}`));
+	const seen = new Set<string>();
+	for (const { table, row } of rows) {
+		if (table !== "AccountLeg") continue;
+		const { id, expenseId, transferId, accountId, amount } = row as Row;
+		if (!expenseId && !transferId) continue;
+		const [of, entry] = expenseId
+			? ["Expense", String(expenseId)]
+			: ["Transfer", String(transferId)];
+		const leg = `the leg ${String(id).slice(0, 4)} of ${amount}`;
+		if (!there.has(`${of}:${entry}`) && !isLost(of, entry))
+			return `${leg} has no ${of} ${entry.slice(0, 4)}`;
+		const place = expenseId ? entry : `${entry} ${accountId}`;
+		if (seen.has(place))
+			return `${leg} is one more of the ${of} ${entry.slice(0, 4)}`;
+		seen.add(place);
+	}
+	return null;
+}
+/** The same of all that a phone holds. */
+export async function legsAstrayOn(
+	phone: Phone,
+	{ keys }: World,
+): Promise<string | null> {
+	const held = await heldBy(phone);
+	const isLost = (table: string, id: string) => {
+		const { bad, p: payload } = held?.get(recordId(p, keys, table, id)) ?? {};
+		return !!bad || payload?.givenUp === true;
+	};
+	return legsAstray(Object.values(await phone.rows()), isLost);
+}
+
+/**
+ * What becomes of the lost deletion of a leg that is there again. It `waits` while
+ * the phone has its entry as deleted, also over a record nobody can read: it is
+ * owed until the leg goes (`legsAstray`), or the entry is there after all. It is
+ * `asked` about with the lost deletion of its entry: a leg goes and stays with that,
+ * and never alone.
+ */
+export function legDeletion(
+	held: ReadonlyMap<string, { p: Payload | null }>,
+	listed: Rows,
+	keys: World["keys"],
+	leg: Record<string, unknown> | null,
+): "waits" | "asked" | null {
+	for (const [table, id] of [
+		["Expense", leg?.expenseId],
+		["Transfer", leg?.transferId],
+	] as const) {
+		if (typeof id !== "string") continue;
+		const { p: entry } = held.get(recordId(p, keys, table, id)) ?? {};
+		if (entry?.deleted && !entry.givenUp) return "waits";
+		const isEntry = (row: Rows[number]) =>
+			row.table === table && row.rowId === id && row.change === "removed";
+		if (listed.some(isEntry)) return "asked";
+	}
+	return null;
+}
 interface Lost {
 	id: string;
 	had: Payload;
 	/** The Keep that was taken back had only brought it along, under this row id. */
 	brought?: string;
+	/** The deletion of a leg that waits for the one of its entry: only the cache knows of it. */
+	waits?: true;
 }
 /** What each phone once held, and what of it is still owed to the person. */
 export function createWatch(w: World, lineage: Lineage) {
@@ -386,8 +456,12 @@ export function createWatch(w: World, lineage: Lineage) {
 				const is = now.get(lost.id);
 				const isAsAsked = !rowOf(is) && isGoneAgain(rowOf(lost.had));
 				const isSaid = isAsAsked || isLetGo(phone, name, lost);
+				const isLegGone = lost.had.table === "AccountLeg" && !rowOf(lost.had);
 				if (isSaid || isCovered(phone, lost, is)) owed.delete(name);
-				else if (isListed(listed, lost) || isCarried(choices, lost)) continue;
+				else if (isLegGone && isStaying(phone, rowOf(is))) owed.delete(name);
+				else if (isLegGone && legDeletion(held, listed, w.keys, rowOf(is))) {
+					lost.waits = true;
+				} else if (isListed(listed, lost) || isCarried(choices, lost)) continue;
 				else if (isDeciding) {
 					decided.add(name);
 					owed.delete(name);
@@ -487,6 +561,9 @@ export function createWatch(w: World, lineage: Lineage) {
 		forget(phone: Phone): void {
 			seen.delete(phone);
 			going.delete(phone);
+			// It goes with the deletion of its entry, over a record that is listed.
+			const owed = owedBy(phone);
+			for (const [name, { waits }] of owed) if (waits) owed.delete(name);
 		},
 		/** Whether a receipt of `from` may let `phone` drop everything. `isTakenBack`: a row the person was told is undone. */
 		async mayDrop(

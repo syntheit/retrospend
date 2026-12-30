@@ -23,6 +23,7 @@ import {
 	act,
 	type Backup,
 	backUp,
+	halfIn,
 	happen,
 	note,
 	openRound,
@@ -36,6 +37,7 @@ import {
 	createBalances,
 	createLineage,
 	createWatch,
+	legsAstrayOn,
 	MADE_AGAIN,
 } from "./storm-model";
 
@@ -690,11 +692,15 @@ export async function endsRound(seed: number) {
 			await goOver(e, phone, YES);
 			for (let n = 0; n < 2; n++) await sync(e, phone);
 		}
-		const all = canonicalJson((await (await w.fresh()).rows()) as never);
+		const rows = await (await w.fresh()).rows();
+		const all = canonicalJson(rows as never);
 		for (const [n, phone] of phones.entries())
 			if (canonicalJson((await phone.rows()) as never) !== all)
 				return result(`phone ${n} has other rows at the end`);
-		return result(null);
+		for (const phone of phones)
+			for (const issue of await phone.issues())
+				if (issue.kind === "check_balance") r.asked.add(issue.account.id);
+		return result((await legsAstrayOn(await w.fresh(), w)) ?? halfIn(r, rows));
 	} catch (error) {
 		return result(`threw ${(error as Error).stack}`);
 	}

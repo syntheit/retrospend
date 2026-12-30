@@ -1480,9 +1480,8 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect(await balanceOf(b, w.id.cash)).toBe("1000");
 	});
 
-	it("an entry that goes back over its damaged deletion brings its leg, asks about the account, and goes whole with whoever deleted it (seed 13300904)", async () => {
-		// By hand: cash 1000, and 900 with the taxi. Its balance went back to 1000
-		// with the deletion, so it is asked about while the taxi is there again.
+	it("an entry that goes back over its damaged deletion brings its leg and its money, and goes whole with whoever deleted it (seed 13300904)", async () => {
+		// By hand: cash 1000, and 900 with the taxi.
 		for (const does of ["nothing", "has a Keep on its way"]) {
 			const w = await newWorld();
 			const [a, b] = await w.phones(2);
@@ -1513,6 +1512,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 				).length;
 			expect(await titles(b), does).toEqual(["Lunch", "Taxi"]);
 			expect(await legs(b), does).toBe(1);
+			expect(await balanceOf(b, w.id.cash), does).toBe("900");
 			expect(await kinds(b), does).toContain("check_balance");
 			await a.sync();
 			await b.sync();
@@ -1704,10 +1704,11 @@ export function givenUpSuite(newWorld: NewWorld) {
 		expect([row?.title, row?.amount]).toEqual(["Ride", "150"]);
 	});
 
-	it("an entry comes back with its leg by whatever way it goes over a deletion nobody here could read, and its account is asked about", async () => {
-		// By hand: cash 1000 less 100 for the taxi is 900. The deletion had put the
-		// 100 back, so it stands at 1000 with the leg there, and asks. A choice that
-		// is kept moves the money itself.
+	it("an entry comes back with its leg by whatever way it goes over a deletion nobody here could read, and its money with it", async () => {
+		// By hand: cash 1000 less 100 for the taxi is 900, and the person is asked.
+		// Where the deletion of the leg went back as a copy too, nobody knows whether
+		// that had put the 100 back: the leg comes, and cash is asked about at 1000. A
+		// choice that is kept moves the money at the person's word.
 		for (const how of [
 			"the person puts it back",
 			"the person puts it back after a restart",
@@ -1738,13 +1739,17 @@ export function givenUpSuite(newWorld: NewWorld) {
 			if (how.startsWith("the person")) {
 				if (how.endsWith("restart")) await b.restart();
 				if (how.endsWith("vault")) await b.retry(entry);
-				if (how.endsWith("well")) await w.backend.damage(leg);
+				if (how.endsWith("well")) await w.backend.damage(leg, { key: true });
 				for (let n = 0; n < 3; n++) await b.sync();
 				expect((await about(b, entry)).discarding, how).toBe("puts_back");
 				await b.discard(entry);
 				// At once, and not only when it is sent.
-				expect((await legOf(b, id))[0], how).toBe(leg);
-				expect(await kinds(b), how).toEqual(["check_balance"]);
+				const isWell = how.endsWith("well");
+				const cash = isWell ? "1000" : "900";
+				expect(await balanceOf(b, w.id.cash), how).toBe(cash);
+				expect(await kinds(b), how).toContain("check_balance");
+				for (let n = 0; n < 2; n++) await b.sync();
+				if (isWell) await b.discard(leg);
 			} else if (how.startsWith("another")) {
 				const c = await w.fresh();
 				await c.discard(entry);
@@ -1767,7 +1772,7 @@ export function givenUpSuite(newWorld: NewWorld) {
 				);
 				expect(legs, how).toHaveLength(1);
 				const cash = await balanceOf(phone, w.id.cash);
-				expect(cash, how).toBe(isKept ? "900" : "1000");
+				expect(cash, how).toBe(how.endsWith("well") ? "1000" : "900");
 				expect((await kinds(phone)).includes("check_balance"), how).toBe(
 					!isKept,
 				);
@@ -1779,6 +1784,8 @@ export function givenUpSuite(newWorld: NewWorld) {
 				expect(await titles(phone), how).toEqual(["Lunch"]);
 				const rows = Object.values(await phone.rows());
 				expect(rows.filter((r) => r.table === "AccountLeg")).toEqual([]);
+				expect(await balanceOf(phone, w.id.cash), how).toBe("1000");
+				expect(await kinds(phone), how).toEqual(["check_balance"]);
 			}
 		}
 	});
@@ -2084,8 +2091,9 @@ export function givenUpSuite(newWorld: NewWorld) {
 		await a.sync();
 		// Its leg is still there and shows that it was stored: it is not booked again.
 		for (const phone of [b, a, b]) await phone.sync();
-		expect(await b.issues()).toEqual([]);
+		// The question is of when A gave it up; nothing says that it is settled.
 		for (const phone of [a, b, await w.fresh()]) {
+			expect(await kinds(phone)).toEqual(["check_balance"]);
 			expect(await titles(phone)).toEqual(["Lunch", "Tea"]);
 			expect(await balanceOf(phone, w.id.cash)).toBe("950");
 		}

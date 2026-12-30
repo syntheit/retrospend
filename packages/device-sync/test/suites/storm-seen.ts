@@ -13,7 +13,7 @@
  */
 import { canonicalJson } from "@retrospend/crypto";
 import { lostOf } from "../../src/aside";
-import { LEG_MOVES } from "../../src/derived";
+import { follows, LEG_MOVES } from "../../src/derived";
 import { type Held, openHeld } from "../../src/held";
 import { onlyRead } from "../../src/lease";
 import { MADE_AGAIN } from "../../src/namers";
@@ -25,6 +25,7 @@ import {
 } from "../../src/records";
 import type { SetAsideRow } from "../../src/types";
 import { type Phone, p, type World } from "../world";
+import { legDeletion } from "./storm-model";
 
 const same = (a: unknown, b: unknown) =>
 	canonicalJson((a ?? null) as never) === canonicalJson((b ?? null) as never);
@@ -286,6 +287,9 @@ export function createSeen(keys: () => World["keys"]) {
 			if (!held.feed().complete) return strange;
 			const next = new Map<string, Payload>();
 			const head = headId(p, keys());
+			const asked = (await phone.actions.entries("aside:")).flatMap(
+				([, text]) => (JSON.parse(text) as { rows: SetAsideRow[] }).rows,
+			);
 			for (const id of new Set([
 				...(before?.keys() ?? []),
 				...held.records.keys(),
@@ -293,9 +297,11 @@ export function createSeen(keys: () => World["keys"]) {
 				if (id === head) continue;
 				const was = before?.get(id);
 				const now = nowOf(id);
-				// It still goes by its own copy.
+				// It still goes by its own copy, which is a deletion when that is what a
+				// leg nobody could read goes back as: its entry is deleted, and so is it.
 				if (was && now && (now.bad || now.fix === "put_back")) {
-					next.set(id, was);
+					const isLeft = was.table === "AccountLeg" && now.p?.deleted === true;
+					next.set(id, isLeft ? (now.p as Payload) : was);
 					continue;
 				}
 				if (now?.p) next.set(id, now.p);
@@ -310,6 +316,11 @@ export function createSeen(keys: () => World["keys"]) {
 				const { at } = (now?.p?.mended ?? {}) as { at?: number };
 				const isLeg = lost?.table === "AccountLeg" && lost.change === "removed";
 				if (isLeg && at === now?.v) continue;
+				const row = now?.p?.row as Record<string, unknown> | undefined;
+				const whither =
+					isLeg && legDeletion(held.records, asked, keys(), row ?? null);
+				if (whither === "waits") next.set(id, was);
+				if (whither) continue;
 				// Whoever wrote it had one that lacks only what follows from other rows.
 				const isAsGood = [...(contents.get(id) ?? [])].some(
 					([node, x]) =>
@@ -322,12 +333,25 @@ export function createSeen(keys: () => World["keys"]) {
 				if (!lost || MADE_AGAIN.includes(lost.table) || mine.has(id)) continue;
 				// Kept on another phone and taken back there: it is listed there.
 				let isElsewhere = false;
+				// Also in parts, by as many choices as Keeps were taken back there.
+				const saidThere: SetAsideRow[] = [];
 				for (const other of listed.keys())
-					for (const [, text] of await other.actions.entries("aside:"))
-						for (const row of (JSON.parse(text) as { rows: SetAsideRow[] })
-							.rows)
-							isElsewhere ||=
-								row.record === id && nodesOf(row).some((n) => has(id, n, from));
+					for (const [, text] of await other.actions.entries("aside:")) {
+						const { rows, undone } = JSON.parse(text) as {
+							rows: SetAsideRow[];
+							undone?: true;
+						};
+						for (const row of rows.filter(({ record }) => record === id)) {
+							isElsewhere ||= nodesOf(row).some((n) => has(id, n, from));
+							if (undone && other !== phone) saidThere.push(row);
+						}
+					}
+				const had = was.row as Record<string, unknown> | undefined;
+				const columns = lost.columns ?? Object.keys(had ?? {});
+				const isSaid = (c: string) =>
+					follows(lost.table, c) ||
+					saidThere.some(({ mine }) => !!mine && same(mine[c], had?.[c]));
+				isElsewhere ||= !!had && columns.every(isSaid);
 				// Or let go of there.
 				const isDropped = (decided.get(id) ?? []).some(
 					({ row, isKept }) =>
