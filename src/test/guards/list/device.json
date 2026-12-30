@@ -1460,5 +1460,15 @@
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: what a tap took in a vault that nothing proves goes by no receipt of another phone"
 		]
+	},
+	{
+		"id": "md.word-of-before",
+		"what": "A word on a balance does not outlive a restore of its entries",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "if (fix === \"rewrite\" && theirs?.check === true && !p.check)",
+		"replace": "if ((false as boolean) && theirs)",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: It's right, said of the entries before a restore, is taken back by it, and the person is asked again"
+		]
 	}
 ]

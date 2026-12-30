@@ -389,7 +389,9 @@ export function createMend(core: Core) {
 	 * The server went back, and its versions were numbered again since: this
 	 * phone's copies are not newer than anything. What the server gave is taken,
 	 * and of a record nobody can read the copy goes on, as one of no known age.
-	 * Answers what this phone had of each that was taken.
+	 * "It's right" on a balance is taken back when it was not sent yet: it was said of
+	 * the entries of before, and some may be there again, or gone. Answers what this
+	 * phone had of each that was taken.
 	 */
 	function forgetAges(
 		{ changed }: Merged,
@@ -398,10 +400,18 @@ export function createMend(core: Core) {
 		const taken = new Map<string, Payload>();
 		const head = idOfHead();
 		for (const [id, record] of after) {
-			const { s, p, bad, theirs, fix, seal } = record;
+			const { s, p, bad, theirs, fix, seal, told } = record;
 			if (id === head || !p) continue;
 			const isNewer = !bad && fix === "put_back" && !!theirs;
-			if (isNewer && !isForgottenBy(theirs, p)) {
+			// A word on a loss of the account stays, as that is of the row alone.
+			if (fix === "rewrite" && theirs?.check === true && !p.check)
+				changed.set(
+					id,
+					told
+						? { ...record, p: theirs }
+						: { v: s, s, seal, own: null, p: theirs },
+				);
+			else if (isNewer && !isForgottenBy(theirs, p)) {
 				changed.set(id, { v: s, s, seal, own: null, p: theirs });
 				taken.set(id, p);
 			} else if (isNewer || isUnread(record))

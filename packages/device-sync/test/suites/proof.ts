@@ -306,6 +306,24 @@ export function proofSuite(newWorld: NewWorld) {
 			expect(await a.issues()).toEqual([]);
 		});
 
+		it("It's right, said of the entries before a restore, is taken back by it, and the person is asked again", async () => {
+			const w = await newWorld();
+			const [a, b] = await w.phones(2);
+			await askedOn(w, a, b);
+			const backup = await w.pulled();
+			a.faults.writes = async () => {
+				throw new Error("offline");
+			};
+			expect(await isRight(a)).toBe("done");
+			// The account is as it was, and nobody knows of its entries.
+			await w.restore(backup);
+			await a.sync();
+			a.faults.writes = undefined;
+			await syncs(a);
+			expect((await inVault(w, cashIn(w))).payload.check).toBe(true);
+			expect(await kinds(a)).toContain("check_balance");
+		});
+
 		it.each(DOUBTS)(
 			"It's right, said in doubt, is refused: %s",
 			async (state) => {
