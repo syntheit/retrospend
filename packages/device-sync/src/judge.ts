@@ -37,7 +37,9 @@ export function createJudge(core: Core) {
 	 */
 	function isBehind({ ids, whole }: Pulled): boolean {
 		const isStored =
-			!whole && !held.feed().complete && held.records.has(idOfHead());
+			!whole &&
+			!held.feed().complete &&
+			(held.records.get(idOfHead())?.s ?? 0) > 0;
 		return (whole || ids.size > 0) && !ids.has(idOfHead()) && !isStored;
 	}
 

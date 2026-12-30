@@ -257,9 +257,12 @@ export async function newWorld(
 		}
 		function wrongSeal(
 			id: string,
-			{ s, seal, own, p: mine, theirs, had, fix }: Held,
+			{ v, s, seal, own, p: mine, theirs, had, fix, bad }: Held,
 		): string | null {
 			if (s === 0 && seal.name) return "Names a sealing the server has not";
+			// The head is gone, and this phone, without its cache, knows only the period.
+			if (bad === "missing" && v === 0 && !mine?.seals && mine?.period)
+				return own?.name === "" ? null : "Names a sealing nobody gave";
 			if (s > 0 && !given.has(`${id} ${s} ${seal.name}`))
 				return "Names a sealing the server never gave";
 			const isOf = (of: typeof seal, content: Payload) => {

@@ -7,7 +7,7 @@ import { expect, it } from "vitest";
 import { headId, recordId } from "../../src/records";
 import type { Issue, SetAsideRow } from "../../src/types";
 import { wholeRow } from "../fake-db";
-import { books, spend } from "../ledger";
+import { books, makesHead, spend } from "../ledger";
 import {
 	type NewWorld,
 	ok,
@@ -348,7 +348,7 @@ export function undoKeepSuite(newWorld: NewWorld) {
 			)?.[0];
 			const lost = [leg, headId(p, w.keys)];
 			await w.restore((await w.pulled()).filter((r) => !lost.includes(r.id)));
-			await a.sync();
+			await makesHead(w, a);
 			const lunch = recordId(p, w.keys, "Expense", w.id.lunch);
 			await w.backend.damage(lunch);
 			await a.wipeCache();
@@ -1783,7 +1783,7 @@ export function undoKeepSuite(newWorld: NewWorld) {
 		const lost = [leg, cash, headId(p, w.keys)];
 		const left = (await w.pulled()).filter((r) => !lost.includes(r.id));
 		await w.restore([...left, ...old]);
-		await a.sync();
+		await makesHead(w, a);
 		const token = await keep(a, "AccountLeg");
 		expect(await undo(a, token)).toBe("ok");
 		await b.sync();

@@ -8,7 +8,6 @@ import {
 	toWireRow,
 	type WireRecord,
 } from "@retrospend/api-contract/protection-rows";
-import type { VaultWriteDto } from "@retrospend/api-contract/vault";
 import { rowPrint, rowsDigest, sealedSize } from "@retrospend/crypto";
 import { createChecksum, type Sealed, unprovenIn } from "./checksum";
 import { type Held, isUnread, openHeld } from "./held";
@@ -35,7 +34,7 @@ import {
 	sealWrite,
 } from "./records";
 import { NO_SEALING } from "./sealing";
-import { isGone } from "./still-there";
+import { isGone, type Place } from "./still-there";
 import { openProtectedStore } from "./store";
 import type { CacheStore, Host, Keys, ProtectedStore } from "./types";
 
@@ -50,7 +49,6 @@ export class UploadError extends Error {
 	}
 }
 const locked = () => new UploadError("locked", "The keys are locked");
-const sizeOf = ({ ciphertext }: VaultWriteDto) => ciphertext?.length ?? 0;
 const notAlone = () =>
 	new UploadError("conflict", "Somebody else wrote to the vault");
 
@@ -202,8 +200,8 @@ export async function uploadAll(
 
 	const checksum = createChecksum(p, keys);
 	const stored = new Map<string, Held>();
-	/** The shortest write of each upload that was answered. */
-	const uploads: VaultWriteDto[] = [];
+	/** A record of each upload that was answered: of the last one the head, without which no vault is whole. */
+	const uploads: Place[] = [];
 	const headPayload = (writes: readonly Sealed[]): Payload => ({
 		period,
 		phones: {},
@@ -242,7 +240,7 @@ export async function uploadAll(
 			const seal = { ...NO_SEALING, name: sealOf(write) };
 			stored.set(write.id, { v: 1, s: 1, seal, own: null, p: null });
 		}
-		uploads.push(sealed.reduce((a, b) => (sizeOf(b) < sizeOf(a) ? b : a)));
+		uploads.push(...sealed.slice(-1));
 		return full;
 	});
 

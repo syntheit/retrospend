@@ -516,8 +516,8 @@
 		"id": "up.gone-never",
 		"what": "The question whether a record is there can store nothing",
 		"file": "packages/device-sync/src/still-there.ts",
-		"find": "writes: [...asked, { ...some, id: never, baseVersion: NEVER }],",
-		"replace": "writes: asked,",
+		"find": "\t\t\t\task({ ...some, id: never }, NEVER),\n",
+		"replace": "",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: asks with nothing that opens, and with a write that no server can take"
 		]
@@ -526,7 +526,7 @@
 		"id": "up.gone-named",
 		"what": "A record the server names is there, however it reads",
 		"file": "packages/device-sync/src/still-there.ts",
-		"find": "return asked.some(({ id }) => !named.includes(id));",
+		"find": "return places.some(({ id }) => !named.includes(id));",
 		"replace": "return true;",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: because a row was damaged: it is there, so nobody emptied it",
@@ -1281,6 +1281,86 @@
 		"replace": "if (false as boolean) {",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: two honest damages one after the other leave no gap that nobody can close"
+		]
+	},
+	{
+		"id": "hg.waits",
+		"what": "Without a head that its copy fits, a phone makes none before the person says so",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "if (!isExact && !core.head()?.asked) return \"waits\";",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: that it does not fit waits for the tap, and all that leaves before it opens under no key"
+		]
+	},
+	{
+		"id": "hg.noise",
+		"what": "The question about the head is asked with bytes nobody sealed",
+		"file": "packages/device-sync/src/still-there.ts",
+		"find": "\t\tciphertext: noise(host),",
+		"replace": "\t\tciphertext: encodeSealed(new Uint8Array(0)),",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: that it does not fit waits for the tap, and all that leaves before it opens under no key"
+		]
+	},
+	{
+		"id": "hg.named",
+		"what": "A head the server names is not said to be gone",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "(await isGone(host, [head]))",
+		"replace": "(await isGone(host, [head]).then(() => true))",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: is not said of one whose feed only lags, nor without a word of the server on the head"
+		]
+	},
+	{
+		"id": "hg.lower",
+		"what": "A damaged head goes back at the tap whatever its number is",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "if (!(isHead || isAhead(record)) || !isOpen)",
+		"replace": "if (!isAhead(record) || !isOpen)",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a damaged head of an older vault goes back at the tap though its number is lower: changes arrive, and both phones list what is lost"
+		]
+	},
+	{
+		"id": "dc.word",
+		"what": "Letting go of a loss is written into the row",
+		"file": "packages/device-sync/src/store.ts",
+		"find": "await mend.sayDecided(lost);",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: T2: discard, then edited, on a phone that slept"
+		]
+	},
+	{
+		"id": "dc.gap",
+		"what": "But not over a copy whose gap is open",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "if (isGivenUp(now.p) || gapIn(now.p)) continue;",
+		"replace": "if (isGivenUp(now.p)) continue;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: not over a copy whose gap is open: whoever has the newer one still puts it there"
+		]
+	},
+	{
+		"id": "dc.given-up",
+		"what": "Nor over a record that was given up",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "if (isGivenUp(now.p) || gapIn(now.p)) continue;",
+		"replace": "if (gapIn(now.p)) continue;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: nor over a record that was given up"
+		]
+	},
+	{
+		"id": "dc.asked",
+		"what": "The word goes in a vault in doubt too",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "const isNew = { theirs, fix: \"rewrite\", asked: true } as const;",
+		"replace": "const isNew = { theirs, fix: \"rewrite\" } as const;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a Discard goes, and holds up no later change: held back (F2)"
 		]
 	}
 ]

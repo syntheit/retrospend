@@ -1,54 +1,72 @@
-// Whether what a turn-on uploaded is still in the vault, when the feed does not
-// show it. The feed can't say: it holds every write back while an older
-// transaction is open anywhere on the server. A write is held against the
-// records as they are, so the server is asked with one that it can never take:
-// it stores nothing of that and names the ids that stand in its way.
+// Whether a record is still in the vault, when the feed does not show it. The feed
+// can't say: it holds every write back while an older transaction is open anywhere
+// on the server. A write is held against the records as they are, so the server is
+// asked with one that it can never take: it stores nothing of that and names the
+// ids that stand in its way.
 //
-// One record of each upload is enough. An upload is stored whole, and before
-// protection is on nothing takes records away but an emptying, which takes all
-// of them. So when one is not named, the vault was emptied after its upload.
+// Two ask. A turn-on asks for one record of each of its uploads: an upload is
+// stored whole, and before protection is on nothing takes records away but an
+// emptying, which takes all of them (upload.ts). And a phone in a vault without a
+// head asks for the head, before it says that it is gone (mend.ts).
 import type { VaultWriteDto } from "@retrospend/api-contract/vault";
 import {
-	decodeSealed,
+	ALGORITHM_XCHACHA20_POLY1305,
 	encodeSealed,
-	type Primitives,
+	FORMAT_VERSION,
+	HEADER_BYTES,
+	NONCE_AT,
+	PAD_BUCKET_BYTES,
+	TAG_BYTES,
 	toBase64Url,
 } from "@retrospend/crypto";
 import type { Host } from "./types";
+
+/** Where a record is. */
+export type Place = Pick<VaultWriteDto, "id" | "entity" | "collectionId">;
 
 /** The highest base the contract has. No record gets there. */
 const NEVER = 2 ** 31 - 2;
 
 /**
- * Other bytes than the ones that are stored, or the server would take the write
- * for the one it has. They open under no key: nothing is sealed for this, as a
- * record that opens could be served in the place of a real one.
+ * Bytes nobody sealed, in the shape the server takes for a record, so it asks
+ * itself what is there and not what these are. They open under no key. A real
+ * record would do as well, but the server could serve that one in the place of
+ * another, before the person said a word; nor may it be one with a bit changed, as
+ * a server can change it back.
  */
-function spoiled(write: VaultWriteDto): VaultWriteDto {
-	const bytes = decodeSealed(write.ciphertext as string);
-	const last = bytes.length - 1;
-	bytes[last] = (bytes[last] as number) ^ 1;
-	return { ...write, ciphertext: encodeSealed(bytes) };
+function noise({ crypto: p, keys }: Pick<Host, "crypto" | "keys">): string {
+	const bytes = p.randomBytes(HEADER_BYTES + PAD_BUCKET_BYTES + TAG_BYTES);
+	bytes[0] = FORMAT_VERSION;
+	bytes[1] = ALGORITHM_XCHACHA20_POLY1305;
+	const { keyId } = keys()?.sealWith ?? {};
+	if (keyId) bytes.set(keyId.subarray(0, NONCE_AT - 2), 2);
+	return encodeSealed(bytes);
 }
 
-/** `uploads`: a write of each upload the server answered, all with base 0. True only when the server says that one of them is gone; any other answer proves nothing. */
+/** True only when the server says that one of these is gone; any other answer proves nothing. */
 export async function isGone(
-	{ vault, crypto: p }: { vault: Host["vault"]; crypto: Primitives },
-	uploads: readonly VaultWriteDto[],
+	host: Pick<Host, "vault" | "crypto" | "keys">,
+	places: readonly Place[],
 ): Promise<boolean> {
-	const asked = uploads.map(spoiled);
-	const [some] = asked;
+	const [some] = places;
 	if (!some) return false;
-	const never = toBase64Url(p.randomBytes(16));
+	const never = toBase64Url(host.crypto.randomBytes(16));
+	const ask = ({ id, entity, collectionId }: Place, baseVersion: number) => ({
+		...{ id, entity, collectionId, baseVersion },
+		ciphertext: noise(host),
+	});
 	try {
-		await vault.writes({
-			writes: [...asked, { ...some, id: never, baseVersion: NEVER }],
+		await host.vault.writes({
+			writes: [
+				...places.map((place) => ask(place, 0)),
+				ask({ ...some, id: never }, NEVER),
+			],
 		});
 		return false;
 	} catch (error) {
 		const { data } = (error ?? {}) as { data?: { conflictIds?: unknown } };
 		const named: unknown = data?.conflictIds;
 		if (!Array.isArray(named) || !named.includes(never)) return false;
-		return asked.some(({ id }) => !named.includes(id));
+		return places.some(({ id }) => !named.includes(id));
 	}
 }

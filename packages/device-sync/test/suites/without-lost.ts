@@ -209,7 +209,7 @@ export function withoutLostSuite(newWorld: NewWorld) {
 		await loseHead(w, lunchIn(w));
 		await a.wipeCache();
 		await settled(a);
-		// Once: the head is older than the one it remembers.
+		// Once: there is no head, and what it remembers of one says nothing by then.
 		expect(await a.discard(headId(p, w.keys))).toBe("done");
 		await settled(a);
 		expect(await a.sync()).toMatchObject({ status: "ok", issues: 0 });
@@ -246,6 +246,9 @@ export function withoutLostSuite(newWorld: NewWorld) {
 		const w = await newWorld();
 		const [a] = await w.phones(1);
 		await loseHead(w, lunchIn(w));
+		await settled(a);
+		// The person says so first.
+		expect(await a.discard(headId(p, w.keys))).toBe("done");
 		await settled(a);
 		const late = await w.fresh();
 		expect(await late.store.period.owed()).toContain(headId(p, w.keys));

@@ -12,6 +12,7 @@
 // person is told.
 
 import type { WireRecord } from "@retrospend/api-contract/protection-rows";
+import { VAULT_ENTITIES } from "@retrospend/crypto";
 import { type Aside, isBack } from "./aside";
 import { balancesToCheck } from "./check";
 import type { Core } from "./core";
@@ -32,6 +33,7 @@ import { type Pulled, pullPages } from "./pull";
 import { createRestore } from "./restore";
 import { knewOf } from "./sealing";
 import { createSettling } from "./settle";
+import { isGone } from "./still-there";
 import { LeaseLost } from "./stored-keys";
 import type {
 	Accepted,
@@ -121,7 +123,9 @@ export function createSync(core: Core) {
 		// Without its rows of before, or before they are all here, a phone cannot
 		// tell what is missing under a head it cannot read.
 		const headNow = changed.get(id) ?? held.records.get(id);
-		const isHeadless = !headNow && held.records.size + changed.size > 0;
+		const isHeadless =
+			(!headNow || headNow.bad === "missing") &&
+			held.records.size + changed.size > 0;
 		const partial = isEnd
 			? (isHeadless || isUnread(headNow)) && !(complete && headNow?.p)
 			: !!feed.partial && !complete;
@@ -297,12 +301,12 @@ export function createSync(core: Core) {
 		mend.settleMoney(merged);
 	}
 
-	/** One pull is in: takes it in when it adds up, and answers what to send, `again` for another pull, or null at the end. */
+	/** One pull is in: takes it in when it adds up, and answers what to send, `again` for another pull, `headless` when the server has to be asked for its head, or null at the end. */
 	async function turn(
 		pages: Pulled,
 		doubts: Doubts,
 		count: (pulled: number) => void,
-	): Promise<Upload | "again" | null> {
+	): Promise<Upload | "again" | "headless" | null> {
 		/** Pull once more, the last time over the whole vault. */
 		const again = (fromStart: boolean) => {
 			doubts.behind = doubts.tries === MAX_DOUBTS;
@@ -313,17 +317,21 @@ export function createSync(core: Core) {
 		};
 		doubts.restored ||= pages.restored;
 		const isLate = isBehind(pages);
-		if (isLate && again(false)) return "again";
+		if (isLate && mend.isHeadGone()) {
+			// It waits for the person, or for a head to come after all.
+			doubts.behind = !core.head()?.asked;
+			if (doubts.behind) return null;
+		} else if (isLate && again(false)) return "again";
 		const merged = merge(pages, true);
 		if (isLate) {
 			const head =
 				!doubts.madeHead && mend.headAgain(new Map(judging.after(merged)));
-			if (head) return { writes: [head] };
+			if (head && head !== "waits") return { writes: [head] };
 			// Every look was in vain. A phone that has shown nothing yet shows what
 			// there is; the next sync takes the head when it was only behind.
 			if (pages.whole && !held.feed().complete)
 				count(await takeIn(merged, pages, false, "unknown", true));
-			return null;
+			return head === "waits" ? "headless" : null;
 		}
 		for (const batch of storedIn(merged)) judging.compareOwn(merged, batch);
 		// Without a head yet there is nothing to tell a period by.
@@ -412,6 +420,14 @@ export function createSync(core: Core) {
 				return true;
 			}
 			if (!next) return false;
+			if (next === "headless") {
+				const head = { id: idOfHead(), ...VAULT_ENTITIES.head };
+				if ((await isPeriodOn()) && (await isGone(host, [head]))) {
+					await hold(mend.listHeadGone);
+					core.changed();
+				}
+				return false;
+			}
 			// The step before may have outlived the lease: whoever went on from
 			// there may be sending the same actions.
 			await hold(async () => {});

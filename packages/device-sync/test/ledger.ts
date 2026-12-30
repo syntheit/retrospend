@@ -1,5 +1,6 @@
 /** What the tests of money ask of a phone, whatever they do to it. */
-import type { Phone, SealedRow, World } from "./world";
+import { headId } from "../src/records";
+import { type Phone, p, type SealedRow, type World } from "./world";
 
 export const START_BALANCE = 1000;
 
@@ -10,6 +11,12 @@ export const spend = (w: World, title: string, amount: string) => ({
 	date: "2026-12-24",
 	accountId: w.id.cash,
 });
+/** Syncs a phone whose vault lost its head with a record: another head is made once the person says so. */
+export async function makesHead(w: World, phone: Phone): Promise<void> {
+	await phone.sync();
+	await phone.discard(headId(p, w.keys));
+	await phone.sync();
+}
 export const balanceOf = (phone: Phone, id: string) =>
 	phone.read<string>("accounts.balance", { id });
 

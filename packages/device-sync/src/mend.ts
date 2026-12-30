@@ -119,10 +119,15 @@ export function createMend(core: Core) {
 
 	/** The newest version of a record that nobody could use is one this phone's copy can go on top of. */
 	const isAhead = ({ v, s }: Held) => s >= v;
+	/** Of the head: the server said that there is none, and that is listed or was tapped (`listHeadGone`). */
+	const isGone = (head: Held | undefined) =>
+		head?.bad === "missing" && head.s === 0;
 
 	/** What letting go of the issue of this record does. */
 	function discardingOf(id: string, kind: Issue["kind"]): Discarding {
 		const record = held.records.get(id);
+		// The head is gone, and this phone can make another (`headAgain`).
+		if (kind === "withheld" && isGone(record)) return "puts_back";
 		if (kind === "older" || kind === "forked" || kind === "missing")
 			return "takes_servers";
 		if (!record || record.why === "newer_app" || kind === "withheld")
@@ -134,7 +139,9 @@ export function createMend(core: Core) {
 		const state = core.vaultState();
 		const isAllThere = state === "proven" || state === "all_there";
 		const isOpen = isHead ? held.feed().complete : isAllThere;
-		if (!isAhead(record) || !isOpen) return "refused";
+		// A head goes back whatever its number is: an old one that is damaged has a
+		// lower one, and nothing could be sent any more. The new one has the mark.
+		if (!(isHead || isAhead(record)) || !isOpen) return "refused";
 		if (record.p) return "puts_back";
 		// The head has the period and the checksum: nobody can make up another.
 		return isHead ? "refused" : "gives_up";
@@ -283,13 +290,14 @@ export function createMend(core: Core) {
 	/** Marks a damaged record at the person's word: the next upload writes over it. */
 	async function letGo(id: string, record: Held): Promise<void> {
 		const fix = record.p ? "put_back" : "give_up";
-		// A head of the same number may be one from before a restore: then its version
-		// says nothing.
-		const isOther = id === idOfHead() && !!record.p && !core.headAsCounted();
+		// A head of any number may be one from before a restore: then the version of
+		// this phone's copy says nothing. One the records fit is of the very number.
+		const isHead = id === idOfHead() && !!record.p;
+		const { v, s } = record;
 		const now: Held = {
 			...record,
 			...{ fix, asked: true },
-			...(isOther && { v: 0 }),
+			...(isHead && { v: core.headAsCounted() ? Math.min(v, s) : 0 }),
 		};
 		const changed: Merged["changed"] = new Map([[id, now]]);
 		bringLegs(changed);
@@ -297,17 +305,6 @@ export function createMend(core: Core) {
 		await held.commit(changed, new Map([[id, null]]));
 	}
 
-	/** Marks what this phone has a good copy of, in a vault that adds up. */
-	function putBack(
-		{ changed }: Merged,
-		after: ReadonlyMap<string, Held>,
-		given: NonNullable<Merged["given"]>,
-	): void {
-		const head = idOfHead();
-		const names = checksum.vouched(asGiven(given, after.get(head)), after);
-		for (const [id, record] of after) {
-			if (id === head || !isUnread(record)) continue;
-			const { counted: _was, ...rest } = record;
 	/**
 	 * The person let go of these: each row is written again as it is, and says that
 	 * its writer had seen them, so no other phone asks. No money moves by it. Where
@@ -342,6 +339,17 @@ export function createMend(core: Core) {
 		if (changed.size > 0) await held.commit(changed);
 	}
 
+	/** Marks what this phone has a good copy of, in a vault that adds up. */
+	function putBack(
+		{ changed }: Merged,
+		after: ReadonlyMap<string, Held>,
+		given: NonNullable<Merged["given"]>,
+	): void {
+		const head = idOfHead();
+		const names = checksum.vouched(asGiven(given, after.get(head)), after);
+		for (const [id, record] of after) {
+			if (id === head || !isUnread(record)) continue;
+			const { counted: _was, ...rest } = record;
 			const now: Held = { ...rest };
 			// The head says by the name whether this phone's copy is the one that nobody
 			// can read. The number the server gives says nothing: it may be damaged,
@@ -464,18 +472,23 @@ export function createMend(core: Core) {
 
 	/**
 	 * The vault has records and no head, look after look: it is gone, or the feed
-	 * only lags. A phone that knows the period makes it again in that period, from
-	 * its own copy if it has one, and the server takes that only when there really
-	 * is none. Until then nothing of these looks is taken in. When what is there
-	 * does not add up to the copy, or there is none to hold it against, records
-	 * may have gone with the head, and the new one says so (its gap): no receipt
-	 * says then that nothing was lost. This phone still remembers the versions it
-	 * saw, so without its cache it lists the new head as older, for the person: an
-	 * old vault served again looks the same. Null: it is not this phone's to make.
+	 * only lags. A phone that knows the period makes it again in that period, and
+	 * the server takes that only when there really is none. Until then nothing of
+	 * these looks is taken in.
+	 *
+	 * By itself only from an exact copy, one that the records fit. Otherwise a server
+	 * could take the head away, swap a row, and have this phone vouch for it. So the
+	 * server is asked first whether there is one (still-there.ts), and then it waits
+	 * for the person (`listHeadGone`). The new one says that nobody vouches for the
+	 * contents (`markOf`), and its gap that records may have gone with the last one.
+	 *
+	 * This phone still remembers the versions it saw, so without its cache it lists
+	 * the new head as older, for the person: an old vault served again looks the
+	 * same. Null: it is not this phone's to make. `waits`: for the person.
 	 */
 	function headAgain(
 		after: ReadonlyMap<string, Held>,
-	): ReturnType<typeof sealHead> | null {
+	): ReturnType<typeof sealHead> | "waits" | null {
 		const id = idOfHead();
 		const { period, highest = 0 } = log.vault() ?? {};
 		const isEmpty = ![...after].some(([other, { s }]) => other !== id && s > 0);
@@ -483,6 +496,7 @@ export function createMend(core: Core) {
 		if (!period || isEmpty) return null;
 		const copy = after.get(id)?.p;
 		const isExact = !!copy && checksum.fits(copy, after);
+		if (!isExact && !core.head()?.asked) return "waits";
 		const last = isExact ? { payload: copy, isServers: false } : null;
 		const counted = isExact ? undefined : Math.max(1, highest);
 		const made = mendedPayload(
@@ -499,15 +513,36 @@ export function createMend(core: Core) {
 		return sealHead(core.p, core.keys(), 0, head);
 	}
 
+	/** The server says that there is no head: listed for the person. A phone without a copy of one still knows the period. */
+	async function listHeadGone(): Promise<void> {
+		const id = idOfHead();
+		const { period } = log.vault() ?? {};
+		const head = core.head();
+		if (!period) return;
+		const p = head?.p ?? { phones: {}, period };
+		const own = copyOf(core.p, head, { isHead: true }) ?? NO_SEALING;
+		const gone: Held = {
+			...{ v: head?.v ?? 0, s: 0, p },
+			...{ seal: NO_SEALING, own, bad: "missing" },
+		};
+		// Each look goes over the whole vault from here on: one of a few records can't
+		// tell whether a head came.
+		await held.startOver(new Map([[id, gone]]), new Map([[id, "withheld"]]));
+	}
+
 	return {
 		discardingOf,
 		mayLeave,
 		headAgain,
+		isHeadGone: () => isGone(core.head()),
+		listHeadGone,
 		letGo,
+		sayDecided,
 		putBack,
 		waitForWord,
 		forgetAges,
 		closeGaps,
+		writtenOver,
 		/** What else goes back with the rows that do, and what all of it does to the balances. */
 		settleMoney(merged: Merged): void {
 			const { changed } = merged;
@@ -524,5 +559,3 @@ export function createMend(core: Core) {
 		},
 	};
 }
-		sayDecided,
-		writtenOver,

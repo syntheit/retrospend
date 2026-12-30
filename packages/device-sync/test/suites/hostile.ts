@@ -1,8 +1,7 @@
 /**
  * What a server can do to a phone, and what an honest one that was restored does
  * without meaning to (docs/roadmap/plan-content-binding.md, section 2), each with
- * what is right. What a later branch of that plan ends is marked with its letter:
- * the test is red the day it holds, and loses its mark then.
+ * what is right. All of it was once a loss without a word.
  */
 import { describe, expect, it } from "vitest";
 import { newPeriod } from "../../src/period";
@@ -150,16 +149,6 @@ async function loseToB(w: World) {
 export function hostileSuite(newWorld: NewWorld) {
 	const holds = (name: string, day: Day) =>
 		it(name, async () => (await day(await newWorld()))());
-	/** One that does not even get to its question is no proof of the fault, so it is red too. */
-	const endsWith = (branch: "C", name: string, day: Day) =>
-		it.fails(`${name} (ends with branch ${branch})`, async () => {
-			const ask = await day(await newWorld()).catch((error: Error) => {
-				console.error(name, error);
-				return null;
-			});
-			await ask?.();
-		});
-
 	describe("another content of a record", () => {
 		holds("A: a refused upload under the honest head", async (w) => {
 			const [a] = await w.phones(1);
@@ -184,8 +173,7 @@ export function hostileSuite(newWorld: NewWorld) {
 			expect(await lunchOn(await w.fresh(), w)).toBe("900000");
 			return async () => expect(await kinds(phone)).toContain("altered");
 		});
-		endsWith(
-			"C",
+		holds(
 			"Y3: the head is hidden and a row swapped: nothing is made again before the person says so",
 			async (w) => {
 				const [a, b] = await w.phones(2);

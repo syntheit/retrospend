@@ -562,6 +562,9 @@ export function proofSuite(newWorld: NewWorld) {
 					(await w.pulled()).filter(({ id }) => !gone.includes(id)),
 				);
 				await syncs(a, 4);
+				// Of another one the person says so first (head-gone.ts).
+				if (!isExact) await a.discard(headIn(w));
+				await syncs(a, 2);
 				const { unproven, seals } = await headNow(w);
 				expect(seals, String(isExact)).toBeTruthy();
 				expect(unproven, String(isExact)).toBe(isExact ? undefined : "");
