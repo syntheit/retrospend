@@ -426,6 +426,8 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 
 	async function letGoOf(id: string, kind: Kind): Promise<boolean> {
 		if (held.problems.get(id)?.kind === kind) return discardRecord(id, kind);
+		if (kind === "unproven" && isListed(id, kind))
+			throw new DiscardRefused(kind);
 		if (kind === "held") return drop(id, kind, () => core.dropPending(id));
 		if (kind === "set_aside")
 			return drop(id, kind, async () => {

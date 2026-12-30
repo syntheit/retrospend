@@ -62,9 +62,9 @@ async function filled(): Promise<{
 
 it("new records, a first pull and a start print nothing, and hash each record twice at most", async () => {
 	const { w, a, b } = await filled();
-	const sent = await countIn(w, () => a.sync());
+	const sent = await countIn(w, () => a.store.sync());
 	expect(sent.prints).toBe(0);
-	expect((await countIn(w, () => b.sync())).prints).toBe(0);
+	expect((await countIn(w, () => b.store.sync())).prints).toBe(0);
 	const all = (await w.pulled()).filter((r) => r.id !== headId(p, w.keys));
 	expect(all.length).toBeGreaterThan(K);
 
@@ -72,16 +72,18 @@ it("new records, a first pull and a start print nothing, and hash each record tw
 	expect(first.prints).toBe(0);
 	expect(first.keyed).toBeLessThanOrEqual(2 * all.length + HEAD);
 	await b.sync();
-	const nothing = await countIn(w, () => b.sync());
+	const nothing = await countIn(w, () => b.store.sync());
 	expect(nothing.prints).toBe(0);
 	expect(nothing.keyed).toBeLessThanOrEqual(HEAD);
 
 	// A start hashes each term once, when the first sum is asked for.
 	await b.restart();
-	const start = await countIn(w, () => b.sync());
+	const start = await countIn(w, () => b.store.sync());
 	expect(start.prints).toBe(0);
 	expect(start.keyed).toBeLessThanOrEqual(all.length + HEAD);
-	const again = await countIn(w, () => b.wipeCache().then(() => b.sync()));
+	const again = await countIn(w, () =>
+		b.wipeCache().then(() => b.store.sync()),
+	);
 	expect(again.prints).toBe(0);
 	expect(again.keyed).toBeLessThanOrEqual(2 * all.length + HEAD);
 });
@@ -90,8 +92,8 @@ it("changed records are hashed by their own number", async () => {
 	const { w, a, b, edit } = await filled();
 	for (const phone of [a, b, a]) await phone.sync();
 	await edit("6");
-	const sent = await countIn(w, () => a.sync());
-	const pulled = await countIn(w, () => b.sync());
+	const sent = await countIn(w, () => a.store.sync());
+	const pulled = await countIn(w, () => b.store.sync());
 	// The two new terms, the head's id for the place a record is sealed in, the
 	// id it is opened under when it is read back, and five ids that the run of
 	// its action asks for.
@@ -108,7 +110,7 @@ it("a restore prints what it replaced, and searches for nothing", async () => {
 	await edit("6");
 	for (const phone of [a, b, a]) await phone.sync();
 	await w.restore(backup);
-	const back = await countIn(w, () => a.sync());
+	const back = await countIn(w, () => a.store.sync());
 	expect(back.prints).toBeLessThanOrEqual(4 * K);
 	expect(back.keyed).toBeLessThanOrEqual(6 * backup.length + HEAD);
 });
@@ -122,8 +124,8 @@ it("a vault in doubt with many damaged records takes three sums, however many th
 	const late = w.phone();
 	await late.restart();
 	const doubt = await countIn(w, async () => {
-		await late.sync();
-		await late.sync();
+		await late.store.sync();
+		await late.store.sync();
 	});
 	expect(doubt.prints).toBe(0);
 	expect(doubt.keyed).toBeLessThanOrEqual(8 * all.length + HEAD);

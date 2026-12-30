@@ -7,7 +7,13 @@ import {
 import type { WireRow } from "@retrospend/api-contract/protection-rows";
 import type { Batch, Entry } from "./action-log";
 import type { Core } from "./core";
-import { type Held, type Merged, onServer, sameContent } from "./held";
+import {
+	type Held,
+	isUnread,
+	type Merged,
+	onServer,
+	sameContent,
+} from "./held";
 import { mendedIn } from "./mended";
 import { isGivenUp, type Payload, placeOf, rowIdOf } from "./records";
 
@@ -33,27 +39,30 @@ export function createSettling(core: Core) {
 	/**
 	 * A head written again from an older copy cannot name the uploads of the one
 	 * that was lost. An upload is stored whole or not at all, and a version is
-	 * written once: when a row of it is missing or older, or holds something else
-	 * under the version it gave, it never was. Answers how many of its rows show
-	 * that it was: they hold what it wrote, or it made them, whatever became of
-	 * them since. One that was given up says nothing: where the others show the
-	 * upload was stored, this phone's copy goes back over it (judge.ts), and where
-	 * none does, all of it runs again. 0: nothing says so.
+	 * written once: when a row of it is missing or older, or is of another sealing
+	 * under the version it gave, it never was. The same words sealed twice are two
+	 * uploads: an earlier try is not the one that is stored. Answers how many of its
+	 * rows show that it was: they are of its sealing, also where nobody can read one
+	 * any more; a later version went on from its content; or it made them, whatever
+	 * became of them since. One that was given up says nothing, nor does one that
+	 * lost its sealing with its content: where the others show the upload was stored,
+	 * this phone's copy goes back over it (judge.ts), and where none does, all of it
+	 * runs again. 0: nothing says so.
 	 */
 	function shownOf({ wrote }: Batch, head: Payload, get: Get): number {
 		if (!mendedIn(head)) return 0;
 		let shown = 0;
-		for (const [id, { version, payload }] of Object.entries(wrote)) {
+		for (const [id, { version, payload, seal }] of Object.entries(wrote)) {
 			if (id === idOfHead()) continue;
 			const now = get(id);
 			if (!now || now.s < version) return 0;
 			if (isGivenUp(now.p)) continue;
-			const there =
-				now.s === version
-					? onServer(now)
-					: now.v === version
-						? now.p
-						: undefined;
+			if (now.s === version) {
+				if (now.seal.name === seal.name) shown++;
+				else if (!isUnread(now)) return 0;
+				continue;
+			}
+			const there = now.v === version ? now.p : undefined;
 			if (there && !sameContent(bare(there), bare(payload))) return 0;
 			if (there || (version === 1 && now.p && isOnlyOurs(now.p))) shown++;
 		}

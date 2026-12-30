@@ -120,6 +120,9 @@ export const KEEPS_ON: Readonly<Record<Issue["kind"], Reason | null>> = {
 	// A newer app may have made it, which an update can read.
 	unreadable: "app_update",
 	withheld: "server_incomplete",
+	// It is a mark on the vault and nothing to settle. What it means for a turn-off
+	// the receipt says (device-sync, period.ts).
+	unproven: null,
 };
 
 export type TurnResult =

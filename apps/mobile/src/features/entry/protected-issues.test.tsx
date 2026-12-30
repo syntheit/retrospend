@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Discarded, Issue } from "@retrospend/device-server";
 import { useState } from "react";
+import { accountScope } from "@/data/scope";
 import { PartialNote } from "@/features/read/PartialNote";
+import { protectionRun } from "@/features/settings/protection/run";
 import { loadMessages, SUPPORTED_LOCALES } from "@/lib/i18n";
 import {
 	type ProtectionLifecycle,
@@ -62,9 +64,13 @@ jest.mock("@/lib/share", () => ({
 	},
 }));
 
+const mockPush = jest.fn();
+let mockPath = "/budget";
 jest.mock("expo-router", () => ({
 	useFocusEffect: (effect: () => void) =>
 		require("react").useEffect(effect, [effect]),
+	usePathname: () => mockPath,
+	router: { push: (path: string) => mockPush(path) },
 }));
 const mockSheet = jest.fn((_props: Record<string, unknown>) => null);
 jest.mock("@/features/wealth/AccountSheets", () => ({
@@ -81,6 +87,7 @@ const issues = [
 	{ id: "f", kind: "forked", discarding: "takes_servers" },
 	{ id: "g", kind: "missing", discarding: "takes_servers" },
 	{ id: "h", kind: "withheld", discarding: "refused" },
+	{ id: "n", kind: "unproven", discarding: "refused", mayLeave: true },
 	{ id: "i", kind: "dropped" },
 	{ id: "j", kind: "held", action },
 	{
@@ -254,7 +261,9 @@ it("has words for every kind, in every language and none said twice", () => {
 			issues: Record<string, string>;
 		};
 		const said = [
-			...kinds.filter((k) => k !== "held" && k !== "set_aside"),
+			...kinds.filter(
+				(k) => k !== "held" && k !== "set_aside" && k !== "unproven",
+			),
 			"check_balance_budget",
 			"check_balance_first",
 			"balanceRight",
@@ -967,6 +976,90 @@ it("says why a record cannot be read, and warns only where letting go loses it",
 	expect(key.text()).toContain(lost);
 	const copy = await screenOf([record("missing_key", "puts_back")]);
 	expect(copy.text()).not.toContain(lost);
+});
+
+describe("a vault that nothing proves", () => {
+	const exported = "Export your data, A record";
+	const leave = "Turn off without the lost records, A record";
+	const withheld = {
+		...{ id: "h", kind: "withheld", discarding: "refused", mayLeave: true },
+	} as unknown as Issue;
+	const opened = async (issue: Issue, padded: boolean) => {
+		const all = {
+			...lifecycle,
+			issues: async () => [issue],
+			turnOffWithout: async () => ({ ok: true }),
+		} as unknown as ProtectionLifecycle;
+		const tree = await mount(
+			<ProtectionLifecycleContext.Provider value={all}>
+				<SyncIssues padded={padded} />
+			</ProtectionLifecycleContext.Provider>,
+		);
+		await flush();
+		const find = (label: string) =>
+			tree.root.findAll(
+				(n) => n.props.accessibilityLabel === label && "onPress" in n.props,
+			)[0]?.props as { onPress: () => void } | undefined;
+		const text = () =>
+			JSON.stringify((tree as never as { toJSON(): unknown }).toJSON());
+		return { find, text };
+	};
+	beforeEach(() => {
+		mockPush.mockClear();
+		mockAlert.mockClear();
+		protectionRun.keepOnly(accountScope("https://example.test", "me1"));
+	});
+	afterEach(() => {
+		mockPath = "/budget";
+		protectionRun.keepOnly(null);
+	});
+
+	it.each([
+		["held back", withheld],
+		["the mark", only("n")[0] as Issue],
+	])(
+		"has the two ways out beside it, the export first: %s",
+		async (_, issue) => {
+			const { find, text } = await opened(issue, true);
+			expect(text().indexOf(exported)).toBeGreaterThan(0);
+			expect(text().indexOf(leave)).toBeGreaterThan(text().indexOf(exported));
+			await act(async () => find(exported)?.onPress());
+			expect(mockAlert.mock.calls.at(-1)?.[0]).toBe("Export a readable copy?");
+			await act(async () => find(leave)?.onPress());
+			expect(
+				protectionRun.get(accountScope("https://example.test", "me1")),
+			).toEqual({ phase: "confirm", direction: "without" });
+			expect(mockPush).toHaveBeenCalledWith("/settings/protection");
+		},
+	);
+
+	it("says the mark in the words of the turn-off, and offers neither to try again nor to discard", async () => {
+		const { find, text } = await opened(only("n")[0] as Issue, true);
+		expect(text()).toContain(
+			"Some records may be lost. We can't tell how many.",
+		);
+		expect(find("Try again, A record")).toBeUndefined();
+		expect(find("Discard, A record")).toBeUndefined();
+	});
+
+	it("opens the sheet where the person is, on the page itself", async () => {
+		mockPath = "/settings/protection";
+		const { find } = await opened(withheld, true);
+		await act(async () => find(leave)?.onPress());
+		expect(mockPush).not.toHaveBeenCalled();
+	});
+
+	it("has only the export in a list that is in a sheet, and none where the store offers no way out", async () => {
+		const sheet = await opened(withheld, false);
+		expect(sheet.find(exported)).toBeDefined();
+		expect(sheet.find(leave)).toBeUndefined();
+		const none = await opened(
+			{ ...withheld, mayLeave: undefined } as Issue,
+			true,
+		);
+		expect(none.find(exported)).toBeUndefined();
+		expect(none.find(leave)).toBeUndefined();
+	});
 });
 
 it("a record a newer app may read, or that the server withholds, cannot be given up", async () => {

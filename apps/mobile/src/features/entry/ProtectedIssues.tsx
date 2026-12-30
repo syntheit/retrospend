@@ -4,6 +4,7 @@ import { View } from "react-native";
 import { useTranslations } from "use-intl";
 import { useDayText } from "@/features/currencies/parts";
 import { useMoneyText } from "@/features/read/useMoneyText";
+import { WaysOut } from "@/features/settings/protection/WaysOut";
 import { UpdateBalanceAction } from "@/features/wealth/UpdateBalanceAction";
 import { type TurnResult, useLifecycle } from "@/protection/lifecycle-context";
 import { useProtected } from "@/protection/useProtected";
@@ -79,7 +80,7 @@ function reasonOf(issue: Issue) {
 		return (issue.ended ? ENDED : SET_ASIDE)[wordsOf(issue).lost];
 	if (issue.kind === "unreadable")
 		return issue.why ? UNREADABLE[issue.why] : "unreadable";
-	if (issue.kind === "check_balance") return null;
+	if (issue.kind === "check_balance" || issue.kind === "unproven") return null;
 	if (issue.kind === "refused") {
 		if (issue.error.code === "held") return "held";
 		if (issue.error.code === "answer_expired") return "unconfirmed";
@@ -105,8 +106,15 @@ function useSetAsideLine() {
 }
 
 /** One refused change or suspect record, with the actions its kind has (issueKinds.ts). */
-export function ProtectedIssue({ issue }: { issue: Issue }) {
+export function ProtectedIssue({
+	issue,
+	inSheet = false,
+}: {
+	issue: Issue;
+	inSheet?: boolean;
+}) {
 	const t = useTranslations("protection.issues");
+	const tw = useTranslations("protection.without");
 	const tc = useTranslations("mobile.common");
 	const ts = useTranslations("mobile.composer");
 	const lifecycle = useLifecycle();
@@ -151,6 +159,7 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 	const lines = [
 		setAsideLine(issue),
 		reason && t(reason),
+		kind === "unproven" ? tw("unsureAny") : null,
 		kind === "check_balance" && issue.budget
 			? t("check_balance_budget", { budget: issue.budget.name })
 			: null,
@@ -275,6 +284,9 @@ export function ProtectedIssue({ issue }: { issue: Issue }) {
 							)
 						}
 					/>
+				) : null}
+				{"mayLeave" in issue && issue.mayLeave ? (
+					<WaysOut disabled={busy} inSheet={inSheet} name={name} />
 				) : null}
 				{actions.away ? (
 					<TextAction

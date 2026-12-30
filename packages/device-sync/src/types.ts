@@ -439,6 +439,13 @@ export type Issue =
 			seen: string;
 	  }
 	| {
+			/** The id of the head. */
+			id: string;
+			kind: "unproven";
+			discarding: "refused";
+			mayLeave: true;
+	  }
+	| {
 			id: string;
 			kind: RecordProblem;
 			table?: string;
@@ -448,7 +455,8 @@ export type Issue =
 			/** Of every kind but `dropped`. */
 			discarding?: Discarding;
 			/**
-			 * Of the head: nothing proves the records of this vault, so the person may
+			 * Of the head: nothing proves the records of this vault, or some are held
+			 * back, so the person may
 			 * also leave it, with an export or by turning protection off without the
 			 * lost records, whatever else can be settled.
 			 */

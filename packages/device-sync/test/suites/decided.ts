@@ -275,6 +275,43 @@ export function decidedSuite(newWorld: NewWorld) {
 			expect((await stored(w, lunchOf(w))).version).toBe(version);
 		});
 
+		it("one that is kept and taken back before it was sent is said by no other change of the row", async () => {
+			const w = await newWorld();
+			const { a, c } = await lost(w);
+			const { id } = await choiceOn(a);
+			const { undo } = ok<{ undo: string }>(await a.retry(id));
+			const back = w.action("x", { token: undo });
+			ok(await a.store.write({ ...back, route: ["sync", "undo"] }));
+			ok(await a.do("expenses.update", edit(w, "Lunch 2", "1")));
+			await syncs(a);
+			expect((await stored(w, lunchOf(w))).payload.row).toMatchObject({
+				...{ title: "Lunch 2", amount: "1" },
+			});
+			await syncs(c);
+			expect(await lossesOn(c)).toEqual(["edited Expense"]);
+		});
+
+		it("nor does that take out what another phone said of it meanwhile", async () => {
+			const w = await newWorld();
+			const { a, b, c } = await lost(w);
+			const slept = b;
+			await syncs(c);
+			const { undo } = ok<{ undo: string }>(
+				await a.retry((await choiceOn(a)).id),
+			);
+			const back = w.action("x", { token: undo });
+			ok(await a.store.write({ ...back, route: ["sync", "undo"] }));
+			await c.discard((await choiceOn(c)).id);
+			await syncs(c);
+			const said = (await stored(w, lunchOf(w))).seen;
+			ok(await a.do("expenses.update", edit(w, "Lunch 2", "1")));
+			await syncs(a);
+			const { seen } = await stored(w, lunchOf(w));
+			expect(seen).toEqual(expect.arrayContaining([...said]));
+			await syncs(slept);
+			expect(await slept.issues()).toEqual([]);
+		});
+
 		it("a kept loss that is taken back is not asked about on a phone that only had what both were made from", async () => {
 			const w = await newWorld();
 			const { a } = await lost(w);

@@ -1234,16 +1234,6 @@
 		]
 	},
 	{
-		"id": "rs.asked-always",
-		"what": "A vault that only went on is asked what its writers had seen, too",
-		"file": "packages/device-sync/src/restore.ts",
-		"find": "new Map([...merged.replaced, ...told])",
-		"replace": "new Map([...told])",
-		"tests": [
-			"packages/device-sync/test/sync.test.ts :: C1: one shown to a phone of the other (the same field)"
-		]
-	},
-	{
 		"id": "sy.decided",
 		"what": "A choice that was decided on another phone goes",
 		"file": "packages/device-sync/src/sync.ts",
@@ -1361,6 +1351,54 @@
 		"replace": "const isNew = { theirs, fix: \"rewrite\" } as const;",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: a Discard goes, and holds up no later change: held back (F2)"
+		]
+	},
+	{
+		"id": "rs.unseen",
+		"what": "A vault that only went on is asked what its writers had seen, too",
+		"file": "packages/device-sync/src/restore.ts",
+		"find": "new Map([...merged.replaced, ...over])",
+		"replace": "new Map([...over])",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: C1: one shown to a phone of the other (the same field)"
+		]
+	},
+	{
+		"id": "st.by-seal",
+		"what": "An upload no head names is known by the sealings of its rows",
+		"file": "packages/device-sync/src/settle.ts",
+		"find": "if (now.seal.name === seal.name) shown++;",
+		"replace": "if (now.p) shown++;",
+		"tests": ["packages/device-sync/test/settle.test.ts"]
+	},
+	{
+		"id": "pr.taken-back",
+		"what": "A choice that is kept and taken back at once is not said to be decided",
+		"file": "packages/device-sync/src/prepare.ts",
+		"find": "if (isKeep(action.route) && !isUndone(key))",
+		"replace": "if (isKeep(action.route))",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: one that is kept and taken back before it was sent is said by no other change of the row"
+		]
+	},
+	{
+		"id": "un.listed",
+		"what": "The mark of a head that nobody vouches for is listed",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "\t\t...unproven(),\n",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an older copy of a damaged head leaves the mark, without the name that only the server gave"
+		]
+	},
+	{
+		"id": "wo.beside",
+		"what": "The two ways out stand beside a record that is held back",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "(kind === \"withheld\" || kind === \"older\" || kind === \"forked\") &&",
+		"replace": "(kind === \"older\" || kind === \"forked\") &&",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: P57: a record the server holds back is noticed and listed once the phone is given a head that counts it, one that syncs and a new one"
 		]
 	}
 ]

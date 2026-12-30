@@ -467,6 +467,19 @@ describe("the tag says that this phone gave back every row of that head", () => 
 		expect(await w.off()).not.toHaveProperty("without");
 	});
 
+	it("so does a record that is held back beside one the person can settle, and the mark alone is nothing to settle", async () => {
+		const w = world();
+		const row = { id: "r", kind: "set_aside", discarding: "takes_servers" };
+		const held = { id: "h", kind: "withheld", discarding: "refused" };
+		w.phone.issues = [row, { ...held, mayLeave: true }];
+		await refused(w, {
+			...{ reason: "sync_issues", detail: "set_aside" },
+			without: true,
+		});
+		w.phone.issues = [{ id: "h", kind: "unproven", mayLeave: true }];
+		expect(await w.off()).toEqual({ ok: true });
+	});
+
 	it("no row leaves the phone after a record was given up that nobody put back", async () => {
 		const w = world();
 		w.phone.owed = ["r1"];

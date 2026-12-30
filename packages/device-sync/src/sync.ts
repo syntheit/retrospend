@@ -15,6 +15,7 @@ import type { WireRecord } from "@retrospend/api-contract/protection-rows";
 import { VAULT_ENTITIES } from "@retrospend/crypto";
 import { type Aside, isBack } from "./aside";
 import { balancesToCheck } from "./check";
+import { unprovenIn } from "./checksum";
 import type { Core } from "./core";
 import { Locked } from "./core";
 import { ownIn, together, uploadsIn } from "./counts";
@@ -192,11 +193,10 @@ export function createSync(core: Core) {
 		);
 		/**
 		 * Decided on another phone: whoever wrote what is there now had seen each row
-		 * of it (sealing.ts). Not one an undo listed again, nor of a row that a Keep of
-		 * this phone has: that may be taken back.
+		 * of it (sealing.ts). Not of a row that a Keep of this phone has, as that may be
+		 * taken back, or was and is listed again.
 		 */
-		const isDecided = ({ rows: lost, undone }: Aside) =>
-			!undone &&
+		const isDecided = ({ rows: lost }: Aside) =>
 			lost.every(
 				(row) =>
 					!kept.has(nameIn(row)) &&
@@ -497,7 +497,16 @@ export function createSync(core: Core) {
 			} as Issue;
 		}),
 		...balancesToCheck(core),
+		...unproven(),
 	];
+	/** The mark of the head: nobody can take it off, and it goes with the period. */
+	function unproven(): Issue[] {
+		const { vault: id, complete } = held.feed();
+		if (!id || !complete) return [];
+		return unprovenIn(held.records.get(id)?.p) === undefined
+			? []
+			: [{ id, kind: "unproven", discarding: "refused", mayLeave: true }];
+	}
 
 	/** What a sync that stopped came to. */
 	async function stopped(error: unknown): Promise<SyncResult["status"]> {

@@ -40,6 +40,8 @@ export const ISSUE_ACTIONS: Record<
 	forked: { retry: true, away: "record" },
 	missing: { retry: true, away: "record" },
 	withheld: { retry: true, away: "record" },
+	// Nobody vouches for the contents any more. It ends with the period.
+	unproven: { retry: false, away: null },
 	// Update balance is its other action (ProtectedIssues.tsx).
 	check_balance: { retry: false, away: "record" },
 	// Only news: what this phone can send again it sends by itself.

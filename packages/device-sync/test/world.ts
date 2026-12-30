@@ -255,6 +255,18 @@ export async function newWorld(
 				if (why) throw new Error(`${why}: ${id} ${JSON.stringify(held)}`);
 			}
 		}
+		/** How many marks are listed: one while the head it holds has the mark, and none otherwise. */
+		async function requireMark(isInStep: boolean): Promise<number> {
+			const listed = (await self.store.issues()).filter(
+				({ kind }) => kind === "unproven",
+			).length;
+			const { records } = await openHeld(onlyRead(cache));
+			const mark = records.get(headId(p, keys))?.p?.unproven;
+			const wanted = typeof mark === "string" ? 1 : 0;
+			if (isInStep && !faults.locked && listed !== wanted)
+				throw new Error(`Lists ${listed} marks, and the head has ${wanted}`);
+			return listed;
+		}
 		function wrongSeal(
 			id: string,
 			{ v, s, seal, own, p: mine, theirs, had, fix, bad }: Held,
@@ -461,16 +473,23 @@ export async function newWorld(
 				const result = await self.store.sync();
 				if (failed) throw failed;
 				await requireTrueSeals();
-				return result;
+				const marks = await requireMark(result.status === "ok");
+				return { ...result, issues: result.issues - marks };
 			},
-			issues: (): Promise<Issue[]> => self.store.issues(),
+			/**
+			 * What is listed beside the mark of a head that nobody vouches for: that one
+			 * stays for good, and is held to the head after every sync here, so no test
+			 * has to name it. `store.issues` has it.
+			 */
+			issues: async (): Promise<Issue[]> =>
+				(await self.store.issues()).filter(({ kind }) => kind !== "unproven"),
 			/** The person looks at the list and acts on what it says of this id. */
 			async kindOf(id: string): Promise<Issue["kind"]> {
-				const found = (await self.store.issues()).find((i) => i.id === id);
+				const found = (await self.issues()).find((i) => i.id === id);
 				return found?.kind ?? "refused";
 			},
 			discard: async (id: string) => {
-				const found = (await self.store.issues()).find((i) => i.id === id);
+				const found = (await self.issues()).find((i) => i.id === id);
 				const seen = found?.kind === "check_balance" ? found.seen : undefined;
 				return self.store.discard(id, found?.kind ?? "refused", seen);
 			},

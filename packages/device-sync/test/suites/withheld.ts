@@ -51,7 +51,12 @@ export function withheldSuite(newWorld: NewWorld) {
 			};
 			await phone.sync();
 			expect(await phone.issues()).toEqual([
-				{ id: headId(p, w.keys), kind: "withheld", discarding: "refused" },
+				{
+					id: headId(p, w.keys),
+					kind: "withheld",
+					discarding: "refused",
+					mayLeave: true,
+				},
 			]);
 			// The whole vault was asked for again before saying so.
 			expect(asked.slice(1)).toContain(undefined);

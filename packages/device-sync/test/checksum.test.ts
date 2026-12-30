@@ -112,6 +112,8 @@ describe("whether the vault is whole", () => {
 		expect(names({ ...WHOLE, b: hurt(5, n("X")) })).toBeNull();
 		for (const unproven of ["", n("H")])
 			expect(names(WHOLE, { unproven })).toBeNull();
+		// By another head than the server's it may be an older vault that adds up.
+		expect(names(WHOLE, {}, false)).toBeNull();
 	});
 
 	it("a head is the very one the server has by its name and its number", () => {

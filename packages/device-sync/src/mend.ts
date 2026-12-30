@@ -147,12 +147,12 @@ export function createMend(core: Core) {
 		return isHead ? "refused" : "gives_up";
 	}
 
-	/** Whether the way out of the vault stands beside this issue: its head is another one than this phone's, and nothing proves the records under it. */
+	/** Whether the way out of the vault stands beside this issue: the server holds a record back, or its head is another one than this phone's and nothing proves the records under it. */
 	const mayLeave = (id: string, kind: Issue["kind"]): boolean =>
-		(kind === "older" || kind === "forked") &&
-		core.host.keys() !== null &&
-		id === idOfHead() &&
-		!core.isGivenWhole();
+		(kind === "withheld" || kind === "older" || kind === "forked") &&
+		id === held.feed().vault &&
+		(kind === "withheld" ||
+			(core.host.keys() !== null && !core.isGivenWhole()));
 
 	/**
 	 * Of each copy that goes back, what it does to a balance: an account from an
