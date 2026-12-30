@@ -11,6 +11,8 @@ import {
 	createUnits,
 	createWatch,
 	type Lineage,
+	legDeletion,
+	legsAstray,
 } from "./suites/storm-model";
 import { createSeen } from "./suites/storm-seen";
 import {
@@ -210,6 +212,50 @@ it("a row that was sent again with an edit after a restore, and then deleted, is
 		if (isKnown) expect(said).toBeNull();
 		else expect(said).toContain("lost without a word");
 	}
+});
+
+describe("a leg and its entry (seeds 24010628 and 24060517)", () => {
+	const row = (table: string, id: string, more: object = {}) => ({
+		table,
+		row: { id, ...more },
+	});
+	const taxi = row("Expense", "taxi");
+	const fare = (id: string) =>
+		row("AccountLeg", id, { expenseId: "taxi", accountId: "a", amount: "-19" });
+	const side = (id: string, accountId: string) =>
+		row("AccountLeg", id, { transferId: "move", accountId, amount: "5" });
+	const typed = row("AccountLeg", "typed", { accountId: "a", amount: "1" });
+
+	it("each leg is where its entry is, once; a transfer has one in each account, and a typed balance names none", () => {
+		const said = (rows: object[], isLost = false) =>
+			legsAstray(rows as ReturnType<typeof row>[], () => isLost);
+		const move = row("Transfer", "move");
+		const all = [taxi, fare("l1"), move, side("l2", "a"), side("l3", "b")];
+		expect(said([...all, typed])).toBeNull();
+		expect(said([...all, fare("l4")])).toContain("one more of the Expense");
+		expect(said([...all, side("l4", "b")])).toContain("more of the Transfer");
+		expect(said([fare("l1")])).toContain("has no Expense taxi");
+		expect(said([side("l2", "a")])).toContain("has no Transfer move");
+		// Of one that nobody can read, or that was given up, nobody knows.
+		expect(said([fare("l1")], true)).toBeNull();
+	});
+
+	it("the lost deletion of a leg is owed while the phone has its entry as deleted, asked about with that, and a loss by itself", async () => {
+		const { keys } = await newWorld(await memoryBackend());
+		const entry = (payload: object) =>
+			new Map([
+				[recordId(p, keys, "Expense", "taxi"), { p: payload as never }],
+			]);
+		const lost = { table: "Expense", rowId: "taxi", change: "removed" };
+		const said = (payload: object, rows: object[] = []) =>
+			legDeletion(entry(payload), rows as never, keys, fare("l1").row);
+		expect(said({ table: "Expense", id: "taxi", deleted: true })).toBe("waits");
+		expect(said({ deleted: true, givenUp: true })).toBeNull();
+		expect(said(taxi)).toBeNull();
+		expect(said(taxi, [lost])).toBe("asked");
+		expect(said(taxi, [{ ...lost, change: "edited" }])).toBeNull();
+		expect(said(taxi, [{ ...lost, rowId: "bus" }])).toBeNull();
+	});
 });
 
 it("a recorded balance the person kept while the phone still had it gives way to a newer one of its day, and to nothing else (seed 10201341)", async () => {
@@ -635,6 +681,16 @@ it("the undo of a Keep may only be refused for what can be seen in the rows", ()
 	const found = { ...one, before: [main], rows: has[0]?.rows ?? [] };
 	expect(reasonAgainst(found, both, used)).toContain("uses");
 	expect(reasonAgainst({ ...found, before: [] }, both, used)).toBeNull();
+	// Somebody filed an expense under a category while that was kept (seed 24010887).
+	const kind = { table: "Category" as const, rowId: "trips", mine: trips.row };
+	const during = keptOf(trips, [hotel("trips")]);
+	const category = { ...during, rows: [{ ...own, ...kind }] };
+	const shown = [trips, hotel("trips")];
+	expect(reasonAgainst(category, shown, used)).toBeNull();
+	const isAlone = false;
+	expect(reasonAgainst(category, shown, { ...used, isAlone })).toContain(
+		"uses Category:trip",
+	);
 	// In its way when it was sent, and taken back after it.
 	const takenBack = [keptOf(main, [group])];
 	expect(reasonAgainst(one, [group], used)).toBeNull();
@@ -983,6 +1039,13 @@ describe("who saw what", () => {
 		await w.backend.damage(record, { key: true });
 		for (let n = 0; n < 2; n++) await b.sync();
 		expect(await seen.look(b)).toEqual({});
+		// Nor can anybody read the leg's deletion by then: a copy of the leg goes back.
+		const leg = (await b.cache().entries("record:")).find(
+			([, text]) => JSON.parse(text).had,
+		)?.[0];
+		const name = String(leg).slice("record:".length);
+		await w.backend.damage(name, { key: true });
+		for (let n = 0; n < 2; n++) await b.sync();
 		await b.discard(record);
 		await b.sync();
 		const legs = Object.values(await b.rows()).filter(

@@ -25,6 +25,7 @@ import {
 } from "../../src/records";
 import type { SetAsideRow } from "../../src/types";
 import { type Phone, p, type World } from "../world";
+import { legDeletion } from "./storm-model";
 
 const same = (a: unknown, b: unknown) =>
 	canonicalJson((a ?? null) as never) === canonicalJson((b ?? null) as never);
@@ -286,6 +287,9 @@ export function createSeen(keys: () => World["keys"]) {
 			if (!held.feed().complete) return strange;
 			const next = new Map<string, Payload>();
 			const head = headId(p, keys());
+			const asked = (await phone.actions.entries("aside:")).flatMap(
+				([, text]) => (JSON.parse(text) as { rows: SetAsideRow[] }).rows,
+			);
 			for (const id of new Set([
 				...(before?.keys() ?? []),
 				...held.records.keys(),
@@ -310,6 +314,11 @@ export function createSeen(keys: () => World["keys"]) {
 				const { at } = (now?.p?.mended ?? {}) as { at?: number };
 				const isLeg = lost?.table === "AccountLeg" && lost.change === "removed";
 				if (isLeg && at === now?.v) continue;
+				const row = now?.p?.row as Record<string, unknown> | undefined;
+				const whither =
+					isLeg && legDeletion(held.records, asked, keys(), row ?? null);
+				if (whither === "waits") next.set(id, was);
+				if (whither) continue;
 				// Whoever wrote it had one that lacks only what follows from other rows.
 				const isAsGood = [...(contents.get(id) ?? [])].some(
 					([node, x]) =>

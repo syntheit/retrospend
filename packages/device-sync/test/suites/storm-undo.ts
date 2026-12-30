@@ -333,6 +333,7 @@ export function reasonAgainst(
 		isLater = false,
 		isRestored = false,
 		takenBack = [],
+		isAlone = true,
 	}: {
 		code: string;
 		/** The phone says that rows may be missing. */
@@ -349,6 +350,8 @@ export function reasonAgainst(
 		isRestored?: boolean;
 		/** The Keeps of this phone that were taken back since: they may have been in the way then. */
 		takenBack?: readonly KeptChoice[];
+		/** Nobody wrote while it was kept. Otherwise a row that came in then may be anybody's. */
+		isAlone?: boolean;
 	},
 ): string | null {
 	const is = byName(now);
@@ -381,7 +384,12 @@ export function reasonAgainst(
 					const put = chosenIn(k);
 					return put.includes(name) && !put.includes(used);
 				});
-		const brought = new Set(putIn(kept));
+		// What a chosen row names, by however many between them.
+		const isNamed = (name: string) =>
+			own.some((of) => of === name || reaches(was, of, name));
+		const brought = new Set(
+			putIn(kept).filter((name) => isAlone || isNamed(name)),
+		);
 		for (const { rows } of takenBack)
 			for (const { table, mine } of rows) {
 				const row = mine && { table, row: mine };

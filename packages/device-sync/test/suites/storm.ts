@@ -50,6 +50,7 @@ import {
 	createUnits,
 	createWatch,
 	type Lineage,
+	legsAstray,
 } from "./storm-model";
 import { createSeen } from "./storm-seen";
 import {
@@ -875,6 +876,7 @@ async function mayRefuse(
 		rots: r.rots,
 		isLater,
 		isRestored: r.restores > kept.restores,
+		isAlone: kept.isAlone,
 		takenBack: r.keeps.filter(
 			(k) => isLater && k !== kept && k.by === kept.by && k.isOver,
 		),
@@ -1960,6 +1962,14 @@ async function verdict(r: Round): Promise<string | null> {
 		if ((await cash(phone)) !== (await cash(fresh)))
 			return `phone ${n} shows another balance`;
 	}
+	const records = new Map(await fresh.cache().entries("record:"));
+	const isLost = (table: string, id: string) => {
+		const text = records.get(`record:${recordId(p, w.keys, table, id)}`);
+		const { bad, p: payload } = text ? JSON.parse(text) : {};
+		return !!bad || payload?.givenUp === true;
+	};
+	const astray = legsAstray(Object.values(rows), isLost);
+	if (astray) return astray;
 	const about = new Set([...lost].flatMap((id) => rowsAbout(r, id)));
 	// The leg of an expense nobody could read before a restore is in no choice,
 	// and nothing in the expense says that it had one. A transfer names its

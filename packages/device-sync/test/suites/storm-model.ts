@@ -192,6 +192,62 @@ const asidesOf = async (phone: Phone) =>
 	(await choicesOf(phone)).flatMap(({ rows }) => rows);
 
 type Rows = readonly Aside["rows"][number][];
+
+/**
+ * Whether each leg is where its entry is, once: a balance says nothing of that, as
+ * it agrees with a leg that nobody can explain, and with two. `isLost`: nobody can
+ * read the entry, or it was given up.
+ */
+export function legsAstray(
+	rows: readonly { table: unknown; row: object }[],
+	isLost: (table: string, id: string) => boolean,
+): string | null {
+	const there = new Set(rows.map((x) => `${x.table}:${(x.row as Row).id}`));
+	const seen = new Set<string>();
+	for (const { table, row } of rows) {
+		if (table !== "AccountLeg") continue;
+		const { id, expenseId, transferId, accountId, amount } = row as Row;
+		if (!expenseId && !transferId) continue;
+		const [of, entry] = expenseId
+			? ["Expense", String(expenseId)]
+			: ["Transfer", String(transferId)];
+		const leg = `the leg ${String(id).slice(0, 4)} of ${amount}`;
+		if (!there.has(`${of}:${entry}`) && !isLost(of, entry))
+			return `${leg} has no ${of} ${entry.slice(0, 4)}`;
+		const place = expenseId ? entry : `${entry} ${accountId}`;
+		if (seen.has(place))
+			return `${leg} is one more of the ${of} ${entry.slice(0, 4)}`;
+		seen.add(place);
+	}
+	return null;
+}
+
+/**
+ * What becomes of the lost deletion of a leg that is there again. It `waits` while
+ * the phone has its entry as deleted, also over a record nobody can read: it is
+ * owed until the leg goes (`legsAstray`), or the entry is there after all. It is
+ * `asked` about with the lost deletion of its entry: a leg goes and stays with that,
+ * and never alone.
+ */
+export function legDeletion(
+	held: ReadonlyMap<string, { p: Payload | null }>,
+	listed: Rows,
+	keys: World["keys"],
+	leg: Record<string, unknown> | null,
+): "waits" | "asked" | null {
+	for (const [table, id] of [
+		["Expense", leg?.expenseId],
+		["Transfer", leg?.transferId],
+	] as const) {
+		if (typeof id !== "string") continue;
+		const { p: entry } = held.get(recordId(p, keys, table, id)) ?? {};
+		if (entry?.deleted && !entry.givenUp) return "waits";
+		const isEntry = (row: Rows[number]) =>
+			row.table === table && row.rowId === id && row.change === "removed";
+		if (listed.some(isEntry)) return "asked";
+	}
+	return null;
+}
 interface Lost {
 	id: string;
 	had: Payload;
@@ -386,7 +442,11 @@ export function createWatch(w: World, lineage: Lineage) {
 				const is = now.get(lost.id);
 				const isAsAsked = !rowOf(is) && isGoneAgain(rowOf(lost.had));
 				const isSaid = isAsAsked || isLetGo(phone, name, lost);
+				const isLegGone = lost.had.table === "AccountLeg" && !rowOf(lost.had);
 				if (isSaid || isCovered(phone, lost, is)) owed.delete(name);
+				else if (isLegGone && isStaying(phone, rowOf(is))) owed.delete(name);
+				else if (isLegGone && legDeletion(held, listed, w.keys, rowOf(is)))
+					continue;
 				else if (isListed(listed, lost) || isCarried(choices, lost)) continue;
 				else if (isDeciding) {
 					decided.add(name);
