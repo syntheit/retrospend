@@ -297,9 +297,11 @@ export function createSeen(keys: () => World["keys"]) {
 				if (id === head) continue;
 				const was = before?.get(id);
 				const now = nowOf(id);
-				// It still goes by its own copy.
+				// It still goes by its own copy, which is a deletion when that is what a
+				// leg nobody could read goes back as: its entry is deleted, and so is it.
 				if (was && now && (now.bad || now.fix === "put_back")) {
-					next.set(id, was);
+					const isLeft = was.table === "AccountLeg" && now.p?.deleted === true;
+					next.set(id, isLeft ? (now.p as Payload) : was);
 					continue;
 				}
 				if (now?.p) next.set(id, now.p);
