@@ -16,7 +16,8 @@
  * - A new phone calls the vault whole exactly when its records add up to the head.
  *
  * Each lie can be told alone (`only`): one that finds nothing where its fault still
- * is would prove nothing here.
+ * is would prove nothing here. An old head alone finds nothing anywhere, as two
+ * checks meet it; it is here for what it hides beside the others.
  */
 
 import { openHeld } from "../../src/held";
@@ -121,7 +122,10 @@ export interface LiarRound {
 	doubts: number;
 }
 
-export async function liarRound(seed: number, only?: Lie): Promise<LiarRound> {
+export async function liarRound(
+	seed: number,
+	only: readonly Lie[] = LIES,
+): Promise<LiarRound> {
 	const d = dice(seed);
 	const log: string[] = [];
 	const round = { underMark: 0, receipts: 0, doubts: 0 };
@@ -137,12 +141,12 @@ async function run(
 	d: ReturnType<typeof dice>,
 	log: string[],
 	round: Omit<LiarRound, "wrong" | "log">,
-	only: Lie | undefined,
+	only: readonly Lie[],
 ): Promise<string | null> {
 	const w: World = await newWorld(await memoryBackend(), (n) =>
 		Uint8Array.from({ length: n }, () => d.below(256)),
 	);
-	const isTold = (lie: Lie) => only === undefined || only === lie;
+	const isTold = (lie: Lie) => only.includes(lie);
 	/** Every record ever sent, by its id. */
 	const all = new Map<string, WireRecordDto[]>();
 	const keep = (wire: WireRecordDto) => {
@@ -161,7 +165,7 @@ async function run(
 	const idIn = (name: string) => recordId(p, w.keys, "Expense", name);
 	const head = headId(p, w.keys);
 
-	if (isTold("earlier period") && d.chance(only ? 1 : 0.3)) {
+	if (isTold("earlier period") && d.chance(only.length === 1 ? 1 : 0.3)) {
 		// Off and on again: the same ids and versions, under another period.
 		await w.upload(
 			w.rows.map((r) =>
@@ -178,6 +182,11 @@ async function run(
 	const [a, b] = await w.phones(2);
 	const c = await w.fresh();
 	const phones: Phone[] = [a, b, c];
+	// An iPhone keeps the name of its uploads outside of its backups.
+	for (const phone of phones) {
+		phone.outside.isKept = d.chance(0.5);
+		await phone.restart();
+	}
 	const nameOf = (phone: Phone) => "ABC"[phones.indexOf(phone)] ?? "new";
 
 	let amount = 1000;
@@ -485,7 +494,7 @@ async function run(
 	async function lie(phone: Phone): Promise<void> {
 		const one = told.get(phone) as Told;
 		const vault = histories[one.at] as Vault;
-		const what = only ?? d.pick(LIES);
+		const what = d.pick(only);
 		say(phone, `is told: ${what}`);
 		const swap = () => {
 			const some = [...records, ...records, d.pick(fodder)];
@@ -561,7 +570,8 @@ async function run(
 		const phone = d.pick(phones);
 		const roll = d.below(100);
 		if (roll < 34) await act(phone);
-		else if (roll < 50) await lie(phone);
+		else if (roll < 50 || (roll < 64 && only.length < LIES.length))
+			await lie(phone);
 		else if (roll < 56) await decide(phone, 0.5);
 		else if (roll < 58) {
 			await phone.wipeCache();

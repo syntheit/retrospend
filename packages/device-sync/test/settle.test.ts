@@ -11,18 +11,22 @@ const lunch: Payload = { table: "Expense", row: { id: "e", title: "Lunch" } };
 const head: Payload = { phones: {}, mended: { from: 1, at: 2 } };
 
 /** Both were made on head 1 and give the row the same words as version 2. */
-const batch = (id: string, letter: string, keys: string[]) =>
+const batch = (id: string, letter: string, keys: string[], more = {}) =>
 	({
 		...{ id, base: 1, undo: [] },
-		wrote: { r: { version: 2, payload: lunch, seal: name(letter) } },
+		wrote: { r: { version: 2, payload: lunch, seal: name(letter) }, ...more },
 		settles: keys.map((key) => ({ key, outcome: { ok: true, value: null } })),
 	}) as unknown as Batch;
 const OLD = batch("old try", "O", ["one"]);
-const LATER = batch("stored", "S", ["one", "two"]);
+const SECOND = {
+	q: { version: 2, payload: lunch, seal: name("Q") },
+};
 
 /** What the pull shows to be stored, when it gives this of the row. */
-function storedWith(now: Partial<Held>) {
-	const batches = new Map([OLD, LATER].map((one) => [one.id, one]));
+/** `other`: of a second row that the later one wrote too. */
+function storedWith(now: Partial<Held>, other?: Partial<Held>) {
+	const later = batch("stored", "S", ["one", "two"], other && SECOND);
+	const batches = new Map([OLD, later].map((one) => [one.id, one]));
 	const core = {
 		log: {
 			...{ batches, phone: () => "me" },
@@ -36,7 +40,12 @@ function storedWith(now: Partial<Held>) {
 		...now,
 	};
 	const merged = {
-		changed: new Map([["r", record]]),
+		changed: new Map<string, Held>([
+			["r", record],
+			...(other
+				? [["q", { ...record, seal: name("Q"), ...other }] as const]
+				: []),
+		]),
 		given: { version: 2, payload: head, seal: "" },
 	} as unknown as Merged;
 	return createSettling(core)
@@ -54,6 +63,10 @@ it("also where nobody can read that record any more, as long as it has its name"
 	const hurt = { v: 1, p: null, own: name("A"), bad: "altered" } as const;
 	expect(storedWith(hurt)).toEqual(["stored"]);
 	expect(storedWith({ ...hurt, seal: name("X") })).toEqual([]);
+	// One that lost its name as well says nothing, and the other row shows it.
+	expect(storedWith({}, { ...hurt, seal: name("X") })).toEqual(["stored"]);
+	// One that can be read and is of another sealing says that it never was.
+	expect(storedWith({}, { seal: name("X") })).toEqual([]);
 });
 
 it("and by the words where somebody went on from them", () => {
