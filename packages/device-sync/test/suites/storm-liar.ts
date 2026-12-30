@@ -107,6 +107,8 @@ interface Told {
 	showed: Set<string>;
 	/** What it was told to keep: on its way back, or listed again. */
 	kept: Set<string>;
+	/** Every content it sent itself. */
+	sent: Set<string>;
 	/** By record, what the person saw when they typed a change that no history has yet, and what the phone sent of it. */
 	over: Map<string, Set<string>>;
 	backup?: [string, string][];
@@ -242,7 +244,7 @@ async function run(
 		const one: Told = {
 			...{ at, lies: new Map(), hidden: new Set(), overs: 0 },
 			...{ given: new Map(), showed: new Set(), kept: new Set() },
-			over: new Map(),
+			...{ over: new Map(), sent: new Set() },
 		};
 		told.set(phone, one);
 		phone.faults.changes = async ({ cursor }) => {
@@ -293,6 +295,7 @@ async function run(
 				const { at: mendedAt } = (payload.mended ?? {}) as { at?: number };
 				if (mendedAt === wire.version) continue;
 				const node = nodeOf(wire.id, payload);
+				one.sent.add(node);
 				add(node, below);
 				const over = one.over.get(wire.id);
 				for (const was of over ?? []) add(node, was);
@@ -339,9 +342,11 @@ async function run(
 
 	const cacheOf = (phone: Phone) => openHeld(onlyRead(phone.cache()));
 	const held = async (phone: Phone) => (await cacheOf(phone)).records;
-	/** What it shows of each of the rows. */
+	/** What it shows of each of the rows: none without a head, or before all are there. */
 	async function shown(phone: Phone): Promise<Map<string, string>> {
-		const has = await held(phone);
+		const cache = await cacheOf(phone);
+		const has = cache.records;
+		if (!cache.feed().complete || !has.get(head)?.p) return new Map();
 		return new Map(
 			records.flatMap((id) => {
 				const payload = has.get(id)?.p;
@@ -380,9 +385,9 @@ async function run(
 				return `${nameOf(phone)} shows ${short(node)}, which no vault ever had`;
 			one.showed.add(node);
 		}
-		// A phone that lost its cache shows what comes without a head as possibly
-		// incomplete, and none of it is its own yet (src/holding.ts).
-		if (!(await cacheOf(phone)).feed().complete) {
+		// A phone that lost its cache has nothing of its own before it took a head: what
+		// comes without one it shows as possibly incomplete (src/holding.ts).
+		if (shows.size === 0) {
 			one.showed.clear();
 			return null;
 		}
@@ -392,7 +397,9 @@ async function run(
 			if (is !== undefined && knows(is, was)) continue;
 			// A deletion that gave way to another one is still what the person wanted.
 			if (was.includes(" gone ") && is?.includes(" gone ")) {
-				if (was !== is) one.showed.delete(was);
+				// And with it all that whoever deleted it first had seen.
+				for (const node of was === is ? [] : [...one.showed])
+					if (knows(was, node)) one.showed.delete(node);
 				continue;
 			}
 			// Listed, decided on or kept, and with it all that it was made from.
@@ -429,7 +436,10 @@ async function run(
 					const is = theirs.get(id);
 					if (decided.has(was) || (is !== undefined && knows(is, was)))
 						continue;
-					if (was.endsWith("given up")) continue;
+					// What it did itself it knows of: it is stored, gave way to its own later
+					// one, or is listed there as refused.
+					const { sent } = told.get(by) as Told;
+					if (was.endsWith("given up") || sent.has(was)) continue;
 					return `${nameOf(by)} vouches to ${nameOf(phone)} for ${short(was)}, and has ${short(is ?? "nothing")}`;
 				}
 			}
