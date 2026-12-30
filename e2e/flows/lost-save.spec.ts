@@ -10,7 +10,7 @@ import {
 } from "../fixtures/sealed-guard";
 import { bannedOutputOn } from "../helpers/banned-output";
 import { gotoReady } from "../helpers/navigation";
-import { untilSaved } from "../helpers/trpc";
+import { callsOf, untilSaved } from "../helpers/trpc";
 import { trpcMutation, trpcQuery } from "./entry-audit";
 
 // The answer of a money save is lost on its way back, over the real server:
@@ -23,10 +23,6 @@ import { trpcMutation, trpcQuery } from "./entry-audit";
 // it, as budget.spec.ts does. His home is ARS.
 
 const DESKTOP = { width: 1440, height: 900 };
-
-/** Every tRPC request that calls `procedure`, alone or in a batch. */
-const callsOf = (procedure: string) =>
-	new RegExp(`/api/trpc/([^?]*,)?${procedure.replaceAll(".", "\\.")}(,|\\?|$)`);
 
 /** The question what became of a lost write. */
 const ASK = callsOf("writes.ask");

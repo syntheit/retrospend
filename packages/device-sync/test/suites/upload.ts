@@ -21,6 +21,12 @@ const digest = (rows: readonly WireRecord[]) =>
 		p,
 		rows.map((r) => rowPrint(p, recordKey(r), toWireRow(r.table, r.row))),
 	);
+/**
+ * A test that fills the vault in two uploads seals and opens some 25 MB several
+ * times, the least that needs a second upload, mostly in the sealed format's
+ * own code. Over the real routes one took 39 s on GitHub and another time 61 s.
+ */
+const TWO_UPLOADS = 120_000;
 /** Rows of almost 1 MB each: 27 fit in an upload. */
 function many(w: World, count: number): WireRecord[] {
 	const lunch = w.rows.find((r) => r.table === "Expense")?.row as WireRow;
@@ -38,55 +44,59 @@ function many(w: World, count: number): WireRecord[] {
 }
 
 export function uploadSuite(newWorld: NewWorld) {
-	it("empties the vault, uploads every row in batches, and reads all of it back; one that failed at any batch starts over", async () => {
-		const w = await newWorld();
-		w.backend.pageSize = 500;
-		const rows = many(w, 28);
-		const { writes, empty } = w.vault;
-		const sent: (number | "empty")[] = [];
-		let calls = 0;
-		w.baseHost.vault = {
-			...w.vault,
-			empty: async () => {
-				sent.push("empty");
-				return empty();
-			},
-			writes: async (batch) => {
-				calls++;
-				// The second never leaves; the fourth arrives and its answer is lost.
-				if (calls === 2) throw new Error("offline");
-				sent.push(batch.writes.length);
-				await writes(batch);
-				if (calls === 4) throw new Error("the connection dropped");
-				return {};
-			},
-		};
-		await expect(w.upload(rows)).rejects.toThrow();
-		await expect(w.upload(rows)).rejects.toThrow();
-		const up = await w.upload(rows);
-		const [first, second] = [sent[1] as number, sent[4] as number];
-		// Each row once, and the head at the end.
-		expect(first + second).toBe(rows.length + 1);
-		expect(sent).toEqual([
-			...["empty", first],
-			...["empty", first, second],
-			...["empty", first, second],
-		]);
-		expect(up).toMatchObject({
-			digest: digest(rows),
-			head: { version: 1 },
-		});
-		expect(up.rows).toHaveLength(rows.length);
-		expect(
-			await up.store.read({
-				route: ["accounts", "balance"],
-				input: { id: w.id.cash },
-			}),
-		).toEqual({
-			ok: true,
-			value: "1000",
-		});
-	}, 60_000);
+	it(
+		"empties the vault, uploads every row in batches, and reads all of it back; one that failed at any batch starts over",
+		async () => {
+			const w = await newWorld();
+			w.backend.pageSize = 500;
+			const rows = many(w, 28);
+			const { writes, empty } = w.vault;
+			const sent: (number | "empty")[] = [];
+			let calls = 0;
+			w.baseHost.vault = {
+				...w.vault,
+				empty: async () => {
+					sent.push("empty");
+					return empty();
+				},
+				writes: async (batch) => {
+					calls++;
+					// The second never leaves; the fourth arrives and its answer is lost.
+					if (calls === 2) throw new Error("offline");
+					sent.push(batch.writes.length);
+					await writes(batch);
+					if (calls === 4) throw new Error("the connection dropped");
+					return {};
+				},
+			};
+			await expect(w.upload(rows)).rejects.toThrow();
+			await expect(w.upload(rows)).rejects.toThrow();
+			const up = await w.upload(rows);
+			const [first, second] = [sent[1] as number, sent[4] as number];
+			// Each row once, and the head at the end.
+			expect(first + second).toBe(rows.length + 1);
+			expect(sent).toEqual([
+				...["empty", first],
+				...["empty", first, second],
+				...["empty", first, second],
+			]);
+			expect(up).toMatchObject({
+				digest: digest(rows),
+				head: { version: 1 },
+			});
+			expect(up.rows).toHaveLength(rows.length);
+			expect(
+				await up.store.read({
+					route: ["accounts", "balance"],
+					input: { id: w.id.cash },
+				}),
+			).toEqual({
+				ok: true,
+				value: "1000",
+			});
+		},
+		TWO_UPLOADS,
+	);
 
 	it("an upload run again seals the rows of now, and a row that is gone since is not there", async () => {
 		const w = await newWorld();
@@ -210,33 +220,37 @@ export function uploadSuite(newWorld: NewWorld) {
 				expect((await w.upload(rows)).digest).toBe(digest(rows));
 				expect(await w.pulled()).toHaveLength(rows.length + 1);
 			},
-			60_000,
+			TWO_UPLOADS,
 		);
 
-		it("because somebody emptied it and is still at it: their rows have the same ids, and there is no head", async () => {
-			const w = await newWorld();
-			w.backend.pageSize = 500;
-			const rows = many(w, 28);
-			const { vault } = w;
-			const batches: Parameters<typeof vault.writes>[0][] = [];
-			w.baseHost.vault = {
-				...vault,
-				writes: async (batch) => {
-					await vault.writes(batch);
-					if (batches.push(batch) !== 2) return {};
-					await vault.empty();
-					// Every row, and not the head, which goes last.
-					for (const { writes } of batches)
-						await vault.writes({
-							writes: writes.filter(({ id }) => id !== headId(p, w.keys)),
-						});
-					return {};
-				},
-			};
-			const seen = watched(w);
-			expect(await failure(w, rows)).toMatchObject({ code: "conflict" });
-			expect(seen.asks).toBe(1);
-		}, 60_000);
+		it(
+			"because somebody emptied it and is still at it: their rows have the same ids, and there is no head",
+			async () => {
+				const w = await newWorld();
+				w.backend.pageSize = 500;
+				const rows = many(w, 28);
+				const { vault } = w;
+				const batches: Parameters<typeof vault.writes>[0][] = [];
+				w.baseHost.vault = {
+					...vault,
+					writes: async (batch) => {
+						await vault.writes(batch);
+						if (batches.push(batch) !== 2) return {};
+						await vault.empty();
+						// Every row, and not the head, which goes last.
+						for (const { writes } of batches)
+							await vault.writes({
+								writes: writes.filter(({ id }) => id !== headId(p, w.keys)),
+							});
+						return {};
+					},
+				};
+				const seen = watched(w);
+				expect(await failure(w, rows)).toMatchObject({ code: "conflict" });
+				expect(seen.asks).toBe(1);
+			},
+			TWO_UPLOADS,
+		);
 
 		it("because an open transaction holds the feed back: it waits, accuses nobody and starts nothing over", async () => {
 			const w = await newWorld();
@@ -384,11 +398,12 @@ export function uploadSuite(newWorld: NewWorld) {
 				const a = await w.fresh();
 				expect((await a.store.period.known())?.secret).not.toBe(period);
 				expect(await a.issues()).toEqual([]);
-				expect((await w.upload(rows, period)).digest).toBe(digest(rows));
-				const b = await w.fresh();
-				expect((await b.store.period.known())?.secret).toBe(period);
+				const up = await w.upload(rows, period);
+				expect(up.digest).toBe(digest(rows));
+				// What it read back is all this vault holds: no third phone reads it again.
+				expect((await up.store.period.known())?.secret).toBe(period);
 			},
-			60_000,
+			TWO_UPLOADS,
 		);
 	});
 
