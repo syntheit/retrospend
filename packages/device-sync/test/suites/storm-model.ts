@@ -80,6 +80,8 @@ export function createLineage() {
 	 * and whoever deletes that has all it said before.
 	 */
 	const firsts = new Map<string, Set<string>>();
+	/** Records of which an older copy went back, by a phone that knew of a newer one. */
+	const gaps = new Set<string>();
 	/** Also of one nobody can read. */
 	let server: OnServer = new Map();
 	/** The writes so far, of every phone. A restore takes none back. */
@@ -105,7 +107,11 @@ export function createLineage() {
 	}
 	return {
 		wrote(id: string, payload: Payload, version: number): void {
-			const { at } = (payload.mended ?? {}) as { at?: number };
+			const { at, gap } = (payload.mended ?? {}) as {
+				at?: number;
+				gap?: unknown;
+			};
+			if (gap !== undefined) gaps.add(id);
 			const own = versions.get(key(id, payload));
 			const base =
 				versions.get(server.get(id)?.name ?? "") ?? sentBefore(id, payload);
@@ -121,6 +127,8 @@ export function createLineage() {
 		/** Whether the server has a row there now, readable or not. */
 		isThere: (id: string) =>
 			!(server.get(id)?.name ?? '"row":null').includes('"row":null'),
+		/** Whether an older copy of it ever went back while a newer one was missed. */
+		hadGap: (id: string) => gaps.has(id),
 		/** The writes there were by now. */
 		count: () => writes,
 		/** Whether the server has a row there that was written before that many writes: nobody who wrote since put it there. */
@@ -414,6 +422,10 @@ export function createWatch(w: World, lineage: Lineage) {
 			if (change !== "added" || !mine) return false;
 			if (!now?.p?.deleted || now.p.givenUp || now.bad) return false;
 			const { at } = (now.p.mended ?? {}) as { at?: number };
+			// An older copy went back, and was deleted by somebody who may never have
+			// known the balance that this phone had. No line above tells two balances
+			// apart, as nobody types them.
+			if (table === "AssetAccount" && lineage.hadGap(record)) return false;
 			const had = { table, row: mine } as Payload;
 			return at !== now.v && lineage.knew(record, had, now.p);
 		},

@@ -1069,6 +1069,30 @@ async function editUnderDeletion({ hoursBack = 1 } = {}) {
 	return { r, a };
 }
 
+it("an account deleted over an older copy that went back is asked about by whoever had a newer balance, and one deleted by somebody who had it is not (seed 24050908)", async () => {
+	for (const isSeen of [true, false]) {
+		const w = await newWorld(await memoryBackend());
+		const [a, b] = await w.phones(2);
+		const lineage = createLineage();
+		follow(w, lineage);
+		ok(await a.do("expenses.create", spend(w, "Taxi", "38")));
+		await a.sync();
+		const cash = recordId(p, w.keys, "AssetAccount", w.id.cash);
+		if (!isSeen) await w.backend.damage(cash);
+		await b.sync();
+		ok(await b.do("accounts.delete", { id: w.id.cash }));
+		await b.sync();
+		await a.sync();
+		const rows = (await a.issues()).flatMap((i) =>
+			i.kind === "set_aside" ? i.rows : [],
+		);
+		const asked = rows.filter(({ record }) => record === cash);
+		expect(asked).toHaveLength(isSeen ? 0 : 1);
+		const watch = createWatch(w, lineage);
+		for (const row of asked) expect(await watch.isNeedless(a, row)).toBe(false);
+	}
+});
+
 it("an edit a restore took, under a deletion by somebody who never saw it, is wrong in every round, whatever the clocks did (E, seed 20000578)", async () => {
 	for (const hoursBack of [0, 1]) {
 		const { r, a } = await editUnderDeletion({ hoursBack });
