@@ -513,6 +513,9 @@ describe("the amount of the server's row, to its last digit", () => {
 		expect(amountsOf(plain(added()), at(10_000))).toEqual({ sure: "100" });
 		const fine = plain(added({ amount: "10.125" }));
 		expect(amountsOf(fine, at(1012))).toEqual({ maybe: ["10.125", "10.12"] });
+		// The one of before reads the same, so it may still be that.
+		const less = plain(edited({ amount: "10.12" }, { amount: "10.125" }));
+		expect(amountsOf(less, at(1012))).toEqual({ maybe: ["10.125", "10.12"] });
 		// With another field to write, a finer amount there would be written over.
 		const both = plain(edited({ amount: "150", title: "Supper" }));
 		expect(amountsOf(both, at(15_000))).toEqual({ maybe: ["150"] });

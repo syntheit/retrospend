@@ -571,6 +571,18 @@ describe("a lost edit", () => {
 		expect(await p.listed()).toEqual(["a1"]);
 	});
 
+	it("what belongs together does not come apart: a rate for dollars on pesos, euros on other dollars", async () => {
+		for (const [lost, amount] of [
+			[{ rateType: "mep" }, { minor: 5000, currency: "ARS" }],
+			[{ currency: "EUR" }, { minor: 9000, currency: "USD" }],
+		] as const) {
+			const to = server([asWas({ amount, updatedAt: "later" })]);
+			const p = await phone(to, [edit(lost)]);
+			expect(await p.keep()).toMatchObject(refusedAs("changed_since"));
+			expect(to.writes()).toEqual([]);
+		}
+	});
+
 	it("an amount the server rounds in its answer is sent to its last digit, or not at all", async () => {
 		const amount = { minor: 1012, currency: "USD" };
 		const listed = [edit({ title: "Taxi home" }, { amount: "10.125" })];
