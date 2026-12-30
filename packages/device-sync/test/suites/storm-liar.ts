@@ -520,8 +520,10 @@ async function run(
 						continue;
 					}
 				}
-				// Before the word leaves this phone: another one may hear of it first.
-				for (const node of spokenOf) decided.add(node);
+				// Before the word leaves this phone: another one may hear of it first. Also
+				// of one that came and was listed in one pull, so nobody saw it as a row.
+				const named = lostIn(issue.rows).filter((x) => !x.endsWith(" gone"));
+				for (const node of [...spokenOf, ...named]) decided.add(node);
 			}
 			say(phone, `lets go of ${issue.kind} ${short(issue.id)} (${discarding})`);
 			await phone.store
