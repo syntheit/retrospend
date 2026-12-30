@@ -118,9 +118,7 @@ async function ordinary(w: World, phone: Phone) {
 		look: async (id: string) => (await list()).preview(id),
 		keep: async (id: string) => (await list()).retry(id, "set_aside"),
 		undo: async (kept: Outcome) =>
-			(await list()).undoKeep(
-				(kept as { value: { undo: string } }).value.undo,
-			),
+			(await list()).undoKeep((kept as { value: { undo: string } }).value.undo),
 	};
 }
 type Left = Awaited<ReturnType<typeof ordinary>>;
@@ -189,7 +187,8 @@ const plain = (row: Awaited<ReturnType<typeof rowOf>>) =>
 		amount: row.amount.toString(),
 		homeAmount: row.homeAmount?.toString(),
 	};
-const create = (body: Parameters<World["api"]["expenses"]["create"]>[0]) =>
+const create =
+	(body: Parameters<World["api"]["expenses"]["create"]>[0]) =>
 	async (w: World, phone: Phone) =>
 		(await clientOf(w, phone).expenses.create(body)).expense;
 
@@ -336,25 +335,75 @@ describe("an expense the server does not have", () => {
 		expect((await choiceIn(a)).id).toBe(id);
 	});
 
-	it("a change that waited for it goes after it", async () => {
-		const { a, made } = await ended({
+	/** Taxi, 50 dollars, is lost. Its edit to 60 and then its deletion wait on this phone, each over the version it had. */
+	const waiting = () =>
+		ended({
 			before: nothing,
 			lost: create(usd("Taxi", "50")),
-			waits: (w, phone, { id }) =>
-				clientOf(w, phone).expenses.update({ id, ...usd("Taxi home", "60") }),
+			async waits(w, phone, { id, updatedAt }) {
+				const mine = clientOf(w, phone).expenses;
+				const { expense } = await mine.update({
+					...{ id, expectedUpdatedAt: updatedAt },
+					...usd("Taxi home", "60"),
+				});
+				await mine.delete({
+					params: { id },
+					query: { expectedUpdatedAt: expense.updatedAt },
+				});
+			},
 		});
-		expect(await a.issues()).toMatchObject([
-			{ kind: "refused", error: { code: "held" } },
-			{ kind: "set_aside" },
+	/** What waits, by what it does: the list has no order of its own. */
+	const waitingIn = async (left: Left) =>
+		Object.fromEntries(
+			(await left.issues()).flatMap((i) =>
+				i.kind === "refused" ? [[String(i.action.route.at(-1)), i.id]] : [],
+			),
+		);
+	const again = async (left: Left, id: string) =>
+		(await left.list()).retry(id, "refused");
+
+	it("what waited is not sent with it: Keep does what its sheet says, and its Undo works", async () => {
+		const { a, made } = await waiting();
+		const { id } = await choiceIn(a);
+		expect(spentBy(await a.look(id))).toBe(7_500_000);
+		const kept = await a.keep(id);
+		expect(kept).toMatchObject({ ok: true });
+		expect(writes(a)).toEqual(["POST /api/v1/expenses"]);
+		// 50 dollars at 1,500, as the sheet said.
+		expect(plain(await rowOf(made.id))).toMatchObject({
+			amount: "50",
+			homeAmount: "75000",
+		});
+		expect(Object.keys(await waitingIn(a)).sort()).toEqual([
+			"delete",
+			"update",
 		]);
-		expect(await a.keep((await choiceIn(a)).id)).toMatchObject({ ok: true });
-		expect(await a.issues()).toEqual([]);
-		expect(await a.api.expenses.get({ id: made.id })).toMatchObject({
-			title: "Taxi home",
-			amount: { minor: 6000, currency: "USD" },
-			// The rate it was kept at a moment before.
-			home: { minor: 9_000_000, currency: "ARS" },
+		expect(await a.undo(kept)).toEqual({ ok: true, value: null });
+		expect(await rowOf(made.id)).toBeNull();
+		expect(await a.issues()).toHaveLength(3);
+	});
+
+	it("Keep, Undo, Keep, and then what waited, each by its own Try again", async () => {
+		const { a, made } = await waiting();
+		await a.undo(await a.keep((await choiceIn(a)).id));
+		const { update: edit = "", delete: deletion = "" } = await waitingIn(a);
+		// While the choice is listed it waits.
+		expect(await again(a, edit)).toMatchObject({ error: { code: "held" } });
+		// Another rate by now: 50 dollars at 1,600 are 80,000 pesos.
+		await rate("1600");
+		const second = await choiceIn(a);
+		expect(spentBy(await a.look(second.id))).toBe(8_000_000);
+		expect(await a.keep(second.id)).toMatchObject({ ok: true });
+		expect(plain(await rowOf(made.id))).toMatchObject({ homeAmount: "80000" });
+		expect(await again(a, edit)).toMatchObject({ ok: true });
+		// 60 at the 1,600 it was kept at.
+		expect(plain(await rowOf(made.id))).toMatchObject({
+			amount: "60",
+			homeAmount: "96000",
 		});
+		expect(await again(a, deletion)).toMatchObject({ ok: true });
+		expect(await rowOf(made.id)).toBeNull();
+		expect(await a.issues()).toEqual([]);
 	});
 
 	it("a server where protection is on again takes nothing", async () => {
@@ -459,6 +508,107 @@ describe("a change the server does not have", () => {
 			title: "Petrol",
 			location: "Boedo",
 		});
+	});
+
+	const refusedAs = (code: string) => ({ ok: false, error: { code } });
+
+	it("a newer value of the same field stays: a title", async () => {
+		const { a, known } = await edited(usd("Dinner at Pepe", "100"));
+		await a.api.expenses.update({
+			id: known.id,
+			...usd("Dinner with Ana, paid back", "100"),
+		});
+		const { id } = await choiceIn(a);
+		expect(await a.look(id)).toMatchObject(refusedAs("changed_since"));
+		expect(await a.keep(id)).toMatchObject(refusedAs("changed_since"));
+		expect(await a.api.expenses.get({ id: known.id })).toMatchObject({
+			title: "Dinner with Ana, paid back",
+		});
+		expect((await choiceIn(a)).id).toBe(id);
+	});
+
+	it("a newer value of the same field stays: money, though this very Keep wrote the row before, and the server forgot its key", async () => {
+		const { a, w, known } = await edited(usd("Dinner", "150"));
+		const { id } = await choiceIn(a);
+		a.net.after = (request) => {
+			if (request.method === "PUT") throw new TypeError("connection lost");
+		};
+		await expect(a.keep(id)).rejects.toThrow();
+		a.net.after = undefined;
+		await a.api.expenses.update({ id: known.id, ...usd("Dinner", "175") });
+		for (const isForgotten of [false, true]) {
+			if (isForgotten)
+				await adminDb.idempotencyKey.deleteMany({
+					where: { userId: w.userId },
+				});
+			expect(await a.look(id)).toMatchObject(refusedAs("changed_since"));
+			expect(await a.keep(id)).toMatchObject(refusedAs("changed_since"));
+		}
+		// 175 at the saved 1,400.
+		expect(plain(await rowOf(known.id))).toMatchObject({
+			amount: "175",
+			homeAmount: "245000",
+		});
+	});
+
+	it("an answer that is lost: the row it wrote is done, not changed since", async () => {
+		const { a, known } = await edited(usd("Dinner", "150"));
+		const { id } = await choiceIn(a);
+		a.net.after = (request) => {
+			if (request.method === "PUT") throw new TypeError("connection lost");
+		};
+		await expect(a.keep(id)).rejects.toThrow();
+		a.net.after = undefined;
+		expect(spentBy(await a.look(id))).toBeUndefined();
+		expect(await a.keep(id)).toEqual({ ok: true, value: {} });
+		expect(plain(await rowOf(known.id))).toMatchObject({
+			amount: "150",
+			homeAmount: "210000",
+		});
+		expect(await a.issues()).toEqual([]);
+	});
+
+	it("an edit finer than a cent is made, and not called done as it reads the same", async () => {
+		const { a, known } = await ended({
+			before: create(usd("Fuel", "10.12")),
+			lost: (w, phone, { id }) =>
+				clientOf(w, phone).expenses.update({ id, ...usd("Fuel", "10.125") }),
+		});
+		// 10.12 x 1,400 = 14,168, and 10.125 x 1,400 = 14,175.
+		expect(plain(await rowOf(known.id))).toMatchObject({ homeAmount: "14168" });
+		const { id } = await choiceIn(a);
+		expect(spentBy(await a.look(id))).toBe(700);
+		expect(await a.keep(id)).toMatchObject({ ok: true });
+		expect(plain(await rowOf(known.id))).toMatchObject({
+			amount: "10.125",
+			homeAmount: "14175",
+		});
+	});
+
+	it("the Undo of an edit brings back every column but the stamp, at another rate type too", async () => {
+		const was = { rateType: "official", location: "Salta" };
+		const { a, known } = await ended({
+			before: create(usd("Hotel", "33.335", was)),
+			lost: (w, phone, { id }) =>
+				clientOf(w, phone).expenses.update({
+					id,
+					...usd("Hotel", "50", { rateType: "blue", location: "Jujuy" }),
+				}),
+		});
+		const whole = async () => {
+			const { updatedAt: _, ...row } = await adminDb.expense.findUniqueOrThrow({
+				where: { id: known.id },
+			});
+			return JSON.stringify(row);
+		};
+		const before = await whole();
+		const kept = await a.keep((await choiceIn(a)).id);
+		expect(await whole()).not.toBe(before);
+		expect(await a.undo(kept)).toMatchObject({ ok: true });
+		expect(await whole()).toBe(before);
+		// And it can be kept once more.
+		expect(await a.keep((await choiceIn(a)).id)).toMatchObject({ ok: true });
+		expect(plain(await rowOf(known.id))).toMatchObject({ amount: "50" });
 	});
 
 	it("in another currency on the server since: refused, as 150 dollars are not 150 pesos", async () => {
