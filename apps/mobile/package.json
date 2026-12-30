@@ -22,8 +22,8 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
-		"@better-auth/core": "1.7.12",
-		"@better-auth/expo": "1.7.10",
+		"@better-auth/core": "1.7.31",
+		"@better-auth/expo": "1.7.31",
 		"@expo-google-fonts/dm-sans": "0.4.2",
 		"@expo/ui": "~58.0.20",
 		"@retrospend/api-client": "workspace:*",
@@ -36,7 +36,7 @@
 		"@retrospend/engine": "workspace:*",
 		"@retrospend/i18n": "workspace:*",
 		"@retrospend/tokens": "workspace:*",
-		"better-auth": "1.7.12",
+		"better-auth": "1.7.31",
 		"expo": "~58.0.14",
 		"expo-background-task": "~58.0.11",
 		"expo-clipboard": "~58.0.4",
