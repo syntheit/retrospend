@@ -283,6 +283,31 @@ export function endPeriodSuite(newWorld: NewWorld) {
 			}
 		});
 
+		it("listed while protection was off, each loss is listed once at every moment of the first sync of the new vault (seed 24020156)", async () => {
+			let isDone = false;
+			for (let step = 0; !isDone; step++) {
+				const w = await newWorld();
+				const { a, receipt, rows } = await endedByB(w);
+				// The app died before the rows went, and it is on again by the next start.
+				await a.store.period.keepBeside(rows, [receipt]);
+				await onAgain(w, rows, "same");
+				await a.sync();
+				expect(await a.store.period.startOver([receipt], YES)).toBe(true);
+				a.faults.crashIn = step;
+				isDone = await a.sync().then(
+					() => a.faults.crashIn !== undefined,
+					(error) => {
+						if (error instanceof Crash) return false;
+						throw error;
+					},
+				);
+				a.faults.crashIn = undefined;
+				await a.restart();
+				expect(await choicesOn(a), `${step}`).toEqual(LACKED);
+				expect(step).toBeLessThan(80);
+			}
+		});
+
 		it("a later change of the same field in the new vault does not hide the one of before", async () => {
 			const w = await newWorld();
 			const { a, receipt, rows } = await endedByB(w);

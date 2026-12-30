@@ -1560,5 +1560,15 @@
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: a deletion that goes back over a damaged expense takes the leg along, which is not asked about by itself, and its money (seed 24060517)"
 		]
+	},
+	{
+		"id": "rs.listed-once",
+		"what": "A loss that was listed at the end of a period is not listed again in the next one",
+		"file": "packages/device-sync/src/restore.ts",
+		"find": "if (!isEnded || !log.asides().some(isKnown)) await log.setAside(aside);",
+		"replace": "await log.setAside(aside);",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: listed while protection was off, each loss is listed once at every moment of the first sync of the new vault (seed 24020156)"
+		]
 	}
 ]
