@@ -1,6 +1,6 @@
 # Encryption at rest
 
-Retrospend can store the text people type (titles, notes, names, contact details) as ciphertext in the database. This is encrypted at rest, and the server holds the keys. It is not end-to-end encryption: the running server opens every cell it needs, so anyone who controls the server process, or holds the master key and a copy of the data, can read the text. What it does and does not protect is in the [threat model](security/threat-model.md), which is still a draft with no outside audit.
+Retrospend can store the text people type (titles, notes, names, contact details) as ciphertext in the database. This is encrypted at rest, and the server holds the keys. It is not end-to-end encryption: the running server opens every cell it needs, so anyone who controls the server process, or holds the master key and a copy of the data, can read the text. What it does and does not protect is in the [threat model](security/threat-model.md), which is still a draft with no outside audit. Advanced protection is something else: a phone seals those records itself, and nothing on this page opens, rotates or repairs them.
 
 This page is for the person who runs the server. It says what is encrypted, where the keys live, what stops the server from starting and what to do about it, and the steps to turn sealing on and, if you must, back. The settings are in [self-hosting.md](self-hosting.md).
 
@@ -15,17 +15,14 @@ This page is for the person who runs the server. It says what is encrypted, wher
 Only text columns, and a few JSON columns, listed in `src/server/crypto/fields.ts`. A sealed value is `U+0001`, `k1:`, then base64 of the key id, a random 12-byte nonce, the ciphertext and a 16-byte tag (AES-256-GCM). The cell's table, column, row id and key id are bound into it, so a ciphertext copied to another cell does not open.
 
 Two key classes decide who can open a cell:
-
 - **User key:** only that person's text. Expense title, description and location; category names; account names; transfer notes; recurring template name, payment source and website; export and import file names; the uploaded import file and its failure text; push device names; the email and phone of a person you added without an account (a ghost), which only the person who added it can read.
 - **Instance key:** text that more than one person reads. Shared expense description, notes and receipt link; split rejection reasons; settlement and payment notes, methods and reasons; fix requests and replies; project names and descriptions; billing period labels; payment method labels and identifiers; a ghost's name; guest names and guest email; display names; budget book, envelope and group names, budget movement notes, envelope change previous names, income rule names and match text, wealth transfer notes; feedback and admin notes; error report messages and stacks; API key and webhook names; webhook URLs.
 
 JSON columns:
-
 - `idempotency_key.responseBody` (replayed API responses and undo stashes), `import_job.transactions` and `import_job.warnings` (parsed bank rows) and `feedback.diagnostics` are sealed whole.
 - `audit_log_entry.changes` has only its text parts sealed (descriptions, notes, names, reasons, receipt link), so the rest stays queryable.
 
 Also changed with this feature:
-
 - **Contact hashes.** A ghost's or guest's email is also stored as a keyed hash (`emailHash`), because the address itself can no longer be searched once it is sealed. The hash is derived from the instance key.
 - **Notices.** In-app notices and notice emails store no titles or names; they are built when read, from ids and types.
 - **Import files.** The uploaded file is sealed while the job waits and is cleared by an hourly sweep once a job has been stuck for an hour.
@@ -42,14 +39,13 @@ Also changed with this feature:
 
 ## Keys
 
-| Key | What it is | Where it lives |
-|---|---|---|
-| Master key | A 256-bit key that wraps all the others, and signs a check value (the canary) | Outside the database: `DATA_MASTER_KEY` or the file `DATA_MASTER_KEY_FILE` names. No other copy exists |
-| Instance key | One key for shared text, made at the first start with the flag on | `keystore.instance_text_key`, wrapped by the master key. `app_settings."instanceKeySince"` records that it was made |
-| User keys | One key per person, made when a person first needs one: the category name index and category writes, and, with the flag on, before a first sealed write. They can exist before the flag is turned on | `keystore.user_data_key`, wrapped by the master key. `"user"."dataKeySince"` records that a key was made |
+| Key          | What it is                                                                                                                                                                                           | Where it lives                                                                                                      |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Master key   | A 256-bit key that wraps all the others, and signs a check value (the canary)                                                                                                                        | Outside the database: `DATA_MASTER_KEY` or the file `DATA_MASTER_KEY_FILE` names. No other copy exists              |
+| Instance key | One key for shared text, made at the first start with the flag on                                                                                                                                    | `keystore.instance_text_key`, wrapped by the master key. `app_settings."instanceKeySince"` records that it was made |
+| User keys    | One key per person, made when a person first needs one: the category name index and category writes, and, with the flag on, before a first sealed write. They can exist before the flag is turned on | `keystore.user_data_key`, wrapped by the master key. `"user"."dataKeySince"` records that a key was made            |
 
 Where else things are recorded, all in `app_settings`: `masterKeyCanary` (a fixed text sealed under the master key, opened at every start), `fieldEncryptionSince` (the epoch, set once by the first flag-on start and never cleared) and `sealingFloor` (see [The rollback floor](#the-rollback-floor)).
-
 - The sidecar never holds the master key. The app does all the sealing and opening.
 - The `keystore` schema is left out of the main dump. The sidecar writes it as `keystore-<time>.dump` after each main backup. A keystore dump is useless without the master key.
 - Keys do not rotate before D12. Keep one master key entry.
@@ -61,17 +57,17 @@ With the epoch set (sealing has been on once), the server checks the keys at eve
 
 The checks run in this order: the master key setting (a malformed key stops the start), the canary, the start gates (epoch set only), then the flag-on checks. The canary comes before the gates, so a wrong master key on a sealed database reads as `master_key_mismatch`, not as a lost instance key. With no master key the canary is skipped and the gates give `epoch_without_master_key`. With the right key and a lost keystore the gates give `instance_key_lost`.
 
-| Code | When it fires | What to do |
-|---|---|---|
-| `sealing_unreleased` | Flag on in a production build that does not allow sealing yet | Use a build that allows it, or unset `DATA_KEYS_WRITE` |
-| `master_key_missing` | Flag on, no master key set, and the epoch is not set yet | Set the master key, or unset the flag |
-| `epoch_without_master_key` | The epoch is set and no master key is set, with the flag on or off | Restore the original key (or the key file) and start again. Do not start without it |
-| `master_key_mismatch` | The master key does not open the stored canary or, when none is stored yet, does not open the oldest existing user key or instance key. The canary is checked before the instance key, so a wrong key gives this code, not `instance_key_lost`. The canary is never written once the epoch is set | Start with the original key. Never write a canary by hand. If that key is gone, sealed text is gone |
-| `instance_key_lost` | The epoch is set and the instance key is missing from the key store, its marker is null, or the key does not open under the master key | Check the master key first. Then restore the keystore dump that matches this database dump (see [Data key backups](self-hosting.md#data-key-backups)). Do not clear the marker: a new key opens nothing sealed before |
-| `keystore_grants_missing` | Flag on, and the app role cannot use the `keystore` schema or its two user key functions, usually after a restore | Restart: the grants are applied at every start. If it persists, the restore was not run as `retrospend_owner`; restore again as that role |
-| `category_index_missing` | Flag on, and some category of an account with Advanced protection off has no name index | Run `scripts/backfill-category-name-index.ts --apply`, then start |
-| `contact_hash_missing` | Flag on, and after the start filled every plaintext address, some ghost or guest row with an address still has no hash of the current key. The log gives the table and a count | See below |
-| `code_below_floor` | The database holds a higher sealing floor than this build. It is checked at every start once the epoch is set, and on a start with the flag on, including one that reads a lower floor and then finds another build raised it (a rolling deploy) | Start the build that sealed the database, or a newer one. Do not roll back below the floor |
+| Code                       | When it fires                                                                                                                                                                                                                                                                                     | What to do                                                                                                                                                                                                            |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sealing_unreleased`       | Flag on in a production build that does not allow sealing yet                                                                                                                                                                                                                                     | Use a build that allows it, or unset `DATA_KEYS_WRITE`                                                                                                                                                                |
+| `master_key_missing`       | Flag on, no master key set, and the epoch is not set yet                                                                                                                                                                                                                                          | Set the master key, or unset the flag                                                                                                                                                                                 |
+| `epoch_without_master_key` | The epoch is set and no master key is set, with the flag on or off                                                                                                                                                                                                                                | Restore the original key (or the key file) and start again. Do not start without it                                                                                                                                   |
+| `master_key_mismatch`      | The master key does not open the stored canary or, when none is stored yet, does not open the oldest existing user key or instance key. The canary is checked before the instance key, so a wrong key gives this code, not `instance_key_lost`. The canary is never written once the epoch is set | Start with the original key. Never write a canary by hand. If that key is gone, sealed text is gone                                                                                                                   |
+| `instance_key_lost`        | The epoch is set and the instance key is missing from the key store, its marker is null, or the key does not open under the master key                                                                                                                                                            | Check the master key first. Then restore the keystore dump that matches this database dump (see [Data key backups](self-hosting.md#data-key-backups)). Do not clear the marker: a new key opens nothing sealed before |
+| `keystore_grants_missing`  | Flag on, and the app role cannot use the `keystore` schema or its two user key functions, usually after a restore                                                                                                                                                                                 | Restart: the grants are applied at every start. If it persists, the restore was not run as `retrospend_owner`; restore again as that role                                                                             |
+| `category_index_missing`   | Flag on, and some category of an account with Advanced protection off has no name index                                                                                                                                                                                                           | Run `scripts/backfill-category-name-index.ts --apply`, then start                                                                                                                                                     |
+| `contact_hash_missing`     | Flag on, and after the start filled every plaintext address, some ghost or guest row with an address still has no hash of the current key. The log gives the table and a count                                                                                                                    | See below                                                                                                                                                                                                             |
+| `code_below_floor`         | The database holds a higher sealing floor than this build. It is checked at every start once the epoch is set, and on a start with the flag on, including one that reads a lower floor and then finds another build raised it (a rolling deploy)                                                  | Start the build that sealed the database, or a newer one. Do not roll back below the floor                                                                                                                            |
 
 `contact_hash_missing` means a row whose address is already sealed and has no hash. The start can fill only plaintext addresses, because a sealed one cannot be read there, and writers fail closed, so the usual cause is a restore that mixed a main dump and a keystore dump from different times. The clean fix is to restore the matching pair. The other fix is to remove the address from those rows on the owner connection: set a ghost's `email` to NULL, or delete the guest row. Take a backup first and count the rows against the log line.
 
@@ -93,7 +89,6 @@ Two phases. Phase A is the release with the flag off. Phase B is a later restart
 ### Phase B: immediately before the flag
 
 Each step has a check. Do them in this order, on the day you turn the flag on.
-
 1. **The release is on.** `_prisma_migrations` lists every migration up to the sealing floor migration (`20261113100000_sealing_floor`) and the build is one that allows sealing.
 2. **The master key works.** Restore the latest main and keystore backups into a scratch database, start a scratch app on it with the same key, and see it start. Do not point the scratch app at production.
 3. **No control characters in text.** Run `scripts/scan-control-chars.ts --fail`. It must exit 0. It exits 1 when a text column holds a control character or a value that starts with U+0001, which a sealed value would be mistaken for. It is a one-time gate: after the first sealed write it exits 1 by design.
@@ -104,7 +99,6 @@ Each step has a check. Do them in this order, on the day you turn the flag on.
 The scripts run in the app container as root, for example `docker exec -u root retrospend node_modules/.bin/tsx scripts/scan-control-chars.ts --fail`: they get the container's own database password, and the app could read it from a script of its own user. They need a `DATABASE_URL` that reads every row (the owner role, or the superuser URL the container has). The backfill also needs `AUTH_SECRET` and the master key in the environment. Prove each command on the scratch copy before you run it on production.
 
 Then:
-
 1. Set `DATA_KEYS_WRITE=true` and restart the app. The start checks everything, makes the instance key, fills contact hashes (a `Contact hashes filled: <table> <n>` line appears when any needed it), sets the epoch and starts listening. A refusal names its code: fix it from the table above and restart.
 2. Probe: sign in, add an expense titled `sealing probe`, rename a category, add a ghost with an email.
 3. Run the checks below.
@@ -156,7 +150,6 @@ The scratch app needs the master key the copy was made under, because a copy tha
 `SEALING_FLOOR` in `src/server/crypto/release.ts` is a number in each build. Every start with the flag on stores the highest one seen in `app_settings."sealingFloor"`. Once the epoch is set, a build with a lower floor refuses to start (`code_below_floor`). The first floor is 1, the first release the flag can run in. A build from before the check cannot refuse itself, so after the epoch is set never deploy an image older than the release that has it.
 
 What an older build does with sealed data, which is why the floor exists:
-
 - Below the release that sealed JSON copies: a replayed API response returns `{ sealed }` and an undo fails.
 - Below the release that opens sealed text on read: ciphertext shows as text, and the old code writes plaintext beside it.
 - Below the release that sealed ghost and guest contacts: those contacts cannot claim or resume.
