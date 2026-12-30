@@ -1440,5 +1440,25 @@
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: a gap that names a sealing this phone had closes for no other content"
 		]
+	},
+	{
+		"id": "sy.decided-whole",
+		"what": "A choice goes by what is there only in a vault that is proven",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "verdict === \"whole\" &&\n",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a choice stays when the server gives the lost version once more, in a vault that nothing proves"
+		]
+	},
+	{
+		"id": "hd.unsure-tap",
+		"what": "Rows a tap took in without a proof are nobody's to vouch for",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "const isUnsure = !core.isGivenWhole();",
+		"replace": "const isUnsure = false;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: what a tap took in a vault that nothing proves goes by no receipt of another phone"
+		]
 	}
 ]

@@ -416,11 +416,17 @@ export async function openHeld(cache: LeasedCache) {
 		feed = next;
 	}
 
-	/** The next pull goes over the whole vault. */
+	/** The next pull goes over the whole vault. `isUnsure`: rows were taken in that no head accounts for. */
 	const startOver = (
 		changed: ReadonlyMap<string, Held | null> = new Map(),
 		found?: ReadonlyMap<string, RecordProblem | null>,
-	) => commit(changed, found, { ...feed, fromStart: true });
+		isUnsure = false,
+	) =>
+		commit(changed, found, {
+			...feed,
+			fromStart: true,
+			...(isUnsure && { unsure: true as const }),
+		});
 
 	/**
 	 * The records are of another vault: nothing of them, or of its marks, counts

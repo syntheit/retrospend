@@ -192,9 +192,11 @@ export function createSync(core: Core) {
 		/**
 		 * Decided on another phone: whoever wrote what is there now had seen each row
 		 * of it (sealing.ts). Not of a row that a Keep of this phone has, as that may be
-		 * taken back, or was and is listed again.
+		 * taken back, or was and is listed again. And only in a vault that is proven: a
+		 * server could give the lost version once more, and take the choice away by it.
 		 */
 		const isDecided = ({ rows: lost }: Aside) =>
+			verdict === "whole" &&
 			lost.every(
 				(row) =>
 					!kept.has(nameIn(row)) &&
@@ -629,7 +631,9 @@ export function createSync(core: Core) {
 			const merged: Merged = { changed, given, replaced, own, foreign };
 			await adopt(merged, { anyway: true });
 			const found = [...changed.keys()].map((id): [string, null] => [id, null]);
-			await held.startOver(changed, new Map(found));
+			// Rows that no head accounts for: no receipt speaks for them (holding.ts).
+			const isUnsure = !core.isGivenWhole();
+			await held.startOver(changed, new Map(found), isUnsure);
 			const head = core.head();
 			const vault = log.vault();
 			if (head?.p && vault) await log.setVault({ ...vault, mark: head.s });

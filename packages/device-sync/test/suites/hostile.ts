@@ -731,6 +731,73 @@ export function hostileSuite(newWorld: NewWorld) {
 		);
 	});
 
+	/** A is given this version of Lunch in the place of the one the vault has. */
+	const gives = (w: World, phone: Phone, ciphertext: string) => {
+		phone.faults.changes = async () => {
+			const { records, ...page } = await w.vault.changes({});
+			return {
+				...page,
+				records: records.map((r) =>
+					r.id === lunchOf(w) ? { ...r, ciphertext } : r,
+				),
+			};
+		};
+	};
+	const lunchIn = async (w: World) =>
+		(await w.pulled()).find((r) => r.id === lunchOf(w))?.ciphertext as string;
+
+	holds(
+		"a choice stays when the server gives the lost version once more, in a vault that nothing proves",
+		async (w) => {
+			w.backend.pageSize = 500;
+			const [a, b] = await w.phones(2);
+			const backup = await w.pulled();
+			ok(await a.do("expenses.update", edit(w, "Lunch", "900000")));
+			await syncs(a);
+			const mine = await lunchIn(w);
+			await w.restore(backup);
+			await syncs(b);
+			ok(await b.do("expenses.update", edit(w, "Lunch", "1")));
+			await syncs(b);
+			await syncs(a);
+			expect(await lossesOn(a)).toEqual(["edited Expense amount"]);
+			gives(w, a, mine);
+			await syncs(a);
+			expect(await kinds(a)).toContain("withheld");
+			expect(await lunchOn(a, w)).toBe("1");
+			return async () =>
+				expect(await lossesOn(a)).toContain("edited Expense amount");
+		},
+	);
+	holds(
+		"what a tap took in a vault that nothing proves goes by no receipt of another phone",
+		async (w) => {
+			w.backend.pageSize = 500;
+			const [a, b] = await w.phones(2);
+			const c = await w.fresh();
+			const { other, show } = await secondHistory(w);
+			other.pageSize = 500;
+			show(b);
+			ok(await b.do("expenses.update", edit(w, "Lunch", "900000")));
+			await syncs(b);
+			const theirs = (await other.vault.changes({})).records;
+			ok(await a.do("expenses.update", edit(w, "Lunch", "4")));
+			await syncs(a);
+			await syncs(c);
+			const lunch = theirs.find((r) => r.id === lunchOf(w));
+			gives(w, a, lunch?.ciphertext as string);
+			await syncs(a);
+			await a.discard(lunchOf(w));
+			expect(await lunchOn(a, w)).toBe("900000");
+			const receipt = await c.store.period.receiptFor();
+			expect(receipt).not.toBeNull();
+			return async () =>
+				expect(await a.store.period.read(receipt ? [receipt] : [])).not.toBe(
+					"whole",
+				);
+		},
+	);
+
 	// T2: the person's word is said once, and holds on every phone.
 	describe("a loss that was decided on", () => {
 		for (const word of ["keep", "discard"] as const)
