@@ -5,7 +5,7 @@ import type { SetAsideRow } from "../src/types";
 import { wholeRow } from "./fake-db";
 import { spend } from "./ledger";
 import { memoryBackend } from "./memory-vault";
-import { backUp, look, openRound } from "./suites/storm";
+import { act, backUp, look, openRound } from "./suites/storm";
 import {
 	createLineage,
 	createUnits,
@@ -1174,6 +1174,73 @@ async function editUnderDeletion({ hoursBack = 1 } = {}) {
 	await loseList(a);
 	return { r, a };
 }
+
+it("a row this phone deleted is no loss when a restore takes it, and is one when it had the row again since (seed 27000043)", async () => {
+	for (const isKept of [false, true]) {
+		const { r } = await openRound(46);
+		const { w, phones } = r;
+		const [a, b] = phones;
+		const syncs = async () => {
+			for (const phone of [a, b, a, b]) await phone.sync();
+		};
+		const goBack = async ({ wires, server }: typeof without) => {
+			await w.restore(wires);
+			r.seen.restored(wires);
+			r.lineage.restored(server);
+			r.restores++;
+		};
+		await syncs();
+		const without = await backUp(r);
+		await act(r, a, undefined, "expense");
+		await syncs();
+		const [one] = [...r.saved.values()];
+		if (!one) throw new Error("No expense");
+		const has = async (phone: Phone) =>
+			Object.values(await phone.rows()).some(({ row }) => row.id === one.id);
+		const withIt = await backUp(r);
+		await look(r, a);
+		r.about = one;
+		await act(r, a, undefined, "delete");
+		if (isKept) {
+			await syncs();
+			expect(await has(a)).toBe(false);
+			// A restore takes the deletion, and B, who had heard of it, says that the row stays.
+			await goBack(withIt);
+			await b.sync();
+			await b.discard((await choiceOn(b)).id);
+			await syncs();
+			expect(await a.issues()).toEqual([]);
+			expect(await has(a)).toBe(true);
+			await look(r, a);
+		} else {
+			// Its deletion is damaged before A pulls that, so A goes by its own copy.
+			a.faults.writes = async (batch) => {
+				a.faults.writes = undefined;
+				await w.vault.writes(batch);
+				await w.backend.damage(recordId(p, w.keys, "Expense", one.id));
+				throw new Error("the answer is lost");
+			};
+			await a.sync();
+			// And can't send that yet.
+			a.faults.writes = async () => {
+				throw new Error("offline");
+			};
+			await a.sync();
+			await look(r, a);
+			a.faults.writes = undefined;
+			expect(await has(a)).toBe(false);
+		}
+		await goBack(without);
+		await a.sync();
+		expect(await has(a)).toBe(false);
+		await loseList(a);
+		if (isKept)
+			await expect(look(r, a)).rejects.toThrow(
+				"lost without a word added Expense",
+			);
+		else await look(r, a);
+	}
+});
 
 it("an account deleted over an older copy that went back is asked about by whoever had a newer balance, and one deleted by somebody who had it is not (seed 24050908)", async () => {
 	for (const isSeen of [true, false]) {

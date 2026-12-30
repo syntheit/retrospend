@@ -297,11 +297,16 @@ export function createSeen(keys: () => World["keys"]) {
 				if (id === head) continue;
 				const was = before?.get(id);
 				const now = nowOf(id);
-				// It still goes by its own copy, which is a deletion when that is what a
-				// leg nobody could read goes back as: its entry is deleted, and so is it.
+				// It still goes by its own copy. That is a deletion by now when it was
+				// made from the row, and what is stored of it can't be read. So is a leg
+				// nobody could read, whose entry is deleted.
 				if (was && now && (now.bad || now.fix === "put_back")) {
-					const isLeft = was.table === "AccountLeg" && now.p?.deleted === true;
-					next.set(id, isLeft ? (now.p as Payload) : was);
+					const gone = now.p?.deleted && !now.p.givenUp ? now.p : null;
+					const isOver =
+						gone &&
+						(was.table === "AccountLeg" ||
+							has(id, learn(id, gone), learn(id, was)));
+					next.set(id, isOver ? gone : was);
 					continue;
 				}
 				if (now?.p) next.set(id, now.p);
