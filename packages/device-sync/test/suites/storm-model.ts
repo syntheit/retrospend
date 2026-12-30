@@ -221,6 +221,18 @@ export function legsAstray(
 	}
 	return null;
 }
+/** The same of all that a phone holds. */
+export async function legsAstrayOn(
+	phone: Phone,
+	{ keys }: World,
+): Promise<string | null> {
+	const held = await heldBy(phone);
+	const isLost = (table: string, id: string) => {
+		const { bad, p: payload } = held?.get(recordId(p, keys, table, id)) ?? {};
+		return !!bad || payload?.givenUp === true;
+	};
+	return legsAstray(Object.values(await phone.rows()), isLost);
+}
 
 /**
  * What becomes of the lost deletion of a leg that is there again. It `waits` while
@@ -253,6 +265,8 @@ interface Lost {
 	had: Payload;
 	/** The Keep that was taken back had only brought it along, under this row id. */
 	brought?: string;
+	/** The deletion of a leg that waits for the one of its entry: only the cache knows of it. */
+	waits?: true;
 }
 /** What each phone once held, and what of it is still owed to the person. */
 export function createWatch(w: World, lineage: Lineage) {
@@ -445,9 +459,9 @@ export function createWatch(w: World, lineage: Lineage) {
 				const isLegGone = lost.had.table === "AccountLeg" && !rowOf(lost.had);
 				if (isSaid || isCovered(phone, lost, is)) owed.delete(name);
 				else if (isLegGone && isStaying(phone, rowOf(is))) owed.delete(name);
-				else if (isLegGone && legDeletion(held, listed, w.keys, rowOf(is)))
-					continue;
-				else if (isListed(listed, lost) || isCarried(choices, lost)) continue;
+				else if (isLegGone && legDeletion(held, listed, w.keys, rowOf(is))) {
+					lost.waits = true;
+				} else if (isListed(listed, lost) || isCarried(choices, lost)) continue;
 				else if (isDeciding) {
 					decided.add(name);
 					owed.delete(name);
@@ -547,6 +561,9 @@ export function createWatch(w: World, lineage: Lineage) {
 		forget(phone: Phone): void {
 			seen.delete(phone);
 			going.delete(phone);
+			// It goes with the deletion of its entry, over a record that is listed.
+			const owed = owedBy(phone);
+			for (const [name, { waits }] of owed) if (waits) owed.delete(name);
 		},
 		/** Whether a receipt of `from` may let `phone` drop everything. `isTakenBack`: a row the person was told is undone. */
 		async mayDrop(

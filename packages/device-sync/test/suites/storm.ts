@@ -50,7 +50,7 @@ import {
 	createUnits,
 	createWatch,
 	type Lineage,
-	legsAstray,
+	legsAstrayOn,
 } from "./storm-model";
 import { createSeen } from "./storm-seen";
 import {
@@ -833,7 +833,7 @@ async function takeBack(
 	}
 	return true;
 }
-const otherThan = (r: Round, phone: Phone) =>
+export const otherThan = (r: Round, phone: Phone) =>
 	r.phones.find((x) => x !== phone) as Phone;
 const namesIn = ({ rows }: Pick<Kept, "rows">, id: string) =>
 	rows.some((x) => x.rowId === id);
@@ -1009,7 +1009,7 @@ const seenIn = (issue: Issue) =>
 	issue.kind === "check_balance" ? issue.seen : undefined;
 
 /** The person decides over what is listed. */
-async function decide(r: Round, phone: Phone, keeps: number) {
+export async function decide(r: Round, phone: Phone, keeps: number) {
 	for (const issue of await phone.issues()) {
 		if (r.only && issue.kind !== r.only) continue;
 		if (issue.kind === "refused") continue;
@@ -1308,7 +1308,7 @@ async function isOfUse(
 	throw new Error(`Listed, though it was deleted: ${what}`);
 }
 
-async function sync(r: Round, phone: Phone) {
+export async function sync(r: Round, phone: Phone) {
 	const { dice: d } = r;
 	// A choice that is kept and then refused is listed again: it is known.
 	const asides = await phone.actions.entries("aside:");
@@ -1369,7 +1369,8 @@ export interface Backup {
 	wires: Awaited<ReturnType<World["pulled"]>>;
 	server: ReturnType<Lineage["backup"]>;
 }
-async function restore(r: Round, { wires, server }: Backup) {
+/** The server goes back to it, and no phone has heard of that. */
+export async function putBack(r: Round, { wires, server }: Backup) {
 	// No task is still at it, which may take in what the restore then takes.
 	await Promise.all(r.tasks.splice(0));
 	// Nor has a restored server a transaction open.
@@ -1385,6 +1386,9 @@ async function restore(r: Round, { wires, server }: Backup) {
 	r.restores++;
 	note(r, null, "restored");
 	await mourn(r);
+}
+async function restore(r: Round, backup: Backup) {
+	await putBack(r, backup);
 	// One phone hears of it first, and changes what the other one still has.
 	if (r.dice.chance(0.4)) return;
 	const first = r.dice.pick(r.phones);
@@ -1659,7 +1663,7 @@ async function healAndDelete(r: Round, phone: Phone) {
 	for (const x of [...r.phones, ...r.phones]) await sync(r, x);
 }
 
-async function clearCache(r: Round, phone: Phone) {
+export async function clearCache(r: Round, phone: Phone) {
 	await phone.wipeCache();
 	r.watch.forget(phone);
 	r.seen.forget(phone);
@@ -1943,7 +1947,7 @@ async function listen(r: Round) {
 }
 
 /** What is wrong at the end, or null. */
-async function verdict(r: Round): Promise<string | null> {
+export async function verdict(r: Round): Promise<string | null> {
 	const { w, phones } = r;
 	const fresh = await w.fresh();
 	if (r.rots && (await fresh.store.isUnsure())) return headless(r);
@@ -1962,22 +1966,18 @@ async function verdict(r: Round): Promise<string | null> {
 		if ((await cash(phone)) !== (await cash(fresh)))
 			return `phone ${n} shows another balance`;
 	}
-	const records = new Map(await fresh.cache().entries("record:"));
-	const isLost = (table: string, id: string) => {
-		const text = records.get(`record:${recordId(p, w.keys, table, id)}`);
-		const { bad, p: payload } = text ? JSON.parse(text) : {};
-		return !!bad || payload?.givenUp === true;
-	};
-	const astray = legsAstray(Object.values(rows), isLost);
+	const astray = await legsAstrayOn(fresh, w);
 	if (astray) return astray;
 	const about = new Set([...lost].flatMap((id) => rowsAbout(r, id)));
 	// The leg of an expense nobody could read before a restore is in no choice,
 	// and nothing in the expense says that it had one. A transfer names its
 	// accounts. Nor does an expense that was deleted meanwhile and put back have it.
-	const legless = new Set([...r.hurt].flatMap((id) => rowsAbout(r, id)));
+	const legless = hurtIn(r);
 	await look(r, fresh);
 	const said = await money(r, fresh, rows, lost.size + r.asked.size === 0);
 	if (said) return said;
+	const half = halfIn(r, rows);
+	if (half) return half;
 	for (const id of r.never)
 		if (wrote(rows, id)) return `${id} was refused, and is stored`;
 	const issues = (await Promise.all(phones.map((x) => x.issues()))).flat();
@@ -1996,16 +1996,7 @@ async function verdict(r: Round): Promise<string | null> {
 	const isPure = !r.restored && !r.rots && r.cleared.size === 0;
 	for (const one of r.saved.values()) {
 		if (about.has(one.id)) continue;
-		// Nor can an undo put back the leg of an account that a restore took, or that
-		// was given up by the time the undo ran again.
-		const isBack = one.undoneBy.some((u) => u.back);
-		const isCut = one.accounts.some(
-			(id) =>
-				!wrote(rows, id) ||
-				one.isCut ||
-				(isBack && legless.has(id)) ||
-				r.opened.some((x) => x.id === id && x.isDeleted),
-		);
+		const isCut = isCutIn(r, rows, one);
 		const isLegless = legless.has(one.id);
 		const said = wrongWith(one, rows, issues, refused, { isLegless, isCut });
 		if (said === HALF) r.tally.limits.push(said);
@@ -2131,6 +2122,50 @@ async function headless(r: Round): Promise<string | null> {
 	return null;
 }
 
+/** The records of these rows were damaged: they, and what they are part of. */
+const hurtIn = (r: Round) =>
+	new Set([...r.hurt].flatMap((id) => rowsAbout(r, id)));
+/**
+ * An account it is in was deleted or is gone. Nor can an undo put back the leg of
+ * an account that a restore took, or that was given up by the time it ran again.
+ */
+function isCutIn(r: Round, rows: Record<string, SealedRow>, one: Saved) {
+	const isBack = one.undoneBy.some((u) => u.back);
+	const hurt = hurtIn(r);
+	return one.accounts.some(
+		(id) =>
+			!wrote(rows, id) ||
+			one.isCut ||
+			(isBack && hurt.has(id)) ||
+			r.opened.some((x) => x.id === id && x.isDeleted),
+	);
+}
+
+/**
+ * An expense that has no leg in the account it was paid from, or one of another
+ * amount (no edit of a round moves money), and nobody was asked about that account.
+ * Where the leg itself was damaged nothing in the expense says that it had one.
+ */
+export function halfIn(
+	r: Round,
+	rows: Record<string, SealedRow>,
+): string | null {
+	const all = Object.values(rows).map(({ row }) => row);
+	const hurt = new Set([...r.hurt].map((x) => r.past.rows.get(x)?.expenseId));
+	for (const one of r.saved.values()) {
+		const { id, kind, amount, accounts } = one;
+		if (kind !== "expense" || accounts.length === 0 || !wrote(rows, id))
+			continue;
+		if (isCutIn(r, rows, one)) continue;
+		if (hurt.has(id) || accounts.some((x) => r.asked.has(x))) continue;
+		const legs = all.filter((row) => row.expenseId === id);
+		const said = legs.map((leg) => Number(leg.amount)).join();
+		if (said !== String(-Number(amount)))
+			return `the expense ${id.slice(0, 4)} of ${amount} has legs of ${said || "nothing"}, and nobody was asked`;
+	}
+	return null;
+}
+
 /** A known limit, of an expense only. */
 const HALF =
 	"an expense whose leg nobody could read before a restore or a deletion";
@@ -2143,7 +2178,7 @@ function wrongWith(
 		isLegless,
 		isCut,
 	}: {
-		/** A leg of it was damaged. */
+		/** A record of it was damaged; `halfIn` says when that is a reason. */
 		isLegless: boolean;
 		/** An account it is in was deleted or is gone, which takes its legs there along. */
 		isCut: boolean;
