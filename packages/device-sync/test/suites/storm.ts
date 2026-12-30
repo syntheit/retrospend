@@ -1631,6 +1631,9 @@ async function healAndDelete(r: Round, phone: Phone) {
 	const backup = await backUp(r);
 	if (!record || !backup.wires.some(({ id }) => id === record)) return;
 	await restore(r, backup);
+	// Damage gives the record a new place in the feed, and behind a transaction that
+	// is open nobody is given it. A broken disk moves nothing.
+	if (r.release) return;
 	await r.w.backend.damage(record);
 	r.hurt.add(record);
 	note(r, null, `damaged ${short(record)} to be put back`);
