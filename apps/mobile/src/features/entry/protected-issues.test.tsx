@@ -588,12 +588,13 @@ describe("a choice while protection is off", () => {
 		await screen.press("Keep");
 		expect(keep).toHaveBeenCalledWith("k", "set_aside");
 		expect(screen.isOpen("Keep Taxi?")).toBe(false);
-		const { message, undo } = world.toast.show.mock.calls.at(-1)?.[0] as {
-			message: string;
-			undo: { onUndo: () => Promise<unknown> };
+		const { message, undo } = (world.toast.show.mock.calls.at(-1)?.[0] ??
+			{}) as {
+			message?: string;
+			undo?: { onUndo: () => Promise<unknown> };
 		};
 		expect(message).toBe("Kept Taxi");
-		await act(async () => void (await undo.onUndo()));
+		await act(async () => void (await undo?.onUndo()));
 		expect(undoKeep).toHaveBeenCalledWith("token");
 	});
 
