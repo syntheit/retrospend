@@ -62,7 +62,7 @@ export interface AmissLeg {
 /** A few at a time, for one upload. What becomes of them: core.ts, `mendLegs`. */
 export function legsAmiss(records: ReadonlyMap<string, Held>): AmissLeg[] {
 	const [gone, there] = [new Set<string>(), new Set<string>()];
-	/** When a balance was typed or told right last, by account. */
+	/** When a balance was typed or told right last, by account. Every other edit of an account records its balance too, and nobody can tell them apart: that asks beside it. */
 	const said = new Map<unknown, string>();
 	const unsure = new Set<unknown>();
 	const say = (account: unknown, at: unknown) => {

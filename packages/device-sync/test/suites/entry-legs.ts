@@ -386,6 +386,28 @@ export function entryLegsSuite(newWorld: NewWorld) {
 		expect(await legsOf(b, id)).toEqual(["-38"]);
 	});
 
+	it("a server that holds the account back answers nothing: the leg waits for a vault that is proven", async () => {
+		const { w, b, id } = await cutAfterEntry();
+		const cash = recordId(p, w.keys, "AssetAccount", w.id.cash);
+		const c = await w.fresh();
+		await buy(w, c, "Bus", "5");
+		await syncs(c);
+		b.faults.changes = async (q) => {
+			const page = await w.vault.changes(q);
+			return { ...page, records: page.records.filter((r) => r.id !== cash) };
+		};
+		await syncs(b);
+		expect(await listed(w, b)).toEqual(
+			expect.arrayContaining(["withheld", "cash?"]),
+		);
+		expect(await legsOf(b, id)).toEqual([]);
+		b.faults.changes = undefined;
+		for (const { id: issue } of await b.issues()) await b.retry(issue);
+		// By hand: 1000 less 5 and less 38.
+		await agree(w, "957", ["Bus", "Lunch", "Taxi"], b);
+		expect(await legsOf(b, id)).toEqual(["-38"]);
+	});
+
 	it("the question stays where nobody has the leg any more", async () => {
 		const { w, b, id } = await cutAfterEntry();
 		await b.wipeCache();
