@@ -1247,8 +1247,16 @@ async function lookAtSeen(
 ): Promise<void> {
 	const { lost, needless, excuse } = await r.seen.look(phone, isDeciding);
 	if (excuse) r.tally.limits.push(excuse);
+	// Deleted on this very phone, which never heard that this was stored, and a
+	// restore took the row: it is as they asked.
+	const row = r.past.rows.get(lost?.record ?? "");
+	const isAsAsked =
+		lost?.what.startsWith("added ") &&
+		r.saved
+			.get(String(row?.id))
+			?.undoneBy.some((u) => u.by === phone && !u.back);
 	const what =
-		(lost && `lost without a word ${lost.what}`) ??
+		(lost && !isAsAsked && `lost without a word ${lost.what}`) ||
 		(needless && !excuse ? `lists for nothing ${needless}` : undefined);
 	if (!what) return;
 	note(r, phone, what);
