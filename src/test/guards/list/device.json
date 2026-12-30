@@ -1590,5 +1590,25 @@
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: a head that went back from a phone's copy names an upload whose rows are gone: they are listed (seed 26000279)"
 		]
+	},
+	{
+		"id": "kp.other-version",
+		"what": "A Keep is not done because another phone kept an older version of the row",
+		"file": "packages/device-sync/src/keep.ts",
+		"find": "if (change === \"added\" && apart.length > 0 && !hadSeen(one))",
+		"replace": "if ((false as boolean) && hadSeen(one))",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: two phones keep a new row that was lost whole, of which one had an older version: the newer one is there in the end, and nobody asks (liar 26000986)"
+		]
+	},
+	{
+		"id": "kp.seen-version",
+		"what": "What was changed since by somebody who had seen the kept row stays",
+		"file": "packages/device-sync/src/core.ts",
+		"find": "knewOf(p, held.records.get(id), versions) === true,",
+		"replace": "false && knewOf(p, held.records.get(id), versions) === true,",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: two phones keep a new row that was lost whole, of which one had an older version: what was changed since by somebody who saw both stays"
+		]
 	}
 ]

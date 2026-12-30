@@ -373,11 +373,19 @@ it("rows are as a choice wants them when each it is about is there, changed or g
 		const base = { record: "r", table: "Expense" as const, rowId: `${id}` };
 		return { ...base, change, ...sides, madeAt: [], ...more };
 	};
-	const is = (...rows: SetAsideRow[]) => isAsWanted(db, { rows, parents: [] });
+	let hadSeen = false;
+	const is = (...rows: SetAsideRow[]) =>
+		isAsWanted(db, { rows, parents: [] }, () => hadSeen);
 	const { lunch: here } = w.id;
 	expect(await is(about("added", here), about("removed", "gone"))).toBe(true);
 	expect(await is(about("added", here), about("added", "gone"))).toBe(false);
 	expect(await is(about("removed", here))).toBe(false);
+	// Another phone kept an older version of it, or one of somebody who saw this one.
+	const other = about("added", here, { mine: { ...lunch, title: "Dinner" } });
+	expect(await is(other)).toBe(false);
+	hadSeen = true;
+	expect(await is(other)).toBe(true);
+	hadSeen = false;
 	const edited = (title: string) =>
 		about("edited", here, {
 			mine: { ...lunch, title },

@@ -26,7 +26,7 @@ import { type Proven, provenBy } from "./proven";
 import { headId, isGivenUp, type Payload, recordId } from "./records";
 import { openRows } from "./rows";
 import { createRunner, newPass, type Pass } from "./runner";
-import { isOfServers } from "./sealing";
+import { isOfServers, knewOf } from "./sealing";
 import type { DeviceTx, Host, Issue, Keys, RowChange } from "./types";
 
 /** The keys are gone: also in the middle of a step, which then changes nothing. */
@@ -79,6 +79,8 @@ export async function openCore(host: Host) {
 		isUnknown: (id) => isUnknown(held.records.get(id)),
 		isOpenLoss: (id) => isOpenLoss(held.records.get(id)),
 		isAsked,
+		hadSeen: (id, versions) =>
+			knewOf(p, held.records.get(id), versions) === true,
 		loss: () => (!isPartial() ? "none" : isUnread() ? "unread" : "gone"),
 	});
 	const checksum = createChecksum(p, keys);
