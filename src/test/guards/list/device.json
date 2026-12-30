@@ -1815,5 +1815,13 @@
 		"find": "if (await isHeld(issue)) return { ok: false, error: HELD };",
 		"replace": "",
 		"tests": ["packages/device-account/src/keep-off.test.ts"]
+	},
+	{
+		"id": "ko.own-stamp",
+		"what": "What waited does not take the version of an expense that somebody changed before this phone read it",
+		"file": "packages/device-account/src/keep-off.ts",
+		"find": "const exact = isOwn ? (input as { amount: string }).amount : null;",
+		"replace": "const exact = (input as { amount: string }).amount;\n\t\t\t\t\tvoid isOwn;",
+		"tests": ["packages/device-account/src/keep-off.test.ts"]
 	}
 ]
