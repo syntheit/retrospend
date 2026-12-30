@@ -13,6 +13,7 @@
  */
 import { canonicalJson } from "@retrospend/crypto";
 import { lostOf } from "../../src/aside";
+import { LEG_MOVES } from "../../src/derived";
 import { type Held, openHeld } from "../../src/held";
 import { onlyRead } from "../../src/lease";
 import { MADE_AGAIN } from "../../src/namers";
@@ -91,8 +92,8 @@ export function createSeen(keys: () => World["keys"]) {
 		const exact = all.filter(([, { times }]) =>
 			madeAt.includes(String((times as Payload | undefined)?.row)),
 		);
-		// Of an account it says when that was opened.
-		const isExact = exact.length > 0 && table !== "AssetAccount";
+		// Of an account it says when that was opened, and of a balance when it was typed.
+		const isExact = exact.length > 0 && !Object.hasOwn(LEG_MOVES, table);
 		return (isExact ? exact : all).map(([print]) => print);
 	}
 	function has(id: string, now: string, was: string): boolean {
