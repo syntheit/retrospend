@@ -169,6 +169,24 @@ export function headGoneSuite(newWorld: NewWorld) {
 			}
 		});
 
+		it("stays listed when the server says from then on that nothing changed", async () => {
+			const w = await newWorld();
+			const { a } = await goneWithARow(w);
+			let isTold = false;
+			a.faults.changes = async ({ cursor }) => {
+				const { records } = await w.vault.changes({});
+				const all = isTold && cursor ? [] : records;
+				return { records: all, cursor: cursor ?? "all", hasMore: false };
+			};
+			await a.sync();
+			isTold = true;
+			for (let n = 0; n < 2; n++) {
+				expect(await a.issues()).toMatchObject([WAITS]);
+				await a.sync();
+			}
+			expect(await a.issues()).toMatchObject([WAITS]);
+		});
+
 		it("that comes back whole takes the question away", async () => {
 			const w = await newWorld();
 			const [a, b] = await w.phones(2);

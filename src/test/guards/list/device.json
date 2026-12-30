@@ -1400,5 +1400,15 @@
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: an old phone puts no head into the half-made vault of a second turn-on, and keeps its change"
 		]
+	},
+	{
+		"id": "hg.whole",
+		"what": "A vault without a head is looked at whole until there is one",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "await held.startOver(new Map([[id, gone]]), new Map([[id, \"withheld\"]]));",
+		"replace": "await held.commit(new Map([[id, gone]]), new Map([[id, \"withheld\"]]));",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: stays listed when the server says from then on that nothing changed"
+		]
 	}
 ]
