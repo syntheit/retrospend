@@ -702,6 +702,13 @@ it("the undo of a Keep may only be refused for what can be seen in the rows", ()
 	expect(reasonAgainst(turned, both, used)).toContain("uses");
 	const isRestored = true;
 	expect(reasonAgainst(there, both, { ...used, isRestored })).toContain("uses");
+	// When it was sent a restore had taken the row, which is there again (seed 25000684).
+	const none = { ...how, code: "not_found", isLater: true };
+	expect(reasonAgainst(there, both, { ...none, isRestored })).toContain(
+		"taken",
+	);
+	expect(reasonAgainst(there, both, none)).toBeNull();
+	expect(reasonAgainst(one, both, { ...none, isRestored })).toBeNull();
 	// The other one only changed the row: that can go first.
 	const only = { ...keptOf(main, [group]), rows: turned.rows };
 	expect(reasonAgainst(one, both, { ...used, standing: [only] })).toContain(

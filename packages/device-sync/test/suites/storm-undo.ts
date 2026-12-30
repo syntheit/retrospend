@@ -359,6 +359,10 @@ export function reasonAgainst(
 	const chosen = new Set(chosenIn(kept));
 	if (isLater && [...chosen].some((name) => !is.has(name) && was.has(name)))
 		return "a later write took it out";
+	// It is there again by now, by a Keep that ran after it.
+	if (isLater && isRestored && code === "not_found")
+		if (changedIn(kept).length > 0)
+			return "a restore had taken what it changed";
 	if (code === "record_unreadable") return isPartial ? "unreadable" : null;
 	const own = kept.rows.map(nameIn);
 	// A Keep that came to nothing when it ran again has no undo.
