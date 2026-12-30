@@ -423,8 +423,10 @@ describe("protection turned off on another phone", () => {
 					await app.account.store.durable.keys(`protected:${SCOPE}:aside:`),
 				).toHaveLength(1);
 				// Nor is a token of before good for anything there.
-				expect(await lifecycle.undoKeep('{"undo":"x"}')).toMatchObject({
+				const token = JSON.stringify({ undo: "x", aside: { rows: [] } });
+				expect(await lifecycle.undoKeep(token)).toMatchObject({
 					ok: false,
+					detail: "locked",
 				});
 			} finally {
 				end();

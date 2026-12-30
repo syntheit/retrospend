@@ -171,6 +171,18 @@ describe("a choice that stays a file, and why", () => {
 			"a new title of a refund",
 			[edited({ title: "Back" }, { direction: "IN", inType: "REFUND" })],
 		],
+		["money_in", "by its direction alone", [added({ direction: "IN" })]],
+		["money_in", "by its kind alone", [added({ inType: "REFUND" })]],
+		[
+			"money_in",
+			"one that was money in, though nothing says that this changed",
+			[
+				{
+					...edited({ title: "Supper" }),
+					was: { ...DINNER, direction: "IN" },
+				},
+			],
+		],
 		["not_spending", "an adjustment", [added({ entryKind: "ADJUSTMENT" })]],
 		["draft", "a draft", [added({ status: "DRAFT" })]],
 		["spread", "a spread expense", [added({ isAmortizedParent: true })]],
