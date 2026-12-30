@@ -264,7 +264,19 @@ export function createSeen(keys: () => World["keys"]) {
 					const { from, at } = (now?.mended ?? {}) as Record<string, number>;
 					return now?.deleted === true && from === 0 && at === v;
 				});
-				if (isOldDeletion)
+				// The choice names what was lost then. The row itself went with another
+				// restore, before the Keep was sent and wrote it anew.
+				const isAfterKeep = rows.some(({ record }) => {
+					const now = nowOf(record)?.p;
+					return (
+						absent.has(record) &&
+						!!now &&
+						byKeep.has(`${record} ${printOf(now)}`)
+					);
+				});
+				if (isAfterKeep)
+					strange.excuse = "a Keep that was sent after another restore";
+				else if (isOldDeletion)
 					strange.excuse = "a deletion of no known age went back";
 				else if (isWord)
 					strange.excuse = "a word that met a newer version before it was sent";

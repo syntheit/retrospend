@@ -836,6 +836,38 @@ describe("who saw what", () => {
 		expect(await seen.look(a)).toEqual({});
 	});
 
+	it("a Keep that brings back a row another restore took since is no answer about that row, and the model says why (seed 24060144)", async () => {
+		const w = await newWorld(await memoryBackend());
+		const seen = followSeen(w);
+		const [a] = await w.phones(1);
+		const empty = await w.pulled();
+		const { id } = ok<{ id: string }>(
+			await a.do("categories.create", { name: "Fares" }),
+		);
+		await a.sync();
+		expect(await seen.look(a)).toEqual({});
+		const there = await w.pulled();
+		ok(await a.do("categories.update", { id, name: "Rides" }));
+		const taxi = { ...spend(w, "Taxi", "5"), categoryId: id };
+		ok(await a.do("expenses.create", taxi));
+		await a.sync();
+		expect(await seen.look(a)).toEqual({});
+		await seen.restore(there);
+		await a.sync();
+		expect(await seen.look(a)).toEqual({});
+		for (const one of await a.issues()) {
+			if (one.kind !== "set_aside") continue;
+			ok(await a.retry(one.id));
+			seen.decide(one.rows, true);
+		}
+		await seen.restore(empty);
+		await a.sync();
+		expect(await seen.look(a)).toEqual({
+			needless: expect.stringContaining("added Category"),
+			excuse: "a Keep that was sent after another restore",
+		});
+	});
+
 	it("what was let go of, or is listed, on another phone is no loss here", async () => {
 		for (const how of ["let go of", "listed there", "nobody asked"]) {
 			const { w, a, b, c, seen, backup } = await lostEdit();
