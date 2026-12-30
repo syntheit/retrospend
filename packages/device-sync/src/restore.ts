@@ -19,6 +19,7 @@ import {
 import type { Core } from "./core";
 import { copiesOf, entriesOf } from "./counted";
 import { ROW } from "./edits";
+import { waitsWithEntry } from "./entry-legs";
 import {
 	type Held,
 	isApart,
@@ -142,19 +143,15 @@ export function createRestore(core: Core) {
 				sameContent(r.mine as Payload | null, lost.mine as Payload | null) &&
 				(lost.columns ?? []).every((c) => r.columns?.includes(c)),
 		);
+	const listsAll = (other: Aside, { id, rows }: Aside): boolean =>
+		other.id !== id && rows.every((lost) => isListedIn(other, lost));
 	/** A choice of the end of a period that another one lists whole goes, so each loss is asked about once: it may have been listed while protection was off, and the rows did not go before it was on again. */
 	async function dropListedTwice(): Promise<void> {
 		for (const one of log.asides())
 			if (
 				one.ended &&
 				!one.undone &&
-				log
-					.asides()
-					.some(
-						(other) =>
-							other.id !== one.id &&
-							one.rows.every((lost) => isListedIn(other, lost)),
-					)
+				log.asides().some((other) => listsAll(other, one))
 			)
 				await log.dropAside(one.id);
 	}
@@ -166,9 +163,11 @@ export function createRestore(core: Core) {
 		others: Iterable<string>,
 		ended?: { end: string; side: Side },
 	): Promise<void> {
-		if (found.length === 0) return;
 		const { held: own, nameOf: named } = ended?.side ?? vaultOfNow;
-		const lost = withParts(found, now, own).map((row) =>
+		const entryNow = (table: string, id: string) => now(named(table, id));
+		const asked = found.filter((row) => !waitsWithEntry(row, entryNow));
+		if (asked.length === 0) return;
+		const lost = withParts(asked, now, own).map((row) =>
 			withSeen(row, now, own),
 		);
 		const mineOf = (table: string, id: string) =>
@@ -223,7 +222,9 @@ export function createRestore(core: Core) {
 				...(isEnded && { ended: true }),
 				...(asks.length > 0 && { asks }),
 			};
-			await log.setAside(aside);
+			// Found at the end already, and the app died before those rows went.
+			const isKnown = (other: Aside) => listsAll(other, aside);
+			if (!isEnded || !log.asides().some(isKnown)) await log.setAside(aside);
 		}
 		await dropListedTwice();
 	}

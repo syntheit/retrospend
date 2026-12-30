@@ -10,7 +10,8 @@ import { rowPrint, toBase64Url } from "@retrospend/crypto";
 import { type Batch, type Entry, openActionLog } from "./action-log";
 import { asGiven, type Counting, createChecksum, unprovenIn } from "./checksum";
 import { isHeldUp, type VaultState } from "./due";
-import type { Times } from "./edits";
+import { type Times, timesAfter } from "./edits";
+import { legsAmiss, mendLeg } from "./entry-legs";
 import {
 	type Held,
 	isOpenLoss,
@@ -21,7 +22,7 @@ import {
 } from "./held";
 import { keepInputOf } from "./keep";
 import { createLease } from "./lease";
-import { type Plan, withChanges, wordOf } from "./plan";
+import { asking, EMPTY_PLAN, type Plan, withChanges, wordOf } from "./plan";
 import { type Proven, provenBy } from "./proven";
 import { headId, isGivenUp, type Payload, recordId } from "./records";
 import { openRows } from "./rows";
@@ -200,12 +201,78 @@ export async function openCore(host: Host) {
 		if (rows.isPricedOld()) rows.forget();
 	}
 
+	/** Whether a change may go on top of this record now. */
+	const mayWrite = (record: Held | undefined) =>
+		writable(record) && !isHeldUp(record, () => vaultState());
+	/** The plan with what an action changed, or why that cannot be sent. */
+	const added = (
+		plan: Plan,
+		changes: readonly RowChange[],
+		times: ReadonlyMap<string, Times>,
+		{ action, undoes }: Pick<Entry, "action" | "undoes">,
+	) =>
+		withChanges(
+			plan,
+			changes,
+			idOf,
+			held.records,
+			mayWrite,
+			(id) => times.get(id) ?? {},
+			wordOf(action.route, undoes && log.entries.get(undoes.key)?.action.route),
+			keepInputOf(action.route, action.input).asks,
+		);
+
+	/**
+	 * Puts the legs where their entries are (entry-legs.ts), each with a question on
+	 * its account; one that can't go or come leaves the question alone. In no journal,
+	 * as it follows from the confirmed rows. Answers what there is to send of it. Only
+	 * in a vault that is proven: of another one more may be there.
+	 */
+	async function mendLegs(_proof: Proven, pass: Pass): Promise<Plan> {
+		const at = new Date(host.now()).toISOString();
+		let plan = EMPTY_PLAN;
+		for (const leg of legsAmiss(held.records)) {
+			const id = idOf("AssetAccount", String(leg.row.accountId));
+			const account = held.records.get(id);
+			if (account && !mayWrite(account)) continue;
+			const tx = rows.begin();
+			await mendLeg(rows.db(), leg);
+			const changes = rows.db().changesSince(tx);
+			const times = new Map(pass.times);
+			for (const change of changes) {
+				const record = idOf(change.table, change.id);
+				const known = times.get(record) ?? knownTimes(record);
+				times.set(record, timesAfter(change, known, at));
+			}
+			const next = withChanges(
+				plan,
+				changes,
+				idOf,
+				held.records,
+				mayWrite,
+				(record) => times.get(record) ?? {},
+				"kept",
+			);
+			if ("code" in next) rows.rollback(tx);
+			else {
+				plan = next;
+				for (const [record, time] of times) pass.times.set(record, time);
+				rows.commit(tx);
+			}
+			plan = asking(plan, id, account);
+		}
+		return plan;
+	}
+
 	/** Runs the pending actions on top of the confirmed rows: all, or the ones the view lacks. */
 	async function ensureView() {
 		if (!rows.isView()) {
 			rows.confirmed();
 			viewed = 0;
 			onView = newPass();
+			const isAmiss = legsAmiss(held.records).length > 0;
+			const proven = isAmiss ? proof() : null;
+			if (proven) await mendLegs(proven, onView);
 		}
 		for (const entry of log.pending()) {
 			if (entry.n <= viewed) continue;
@@ -304,6 +371,7 @@ export async function openCore(host: Host) {
 		isGivenWhole,
 		headAsCounted,
 		vouchedNames,
+		mendLegs,
 		ensureView,
 		keep,
 		/** What the pending actions came to on the view. */
@@ -338,25 +406,7 @@ export async function openCore(host: Host) {
 		isUnsure: () => isUnsure(),
 		isPartial,
 		isUnread,
-		added: (
-			plan: Plan,
-			changes: readonly RowChange[],
-			times: ReadonlyMap<string, Times>,
-			{ action, undoes }: Pick<Entry, "action" | "undoes">,
-		) =>
-			withChanges(
-				plan,
-				changes,
-				idOf,
-				held.records,
-				(record) => writable(record) && !isHeldUp(record, () => vaultState()),
-				(id) => times.get(id) ?? {},
-				wordOf(
-					action.route,
-					undoes && log.entries.get(undoes.key)?.action.route,
-				),
-				keepInputOf(action.route, action.input).asks,
-			),
+		added,
 		changed,
 		settle,
 		dropPending,

@@ -148,6 +148,14 @@ function questionAfter(
 	return checked === undefined ? {} : { checked };
 }
 
+/** The plan with a question on this account, in the same upload as what it is asked for. */
+export function asking(plan: Plan, id: string, now: Held | undefined): Plan {
+	const p = plan.writes.get(id)?.payload ?? now?.p;
+	if (!p?.row || p.check === true) return plan;
+	const writes = new Map(plan.writes).set(id, planned({ ...p, check: true }));
+	return { ...plan, writes };
+}
+
 /** The accounts a change moves by their legs. */
 const movedBy = ({ table, before, after }: RowChange): unknown[] =>
 	table === "AccountLeg"

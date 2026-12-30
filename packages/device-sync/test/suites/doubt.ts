@@ -554,7 +554,11 @@ export function doubtSuite(newWorld: NewWorld) {
 						isChanged ? ["Lunch"] : all,
 					);
 				// What somebody changed since stays, and the person is told what it lacks.
-				expect(await kinds(a), what).toEqual(isChanged ? ["set_aside"] : []);
+				// One that was given up was on no screen for a while, and still counted.
+				const isAsked = isNew && name.startsWith("given up");
+				expect(await kinds(a), what).toEqual(
+					isChanged ? ["set_aside"] : isAsked ? ["check_balance"] : [],
+				);
 				for (const [stored, byLegs] of Object.values(await books(fresh)))
 					expect(stored, what).toBe(byLegs);
 			}

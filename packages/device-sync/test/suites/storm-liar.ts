@@ -348,6 +348,10 @@ async function run(
 				one.isHalf = false;
 				if (isHalf) lose();
 				store(vault, isHalf);
+				// Its head is there: that speaks of all of them, and whoever is given the
+				// others later has what belongs to it.
+				if (isHalf && wires.some((x) => x.id === head && vault.get(head) === x))
+					for (const wire of wires) never.delete(readable(wire) ?? "");
 				// What it is given of these from now on is what it wrote.
 				for (const { id } of wires) {
 					one.lies.delete(id);
@@ -544,9 +548,12 @@ async function run(
 			phone,
 			`writes ${short(record)} ${isDeletion ? "off" : amount}: ${done.ok}`,
 		);
-		const { over } = told.get(phone) as Told;
-		if (done.ok && saw)
-			over.set(record, (over.get(record) ?? new Set()).add(saw));
+		const { over, kept } = told.get(phone) as Told;
+		// A row that was kept is on the screen before that is sent.
+		const seen = [...kept.keys()].filter((node) => node.startsWith(record));
+		if (saw) seen.push(saw);
+		if (done.ok && seen.length > 0)
+			over.set(record, new Set([...(over.get(record) ?? []), ...seen]));
 	}
 
 	/** One of the lies, to one phone. Answers whether there was anything to tell. */

@@ -550,7 +550,7 @@
 		"find": "const kept = { v: 0, p: null, ...(held && bare(held)), s: version, seal };",
 		"replace": "const kept = {\n\t\t...{ v: 0, p: null, ...(held && bare(held)) },\n\t\t...{ s: version, seal: held?.seal ?? seal },\n\t};",
 		"tests": [
-			"packages/device-sync/test/sync.test.ts :: of a head that is damaged it is still told"
+			"packages/device-sync/test/sync.test.ts :: of a head that is damaged in its nonce it is still told"
 		]
 	},
 	{
@@ -1459,6 +1459,206 @@
 		"replace": "v: head?.v ?? 0",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: that comes back whole takes the question away on a phone without its cache too, which was shown an older one before"
+		]
+	},
+	{
+		"id": "el.goes",
+		"what": "A leg that is there without its entry goes",
+		"file": "packages/device-sync/src/entry-legs.ts",
+		"find": "else if (isDeletion(p)) gone.add(",
+		"replace": "else if (false) gone.add(",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: the legs of a transfer that is gone go both, with their money, and both accounts are asked about"
+		]
+	},
+	{
+		"id": "el.comes",
+		"what": "A leg follows its entry back, also when somebody changed that since",
+		"file": "packages/device-sync/src/entry-legs.ts",
+		"find": "const follows = goesBack || (had.back && isThere && !isAnswered);",
+		"replace": "const follows = goesBack;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: its leg follows also when somebody changed the entry since, and not when they answered"
+		]
+	},
+	{
+		"id": "el.answered",
+		"what": "And not once the person answered",
+		"file": "packages/device-sync/src/entry-legs.ts",
+		"find": "const isAnswered = had.back && !account?.p?.check;",
+		"replace": "const isAnswered = false;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: its leg follows also when somebody changed the entry since, and not when they answered"
+		]
+	},
+	{
+		"id": "el.first",
+		"what": "The question goes with the entry, before its leg follows",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "for (const id of bringLegs(changed, { replaced, own })) ask(id);",
+		"replace": "bringLegs(changed, { replaced, own });",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an entry that goes back brings the question before its leg follows, on every phone"
+		]
+	},
+	{
+		"id": "el.typed",
+		"what": "A balance somebody typed since stays when a leg goes",
+		"file": "packages/device-sync/src/entry-legs.ts",
+		"find": "if (p.table === \"AssetSnapshot\") say(row?.accountId, row?.recordedAt);",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a balance somebody typed while such a leg waited stays, and is asked about"
+		]
+	},
+	{
+		"id": "el.copy",
+		"what": "So it does under a leg that went back as a copy",
+		"file": "packages/device-sync/src/entry-legs.ts",
+		"find": "mendedIn(p) !== null || ",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: nor does it move when a copy of the leg went back without its money, and the person said nothing"
+		]
+	},
+	{
+		"id": "el.asks",
+		"what": "No leg goes or comes without a question on its account",
+		"file": "packages/device-sync/src/core.ts",
+		"find": "plan = asking(plan, id, account);",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: the legs of a transfer that is gone go both, with their money, and both accounts are asked about"
+		]
+	},
+	{
+		"id": "el.refused",
+		"what": "A leg that can't go leaves nothing but the question",
+		"file": "packages/device-sync/src/core.ts",
+		"find": "if (\"code\" in next) rows.rollback(tx);",
+		"replace": "if (\"code\" in next) return EMPTY_PLAN;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a leg that can't go leaves the question: what it moves can't be written"
+		]
+	},
+	{
+		"id": "el.account",
+		"what": "A leg whose account waits holds up no other",
+		"file": "packages/device-sync/src/core.ts",
+		"find": "if (account && !mayWrite(account)) continue;",
+		"replace": "if (account && !mayWrite(account)) return EMPTY_PLAN;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a leg stays while the record of its account can't be read, and holds up no other; then it goes with its money"
+		]
+	},
+	{
+		"id": "el.waits",
+		"what": "The lost deletion of a leg is not asked about apart from its entry",
+		"file": "packages/device-sync/src/restore.ts",
+		"find": "const asked = found.filter((row) => !waitsWithEntry(row, entryNow));",
+		"replace": "const asked = found;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: while such a deletion waits for the person the leg waits with it, and goes when they say so"
+		]
+	},
+	{
+		"id": "el.proven",
+		"what": "Legs are mended only in a vault that is proven",
+		"file": "packages/device-sync/src/prepare.ts",
+		"find": "let plan = proof ? await core.mendLegs(proof, pass) : EMPTY_PLAN;",
+		"replace": "let plan = await core.mendLegs(proof as never, pass);",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a leg stays in a vault that does not add up: its entry may be held back"
+		]
+	},
+	{
+		"id": "el.once",
+		"what": "An entry that is made again has one leg, also where the old one was left",
+		"file": "packages/device-sync/src/runner.ts",
+		"find": "if (old.length === 0) {",
+		"replace": "if (old.length >= 0) {",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: the undo of a deletion brings an expense back with one leg, also when the old one was there without it (seed 24010628)"
+		]
+	},
+	{
+		"id": "el.idle",
+		"what": "And that alone is reason enough for an upload",
+		"file": "packages/device-sync/src/prepare.ts",
+		"find": "const isIdle = log.pending().length === 0 && !isAmiss;",
+		"replace": "const isIdle = log.pending().length === 0;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a deletion that goes back over a damaged expense takes the leg along, which is not asked about by itself, and its money (seed 24060517)"
+		]
+	},
+	{
+		"id": "el.up",
+		"what": "An entry the person gives up asks about the account that still counts it",
+		"file": "packages/device-sync/src/entry-legs.ts",
+		"find": "if (wholesIn(is.p).some((e) => now(e)?.fix === \"give_up\"))",
+		"replace": "if (false)",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an entry the person gives up asks about the account that still counts it"
+		]
+	},
+	{
+		"id": "el.moves",
+		"what": "The deletion of a leg that goes back over its copy asks as well",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "const isAsked = isOld || isMoved || p.check === true;",
+		"replace": "const isAsked = isOld || p.check === true;",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: the deletion of a leg that goes back over its copy asks as well, though the entry is still there"
+		]
+	},
+	{
+		"id": "el.word",
+		"what": "A tap takes the question along whatever can be said of the vault",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "...(asked && { asked }),",
+		"replace": "",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an entry the person puts back takes the question along also in a vault that nothing proves"
+		]
+	},
+	{
+		"id": "el.right",
+		"what": "A balance somebody called right stays when a leg goes",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "const p = { ...right, times: saidAt(timesOf(right), at) };",
+		"replace": "const p = { ...right, times: timesOf(right) };",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: a balance they said is right stays under a leg that goes, too"
+		]
+	},
+	{
+		"id": "el.unread",
+		"what": "An account that can't be read takes the question along with its copy",
+		"file": "packages/device-sync/src/mend.ts",
+		"find": "account.fix === \"put_back\" || isUnread(account)",
+		"replace": "account.fix === \"put_back\"",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an account that can't be read when the entry goes back takes the question along, and holds what its copy says"
+		]
+	},
+	{
+		"id": "el.unsure",
+		"what": "The balance of a copy nobody vouched for stays under a leg that follows",
+		"file": "packages/device-sync/src/entry-legs.ts",
+		"find": "mendedIn(p) !== null || unsure.has(row.accountId)",
+		"replace": "mendedIn(p) !== null",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: so it does when that copy is the newest there was"
+		]
+	},
+	{
+		"id": "rs.listed-once",
+		"what": "A loss that was listed at the end of a period is not listed again in the next one",
+		"file": "packages/device-sync/src/restore.ts",
+		"find": "if (!isEnded || !log.asides().some(isKnown)) await log.setAside(aside);",
+		"replace": "await log.setAside(aside);",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: listed while protection was off, each loss is listed once at every moment of the first sync of the new vault (seed 24020156)"
 		]
 	},
 	{

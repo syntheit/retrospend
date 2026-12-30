@@ -174,6 +174,17 @@ async function look(w: World, phone: Opened): Promise<WithoutPreview> {
 	if (!seen.ok) throw new Error(seen.reason);
 	return seen.preview;
 }
+/** The balances that are asked about are right as they are; answers how many. */
+async function sayRight({ store }: Opened): Promise<number> {
+	let asked = 0;
+	for (const issue of await store.issues()) {
+		if (issue.kind !== "check_balance") continue;
+		expect(await store.discard(issue.id, issue.kind, issue.seen)).toBe("done");
+		asked++;
+	}
+	await store.sync();
+	return asked;
+}
 const stateOf = async (userId: string) =>
 	(
 		await adminDb.user.findUniqueOrThrow({
@@ -232,6 +243,12 @@ describe("a record nobody can open", () => {
 		});
 		await phone.store.discard(id, "altered");
 		await phone.store.sync();
+		// Its legs still count in two accounts, so those are asked about first.
+		expect(await ordinary(w, phone)).toMatchObject({
+			reason: "sync_issues",
+			detail: "check_balance",
+		});
+		expect(await sayRight(phone)).toBe(2);
 		await openTransactionsEnded();
 		expect(await ordinary(w, phone)).toEqual({
 			ok: false,
@@ -354,6 +371,7 @@ async function gaveUp() {
 	await phone.store.sync();
 	await phone.store.discard(id, "altered");
 	await phone.store.sync();
+	await sayRight(phone);
 	await openTransactionsEnded();
 	return { w, phone };
 }

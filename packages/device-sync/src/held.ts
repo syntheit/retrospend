@@ -65,7 +65,13 @@ export interface Held {
 	/** A leg that somebody deleted, held until its entry is asked about (restore.ts). Its account went on without it. */
 	part?: true;
 	/** Of a deleted leg, while nobody here can read what became of its entry: the leg as this phone had it, to go back with the entry (mend.ts). */
-	had?: { v: number; p: Payload; own: Sealing };
+	had?: {
+		v: number;
+		p: Payload;
+		own: Sealing;
+		/** The entry went back, and the leg is to follow until the person answered about its account (entry-legs.ts). */
+		back?: true;
+	};
 	/**
 	 * Of a record that was mended: the copies this phone had before this one, each
 	 * by the name of its sealing and as a pair. A gap names a sealing, and a list a
