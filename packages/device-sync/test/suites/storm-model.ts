@@ -323,11 +323,7 @@ export function createWatch(w: World, lineage: Lineage) {
 		 * where the times decide: they say so of a deletion that came later, and not
 		 * of one with the same time, which clocks that went back leave.
 		 */
-		async look(
-			phone: Phone,
-			isDeciding = false,
-			counted?: string,
-		): Promise<string | null> {
+		async look(phone: Phone, isDeciding = false): Promise<string | null> {
 			const held = await heldBy(phone);
 			if (!held) return null;
 			const owed = owedBy(phone);
@@ -362,9 +358,7 @@ export function createWatch(w: World, lineage: Lineage) {
 				const is = now.get(lost.id);
 				const isAsAsked = !rowOf(is) && isGoneAgain(rowOf(lost.had));
 				const isSaid = isAsAsked || isLetGo(phone, name, lost);
-				const isCounted = lost.id === counted;
-				if (isSaid || isCounted || isCovered(phone, lost, is))
-					owed.delete(name);
+				if (isSaid || isCovered(phone, lost, is)) owed.delete(name);
 				else if (isListed(listed, lost) || isCarried(choices, lost)) continue;
 				else if (isDeciding) {
 					decided.add(name);

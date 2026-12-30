@@ -42,12 +42,16 @@ export interface Strange {
 	lost?: { record: string; what: string };
 	/** It asks about rows that whoever wrote what is there now had seen, all of them. */
 	needless?: string;
+	/** Why that one is known to be asked (docs/security/threat-model.md, section 6). */
+	excuse?: string;
 }
 
 export function createSeen(keys: () => World["keys"]) {
 	/** What the vault has of each record; null when nobody can read it. */
 	let vault = new Map<string, { print: string } | null>();
 	const written = new Set<string>();
+	/** Records of which a content was written once more, over what a restore had left. */
+	const sentAgain = new Set<string>();
 	/** What a content is made from by a Keep alone, and the records whose Keep was taken back. */
 	const byKeep = new Map<string, Set<string>>();
 	const takenBack = new Set<string>();
@@ -117,6 +121,10 @@ export function createSeen(keys: () => World["keys"]) {
 				if (!payload) continue;
 				const name = `${id} ${printOf(payload)}`;
 				const isKnown = written.has(name);
+				const isOver = vault.get(id)?.print !== printOf(payload);
+				// Not by a Keep, which says what it was made from.
+				const isKept = (decided.get(id) ?? []).some((x) => x.isKept);
+				if (isKnown && isOver && !isKept && !payload.mended) sentAgain.add(id);
 				written.add(name);
 				const now = learn(id, payload);
 				const below = vault.get(id);
@@ -238,10 +246,17 @@ export function createSeen(keys: () => World["keys"]) {
 						from.length === 0 || from.some((was) => !has(row.record, to, was))
 					);
 				});
-				if (!isLost)
-					strange.needless ??= rows
-						.map((x) => `${x.change} ${x.table} ${x.record.slice(0, 4)}`)
-						.join(", ");
+				if (isLost || strange.needless) continue;
+				strange.needless = rows
+					.map((x) => `${x.change} ${x.table} ${x.record.slice(0, 4)}`)
+					.join(", ");
+				const isWord = rows.some(({ record }) =>
+					(decided.get(record) ?? []).some(({ isKept }) => !isKept),
+				);
+				if (isWord)
+					strange.excuse = "a word that met a newer version before it was sent";
+				else if (rows.some(({ record }) => sentAgain.has(record)))
+					strange.excuse = "a write that ran again after a restore";
 			}
 			if (!held.feed().complete) return strange;
 			const next = new Map<string, Payload>();

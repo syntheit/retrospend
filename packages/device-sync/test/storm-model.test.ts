@@ -1,5 +1,5 @@
 /** What the random rounds take for a loss, on days written out by hand. */
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { openWire, recordId, type WireRecordDto } from "../src/records";
 import type { SetAsideRow } from "../src/types";
 import { wholeRow } from "./fake-db";
@@ -1032,47 +1032,17 @@ async function editUnderDeletion({ hoursBack = 1 } = {}) {
 	expect((await choiceOn(a)).rows.map((x) => x.change)).toContain("added");
 	// As it was before a version said what its writer had seen.
 	await loseList(a);
-	return { r, a, taxi };
+	return { r, a };
 }
 
-describe("an edit a restore took, under a deletion by somebody who never saw it (E, seed 20000578)", () => {
-	it("is counted once, whatever the clocks did", async () => {
-		for (const hoursBack of [0, 1]) {
-			const { r, a } = await editUnderDeletion({ hoursBack });
-			await look(r, a);
-			expect(r.tally.limits, `${hoursBack}`).toEqual([
-				expect.stringContaining("E: an edit a restore took"),
-			]);
-			// And it is not owed any more.
-			await look(r, a);
-			expect(r.tally.limits).toHaveLength(1);
-		}
-	});
-
-	it("is wrong in a round without a restore, and in a strict one", async () => {
-		const said = "lost without a word added Expense";
-		const { r, a } = await editUnderDeletion();
-		r.restores = 0;
-		await expect(look(r, a)).rejects.toThrow(said);
+it("an edit a restore took, under a deletion by somebody who never saw it, is wrong in every round, whatever the clocks did (E, seed 20000578)", async () => {
+	for (const hoursBack of [0, 1]) {
+		const { r, a } = await editUnderDeletion({ hoursBack });
+		await expect(look(r, a)).rejects.toThrow(
+			"lost without a word added Expense",
+		);
 		expect(r.tally.limits).toEqual([]);
-		const strict = await editUnderDeletion();
-		vi.stubEnv("STORM_STRICT", "1");
-		try {
-			await expect(look(strict.r, strict.a)).rejects.toThrow(said);
-		} finally {
-			vi.unstubAllEnvs();
-		}
-	});
-
-	it("excuses no other record, and none in a later look", async () => {
-		const { r, a, taxi } = await editUnderDeletion();
-		const other = recordId(p, r.w.keys, "Expense", r.w.id.lunch);
-		for (const counted of [undefined, other])
-			expect(await r.watch.look(a, false, counted)).toContain(
-				"lost without a word: Expense",
-			);
-		expect(await r.watch.look(a, false, taxi)).toBeNull();
-	});
+	}
 });
 
 it("a row that a Keep only brought along is no loss while the choice has its copy, and is one without (seed 21000245)", async () => {
