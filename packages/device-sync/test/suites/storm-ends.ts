@@ -75,6 +75,8 @@ interface Ends {
 	ends: Facts[];
 	/** Listed, and in an upload of the phone's own that it did not see stored yet: looked at once it did. */
 	unseen: Map<Phone, Set<string>>;
+	/** The change that made an expense or a transfer, also of one that a restore took. */
+	madeBy: Map<string, string>;
 	/** The person took the server's word on this phone, and it forgot the account. */
 	isOut: Set<Phone>;
 	/** What was reached, so that a run that never gets anywhere is seen. */
@@ -243,6 +245,8 @@ async function check(
 	const side = await sideOf(e);
 	const listed = await listedOn(phone);
 	const mine = e.owed.get(phone) as Map<string, Owed>;
+	const unsent = new Set(await waitingOn(phone));
+	for (const { id, key } of r.saved.values()) e.madeBy.set(id, key);
 	for (const [name, one] of mine) {
 		const { place, had, isKnown, period } = one;
 		const now = held.get(place);
@@ -258,7 +262,11 @@ async function check(
 			(!!theirs && r.lineage.knew(id, had, theirs)) ||
 			// In the period it is of, the later change of a field stands.
 			(period === e.period && r.lineage.covers(id, had, theirs));
-		if (!isKnown && !isThere && !word.mayGo(one.half))
+		// Its app died before it noted that the change was stored, so it is sent again.
+		const { id: rowId, expenseId, transferId } = (had.row ?? {}) as Payload;
+		const madeBy = e.madeBy.get(String(expenseId ?? transferId ?? rowId));
+		const isSentAgain = !!one.half && !!madeBy && unsent.has(madeBy);
+		if (!isKnown && !isThere && !isSentAgain && !word.mayGo(one.half))
 			throw new Error(
 				`Phone ${r.phones.indexOf(phone)}: gone without a word: ${sayOf(one)}`,
 			);
@@ -633,6 +641,7 @@ export async function endsRound(seed: number) {
 		facts: new Map(),
 		ends: [],
 		unseen: new Map(),
+		madeBy: new Map(),
 		isOut: new Set(),
 		reached: new Map(),
 	};
