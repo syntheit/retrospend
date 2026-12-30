@@ -379,15 +379,10 @@ export async function openProtectedStore(host: Host): Promise<ProtectedStore> {
 			const to = mend.discardingOf(id, kind);
 			if (to === "refused") refused = true;
 			else if (to !== "takes_servers") await mend.letGo(id, record);
-			else {
-				// Where nothing proves the vault the line may not even have a name, and
-				// this takes the server's copy of every record: what was lost with this
-				// one is listed like the rest, for the person to keep or discard.
-				const isProven = core.isSound();
-				await takeServers();
-				const aside = isProven && asideWith(id);
-				if (aside) await letGoOfChoice(aside);
-			}
+			// Of every record: what the server's lack is listed, for the person to keep
+			// or discard, also of the one that was tapped. Its line may not even have
+			// had a name.
+			else await takeServers();
 			rows.forget();
 		});
 		if (refused) throw new DiscardRefused(kind);

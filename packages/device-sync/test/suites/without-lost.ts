@@ -290,14 +290,17 @@ export function withoutLostSuite(newWorld: NewWorld) {
 		w.protection.receipts = [receipt];
 		await settled(b);
 		expect(await w.pulled()).toEqual(half);
+		expect(await b.issues()).toEqual([]);
 		// Nor for a server that says ON too early: the receipt tells.
 		w.protection.state = "ON";
 		await settled(b);
 		expect(await w.pulled()).toEqual(half);
+		expect(await b.issues()).toEqual([]);
 		// Nor on the word OFF alone.
 		Object.assign(w.protection, { state: "OFF", receipts: [] });
 		await settled(b);
 		expect(await w.pulled()).toEqual(half);
+		expect(await b.issues()).toEqual([]);
 
 		await w.restore(whole);
 		Object.assign(w.protection, { state: "ON", receipts: [receipt] });

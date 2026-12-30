@@ -57,11 +57,16 @@ const BALANCED: readonly unknown[] = ["AccountLeg", "AssetSnapshot"];
 export function mendedPayload(
 	held: Pick<
 		Held,
-		"v" | "s" | "p" | "own" | "seal" | "theirs" | "counted" | "fix"
+		"v" | "s" | "p" | "own" | "seal" | "theirs" | "counted" | "fix" | "told"
 	>,
 	name: string | undefined,
 ): Payload {
-	const { v, s, p, theirs, counted, fix } = held;
+	const { v, s, theirs, counted, fix, told } = held;
+	// The word on a loss makes a version of its own, though the row is as it was.
+	const p =
+		held.p && told
+			? { ...held.p, times: saidAt(timesOf(held.p), told.at) }
+			: held.p;
 	const at = s + 1;
 	if (fix === "rewrite" && p) return p;
 	const missed = (counted !== undefined && missedIn(theirs)) || {
@@ -324,14 +329,11 @@ export function createMend(core: Core) {
 			if (!now?.p || (now.bad && !isBack)) continue;
 			// One that was given up has a gap as well, up to what nobody could read.
 			if (gapIn(now.p)) continue;
-			const { told = [] } = now;
+			const told = now.told?.seen ?? [];
 			const known = [...(copyOf(core.p, now)?.seen ?? []), ...told];
 			const [lost] = seen;
 			if (!lost || known.includes(lost)) continue;
-			const word = {
-				p: { ...now.p, times: saidAt(timesOf(now.p), at) },
-				told: [...told, ...seen],
-			};
+			const word = { told: { at, seen: [...told, ...seen] } };
 			// A copy that is on its way back says it with that, and waits as it did.
 			const theirs = now.theirs ?? now.p;
 			const isNew = { theirs, fix: "rewrite", asked: true } as const;

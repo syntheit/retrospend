@@ -1005,8 +1005,8 @@
 		"id": "st.keeps-choice",
 		"what": "One tap on a line of a vault that nothing proves loses nothing",
 		"file": "packages/device-sync/src/store.ts",
-		"find": "const isProven = core.isSound();",
-		"replace": "const isProven = true;",
+		"find": "\t\t\t// had a name.\n\t\t\telse await takeServers();",
+		"replace": "else {\n\t\t\t\tawait takeServers();\n\t\t\t\tconst aside = asideWith(id);\n\t\t\t\tif (aside) await log.dropAside(aside.id);\n\t\t\t}",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: one tap on a line loses nothing: what the server lacks of that very record is listed by its name"
 		]
@@ -1389,6 +1389,16 @@
 		"replace": "(kind === \"older\" || kind === \"forked\") &&",
 		"tests": [
 			"packages/device-sync/test/sync.test.ts :: P57: a record the server holds back is noticed and listed once the phone is given a head that counts it, one that syncs and a new one"
+		]
+	},
+	{
+		"id": "hg.period",
+		"what": "A vault that is being filled by a turn-on is not said to have lost its head",
+		"file": "packages/device-sync/src/sync.ts",
+		"find": "if ((await isPeriodOn()) && (await isGone(host, [head]))) {",
+		"replace": "if (await isGone(host, [head])) {",
+		"tests": [
+			"packages/device-sync/test/sync.test.ts :: an old phone puts no head into the half-made vault of a second turn-on, and keeps its change"
 		]
 	}
 ]

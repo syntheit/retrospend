@@ -60,8 +60,8 @@ export interface Held {
 	fix?: "put_back" | "give_up" | "rewrite";
 	/** The person said so, where this phone thinks of the other ones by itself: it needs no proven vault (due.ts). Gone once it is written. */
 	asked?: true;
-	/** With what is to be written: the losses the person let go of, as pairs (mend.ts, `sayDecided`). */
-	told?: readonly string[];
+	/** To be said with what is written next: the losses the person let go of, as pairs, and when (mend.ts, `sayDecided`). */
+	told?: { at: string; seen: readonly string[] };
 	/** A leg that somebody deleted, held until its entry is asked about (restore.ts). Its account went on without it. */
 	part?: true;
 	/** Of a deleted leg, while nobody here can read what became of its entry: the leg as this phone had it, to go back with the entry (mend.ts). */
@@ -153,8 +153,8 @@ function bare(held: Held): Omit<Held, "s" | "seal" | "own"> {
 		...(part && { part }),
 		...(had && { had }),
 		...(once && { once }),
-		// The word on a row that somebody changed since is not said any more.
-		...(told && fix !== "rewrite" && { told }),
+		// Said with this phone's copy, when that is what goes back.
+		...(told && { told }),
 	};
 }
 

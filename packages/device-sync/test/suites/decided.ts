@@ -270,6 +270,11 @@ export function decidedSuite(newWorld: NewWorld) {
 			};
 			await syncs(a);
 			await a.discard((await choiceOn(a)).id);
+			// A conflict that nothing explains: it reads the whole vault again first.
+			a.faults.writes = async () => {
+				throw Object.assign(new Error("no"), { status: 409, code: "conflict" });
+			};
+			await syncs(a, 1);
 			a.faults.writes = undefined;
 			await syncs(a);
 			const now = await stored(w, lunchOf(w));

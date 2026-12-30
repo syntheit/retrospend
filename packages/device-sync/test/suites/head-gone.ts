@@ -94,6 +94,15 @@ export function headGoneSuite(newWorld: NewWorld) {
 			// The question, once: the head's place and one that no record has.
 			expect(sent).toHaveLength(2);
 			expect(sent[0]).toMatchObject({ id: headIn(w), baseVersion: 0 });
+			// In the shape of a record, or the server would refuse to look.
+			for (const { ciphertext } of sent) {
+				const bytes = Buffer.from(ciphertext ?? "", "base64url");
+				expect([...bytes.subarray(0, 18)]).toEqual([
+					...[1, 1],
+					...w.keys.sealWith.keyId,
+				]);
+				expect(bytes).toHaveLength(42 + 64 + 16);
+			}
 			for (const write of sent)
 				for (const version of [1, write.baseVersion + 1])
 					expect(
