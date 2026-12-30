@@ -142,7 +142,7 @@ async function show(
 	await flushEntries(ctx.outbox, ctx.api, apiTransport(ctx.api));
 	let tree!: Tree;
 	await act(async () => {
-		tree = create(<SyncIssues />);
+		tree = create(<SyncIssues padded />);
 	});
 	return { ...ctx, tree };
 }
@@ -391,7 +391,7 @@ describe("a typed amount that no longer fits the template", () => {
 		await flushEntries(ctx.outbox, ctx.api, apiTransport(ctx.api));
 		let tree!: Tree;
 		await act(async () => {
-			tree = create(<SyncIssues />);
+			tree = create(<SyncIssues padded />);
 		});
 		expect(said(tree)).toContain("sync.changed");
 		expect(buttons(tree)).toEqual([DISCARD]);

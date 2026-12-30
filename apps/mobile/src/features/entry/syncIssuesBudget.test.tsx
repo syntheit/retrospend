@@ -111,7 +111,7 @@ async function park(
 }
 
 async function render() {
-	const tree = await mount(<SyncIssues />);
+	const tree = await mount(<SyncIssues padded />);
 	await wait(50);
 	return tree;
 }

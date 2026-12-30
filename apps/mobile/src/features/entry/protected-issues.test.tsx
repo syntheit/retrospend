@@ -183,7 +183,7 @@ const lifecycle = {
 it("says each kind in words, with Retry only where it can help", async () => {
 	const tree = await mount(
 		<ProtectionLifecycleContext.Provider value={lifecycle}>
-			<SyncIssues />
+			<SyncIssues padded />
 		</ProtectionLifecycleContext.Provider>,
 	);
 	await flush();
@@ -235,7 +235,7 @@ it("says that records may be missing, also with no issue to list", async () => {
 					isPartial: async () => isPartial,
 				}}
 			>
-				<SyncIssues />
+				<SyncIssues padded />
 				<PartialNote />
 			</ProtectionLifecycleContext.Provider>,
 		);
@@ -300,7 +300,7 @@ it("says a link nobody can vouch for was not confirmed, not that something refus
 	const only = { ...lifecycle, issues: async () => [lost] } as never;
 	const tree = await mount(
 		<ProtectionLifecycleContext.Provider value={only}>
-			<SyncIssues />
+			<SyncIssues padded />
 		</ProtectionLifecycleContext.Provider>,
 	);
 	await flush();
@@ -319,7 +319,7 @@ it("says of a held change that it waits for an earlier one", async () => {
 		<ProtectionLifecycleContext.Provider
 			value={{ ...lifecycle, issues: async () => [held] } as never}
 		>
-			<SyncIssues />
+			<SyncIssues padded />
 		</ProtectionLifecycleContext.Provider>,
 	);
 	await flush();
@@ -574,7 +574,7 @@ it.each([
 	const only = { ...lifecycle, issues: async () => [issue] } as never;
 	const tree = await mount(
 		<ProtectionLifecycleContext.Provider value={only}>
-			<SyncIssues />
+			<SyncIssues padded />
 		</ProtectionLifecycleContext.Provider>,
 	);
 	await flush();
@@ -600,7 +600,7 @@ async function screenOf(listed: Issue[], over: object = {}) {
 		<ProtectionLifecycleContext.Provider
 			value={{ ...lifecycle, issues: async () => listed, ...over } as never}
 		>
-			<SyncIssues />
+			<SyncIssues padded />
 		</ProtectionLifecycleContext.Provider>,
 	);
 	await flush();
@@ -876,7 +876,8 @@ let turnTo: (id: string) => void = () => undefined;
 function Turning() {
 	const [id, setId] = useState("one");
 	turnTo = setId;
-	return <KeepAction disabled={false} id={id} name={id} />;
+	const tell = () => undefined;
+	return <KeepAction disabled={false} id={id} name={id} tell={tell} />;
 }
 it("Keep writes nothing when another choice took its place while it looks again", async () => {
 	const keep = jest.fn(async () => ({ ok: true }) as const);
@@ -1097,6 +1098,55 @@ it("a change of another protection period can be dropped, not tried", async () =
 	expect(screen.has("Try again, Coffee")).toBe(false);
 	expect(screen.has("Discard, Coffee")).toBe(true);
 });
+
+it.each([
+	["in the composer", false],
+	["on a page", true],
+])(
+	"a Try again, a Discard and a Keep that fail say so where the person sees it: %s",
+	async (_, padded) => {
+		const own = [...only("a"), ...only("k")];
+		const value = {
+			...lifecycle,
+			issues: async () => own,
+			discard: async () => {
+				throw new Error("busy");
+			},
+			previewKeep: async () => ({ ok: false, detail: "month_closed" }),
+		} as never;
+		const tree = await mount(
+			<ProtectionLifecycleContext.Provider value={value}>
+				<SyncIssues padded={padded} />
+			</ProtectionLifecycleContext.Provider>,
+		);
+		await flush();
+		const press = async (label: string) => {
+			world.toast.show.mockClear();
+			const [button] = tree.root.findAll(
+				(n) => n.props.accessibilityLabel === label && "onPress" in n.props,
+			);
+			await act(async () =>
+				(button?.props.onPress as (() => void) | undefined)?.(),
+			);
+			await flush();
+		};
+		for (const [label, words] of [
+			["Try again, Coffee", null],
+			["Discard, Coffee", null],
+			["Keep, Taxi", "That month is closed, so this can't be kept."],
+		] as const) {
+			await press(label);
+			const text = words ?? loadMessages("en").mobile.composer.sync.retryFailed;
+			const shown = JSON.stringify(
+				(tree as never as { toJSON(): unknown }).toJSON(),
+			);
+			expect([label, shown.includes(text)]).toEqual([label, !padded]);
+			expect(world.toast.show.mock.calls).toEqual(
+				padded ? [[{ message: text }]] : [],
+			);
+		}
+	},
+);
 
 it("says nothing to two quick taps on Discard", async () => {
 	let listed = only("b");

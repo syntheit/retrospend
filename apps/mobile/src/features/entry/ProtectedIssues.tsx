@@ -138,7 +138,7 @@ export function ProtectedIssue({
 	const { space } = useTheme();
 	const [busy, setBusy] = useState(false);
 	const setAsideLine = useSetAsideLine();
-	const { said, say } = useSaidHere(inSheet);
+	const { said, say, tell, clear } = useSaidHere(inSheet);
 	// Only a protected account has the rows to put one back into.
 	const isProtected = useProtected();
 	const { kind } = issue;
@@ -196,6 +196,7 @@ export function ProtectedIssue({
 	async function run(job: () => Promise<TurnResult>) {
 		if (busy) return;
 		setBusy(true);
+		clear();
 		const result = await job().catch(
 			(error: Error | null): TurnResult => ({
 				ok: false,
@@ -218,7 +219,7 @@ export function ProtectedIssue({
 		// server's: only the others are answered by the store itself.
 		const isStores = kind !== "refused";
 		const refusal = isStores ? refusalOf(result.detail, removal) : null;
-		toast.show({ message: refusal ? t(refusal) : ts("sync.retryFailed") });
+		tell(refusal ? t(refusal) : ts("sync.retryFailed"));
 	}
 	const discard = () =>
 		void run(async () => {
@@ -289,6 +290,7 @@ export function ProtectedIssue({
 						id={issue.id}
 						name={ownName}
 						removal={removal}
+						tell={tell}
 					/>
 				) : null}
 				{lastCopy ? (
